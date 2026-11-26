@@ -1,0 +1,40 @@
+# Shull File Butler: user guide (version 0.1, Phase 1)
+
+File Butler keeps your teaching and personal files organized on your own computer. Your local files are the real copies. Google Drive backup arrives in a later version and will go to File Butler's own Drive folder, never into `SHULL Science/`.
+
+## What 0.1 does
+
+- **Profiles.** A *Teaching* profile uses the WorkWork course structure (Chemistry, Physics, Geology) and naming rules. A *Personal* profile has your own categories (Family, Coaching, Software Projects, Gaming, Images, Miscellaneous). Each has its own folder and its own database. Nothing from one shows in the other.
+- **Library.** Browse your library folder with a folder tree and breadcrumbs, in a list or as thumbnails. Sort, filter by name or kind, select several items (Ctrl-click, Shift-click, Ctrl+A), rename, make folders, and send items to the Recycle Bin. Double-click opens a file in its usual program (Word, PowerPoint, Acrobat). **Show in Explorer** opens the folder with the file selected.
+- **Dashboard.** How many files you have, what changed in the last two weeks, and per-course counts.
+- **Activity.** A log of what File Butler did. It never records what's inside your documents.
+- **Tray.** Closing the window keeps File Butler in the system tray. Use the tray menu to reopen it, switch profile or quit.
+
+## Not yet (and it says so in the app)
+
+Automatic sorting of Downloads (Phase 2), duplicates and version history (Phase 3), Google Drive backup (Phase 4), the rules editor, previews of Word/PowerPoint and search (Phase 5).
+
+## Safety
+
+- File Butler never deletes anything permanently. Removing goes to the Windows Recycle Bin, where you can restore it.
+- A rename that would overwrite another file is refused, including names that differ only by capital letters.
+- Names Windows can't store (`: / \ * ? " < > |`, reserved names such as `CON`) are refused.
+- File Butler only looks inside your profile's library folder.
+
+## Keyboard
+
+| Key | Action |
+|---|---|
+| Ctrl+B | Collapse or expand the sidebar |
+| ↑ ↓ (← → in thumbnails) | Move selection |
+| Enter | Open |
+| Backspace | Up one folder |
+| F2 | Rename |
+| Delete | Move to Recycle Bin (asks first) |
+| Ctrl+A / Esc | Select all / clear selection |
+
+## Where things are stored
+
+- Settings and profile databases: `%APPDATA%\org.shull.filebutler\` (`app.db`, `profiles\profile-*.db`).
+- Your library: the folder you chose for each profile. The default is `Documents\Shull File Butler\Teaching` (or `\Personal`).
+- Don't copy the databases between computers. Moving work between home and school is handled by backup and restore in a later version (ADR-0005).
