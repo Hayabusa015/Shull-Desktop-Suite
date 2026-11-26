@@ -1,4 +1,5 @@
 mod commands;
+mod import_cmds;
 mod ingest_cmds;
 mod ui_cmds;
 mod state;
@@ -78,6 +79,9 @@ pub fn run() {
             ui_cmds::folder_summary,
             ui_cmds::open_recycle_bin,
             ui_cmds::describe_name,
+            import_cmds::import_sources,
+            import_cmds::import_scan,
+            import_cmds::import_execute,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Shull File Butler");

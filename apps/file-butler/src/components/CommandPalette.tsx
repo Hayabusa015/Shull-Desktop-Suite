@@ -7,8 +7,8 @@ import type { View } from './TitleBar';
 
 type Item = { key: string; group: string; label: string; sub?: string; icon: JSX.Element; run: () => void };
 
-export function CommandPalette({ onClose, go, openFile, onView, teaching }: {
-  onClose: () => void; go: (p: string) => void; openFile: (p: string) => void; onView: (v: View) => void; teaching: boolean;
+export function CommandPalette({ onClose, go, openFile, onView, teaching, onImport }: {
+  onClose: () => void; go: (p: string) => void; openFile: (p: string) => void; onView: (v: View) => void; teaching: boolean; onImport: () => void;
 }) {
   const [q, setQ] = useState('');
   const [hits, setHits] = useState<SearchHit[]>([]);
@@ -26,6 +26,7 @@ export function CommandPalette({ onClose, go, openFile, onView, teaching }: {
     const out: Item[] = [];
     const views: [View, string][] = [['files', 'Files'], ['inbox', 'Inbox'], ['activity', 'Activity'], ['settings', 'Settings'], ['revisions', 'Revisions'], ['backup', 'Backup']];
     for (const [v, l] of views) if (!ql || l.toLowerCase().includes(ql)) out.push({ key: `v-${v}`, group: 'Go to', label: l, icon: <ArrowRight size={16} />, run: () => onView(v) });
+    if (!ql || 'find import files downloads flash drive'.includes(ql) || ql.includes('import')) out.push({ key: 'a-import', group: 'Actions', label: 'Find & import files…', icon: <ArrowRight size={16} />, run: onImport });
     if (catalog && ql) {
       for (const c of catalog.courses) for (const u of c.units) {
         const label = `${c.name} · Unit ${u.number} ${u.title}`;
@@ -39,7 +40,7 @@ export function CommandPalette({ onClose, go, openFile, onView, teaching }: {
     }
     for (const h of hits) out.push({ key: `h-${h.path}`, group: h.isFolder ? 'Folders' : 'Files', label: h.name, sub: h.path.split('/').slice(0, -1).join(' / '), icon: h.isFolder ? <Folder size={16} /> : <FileText size={16} />, run: () => (h.isFolder ? go(h.path) : openFile(h.path)) });
     return out.slice(0, 60);
-  }, [q, hits, catalog, go, openFile, onView]);
+  }, [q, hits, catalog, go, openFile, onView, onImport]);
 
   useEffect(() => setSel(0), [q]);
   useEffect(() => { listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }); }, [sel]);

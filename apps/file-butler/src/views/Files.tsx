@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
   ArrowDown, ArrowUp, BookOpen, Check, ChevronRight, ClipboardCopy, ExternalLink, Filter, FolderOpen, FolderPlus, Home, Info,
-  LayoutGrid, List, MoreHorizontal, PenLine, Plus, RefreshCw, Trash2, X,
+  LayoutGrid, List, MoreHorizontal, PenLine, Plus, RefreshCw, Search, Trash2, X,
 } from 'lucide-react';
 import type { Entry, FolderSummary, IntakeStatus, ProfileSummary } from '@shull/shared-types';
 import { api, isTauri, pickFiles } from '../api';
@@ -46,8 +46,8 @@ function Thumb({ entry, root }: { entry: Entry; root: string }) {
   );
 }
 
-export function Files({ profile, cwd, go, notify, onView, filterText }: {
-  profile: ProfileSummary; cwd: string; go: (p: string) => void; notify: (m: string, undo?: () => void) => void; onView: (v: View) => void; filterText: string;
+export function Files({ profile, cwd, go, notify, onView, filterText, onImport }: {
+  profile: ProfileSummary; cwd: string; go: (p: string) => void; notify: (m: string, undo?: () => void) => void; onView: (v: View) => void; filterText: string; onImport: () => void;
 }) {
   const dnd = useDnd();
   const [entries, setEntries] = useState<Entry[]>(() => cached(cwd) ?? []);
@@ -171,6 +171,7 @@ export function Files({ profile, cwd, go, notify, onView, filterText }: {
   const folderMenu = (x: number, y: number) => setMenu({ x, y, items: [
     { label: 'New folder…', icon: <FolderPlus size={16} />, onSelect: () => setDialog({ type: 'newFolder' }) },
     { label: 'Add files…', icon: <Plus size={16} />, onSelect: addFiles, disabled: !isTauri },
+    { label: 'Find & import files…', icon: <Search size={16} />, onSelect: onImport },
     { label: 'Show in Explorer', icon: <FolderOpen size={16} />, onSelect: () => act(() => api.reveal(cwd)), disabled: !cwd },
     { label: 'Copy path', icon: <ClipboardCopy size={16} />, onSelect: () => act(async () => navigator.clipboard.writeText(await api.absolutePath(cwd)), 'Path copied') },
     'separator',
@@ -317,6 +318,7 @@ export function Files({ profile, cwd, go, notify, onView, filterText }: {
                       <FileIcon kind="folder" size={40} />
                       <div>{entries.length ? 'Nothing matches the filter.' : 'This folder is empty.'}</div>
                       {!entries.length && <div style={{ fontSize: 12 }}>{isTauri ? 'Drag files here from Explorer, or use Add.' : 'Drag files here.'}</div>}
+                      {!entries.length && !cwd && <button className="btn primary press" onClick={onImport} style={{ marginTop: 10 }}><Search size={16} /> Find &amp; import your existing files</button>}
                     </div>
                   ) : mode === 'list' ? (
                     <>

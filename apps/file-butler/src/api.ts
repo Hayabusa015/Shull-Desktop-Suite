@@ -4,6 +4,7 @@
 import type {
   ActivityEvent, AppInfo, Catalog, DashboardStats, EngineEvent, Entry, FileTarget, InboxItem, IntakeStatus, IntegrityReport, Outcome,
   ProfileKind, ProfileSummary, Properties, Route, Thresholds, UserRule, WatchedFolder, OpResult, SearchHit, FolderSummary, NameInfo,
+  ImportSource, ImportPlan, ImportReport, ImportProgress, ScanRoot, ExecuteRequest,
 } from '@shull/shared-types';
 
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -67,7 +68,20 @@ export const api = {
   summary: (path: string) => call<FolderSummary>('folder_summary', { path }),
   openRecycleBin: () => call<void>('open_recycle_bin'),
   describe: (name: string) => call<NameInfo>('describe_name', { name }),
+  // Find & Import
+  importSources: () => call<ImportSource[]>('import_sources'),
+  importScan: (roots: ScanRoot[], includeImages: boolean) => call<ImportPlan>('import_scan', { roots, includeImages }),
+  importExecute: (request: ExecuteRequest) => call<ImportReport>('import_execute', { request }),
 };
+
+export async function onImportProgress(cb: (p: ImportProgress) => void): Promise<() => void> {
+  if (!isTauri) {
+    const { onMockImport } = await import('./dev/mockBackend');
+    return onMockImport(cb);
+  }
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen<ImportProgress>('import-progress', (e) => cb(e.payload));
+}
 
 export async function pickFiles(): Promise<string[]> {
   if (!isTauri) return [];

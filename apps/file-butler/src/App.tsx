@@ -16,6 +16,7 @@ import { Settings } from './views/Settings';
 import { Activity } from './views/Activity';
 import { Placeholder } from './views/Placeholder';
 import { ProfileForm } from './views/ProfileForm';
+import { ImportWizard } from './views/ImportWizard';
 
 type Theme = 'dark' | 'light';
 type Toast = { msg: string; undo?: () => void; id: number };
@@ -65,6 +66,7 @@ export function App() {
   const [health, setHealth] = useState<{ ok: boolean; msg: string }>({ ok: true, msg: 'Checking…' });
   const [files, setFiles] = useState<number | null>(null);
   const [palette, setPalette] = useState(false);
+  const [importing, setImporting] = useState(false);
 
   const active = profiles?.find((p) => p.active) ?? null;
   const notify = useCallback((msg: string, undo?: () => void) => setToast({ msg, undo, id: Date.now() }), []);
@@ -158,9 +160,9 @@ export function App() {
         {!isTauri && <div className="preview-banner" role="note">Preview data: running outside the desktop app</div>}
         <TitleBar view={view} onView={setView} inbox={inbox} backupOn={false} onSearch={() => setPalette(true)} />
         <div className={`body${collapsed ? ' collapsed' : ''}`}>
-          <Sidebar profiles={profiles} active={active} onSwitch={switchProfile} cwd={view === 'files' ? cwd : '\u0000'} go={go} view={view} onView={setView} duplicates={0} />
+          <Sidebar profiles={profiles} active={active} onSwitch={switchProfile} cwd={view === 'files' ? cwd : '\u0000'} go={go} view={view} onView={setView} duplicates={0} onImport={() => setImporting(true)} />
           <main className="main" id="main">
-            {view === 'files' && <><Files key={active.id} profile={active} cwd={cwd} go={go} notify={notify} onView={setView} filterText="" /><ExternalDropLayer enabled cwd={cwd} cwdName={cwdName} notify={notify} /></>}
+            {view === 'files' && <><Files key={active.id} profile={active} cwd={cwd} go={go} notify={notify} onView={setView} filterText="" onImport={() => setImporting(true)} /><ExternalDropLayer enabled cwd={cwd} cwdName={cwdName} notify={notify} /></>}
             {view === 'inbox' && <Page k="inbox"><Inbox key={active.id} profile={active} notify={notify} onView={setView} onCount={setInbox} /></Page>}
             {view === 'activity' && <Page k="activity"><Activity profile={active} /></Page>}
             {view === 'settings' && <Page k="settings"><Settings profiles={profiles} onProfiles={reload} theme={theme} setTheme={chooseTheme} notify={notify} /></Page>}
@@ -170,7 +172,8 @@ export function App() {
         </div>
         <StatusBar ok={health.ok} message={health.msg} profile={active.name} files={files} inbox={inbox} />
       </div>
-      {palette && <CommandPalette onClose={() => setPalette(false)} go={go} onView={setView} teaching={active.kind === 'teaching'}
+      {importing && <ImportWizard profile={active} onClose={() => { setImporting(false); invalidate(); refreshStatus(); }} onView={setView} go={go} />}
+      {palette && <CommandPalette onClose={() => setPalette(false)} go={go} onView={setView} teaching={active.kind === 'teaching'} onImport={() => setImporting(true)}
         openFile={(p) => { go(parentOf(p)); api.open(p).catch((e) => notify(String(e))); }} />}
       {toast && (
         <div className="toast" role="status" key={toast.id}>

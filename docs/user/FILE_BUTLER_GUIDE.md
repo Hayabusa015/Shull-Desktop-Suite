@@ -1,4 +1,4 @@
-# Shull File Butler: user guide (version 0.2.1)
+# Shull File Butler: user guide (version 0.2.2)
 
 File Butler keeps your teaching and personal files organized on your own computer. Your local files are the real copies. Google Drive backup arrives in a later version and will go to File Butler's own Drive folder, never into `SHULL Science/`.
 
@@ -9,6 +9,20 @@ File Butler keeps your teaching and personal files organized on your own compute
 - **Dashboard.** How many files you have, what changed in the last two weeks, and per-course counts.
 - **Activity.** A log of what File Butler did. It never records what's inside your documents.
 - **Tray.** Closing the window keeps File Butler in the system tray. Use the tray menu to reopen it, switch profile or quit.
+
+## Bringing in your existing files (0.2.2)
+
+Click **Find & import files…** at the top of the sidebar.
+
+1. Tick the places to look: **Downloads**, your **flash drive** (plug it in first), **Google Drive** (needs Google Drive for Desktop), or **Choose another folder…**.
+2. Review what it found:
+   - **Ready to file:** recognised; you see the new name and folder.
+   - **Needs you:** copied into the library and put in the **Inbox** to identify.
+   - **Exact copies / Older versions:** the repeated downloads. Only one copy (the newest) comes in.
+   - **Already in library:** skipped.
+3. Click **Import**. Leave *move the leftover Downloads copies to the Recycle Bin* ticked to tidy Downloads. You can restore anything from the Recycle Bin.
+
+For an old flash drive you'd rather bring in exactly as it is, choose **Keep my folders as they are** and name the library folder to copy into.
 
 ## Automatic intake (0.2)
 

@@ -1,6 +1,6 @@
 /* PREVIEW BACKEND, used only outside Tauri (browser development and UI tests). It holds invented
  * sample entries in memory and never touches the filesystem. The UI labels this mode "Preview data". */
-import type { ActivityEvent, EngineEvent, Entry, EntryKind, FileTarget, InboxItem, ProfileSummary, Route, UserRule, WatchedFolder } from '@shull/shared-types';
+import type { ImportPlan, ImportProgress, PlanItem, ActivityEvent, EngineEvent, Entry, EntryKind, FileTarget, InboxItem, ProfileSummary, Route, UserRule, WatchedFolder } from '@shull/shared-types';
 
 const DAY = 86_400_000;
 const now = Date.now();
@@ -125,6 +125,26 @@ function mockRoute(item: InboxItem, t: FileTarget): Route {
   return { outcome: 'place', folder: `${course}/Unit ${String(unit).padStart(2, '0')}`, fileName: name, create: [], layout: 'new', layoutStep: 6, rule: 'You identified it' };
 }
 
+/* ---- Find & Import preview ---- */
+const importListeners = new Set<(p: ImportProgress) => void>();
+export function onMockImport(cb: (p: ImportProgress) => void) { importListeners.add(cb); return () => { importListeners.delete(cb); }; }
+const importEmit = (p: ImportProgress) => importListeners.forEach((l) => l(p));
+let mockPlan: ImportPlan | null = null;
+function makePlan(roots: { path: string; kind: string }[]): ImportPlan {
+  const items: PlanItem[] = [];
+  const add = (fileName: string, bucket: PlanItem['bucket'], extra: Partial<PlanItem> = {}) =>
+    items.push({ id: items.length, source: `${DL}\\${fileName}`, fileName, size: 120_000 + items.length * 1000, modified: now - items.length * 3_600_000, bucket, destFolder: null, destName: null, reason: '', course: null, keptAs: null, ...extra } as PlanItem);
+  add('1.3 Lab - Motion Graphs (3).pdf', 'ready', { destFolder: 'Physics/Unit 01 - Motion in One Dimension/Section 01.3 - Motion Graphs', destName: '1.3 Lab - Motion Graphs.pdf', reason: 'New-layout unit: Lab → loose in the section', course: 'physics' });
+  add('Unit 7 Reading - The Mole (1).pdf', 'ready', { destFolder: 'Chemistry/Unit 07 - The Mole & Chemical Quantities', destName: 'Unit 7 Reading - The Mole.pdf', reason: 'No row in the new-layout table → loose in the unit', course: 'chemistry' });
+  add('2.3 Lab.pdf', 'needs', { reason: 'Could be Chemistry or Geology or Physics. Nothing in the file says which course.' });
+  add('lesson ideas.docx', 'needs', { reason: "The name doesn't say what this is. Choose where it goes." });
+  add('1.3 Lab - Motion Graphs (1).pdf', 'duplicate', { reason: 'Exact copy (same content)', keptAs: `${DL}\\1.3 Lab - Motion Graphs.pdf` });
+  add('1.3 Lab - Motion Graphs (2).pdf', 'duplicate', { reason: 'Exact copy (same content)', keptAs: `${DL}\\1.3 Lab - Motion Graphs.pdf` });
+  add('1.3 Lab - Motion Graphs.pdf', 'older', { reason: 'Older version: a newer copy in the same folder is imported instead', keptAs: `${DL}\\1.3 Lab - Motion Graphs (3).pdf` });
+  add('Reference - Polyatomic Ions.pdf', 'in-library', { reason: 'Already in your library', keptAs: 'Chemistry/Reference/Reference - Polyatomic Ions.pdf' });
+  return { roots, items, scanned: items.length, truncated: false, hasDownloads: roots.some((r) => r.kind === 'downloads') };
+}
+
 export async function mockCall(cmd: string, a: Record<string, any> = {}): Promise<unknown> {
   await new Promise((r) => setTimeout(r, 30));
   switch (cmd) {
@@ -190,6 +210,26 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
       return { files: files.length, folders: all.length - files.length, bytes: files.reduce((s, e) => s + e.size, 0), byKind: by((e) => e.kind), byCourse: by((e) => e.course), modifiedPerDay: perDay, truncated: false, resources: 0, backupConfigured: false };
     }
     case 'recent_activity': return activity.slice(0, a.limit ?? 100);
+    case 'import_sources': return [
+      { path: DL, label: 'Downloads', kind: 'downloads' },
+      { path: 'E:\\', label: 'Drive E: (flash drive or disk)', kind: 'drive' },
+      { path: 'G:\\My Drive', label: 'Google Drive (My Drive)', kind: 'google-drive' },
+    ];
+    case 'import_scan': {
+      for (let i = 1; i <= 8; i++) { importEmit({ phase: 'scan', done: i, total: 0, current: `file ${i}` }); await new Promise((r) => setTimeout(r, 25)); }
+      mockPlan = makePlan(a.roots); return mockPlan;
+    }
+    case 'import_execute': {
+      if (!mockPlan) throw new Error('The scan expired. Scan again.');
+      const ids = new Set<number>(a.request.ids);
+      const chosenItems = mockPlan.items.filter((i) => ids.has(i.id));
+      for (let i = 1; i <= chosenItems.length; i++) { importEmit({ phase: 'import', done: i, total: chosenItems.length, current: '' }); await new Promise((r) => setTimeout(r, 30)); }
+      const asIs = a.request.mode === 'as-is';
+      const filed = asIs ? 0 : chosenItems.filter((i) => i.bucket === 'ready').length;
+      const toSort = asIs ? 0 : chosenItems.filter((i) => i.bucket === 'needs').length;
+      const report = { filed, toSort, copiedAsIs: asIs ? chosenItems.length : 0, skipped: mockPlan.items.length - chosenItems.length, cleaned: a.request.cleanupDownloads ? mockPlan.items.length - 1 : 0, errors: [] };
+      log('import.done', `Imported ${filed} filed, ${toSort} to sort`); mockPlan = null; return report;
+    }
     case 'library_move': {
       const dest = find(a.dest);
       return (a.paths as string[]).map((src) => {

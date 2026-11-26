@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, ChevronRight, Clock, Copy, GraduationCap, Star, Trash2, User } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Clock, Copy, FolderSearch, GraduationCap, Star, Trash2, User } from 'lucide-react';
 import type { Entry, ProfileSummary } from '@shull/shared-types';
 import { api, isTauri } from '../api';
 import { cached, load, onInvalidate, prefetch } from '../lib/cache';
@@ -41,8 +41,8 @@ function Node({ entry, cwd, depth, expanded, toggle, go }: {
   );
 }
 
-export function Sidebar({ profiles, active, onSwitch, cwd, go, view, onView, duplicates }: {
-  profiles: ProfileSummary[]; active: ProfileSummary; onSwitch: (id: string) => void; cwd: string; go: (p: string) => void; view: View; onView: (v: View) => void; duplicates: number;
+export function Sidebar({ profiles, active, onSwitch, cwd, go, view, onView, duplicates, onImport }: {
+  profiles: ProfileSummary[]; active: ProfileSummary; onSwitch: (id: string) => void; cwd: string; go: (p: string) => void; view: View; onView: (v: View) => void; duplicates: number; onImport: () => void;
 }) {
   const [roots, setRoots] = useState<Entry[]>([]);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -76,6 +76,7 @@ export function Sidebar({ profiles, active, onSwitch, cwd, go, view, onView, dup
       <div className="side-card side-scroll" ref={scrollRef} data-autoscroll>
         <div>
           <div className="side-title">Library</div>
+          <button type="button" className="import-cta press" onClick={onImport}><FolderSearch size={17} /> Find &amp; import files…</button>
           <ul className="tree" role="tree" aria-label="Library folders">
             {[...courses, ...rest].map((r) => <Node key={r.path} entry={r} cwd={cwd} depth={0} expanded={expanded} toggle={toggle} go={go} />)}
           </ul>

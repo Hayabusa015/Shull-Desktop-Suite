@@ -3,6 +3,7 @@
 pub mod docprops;
 pub mod engine;
 pub mod filters;
+pub mod import_wizard;
 pub mod index;
 pub mod library_ops;
 pub mod pipeline;

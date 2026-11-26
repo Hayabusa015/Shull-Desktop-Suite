@@ -12,6 +12,8 @@ pub struct AppState {
     pub pack: RulePack,
     pub data_dir: PathBuf,
     pub active: Option<OpenProfile>,
+    /// The last Find & Import plan, waiting for the user to confirm it.
+    pub import_plan: Option<ingest::import_wizard::ImportPlan>,
     engines: HashMap<String, Engine>,
     notify: Notify,
 }
@@ -20,7 +22,7 @@ impl AppState {
     pub fn new(data_dir: PathBuf, notify: Notify) -> Result<Self, String> {
         let store = AppStore::open(&data_dir).map_err(|e| e.to_string())?;
         let pack = RulePack::embedded();
-        let mut s = AppState { store, pack, data_dir, active: None, engines: HashMap::new(), notify };
+        let mut s = AppState { store, pack, data_dir, active: None, import_plan: None, engines: HashMap::new(), notify };
         if let Some(id) = s.store.active_profile_id().map_err(|e| e.to_string())? {
             s.activate(&id)?;
         }
@@ -33,6 +35,7 @@ impl AppState {
     pub fn activate(&mut self, id: &str) -> Result<(), String> {
         // Drop the old profile first so its database is closed before another is opened.
         self.active = None;
+        self.import_plan = None;
         let p = self.store.open_profile(id, &self.pack).map_err(|e| e.to_string())?;
         self.store.set_active(id).map_err(|e| e.to_string())?;
         self.active = Some(p);

@@ -22,7 +22,7 @@ fn lock<'a>(s: &'a S) -> std::sync::MutexGuard<'a, AppState> {
 }
 
 /// System and app folders that may never be watched (ADR-0007: don't scan arbitrary system folders).
-fn denied(app: &AppHandle, p: &Path) -> Option<String> {
+pub(crate) fn denied(app: &AppHandle, p: &Path) -> Option<String> {
     if p.parent().is_none() {
         return Some("a whole drive can't be watched".into());
     }
@@ -55,7 +55,10 @@ pub fn watched_list(state: S) -> Cmd<Vec<WatchedFolder>> {
 
 #[tauri::command]
 pub fn default_downloads(app: AppHandle) -> Cmd<String> {
-    app.path().download_dir().map(|p| p.to_string_lossy().into()).map_err(|e| e.to_string())
+    match app.path().download_dir() {
+        Ok(p) => Ok(p.to_string_lossy().into()),
+        Err(_) => app.path().home_dir().map(|h| h.join("Downloads").to_string_lossy().into()).map_err(|e| e.to_string()),
+    }
 }
 
 #[tauri::command]
