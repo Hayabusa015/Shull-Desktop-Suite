@@ -37,3 +37,25 @@ pub fn remove(db: &ProfileDb, id: &str) -> rusqlite::Result<Option<String>> {
     }
     Ok(path)
 }
+
+/// Confidence thresholds for this profile (profile_settings key `thresholds`), defaulting to 0.90/0.60.
+pub fn thresholds(db: &ProfileDb) -> classify::Thresholds {
+    db.conn
+        .query_row("SELECT value_json FROM profile_settings WHERE key='thresholds'", [], |r| r.get::<_, String>(0))
+        .ok()
+        .and_then(|j| serde_json::from_str(&j).ok())
+        .unwrap_or_default()
+}
+
+pub fn set_thresholds(db: &ProfileDb, t: classify::Thresholds) -> Result<(), String> {
+    if !(0.5..=1.0).contains(&t.auto) || !(0.0..=1.0).contains(&t.suggest) || t.suggest > t.auto {
+        return Err("Auto-file must be between 0.50 and 1.00, and at or above the suggestion level.".into());
+    }
+    db.conn
+        .execute(
+            "INSERT INTO profile_settings (key, value_json) VALUES ('thresholds', ?1) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json",
+            [serde_json::to_string(&t).unwrap()],
+        )
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}

@@ -2,7 +2,8 @@
  * browser, used for UI development and the Playwright tests) calls go to an in-memory preview backend
  * and the UI shows a "Preview data" banner, so preview content can never be mistaken for real files. */
 import type {
-  ActivityEvent, AppInfo, DashboardStats, Entry, IntegrityReport, ProfileKind, ProfileSummary, Properties,
+  ActivityEvent, AppInfo, Catalog, DashboardStats, EngineEvent, Entry, FileTarget, InboxItem, IntakeStatus, IntegrityReport, Outcome,
+  ProfileKind, ProfileSummary, Properties, Route, Thresholds, UserRule, WatchedFolder,
 } from '@shull/shared-types';
 
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -41,7 +42,34 @@ export const api = {
   integrity: () => call<IntegrityReport>('integrity_check'),
   dashboard: () => call<DashboardStats>('dashboard_stats'),
   activity: (limit = 100) => call<ActivityEvent[]>('recent_activity', { limit }),
+  // Phase 2: intake
+  watched: () => call<WatchedFolder[]>('watched_list'),
+  defaultDownloads: () => call<string>('default_downloads'),
+  addWatched: (path: string, kind: string, recursive: boolean, courseHint: string | null) => call<WatchedFolder>('watched_add', { path, kind, recursive, courseHint }),
+  updateWatched: (id: string, enabled: boolean, recursive: boolean, courseHint: string | null) => call<void>('watched_update', { id, enabled, recursive, courseHint }),
+  removeWatched: (id: string) => call<void>('watched_remove', { id }),
+  inbox: () => call<InboxItem[]>('inbox_list'),
+  inboxPreview: (id: string, target: FileTarget) => call<Route>('inbox_preview', { id, target }),
+  inboxFile: (id: string, target: FileTarget) => call<Outcome>('inbox_file', { id, target }),
+  inboxIgnore: (id: string) => call<void>('inbox_ignore', { id }),
+  rules: () => call<UserRule[]>('rules_list'),
+  ruleSetEnabled: (id: string, enabled: boolean) => call<void>('rule_set_enabled', { id, enabled }),
+  ruleRemove: (id: string) => call<void>('rule_remove', { id }),
+  thresholds: () => call<Thresholds>('thresholds_get'),
+  setThresholds: (auto: number, suggest: number) => call<void>('thresholds_set', { auto, suggest }),
+  catalog: () => call<Catalog>('course_catalog'),
+  intake: () => call<IntakeStatus>('intake_status'),
 };
+
+/** Background intake events (filed, needs a decision, duplicate...). */
+export async function onIngest(cb: (e: EngineEvent) => void): Promise<() => void> {
+  if (!isTauri) {
+    const { onMockIngest } = await import('./dev/mockBackend');
+    return onMockIngest(cb);
+  }
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen<EngineEvent>('ingest', (e) => cb(e.payload));
+}
 
 /** A URL for an image inside the active library (asset protocol, scoped to that root by Rust). */
 export async function imageUrl(absPath: string): Promise<string | null> {

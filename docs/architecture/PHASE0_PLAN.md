@@ -1,6 +1,6 @@
 # Shull File Butler: Phase 0 audit and architecture plan
 
-**Status:** APPROVED 2026-11-26 by Matthew Shull. All five questions answered (§5). Phase 1 started.
+**Status:** APPROVED 2026-11-26 by Matthew Shull. Phase 1 complete (0.1.0, verified on Windows). Phase 2 complete (0.2.0). See `docs/releases/`.
 **Date:** 2026-11-26
 **Scope:** Shull Desktop Suite monorepo. Only File Butler gets built. Repo Command and Content Factory get interfaces only.
 

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { CloudOff, FolderOpen, ShieldCheck, TriangleAlert } from 'lucide-react';
-import type { DashboardStats, IntegrityReport, ProfileSummary } from '@shull/shared-types';
+import { CloudOff, FolderOpen, Inbox as InboxIcon, ShieldCheck, TriangleAlert } from 'lucide-react';
+import type { DashboardStats, IntakeStatus, IntegrityReport, ProfileSummary } from '@shull/shared-types';
 import { api } from '../api';
 import { Sparkline } from '../components/Sparkline';
 import { bytes } from '../lib/format';
@@ -12,8 +12,10 @@ export function Dashboard({ profile, onView }: { profile: ProfileSummary; onView
   const [s, setS] = useState<DashboardStats | null>(null);
   const [integrity, setIntegrity] = useState<IntegrityReport | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [intake, setIntake] = useState<IntakeStatus | null>(null);
   useEffect(() => {
     setS(null);
+    api.intake().then(setIntake).catch(() => setIntake(null));
     api.dashboard().then(setS).catch((e) => setErr(String(e)));
     api.integrity().then(setIntegrity).catch(() => setIntegrity(null));
   }, [profile.id]);
@@ -45,6 +47,18 @@ export function Dashboard({ profile, onView }: { profile: ProfileSummary; onView
         <button className="btn primary big" onClick={() => onView('library')}>Organize files</button>
         <button className="btn outline big" onClick={() => onView('activity')}>View activity</button>
       </div>
+
+      {intake && (
+        <div className="notice" style={{ marginTop: 18 }}>
+          <InboxIcon size={18} aria-hidden />
+          {intake.watched === 0 ? (
+            <span><strong>Not watching any folders yet.</strong> Add Downloads in Settings and new files will be organized as they arrive. <button className="linkish" onClick={() => onView('settings')}>Settings</button></span>
+          ) : (
+            <span><strong>{intake.inbox === 0 ? 'Nothing waiting in the Inbox.' : `${intake.inbox} file${intake.inbox === 1 ? '' : 's'} waiting in the Inbox.`}</strong>{' '}
+              Watching {intake.watched} folder{intake.watched === 1 ? '' : 's'} · {intake.filedToday} filed today{intake.inbox > 0 && <> · <button className="linkish" onClick={() => onView('inbox')}>Open Inbox</button></>}</span>
+          )}
+        </div>
+      )}
 
       {profile.kind === 'teaching' && s && (
         <>

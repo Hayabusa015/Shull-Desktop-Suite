@@ -1,4 +1,4 @@
-# Shull File Butler: user guide (version 0.1, Phase 1)
+# Shull File Butler: user guide (version 0.2)
 
 File Butler keeps your teaching and personal files organized on your own computer. Your local files are the real copies. Google Drive backup arrives in a later version and will go to File Butler's own Drive folder, never into `SHULL Science/`.
 
@@ -10,9 +10,21 @@ File Butler keeps your teaching and personal files organized on your own compute
 - **Activity.** A log of what File Butler did. It never records what's inside your documents.
 - **Tray.** Closing the window keeps File Butler in the system tray. Use the tray menu to reopen it, switch profile or quit.
 
+## Automatic intake (0.2)
+
+1. **Settings → Watched folders → Watch Downloads** (or add an AI output folder). For a folder where files are usually for one course, set *Files here are usually for*.
+2. Download as normal. When a file has finished downloading, File Butler:
+   - files it straight into the library with its WorkWork name if it's sure, or
+   - puts it in the **Inbox** with the reason, leaving the file where it is.
+3. In the Inbox: **File as suggested**, **Choose…** (pick the course, unit, section and type, and see the exact name and folder before filing), or **Leave it**.
+
+It never guesses between courses, never files a code that isn't in the course decisions, never overwrites a file, and exact repeat downloads go to a hidden quarantine (recoverable) instead of becoming a second copy.
+
+In a **Personal** profile, nothing is classified for you. Choose a folder in the Inbox and tick *Always file .xyz files from this folder here* to make a rule.
+
 ## Not yet (and it says so in the app)
 
-Automatic sorting of Downloads (Phase 2), duplicates and version history (Phase 3), Google Drive backup (Phase 4), the rules editor, previews of Word/PowerPoint and search (Phase 5).
+Duplicates view and version history (Phase 3), Google Drive backup (Phase 4), the rules editor, previews of Word/PowerPoint and search (Phase 5).
 
 ## Safety
 

@@ -207,6 +207,50 @@ impl AppStore {
     }
 }
 
+impl AppStore {
+    /// Library roots of every profile (a watched folder may not overlap any of them).
+    pub fn library_roots(&self) -> Result<Vec<(String, PathBuf)>, SettingsError> {
+        Ok(self.list_profiles()?.into_iter().map(|p| (p.name, PathBuf::from(p.root_path))).collect())
+    }
+
+    /// Claim a folder for one profile's watcher. Refused if it equals, contains or sits inside a folder
+    /// another profile watches (ADR-0008: one owner per folder) or any profile's library.
+    pub fn claim_watch(&self, path: &Path, profile_id: &str) -> Result<(), SettingsError> {
+        for (name, root) in self.library_roots()? {
+            if path.starts_with(&root) || root.starts_with(path) {
+                return Err(SettingsError::Invalid(format!(
+                    "{} overlaps the \"{name}\" library ({}). Watch an incoming folder such as Downloads, not a library.",
+                    path.display(),
+                    root.display()
+                )));
+            }
+        }
+        let mut st = self.conn.prepare("SELECT w.path, w.profile_id, p.name FROM watch_claims w JOIN profiles p ON p.id = w.profile_id")?;
+        let claims: Vec<(String, String, String)> = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<Result<_, _>>()?;
+        for (other, owner, name) in claims {
+            let o = PathBuf::from(&other);
+            if path.starts_with(&o) || o.starts_with(path) {
+                let who = if owner == profile_id { "this profile".to_string() } else { format!("the \"{name}\" profile") };
+                return Err(SettingsError::Invalid(format!("{} overlaps {other}, already watched by {who}.", path.display())));
+            }
+        }
+        self.conn.execute(
+            "INSERT INTO watch_claims (path, profile_id, claimed_at) VALUES (?1, ?2, ?3)",
+            params![path.to_string_lossy(), profile_id, file_registry::time::now_rfc3339()],
+        )?;
+        Ok(())
+    }
+
+    pub fn release_watch(&self, path: &str) -> Result<(), SettingsError> {
+        self.conn.execute("DELETE FROM watch_claims WHERE path=?1", [path])?;
+        Ok(())
+    }
+
+    pub fn profile_ids(&self) -> Result<Vec<String>, SettingsError> {
+        Ok(self.list_profiles()?.into_iter().map(|p| p.id).collect())
+    }
+}
+
 pub struct OpenProfile {
     pub id: String,
     pub name: String,
@@ -265,6 +309,21 @@ mod tests {
         assert!(s.create_profile("Outside", ProfileKind::Personal, d.path(), None).is_err());
         assert!(s.create_profile("teaching", ProfileKind::Personal, &d.path().join("Other"), None).is_err());
         assert!(s.create_profile("NoPack", ProfileKind::Teaching, &d.path().join("T2"), None).is_err());
+    }
+
+    #[test]
+    fn a_folder_is_watched_by_one_profile_only_and_never_a_library() {
+        let (d, s, pack) = setup();
+        let t = s.create_profile("T", ProfileKind::Teaching, &d.path().join("T"), Some(&pack)).unwrap();
+        let p = s.create_profile("P", ProfileKind::Personal, &d.path().join("P"), None).unwrap();
+        let dl = d.path().join("Downloads");
+        std::fs::create_dir_all(dl.join("sub")).unwrap();
+        s.claim_watch(&dl, &t.id).unwrap();
+        assert!(s.claim_watch(&dl, &p.id).is_err(), "same folder, other profile");
+        assert!(s.claim_watch(&dl.join("sub"), &p.id).is_err(), "nested inside another profile's folder");
+        assert!(s.claim_watch(&d.path().join("T").join("Inbox"), &t.id).is_err(), "inside a library");
+        s.release_watch(&dl.to_string_lossy()).unwrap();
+        s.claim_watch(&dl, &p.id).unwrap();
     }
 
     #[test]

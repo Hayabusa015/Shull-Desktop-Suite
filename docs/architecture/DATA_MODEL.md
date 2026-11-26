@@ -1,4 +1,4 @@
-# File Butler data model (schema v1, draft)
+# File Butler data model (schema v2)
 
 SQLite with `PRAGMA foreign_keys=ON`, `journal_mode=WAL` and `synchronous=FULL` on the journal tables. One database per profile (ADR-0008) plus `app.db`. IDs are ULIDs stored as TEXT. Timestamps are UTC ISO-8601 plus the recording `device_id`.
 
@@ -37,6 +37,14 @@ SQLite with `PRAGMA foreign_keys=ON`, `journal_mode=WAL` and `synchronous=FULL` 
 | `backup_jobs` | id PK, resource_file_id FK, revision_id FK, destination_id FK, state, attempts, next_attempt_at, resumable_session_uri NULL, bytes_confirmed, last_error | UNIQUE(revision_id, destination_id): idempotent |
 | `activity_events` | id PK, at, kind, subject_id NULL, summary, detail_json | Redacted; no content, no tokens |
 | `fts_documents` | FTS5(resource_id, title, filename, extracted_text) | Phase 5; contentless option for the personal profile |
+
+## Schema v2 (Phase 2): `migrations/0002_ingest.sql`
+| Change | Purpose |
+|---|---|
+| `watched_folders.course_hint`, `created_at` | A folder can suggest a course (evidence, not proof) |
+| `ingest_items.original_name, size, mtime_ms, proposal_json, dest_path, created_at` | The Inbox: what arrived, what File Butler proposes and why, where it went |
+| `library_files(path, size, mtime_ms, sha256)` | Incremental content index for exact-duplicate detection; Phase 3 builds resources on it |
+| app.db `watch_claims(path, profile_id)` | A folder is watched by one profile only (ADR-0008) |
 
 ## Integrity and recovery
 - `PRAGMA integrity_check` and `foreign_key_check` run at startup (quick) and weekly (full). Results go to Activity.

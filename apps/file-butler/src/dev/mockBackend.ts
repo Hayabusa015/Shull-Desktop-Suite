@@ -1,6 +1,6 @@
 /* PREVIEW BACKEND, used only outside Tauri (browser development and UI tests). It holds invented
  * sample entries in memory and never touches the filesystem. The UI labels this mode "Preview data". */
-import type { ActivityEvent, Entry, EntryKind, ProfileSummary } from '@shull/shared-types';
+import type { ActivityEvent, EngineEvent, Entry, EntryKind, FileTarget, InboxItem, ProfileSummary, Route, UserRule, WatchedFolder } from '@shull/shared-types';
 
 const DAY = 86_400_000;
 const now = Date.now();
@@ -68,6 +68,58 @@ function walk(n: Node, path: string, out: Entry[]) {
 }
 const log = (kind: string, summary: string) => activity.unshift({ id: String(Math.random()), at: new Date().toISOString(), kind, summary });
 
+/* ---- Phase 2 preview state ---- */
+const listeners = new Set<(e: EngineEvent) => void>();
+export function onMockIngest(cb: (e: EngineEvent) => void) { listeners.add(cb); return () => listeners.delete(cb); }
+const emit = (kind: string, summary: string) => listeners.forEach((l) => l({ profileId: active().id, kind, summary }));
+
+const DL = 'C:\\Users\\Preview\\Downloads';
+let watched: Record<string, WatchedFolder[]> = {
+  teaching: [{ id: 'w-dl', path: DL, kind: 'downloads', enabled: true, recursive: false, stabilityMs: 3000, courseHint: null }],
+  personal: [],
+};
+let rules: Record<string, UserRule[]> = { teaching: [], personal: [] };
+let thresholds = { auto: 0.9, suggest: 0.6 };
+const ev = (signal: string, detail: string) => ({ signal, detail });
+function inboxSeed(): Record<string, InboxItem[]> {
+  return {
+    teaching: [
+      { id: 'i1', srcPath: `${DL}\\2.3 Lab.pdf`, fileName: '2.3 Lab.pdf', size: 182_000, arrivedAt: new Date(now - 3_600_000).toISOString(), watchedFolderId: 'w-dl', present: true,
+        proposal: { classification: { status: 'suggest', confidence: 0.55, course: null, unit: null, section: '2.3', scope: 'section', docType: 'Lab', version: null, key: false, proposedName: null,
+          evidence: [ev('filename', 'WorkWork name, type Lab'), ev('course decisions', 'Chemistry, Geology, Physics all have this code')], reason: 'Could be Chemistry or Geology or Physics. Nothing in the file says which course.' },
+          route: null, rule: null, reason: 'Could be Chemistry or Geology or Physics. Nothing in the file says which course.' } },
+      { id: 'i2', srcPath: `${DL}\\SHULL_GEO_U02_S2.3_Activity.docx`, fileName: 'SHULL_GEO_U02_S2.3_Activity.docx', size: 96_000, arrivedAt: new Date(now - 7_200_000).toISOString(), watchedFolderId: 'w-dl', present: true,
+        proposal: { classification: { status: 'suggest', confidence: 0.85, course: 'geology', unit: 2, section: '2.3', scope: 'section', docType: 'Activity', version: null, key: false, proposedName: '2.3 Activity.docx',
+          evidence: [ev('filename', 'legacy SHULL name, type Activity'), ev('legacy prefix', 'name starts with the GEO prefix')], reason: 'Legacy SHULL name: check the suggestion before filing.' },
+          route: { outcome: 'place', folder: 'Geology/Unit 02 - Geologic Time/Worksheets', fileName: '2.3 Activity.docx', create: ['Geology/Unit 02 - Geologic Time/Worksheets'], layout: 'new', layoutStep: 6, rule: 'New-layout unit: Activity → Worksheets' },
+          rule: null, reason: 'Legacy SHULL name: check the suggestion before filing.' } },
+      { id: 'i3', srcPath: `${DL}\\scan0001.pdf`, fileName: 'scan0001.pdf', size: 1_400_000, arrivedAt: new Date(now - 9_000_000).toISOString(), watchedFolderId: 'w-dl', present: true,
+        proposal: { classification: null, route: null, rule: null, reason: "The name doesn't say what this is. Choose where it goes." } },
+    ],
+    personal: [
+      { id: 'i9', srcPath: `${DL}\\benchy.gcode`, fileName: 'benchy.gcode', size: 2_100_000, arrivedAt: new Date(now - 600_000).toISOString(), watchedFolderId: null, present: true,
+        proposal: { classification: null, route: null, rule: null, reason: 'No rule matches this file yet. Choose a folder (and optionally make it a rule).' } },
+    ],
+  };
+}
+let inbox = inboxSeed();
+const kindOf = () => active().kind;
+function mockRoute(item: InboxItem, t: FileTarget): Route {
+  if (t.kind === 'suggested') {
+    const r = item.proposal?.route;
+    if (!r) throw new Error('There\'s no suggestion for this file. Choose where it goes.');
+    return r;
+  }
+  if (t.kind === 'folder') return { outcome: 'place', folder: t.folder, fileName: t.newName || item.fileName, create: [], layout: null, layoutStep: null, rule: 'You chose the folder' };
+  const course = t.course[0].toUpperCase() + t.course.slice(1);
+  if (t.scope === 'section' && !t.section) throw new Error('Choose a section');
+  const ext = item.fileName.split('.').pop();
+  const label = `${t.docType.replace('_', ' ')}${t.version ? ` ${t.version}` : ''}${t.key ? ' Key' : ''}`;
+  const name = t.scope === 'section' ? `${t.section} ${label}.${ext}` : `Unit ${t.unit} ${label}.${ext}`;
+  const unit = t.scope === 'section' ? Number(t.section!.split('.')[0]) : t.unit;
+  return { outcome: 'place', folder: `${course}/Unit ${String(unit).padStart(2, '0')}`, fileName: name, create: [], layout: 'new', layoutStep: 6, rule: 'You identified it' };
+}
+
 export async function mockCall(cmd: string, a: Record<string, any> = {}): Promise<unknown> {
   await new Promise((r) => setTimeout(r, 30));
   switch (cmd) {
@@ -133,6 +185,47 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
       return { files: files.length, folders: all.length - files.length, bytes: files.reduce((s, e) => s + e.size, 0), byKind: by((e) => e.kind), byCourse: by((e) => e.course), modifiedPerDay: perDay, truncated: false, resources: 0, backupConfigured: false };
     }
     case 'recent_activity': return activity.slice(0, a.limit ?? 100);
+    case 'watched_list': return watched[kindOf()];
+    case 'default_downloads': return DL;
+    case 'watched_add': {
+      const all = Object.values(watched).flat();
+      if (all.some((w) => w.path.toLowerCase() === String(a.path).toLowerCase())) throw new Error(`${a.path} is already watched.`);
+      const w: WatchedFolder = { id: `w-${Date.now()}`, path: a.path, kind: a.kind, enabled: true, recursive: a.recursive, stabilityMs: 3000, courseHint: a.courseHint };
+      watched[kindOf()] = [...watched[kindOf()], w]; log('watch.added', `Watching ${a.path}`); return w;
+    }
+    case 'watched_update': watched[kindOf()] = watched[kindOf()].map((w) => (w.id === a.id ? { ...w, enabled: a.enabled, recursive: a.recursive, courseHint: a.courseHint } : w)); return null;
+    case 'watched_remove': watched[kindOf()] = watched[kindOf()].filter((w) => w.id !== a.id); return null;
+    case 'inbox_list': return inbox[kindOf()];
+    case 'inbox_preview': { const it = inbox[kindOf()].find((i) => i.id === a.id)!; return mockRoute(it, a.target); }
+    case 'inbox_file': {
+      const it = inbox[kindOf()].find((i) => i.id === a.id);
+      if (!it) throw new Error('That Inbox item is gone or already handled.');
+      const r = mockRoute(it, a.target);
+      if (r.outcome !== 'place') throw new Error(r.reason);
+      inbox[kindOf()] = inbox[kindOf()].filter((i) => i.id !== a.id);
+      if (a.target.kind === 'folder' && a.target.rememberExtension) {
+        const ext = it.fileName.split('.').pop()!.toLowerCase();
+        rules[kindOf()] = [...rules[kindOf()], { id: `r-${Date.now()}`, name: `.${ext} files → ${a.target.folder}`, enabled: true, matcher: { extension: ext, nameContains: null, watchedFolderId: it.watchedFolderId }, folder: a.target.folder }];
+      }
+      const msg = `Filed ${it.fileName}${r.fileName !== it.fileName ? ` as ${r.fileName}` : ''} → ${r.folder}`;
+      log('ingest.filed', msg); emit('filed', msg);
+      return { outcome: 'filed', item_id: it.id, dest: `${r.folder}/${r.fileName}` };
+    }
+    case 'inbox_ignore': inbox[kindOf()] = inbox[kindOf()].filter((i) => i.id !== a.id); log('ingest.ignored', 'Left a file in its download folder (ignored)'); return null;
+    case 'rules_list': return rules[kindOf()];
+    case 'rule_set_enabled': rules[kindOf()] = rules[kindOf()].map((r) => (r.id === a.id ? { ...r, enabled: a.enabled } : r)); return null;
+    case 'rule_remove': rules[kindOf()] = rules[kindOf()].filter((r) => r.id !== a.id); return null;
+    case 'thresholds_get': return thresholds;
+    case 'thresholds_set': if (a.suggest > a.auto || a.auto < 0.5) throw new Error('Auto-file must be between 0.50 and 1.00, and at or above the suggestion level.'); thresholds = { auto: a.auto, suggest: a.suggest }; return null;
+    case 'course_catalog': return {
+      types: ['Slides', 'Guided_Notes', 'Practice_Set', 'Quiz', 'Test', 'Lab', 'Study_Guide', 'Reference', 'Key', 'Rubric', 'Activity', 'Organizer', 'Roadmap', 'Reading'],
+      courses: [
+        { slug: 'chemistry', name: 'Chemistry', referenceTitles: ['Polyatomic Ions'], units: [{ number: 2, title: 'Electrons & Atomic Theory', sections: [{ code: '2.3', title: 'Electron Configurations' }, { code: '2.5', title: 'Atomic & Electron Spectra' }] }] },
+        { slug: 'geology', name: 'Geology', referenceTitles: [], units: [{ number: 2, title: 'Geologic Time', sections: [{ code: '2.3', title: 'Relative Dating' }] }] },
+        { slug: 'physics', name: 'Physics', referenceTitles: [], units: [{ number: 1, title: 'Motion in One Dimension', sections: [{ code: '1.3', title: 'Motion Graphs' }] }] },
+      ],
+    };
+    case 'intake_status': return { inbox: inbox[kindOf()].length, watched: watched[kindOf()].filter((w) => w.enabled).length, running: watched[kindOf()].some((w) => w.enabled), filedToday: 2 };
     default: throw new Error(`preview backend: unknown command ${cmd}`);
   }
 }

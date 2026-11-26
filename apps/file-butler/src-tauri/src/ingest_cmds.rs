@@ -1,0 +1,260 @@
+//! Commands for watched folders, the Inbox, rules and thresholds (Phase 2). Profile data is reached
+//! only through `AppState::active()`.
+
+use crate::state::AppState;
+use classify::Thresholds;
+use file_registry::Route;
+use ingest::pipeline::{Ctx, FileTarget, InboxItem, Outcome, WatchedFolder};
+use ingest::rules::UserRule;
+use ingest::txn::{Options, RecycleBin};
+use serde::Serialize;
+use settings::ProfileKind;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use tauri::{AppHandle, Manager, State};
+use ts_rs::TS;
+
+type Cmd<T> = Result<T, String>;
+type S<'a> = State<'a, Mutex<AppState>>;
+
+fn lock<'a>(s: &'a S) -> std::sync::MutexGuard<'a, AppState> {
+    s.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// System and app folders that may never be watched (ADR-0007: don't scan arbitrary system folders).
+fn denied(app: &AppHandle, p: &Path) -> Option<String> {
+    if p.parent().is_none() {
+        return Some("a whole drive can't be watched".into());
+    }
+    let mut deny: Vec<PathBuf> = ["SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData", "APPDATA", "LOCALAPPDATA"]
+        .iter()
+        .filter_map(|k| std::env::var_os(k).map(PathBuf::from))
+        .collect();
+    if let Ok(d) = app.path().app_data_dir() {
+        deny.push(d);
+    }
+    for d in ["/etc", "/usr", "/bin", "/System", "/Library"] {
+        deny.push(PathBuf::from(d));
+    }
+    if let Some(d) = deny.iter().find(|d| p.starts_with(d)) {
+        return Some(format!("{} is a system or application folder", d.display()));
+    }
+    if let Ok(home) = app.path().home_dir() {
+        if p == home {
+            return Some("your whole user folder can't be watched; choose Downloads or a specific folder".into());
+        }
+    }
+    None
+}
+
+#[tauri::command]
+pub fn watched_list(state: S) -> Cmd<Vec<WatchedFolder>> {
+    ingest::watched::list(&lock(&state).active()?.db).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn default_downloads(app: AppHandle) -> Cmd<String> {
+    app.path().download_dir().map(|p| p.to_string_lossy().into()).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn watched_add(app: AppHandle, state: S, path: String, kind: String, recursive: bool, course_hint: Option<String>) -> Cmd<WatchedFolder> {
+    let p = PathBuf::from(&path);
+    if !p.is_dir() {
+        return Err(format!("{path} isn't a folder"));
+    }
+    let p = p.canonicalize().map_err(|e| e.to_string())?;
+    if let Some(why) = denied(&app, &p) {
+        return Err(format!("Can't watch this folder: {why}."));
+    }
+    if !["downloads", "ai-output", "custom"].contains(&kind.as_str()) {
+        return Err("unknown folder kind".into());
+    }
+    let mut s = lock(&state);
+    let pid = s.active()?.id.clone();
+    if let Some(c) = &course_hint {
+        if s.active()?.kind != ProfileKind::Teaching || !s.pack.courses.contains_key(c) {
+            return Err("A course hint needs a teaching profile and a known course".into());
+        }
+    }
+    s.store.claim_watch(&p, &pid).map_err(|e| e.to_string())?;
+    let added = ingest::watched::add(&s.active()?.db, &p.to_string_lossy(), &kind, recursive, course_hint.as_deref(), 3000);
+    match added {
+        Ok(f) => {
+            s.restart_engine(&pid);
+            Ok(f)
+        }
+        Err(e) => {
+            let _ = s.store.release_watch(&p.to_string_lossy());
+            Err(e.to_string())
+        }
+    }
+}
+
+#[tauri::command]
+pub fn watched_update(state: S, id: String, enabled: bool, recursive: bool, course_hint: Option<String>) -> Cmd<()> {
+    let mut s = lock(&state);
+    let pid = s.active()?.id.clone();
+    ingest::watched::update(&s.active()?.db, &id, enabled, recursive, course_hint.as_deref()).map_err(|e| e.to_string())?;
+    s.restart_engine(&pid);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn watched_remove(state: S, id: String) -> Cmd<()> {
+    let mut s = lock(&state);
+    let pid = s.active()?.id.clone();
+    if let Some(path) = ingest::watched::remove(&s.active()?.db, &id).map_err(|e| e.to_string())? {
+        s.store.release_watch(&path).map_err(|e| e.to_string())?;
+    }
+    s.restart_engine(&pid);
+    Ok(())
+}
+
+fn with_ctx<T>(s: &AppState, f: impl FnOnce(&Ctx) -> Result<T, String>) -> Result<T, String> {
+    let p = s.active()?;
+    let release = RecycleBin;
+    let pack = (p.kind == ProfileKind::Teaching).then_some(&s.pack);
+    let ctx = Ctx { db: &p.db, lib: &p.library, pack, thresholds: ingest::watched::thresholds(&p.db), release: &release, opts: Options::default() };
+    f(&ctx)
+}
+
+#[tauri::command]
+pub fn inbox_list(state: S) -> Cmd<Vec<InboxItem>> {
+    ingest::inbox(&lock(&state).active()?.db).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn inbox_preview(state: S, id: String, target: FileTarget) -> Cmd<Route> {
+    let s = lock(&state);
+    with_ctx(&s, |ctx| ingest::preview(ctx, &id, &target))
+}
+
+#[tauri::command]
+pub fn inbox_file(state: S, id: String, target: FileTarget) -> Cmd<Outcome> {
+    let mut s = lock(&state);
+    let out = with_ctx(&s, |ctx| ingest::file_item(ctx, &id, &target))?;
+    // A new "remember" rule changes what the watcher should do with files already waiting.
+    if matches!(target, FileTarget::Folder { remember_extension: true, .. }) {
+        let pid = s.active()?.id.clone();
+        s.restart_engine(&pid);
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+pub fn inbox_ignore(state: S, id: String) -> Cmd<()> {
+    ingest::ignore_item(&lock(&state).active()?.db, &id)
+}
+
+#[tauri::command]
+pub fn rules_list(state: S) -> Cmd<Vec<UserRule>> {
+    ingest::rules::list(&lock(&state).active()?.db).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn rule_set_enabled(state: S, id: String, enabled: bool) -> Cmd<()> {
+    let mut s = lock(&state);
+    ingest::rules::set_enabled(&s.active()?.db, &id, enabled).map_err(|e| e.to_string())?;
+    let pid = s.active()?.id.clone();
+    s.restart_engine(&pid);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn rule_remove(state: S, id: String) -> Cmd<()> {
+    let mut s = lock(&state);
+    ingest::rules::remove(&s.active()?.db, &id).map_err(|e| e.to_string())?;
+    let pid = s.active()?.id.clone();
+    s.restart_engine(&pid);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn thresholds_get(state: S) -> Cmd<Thresholds> {
+    Ok(ingest::watched::thresholds(&lock(&state).active()?.db))
+}
+
+#[tauri::command]
+pub fn thresholds_set(state: S, auto: f32, suggest: f32) -> Cmd<()> {
+    let mut s = lock(&state);
+    ingest::watched::set_thresholds(&s.active()?.db, Thresholds { auto, suggest })?;
+    let pid = s.active()?.id.clone();
+    s.restart_engine(&pid);
+    Ok(())
+}
+
+/// Courses, units, sections and types for the Inbox pickers: straight from the WorkWork rule pack.
+#[derive(Serialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct Catalog {
+    pub types: Vec<String>,
+    pub courses: Vec<CatalogCourse>,
+}
+#[derive(Serialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogCourse {
+    pub slug: String,
+    pub name: String,
+    pub reference_titles: Vec<String>,
+    pub units: Vec<CatalogUnit>,
+}
+#[derive(Serialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogUnit {
+    pub number: u32,
+    pub title: String,
+    pub sections: Vec<CatalogSection>,
+}
+#[derive(Serialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogSection {
+    pub code: String,
+    pub title: String,
+}
+
+#[tauri::command]
+pub fn course_catalog(state: S) -> Cmd<Catalog> {
+    let s = lock(&state);
+    Ok(Catalog {
+        types: s.pack.types.clone(),
+        courses: s
+            .pack
+            .courses
+            .values()
+            .map(|c| CatalogCourse {
+                slug: c.slug.clone(),
+                name: c.name.clone(),
+                reference_titles: c.reference_titles.clone(),
+                units: c.units.iter().map(|u| CatalogUnit { number: u.number, title: u.title.clone(), sections: u.sections.iter().map(|x| CatalogSection { code: x.code.clone(), title: x.title.clone() }).collect() }).collect(),
+            })
+            .collect(),
+    })
+}
+
+#[derive(Serialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct IntakeStatus {
+    pub inbox: u32,
+    pub watched: u32,
+    pub running: bool,
+    pub filed_today: u32,
+}
+
+#[tauri::command]
+pub fn intake_status(state: S) -> Cmd<IntakeStatus> {
+    let s = lock(&state);
+    let p = s.active()?;
+    let q = |sql: &str| -> Result<u32, String> { p.db.conn.query_row(sql, [], |r| r.get(0)).map_err(|e| e.to_string()) };
+    Ok(IntakeStatus {
+        inbox: q("SELECT COUNT(*) FROM ingest_items WHERE status='review'")?,
+        watched: q("SELECT COUNT(*) FROM watched_folders WHERE enabled=1")?,
+        running: s.watching(&p.id),
+        filed_today: q("SELECT COUNT(*) FROM ingest_items WHERE status='filed' AND substr(updated_at,1,10)=substr(strftime('%Y-%m-%dT%H:%M:%fZ','now'),1,10)")?,
+    })
+}

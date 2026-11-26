@@ -232,3 +232,42 @@ h2.section { font-family: var(--font-display); text-transform: uppercase; letter
 @media (prefers-reduced-transparency: reduce) {
   .menu, .preview { backdrop-filter: none; background: var(--surface); }
 }
+
+/* ---------- Phase 2: inbox & intake ---------- */
+.inbox-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+.inbox-item { border-left: 4px solid var(--course, var(--border)); display: grid; gap: 10px; }
+.inbox-head { display: flex; justify-content: space-between; gap: 14px; align-items: flex-start; }
+.inbox-name { font-weight: 650; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inbox-reason { margin: 0; color: var(--text); }
+.route { font-size: 13.5px; word-break: break-word; }
+.route .mono { color: var(--text-muted); }
+.route-note { color: var(--text-muted); font-size: 12px; margin-top: 2px; }
+.suggest { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); }
+.suggest svg { flex: 0 0 auto; margin-top: 2px; color: var(--support-text); }
+.chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.chips li { font-size: 12px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chips b { color: var(--text); font-weight: 600; }
+.confidence { position: relative; width: 120px; height: 22px; border-radius: 999px; background: var(--surface-2); overflow: hidden; flex: 0 0 auto; }
+.confidence span { position: absolute; inset: 0 auto 0 0; background: var(--support-fill); border-right: 2px solid var(--support); }
+.confidence em { position: relative; display: block; text-align: center; font-style: normal; font-size: 12px; line-height: 22px; font-weight: 600; }
+.dialog.wide { width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 40px); overflow: auto; }
+.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 14px; }
+.form-grid label, .dialog > label { display: flex; flex-direction: column; gap: 4px; }
+.form-grid select, .form-grid input[type="text"], .dialog select { height: 36px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--border); background: var(--bg); text-transform: none; letter-spacing: 0; font-size: 14px; color: var(--text); }
+.form-grid .span2 { grid-column: 1 / -1; }
+label.check { flex-direction: row !important; align-items: center; gap: 8px !important; text-transform: none; letter-spacing: 0; font-size: 14px; color: var(--text); }
+.preview-box { margin-top: 14px; padding: 12px; border-radius: 10px; border: 1px dashed var(--border); background: var(--bg); }
+.chooser { border: 1px solid var(--border); border-radius: 10px; padding: 10px; max-height: 220px; overflow: auto; }
+.chooser-list { list-style: none; margin: 0; padding: 0; }
+.chooser-list button { display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 8px; border: 0; background: none; border-radius: 8px; cursor: pointer; text-align: left; }
+.chooser-list button:hover { background: var(--surface-2); }
+.linkish { border: 0; background: none; padding: 0; color: var(--accent-text); text-decoration: underline; cursor: pointer; font: inherit; }
+.nav-item .count { margin-left: auto; min-width: 22px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 11.5px; font-weight: 700; display: inline-grid; place-items: center; }
+.rail.collapsed .nav-item .count { position: absolute; top: 4px; left: 30px; min-width: 16px; height: 16px; font-size: 10px; padding: 0 4px; }
+.watch-row { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.watch-row:last-child { border-bottom: 0; }
+.watch-row .wpath { font-size: 13px; word-break: break-all; }
+.watch-row .wopts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; font-size: 13px; color: var(--text-muted); }
+.watch-row select { height: 30px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); padding: 0 8px; }
+.inline-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+.inline-form select, .inline-form input[type="number"] { height: 34px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); padding: 0 8px; }

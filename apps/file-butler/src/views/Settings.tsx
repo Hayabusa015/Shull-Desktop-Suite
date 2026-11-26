@@ -3,10 +3,12 @@ import { Moon, ShieldCheck, Sun, TriangleAlert } from 'lucide-react';
 import type { AppInfo, IntegrityReport, ProfileSummary } from '@shull/shared-types';
 import { api } from '../api';
 import { ProfileForm } from './ProfileForm';
+import { IntakeSettings } from './IntakeSettings';
 
-export function Settings({ profiles, onProfiles, theme, setTheme }: {
-  profiles: ProfileSummary[]; onProfiles: () => void; theme: 'dark' | 'light'; setTheme: (t: 'dark' | 'light') => void;
+export function Settings({ profiles, onProfiles, theme, setTheme, notify }: {
+  profiles: ProfileSummary[]; onProfiles: () => void; theme: 'dark' | 'light'; setTheme: (t: 'dark' | 'light') => void; notify: (m: string) => void;
 }) {
+  const active = profiles.find((p) => p.active);
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [integrity, setIntegrity] = useState<IntegrityReport | null>(null);
   const [checking, setChecking] = useState(false);
@@ -16,6 +18,7 @@ export function Settings({ profiles, onProfiles, theme, setTheme }: {
     <div>
       <h1 className="page-title">Settings</h1>
       <div className="settings-grid">
+        {active && <IntakeSettings key={active.id} profile={active} notify={notify} />}
         <section className="card" aria-labelledby="s-profiles">
           <h2 className="section" id="s-profiles" style={{ marginTop: 0 }}>Profiles</h2>
           {profiles.map((p) => (

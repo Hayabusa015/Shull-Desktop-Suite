@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Command, Moon, Search, Sun } from 'lucide-react';
 import type { ProfileSummary } from '@shull/shared-types';
-import { api, isTauri, onProfileChanged } from './api';
+import { api, isTauri, onIngest, onProfileChanged } from './api';
 import { Rail, type View } from './components/Rail';
 import { Dashboard } from './views/Dashboard';
 import { Library } from './views/Library';
 import { Settings } from './views/Settings';
 import { Activity } from './views/Activity';
 import { Placeholder } from './views/Placeholder';
+import { Inbox } from './views/Inbox';
 import { ProfileForm } from './views/ProfileForm';
 import { readPref, writePref } from './lib/prefs';
 
@@ -22,6 +23,7 @@ export function App() {
   const [query, setQuery] = useState('');
   const [toast, setToast] = useState<string | null>(null);
   const [loadErr, setLoadErr] = useState<string | null>(null);
+  const [inboxCount, setInboxCount] = useState(0);
 
   const reload = useCallback(() => api.listProfiles().then(setProfiles).catch((e) => setLoadErr(String(e))), []);
   useEffect(() => { reload(); }, [reload]);
@@ -38,6 +40,17 @@ export function App() {
 
   const chooseTheme = (t: Theme) => { setTheme(t); writePref('theme', t); };
   const active = profiles?.find((p) => p.active) ?? null;
+  const refreshCount = useCallback(() => { if (active) api.intake().then((s) => setInboxCount(s.inbox)).catch(() => {}); }, [active?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { refreshCount(); }, [refreshCount]);
+  useEffect(() => {
+    let off = () => {};
+    onIngest((e) => {
+      if (!active || e.profileId !== active.id) return;
+      refreshCount();
+      if (e.kind === 'filed' || e.kind === 'review' || e.kind === 'duplicate' || e.kind === 'failed' || e.kind === 'watch-error') setToast(e.summary);
+    }).then((f) => (off = f));
+    return () => off();
+  }, [active?.id, refreshCount]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const header = (
     <header className="topbar">
@@ -84,13 +97,14 @@ export function App() {
         </main>
       ) : (
         <div className="body">
-          <Rail view={view} onView={setView} collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)} />
+          <Rail view={view} onView={setView} collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)} counts={{ inbox: inboxCount }} />
           <main className="main" id="main">
             {view === 'dashboard' && <Dashboard profile={active} onView={setView} />}
             {view === 'library' && <Library key={active.id} profile={active} query={query} notify={setToast} />}
+            {view === 'inbox' && <Inbox key={active.id} profile={active} notify={setToast} onView={setView} onCount={setInboxCount} />}
             {view === 'activity' && <Activity profile={active} />}
-            {view === 'settings' && <Settings profiles={profiles} onProfiles={reload} theme={theme} setTheme={chooseTheme} />}
-            {!['dashboard', 'library', 'activity', 'settings'].includes(view) && <Placeholder id={view} />}
+            {view === 'settings' && <Settings profiles={profiles} onProfiles={reload} theme={theme} setTheme={chooseTheme} notify={setToast} />}
+            {!['dashboard', 'inbox', 'library', 'activity', 'settings'].includes(view) && <Placeholder id={view} />}
           </main>
         </div>
       )}

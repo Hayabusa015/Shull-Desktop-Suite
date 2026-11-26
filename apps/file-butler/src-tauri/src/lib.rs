@@ -1,4 +1,5 @@
 mod commands;
+mod ingest_cmds;
 mod state;
 mod tray;
 
@@ -14,7 +15,13 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
-            let state = AppState::new(data_dir).map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
+            // Background ingest events go to the UI as "ingest" events (the UI filters by profile).
+            let handle = app.handle().clone();
+            let notify: ingest::Notify = std::sync::Arc::new(move |ev: ingest::EngineEvent| {
+                use tauri::Emitter;
+                let _ = handle.emit("ingest", ev);
+            });
+            let state = AppState::new(data_dir, notify).map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
             commands::allow_assets(app.handle(), &state);
             app.manage(Mutex::new(state));
             tray::install(app.handle())?;
@@ -47,6 +54,22 @@ pub fn run() {
             commands::dashboard_stats,
             commands::recent_activity,
             commands::default_library_root,
+            ingest_cmds::watched_list,
+            ingest_cmds::default_downloads,
+            ingest_cmds::watched_add,
+            ingest_cmds::watched_update,
+            ingest_cmds::watched_remove,
+            ingest_cmds::inbox_list,
+            ingest_cmds::inbox_preview,
+            ingest_cmds::inbox_file,
+            ingest_cmds::inbox_ignore,
+            ingest_cmds::rules_list,
+            ingest_cmds::rule_set_enabled,
+            ingest_cmds::rule_remove,
+            ingest_cmds::thresholds_get,
+            ingest_cmds::thresholds_set,
+            ingest_cmds::course_catalog,
+            ingest_cmds::intake_status,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Shull File Butler");

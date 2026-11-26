@@ -2,7 +2,7 @@
 
 Monorepo for the Shull Desktop Suite. **File Butler** is the first application. Repo Command and Content Factory exist as interfaces only.
 
-**Status:** Phase 1 complete: File Butler 0.1.0 (desktop shell, profiles, manual library). Plan approved 2026-11-26.
+**Status:** Phase 2 complete: File Butler 0.2.0 (automatic intake: watched folders, classification, verified moves, Inbox). Phase 1 (0.1.0) verified on a clean Windows runner.
 
 | Start here | |
 |---|---|

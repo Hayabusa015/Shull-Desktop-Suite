@@ -19,7 +19,7 @@ export const NAV: { id: View; label: string; icon: ReactNode }[] = [
   { id: 'settings', label: 'Settings', icon: <Settings size={20} /> },
 ];
 
-export function Rail({ view, onView, collapsed, onToggle }: { view: View; onView: (v: View) => void; collapsed: boolean; onToggle: () => void }) {
+export function Rail({ view, onView, collapsed, onToggle, counts = {} }: { view: View; onView: (v: View) => void; collapsed: boolean; onToggle: () => void; counts?: Partial<Record<View, number>> }) {
   return (
     <nav className={`rail${collapsed ? ' collapsed' : ''}`} aria-label="File Butler">
       <div className="rail-heading"><span className="label">File Butler</span></div>
@@ -27,6 +27,7 @@ export function Rail({ view, onView, collapsed, onToggle }: { view: View; onView
         <button key={n.id} type="button" className="nav-item" aria-current={view === n.id ? 'page' : undefined}
           onClick={() => onView(n.id)} title={collapsed ? n.label : undefined}>
           {n.icon}<span className="label">{n.label}</span>
+          {!!counts[n.id] && <span className="count" aria-label={`${counts[n.id]} waiting`}>{counts[n.id]}</span>}
         </button>
       ))}
       <button type="button" className="nav-item collapse" onClick={onToggle} aria-expanded={!collapsed}

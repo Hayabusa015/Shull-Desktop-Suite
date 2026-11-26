@@ -1,0 +1,249 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
+import { ArrowRight, Check, ChevronRight, CircleAlert, EyeOff, FolderOpen, FolderTree, Inbox as InboxIcon, ListChecks } from 'lucide-react';
+import type { Catalog, FileTarget, InboxItem, ProfileSummary, Route } from '@shull/shared-types';
+import { api, onIngest } from '../api';
+import { bytes, whenIso } from '../lib/format';
+import type { View } from '../components/Rail';
+
+const COURSE_NAME: Record<string, string> = { chemistry: 'Chemistry', physics: 'Physics', geology: 'Geology' };
+
+function RouteLine({ route, name }: { route: Route | null | undefined; name?: string | null }) {
+  if (!route) return null;
+  if (route.outcome === 'stop') return <div className="notice"><CircleAlert size={16} aria-hidden /><span>{route.reason}</span></div>;
+  return (
+    <div className="route">
+      <span className="mono">{route.folder}/</span><strong>{route.fileName ?? name}</strong>
+      {route.create.length > 0 && <div className="route-note">Creates {route.create.map((c) => c.split('/').pop()).join(', ')}</div>}
+      <div className="route-note">{route.rule}{route.layout ? ` · ${route.layout}-layout unit` : ''}</div>
+    </div>
+  );
+}
+
+/* ---------- choose a library folder ---------- */
+function FolderChooser({ value, onChange }: { value: string; onChange: (p: string) => void }) {
+  const [dirs, setDirs] = useState<{ name: string; path: string }[]>([]);
+  useEffect(() => { api.tree(value).then((t) => setDirs(t.map((e) => ({ name: e.name, path: e.path })))).catch(() => setDirs([])); }, [value]);
+  const crumbs = [{ name: 'Library', path: '' }, ...value.split('/').filter(Boolean).map((n, i, a) => ({ name: n, path: a.slice(0, i + 1).join('/') }))];
+  return (
+    <div className="chooser">
+      <div className="crumbs" style={{ padding: '0 0 6px' }}>
+        {crumbs.map((c, i) => (
+          <span key={c.path} style={{ display: 'contents' }}>
+            {i > 0 && <ChevronRight size={13} aria-hidden />}
+            <button type="button" onClick={() => onChange(c.path)} aria-current={i === crumbs.length - 1 ? 'page' : undefined}>{c.name}</button>
+          </span>
+        ))}
+      </div>
+      <ul className="chooser-list" aria-label="Subfolders">
+        {dirs.length === 0 && <li className="route-note">No subfolders</li>}
+        {dirs.map((d) => <li key={d.path}><button type="button" onClick={() => onChange(d.path)}><FolderOpen size={15} aria-hidden /> {d.name}</button></li>)}
+      </ul>
+    </div>
+  );
+}
+
+/* ---------- file dialog ---------- */
+function FileDialog({ item, teaching, catalog, onClose, onDone }: {
+  item: InboxItem; teaching: boolean; catalog: Catalog | null; onClose: () => void; onDone: (msg: string) => void;
+}) {
+  const c = item.proposal?.classification;
+  const [mode, setMode] = useState<'teaching' | 'folder'>(teaching ? 'teaching' : 'folder');
+  const [course, setCourse] = useState(c?.course ?? '');
+  const [scope, setScope] = useState(c?.scope && c.scope !== 'image' ? c.scope : 'section');
+  const [unit, setUnit] = useState<number | null>(c?.unit ?? null);
+  const [section, setSection] = useState(c?.section ?? '');
+  const [docType, setDocType] = useState(c?.docType && c.docType !== 'Image' ? c.docType : '');
+  const [version, setVersion] = useState(c?.version ?? '');
+  const [key, setKey] = useState(c?.key ?? false);
+  const [descriptor, setDescriptor] = useState('');
+  const [folder, setFolder] = useState('');
+  const [newName, setNewName] = useState('');
+  const [remember, setRemember] = useState(false);
+  const [preview, setPreview] = useState<Route | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const cc = catalog?.courses.find((x) => x.slug === course);
+  const sectionsForUnit = useMemo(() => cc?.units.find((u) => u.number === unit)?.sections ?? [], [cc, unit]);
+  useEffect(() => {
+    if (section && cc) { const u = cc.units.find((u) => u.sections.some((s) => s.code === section)); if (u) setUnit(u.number); }
+  }, [cc]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const target: FileTarget | null = mode === 'folder'
+    ? { kind: 'folder', folder, newName: newName.trim() || null, rememberExtension: remember }
+    : course && docType && (scope === 'course' || (scope === 'unit' && unit != null) || (scope === 'section' && section))
+      ? { kind: 'teaching', course, scope, unit: scope === 'unit' ? unit : null, section: scope === 'section' ? section : null, docType, version: version || null, key, descriptor: descriptor.trim() || null }
+      : null;
+  const tkey = JSON.stringify(target);
+  useEffect(() => {
+    setErr(null);
+    if (!target) { setPreview(null); return; }
+    let live = true;
+    api.inboxPreview(item.id, target).then((r) => live && setPreview(r)).catch((e) => live && (setPreview(null), setErr(String(e))));
+    return () => { live = false; };
+  }, [tkey, item.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const submit = async () => {
+    if (!target) return;
+    setBusy(true); setErr(null);
+    try {
+      const o = await api.inboxFile(item.id, target);
+      onDone(o.outcome === 'filed' ? `Filed → ${o.dest}` : o.outcome === 'duplicate' ? `Exact copy of ${o.of}; quarantined` : o.outcome === 'review' ? o.reason : 'Done');
+      onClose();
+    } catch (e) { setErr(String(e)); } finally { setBusy(false); }
+  };
+  const ext = item.fileName.split('.').pop()?.toLowerCase();
+
+  return (
+    <ModalOverlay className="overlay" isOpen isDismissable onOpenChange={(o) => !o && onClose()}>
+      <Modal>
+        <Dialog className="dialog wide">
+          <Heading slot="title">File {item.fileName}</Heading>
+          {teaching && (
+            <div className="seg" role="group" aria-label="How to file" style={{ marginBottom: 12 }}>
+              <button type="button" aria-pressed={mode === 'teaching'} onClick={() => setMode('teaching')} style={{ width: 'auto', padding: '0 12px' }}>Teaching document</button>
+              <button type="button" aria-pressed={mode === 'folder'} onClick={() => setMode('folder')} style={{ width: 'auto', padding: '0 12px' }}>A library folder</button>
+            </div>
+          )}
+          {mode === 'teaching' && catalog ? (
+            <div className="form-grid">
+              <label>Course
+                <select aria-label="Course" value={course} onChange={(e) => { setCourse(e.target.value); setUnit(null); setSection(''); }}>
+                  <option value="">Choose…</option>
+                  {catalog.courses.map((x) => <option key={x.slug} value={x.slug}>{x.name}</option>)}
+                </select>
+              </label>
+              <label>Covers
+                <select aria-label="Covers" value={scope} onChange={(e) => setScope(e.target.value)}>
+                  <option value="section">One section</option><option value="unit">A whole unit</option><option value="course">The whole year (Reference)</option>
+                </select>
+              </label>
+              {scope !== 'course' && (
+                <label>Unit
+                  <select aria-label="Unit" value={unit ?? ''} onChange={(e) => { setUnit(e.target.value ? Number(e.target.value) : null); setSection(''); }} disabled={!cc}>
+                    <option value="">Choose…</option>
+                    {cc?.units.map((u) => <option key={u.number} value={u.number}>U{u.number} · {u.title}</option>)}
+                  </select>
+                </label>
+              )}
+              {scope === 'section' && (
+                <label>Section
+                  <select aria-label="Section" value={section} onChange={(e) => setSection(e.target.value)} disabled={!sectionsForUnit.length}>
+                    <option value="">Choose…</option>
+                    {sectionsForUnit.map((s) => <option key={s.code} value={s.code}>{s.code} · {s.title}</option>)}
+                  </select>
+                </label>
+              )}
+              <label>Type
+                <select aria-label="Type" value={docType} onChange={(e) => setDocType(e.target.value)}>
+                  <option value="">Choose…</option>
+                  {catalog.types.filter((t) => scope !== 'course' || t === 'Reference').map((t) => <option key={t} value={t}>{t.replace('_', ' ')}</option>)}
+                </select>
+              </label>
+              {scope !== 'course' && (
+                <label>Version
+                  <select aria-label="Version" value={version} onChange={(e) => setVersion(e.target.value)}>
+                    <option value="">None</option>{['A', 'B', 'C', 'D'].map((v) => <option key={v} value={v}>{v}</option>)}
+                  </select>
+                </label>
+              )}
+              {scope !== 'course' && <label className="check"><input type="checkbox" checked={key} onChange={(e) => setKey(e.target.checked)} /> Answer key</label>}
+              <label className="span2">{scope === 'course' ? 'Reference topic' : 'Descriptor (optional)'}
+                {scope === 'course' && cc ? (
+                  <select aria-label="Reference topic" value={descriptor} onChange={(e) => setDescriptor(e.target.value)}>
+                    <option value="">Choose…</option>{cc.referenceTitles.map((r) => <option key={r} value={r}>{r}</option>)}
+                  </select>
+                ) : <input type="text" aria-label="Descriptor" value={descriptor} onChange={(e) => setDescriptor(e.target.value)} placeholder="e.g. Longhand, Day 2, Modified" />}
+              </label>
+            </div>
+          ) : mode === 'folder' ? (
+            <>
+              <FolderChooser value={folder} onChange={setFolder} />
+              <label>New name (optional)<input type="text" aria-label="New name" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder={item.fileName} /></label>
+              {ext && <label className="check"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> Always file .{ext} files from this folder here</label>}
+            </>
+          ) : <p>Loading courses…</p>}
+
+          <div className="preview-box" aria-live="polite">
+            <div className="route-note" style={{ marginBottom: 4 }}>Will be filed as</div>
+            {preview ? <RouteLine route={preview} /> : <div className="route-note">{target ? '…' : 'Choose where it goes.'}</div>}
+          </div>
+          {err && <div className="err" role="alert">{err}</div>}
+          <div className="row">
+            <button type="button" className="btn" onClick={onClose}>Cancel</button>
+            <button type="button" className="btn primary" disabled={busy || !target || preview?.outcome !== 'place'} onClick={submit}>File it</button>
+          </div>
+        </Dialog>
+      </Modal>
+    </ModalOverlay>
+  );
+}
+
+/* ---------- inbox ---------- */
+export function Inbox({ profile, notify, onView, onCount }: { profile: ProfileSummary; notify: (m: string) => void; onView: (v: View) => void; onCount: (n: number) => void }) {
+  const [items, setItems] = useState<InboxItem[] | null>(null);
+  const [catalog, setCatalog] = useState<Catalog | null>(null);
+  const [choosing, setChoosing] = useState<InboxItem | null>(null);
+  const [watching, setWatching] = useState<number | null>(null);
+  const teaching = profile.kind === 'teaching';
+  const load = useCallback(() => {
+    api.inbox().then((i) => { setItems(i); onCount(i.length); }).catch(() => setItems([]));
+    api.intake().then((s) => setWatching(s.watched)).catch(() => {});
+  }, [profile.id, onCount]);
+  useEffect(() => { load(); if (teaching) api.catalog().then(setCatalog).catch(() => {}); }, [load, teaching]);
+  useEffect(() => { let off = () => {}; onIngest((e) => { if (e.profileId === profile.id) load(); }).then((f) => (off = f)); return () => off(); }, [profile.id, load]);
+
+  const act = async (fn: () => Promise<unknown>, msg: string) => { try { await fn(); notify(msg); load(); } catch (e) { notify(String(e)); } };
+  const canAccept = (i: InboxItem) => i.present && i.proposal?.route?.outcome === 'place';
+
+  return (
+    <div>
+      <h1 className="page-title">Inbox</h1>
+      <p className="page-sub">Files File Butler couldn't file with confidence. They stay where they arrived until you decide.</p>
+      {watching === 0 && (
+        <div className="notice" style={{ marginBottom: 16 }}>
+          <InboxIcon size={18} aria-hidden />
+          <span><strong>No folders are being watched.</strong> Add Downloads (or an AI output folder) in Settings and new files will be organized as they arrive. <button className="linkish" onClick={() => onView('settings')}>Open Settings</button></span>
+        </div>
+      )}
+      {!items ? <p>Loading…</p> : items.length === 0 ? (
+        <div className="empty"><Check size={26} aria-hidden /><div>Nothing waiting.</div></div>
+      ) : (
+        <ul className="inbox-list" aria-label="Files waiting">
+          {items.map((i) => {
+            const c = i.proposal?.classification;
+            return (
+              <li key={i.id} className="card inbox-item" data-course={c?.course ?? undefined}>
+                <div className="inbox-head">
+                  <div style={{ minWidth: 0 }}>
+                    <div className="inbox-name" title={i.srcPath}>{i.fileName}</div>
+                    <div className="route-note">{bytes(i.size)} · arrived {whenIso(i.arrivedAt)}{c?.course ? ` · ${COURSE_NAME[c.course]}` : ''}</div>
+                  </div>
+                  {c && <div className="confidence" title="How sure File Butler is. It only decides whether to ask; it never proves what a file is."><span style={{ width: `${Math.round(c.confidence * 100)}%` }} /><em>{Math.round(c.confidence * 100)}%</em></div>}
+                </div>
+                {!i.present ? (
+                  <div className="notice"><CircleAlert size={16} aria-hidden /><span>This file is no longer where it arrived (moved or deleted outside File Butler).</span></div>
+                ) : (
+                  <>
+                    <p className="inbox-reason">{i.proposal?.reason}</p>
+                    {c && c.evidence.length > 0 && (
+                      <ul className="chips" aria-label="Evidence">{c.evidence.map((e, n) => <li key={n} title={e.detail}><b>{e.signal}</b> {e.detail}</li>)}</ul>
+                    )}
+                    {i.proposal?.route && <div className="suggest"><ArrowRight size={15} aria-hidden /><RouteLine route={i.proposal.route} /></div>}
+                  </>
+                )}
+                <div className="pactions">
+                  {canAccept(i) && <button className="btn primary" onClick={() => act(() => api.inboxFile(i.id, { kind: 'suggested' }), `Filed ${i.fileName}`)}><Check size={16} /> File as suggested</button>}
+                  {i.present && <button className="btn" onClick={() => setChoosing(i)}>{teaching ? <ListChecks size={16} /> : <FolderTree size={16} />} Choose…</button>}
+                  <button className="btn" onClick={() => act(() => api.inboxIgnore(i.id), 'Left in place')}><EyeOff size={16} /> {i.present ? 'Leave it' : 'Dismiss'}</button>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {choosing && <FileDialog item={choosing} teaching={teaching} catalog={catalog} onClose={() => setChoosing(null)} onDone={(m) => { notify(m); load(); }} />}
+    </div>
+  );
+}
