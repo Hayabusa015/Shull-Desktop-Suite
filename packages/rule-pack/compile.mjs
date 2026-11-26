@@ -27,7 +27,8 @@ const ww = resolve(opt('--workwork') ?? process.env.WORKWORK_DIR ?? join(here, '
 const COURSES = ['chemistry', 'physics', 'geology'];
 
 const commit = execFileSync('git', ['-C', ww, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-const committedAt = execFileSync('git', ['-C', ww, 'log', '-1', '--format=%cI'], { encoding: 'utf8' }).trim();
+// Unix seconds, formatted here: git's own %cI renders UTC as "+00:00" or "Z" depending on its version.
+const committedAt = new Date(Number(execFileSync('git', ['-C', ww, 'log', '-1', '--format=%ct'], { encoding: 'utf8' }).trim()) * 1000).toISOString();
 const cur = await import(pathToFileURL(join(ww, 'app/curriculum.mjs')).href);
 const naming = createRequire(join(ww, 'templates/'))('./shull_name.cjs');
 const read = (p) => readFileSync(join(ww, p), 'utf8');
