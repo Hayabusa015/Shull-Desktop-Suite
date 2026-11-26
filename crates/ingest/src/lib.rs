@@ -4,8 +4,10 @@ pub mod docprops;
 pub mod engine;
 pub mod filters;
 pub mod index;
+pub mod library_ops;
 pub mod pipeline;
 pub mod rules;
+pub mod summary;
 pub mod txn;
 pub mod watched;
 

@@ -76,3 +76,61 @@ pub(crate) mod tests {
         assert_eq!(read(&d.path().join("c.docx")), None);
     }
 }
+
+/// The preview image Office embeds in some files (`docProps/thumbnail.jpeg|png`), as a data URL.
+/// PowerPoint usually writes one; Word only when "save thumbnail" is on. EMF/WMF are not shown.
+pub fn thumbnail_data_url(path: &Path) -> Option<String> {
+    let ext = path.extension()?.to_string_lossy().to_lowercase();
+    if !OOXML.contains(&ext.as_str()) {
+        return None;
+    }
+    let mut zip = zip::ZipArchive::new(File::open(path).ok()?).ok()?;
+    for (name, mime) in [("docProps/thumbnail.jpeg", "image/jpeg"), ("docProps/thumbnail.jpg", "image/jpeg"), ("docProps/thumbnail.png", "image/png")] {
+        if let Ok(mut e) = zip.by_name(name) {
+            if e.size() > 4 * 1024 * 1024 {
+                return None;
+            }
+            let mut buf = Vec::with_capacity(e.size() as usize);
+            e.read_to_end(&mut buf).ok()?;
+            return Some(format!("data:{mime};base64,{}", base64(&buf)));
+        }
+    }
+    None
+}
+
+fn base64(data: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+    for c in data.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        out.push(T[(n >> 18) as usize & 63] as char);
+        out.push(T[(n >> 12) as usize & 63] as char);
+        out.push(if c.len() > 1 { T[(n >> 6) as usize & 63] as char } else { '=' });
+        out.push(if c.len() > 2 { T[n as usize & 63] as char } else { '=' });
+    }
+    out
+}
+
+#[cfg(test)]
+mod thumb_tests {
+    #[test]
+    fn base64_matches_rfc4648() {
+        assert_eq!(super::base64(b""), "");
+        assert_eq!(super::base64(b"f"), "Zg==");
+        assert_eq!(super::base64(b"fo"), "Zm8=");
+        assert_eq!(super::base64(b"foobar"), "Zm9vYmFy");
+    }
+
+    #[test]
+    fn embedded_thumbnail_is_returned() {
+        use std::io::Write;
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("deck.pptx");
+        let mut z = zip::ZipWriter::new(std::fs::File::create(&p).unwrap());
+        z.start_file("docProps/thumbnail.jpeg", zip::write::SimpleFileOptions::default()).unwrap();
+        z.write_all(b"\xFF\xD8jpeg").unwrap();
+        z.finish().unwrap();
+        assert_eq!(super::thumbnail_data_url(&p).unwrap(), "data:image/jpeg;base64,/9hqcGVn");
+        assert!(super::thumbnail_data_url(&d.path().join("missing.pptx")).is_none());
+    }
+}

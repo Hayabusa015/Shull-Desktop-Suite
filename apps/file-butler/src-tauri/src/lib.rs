@@ -1,5 +1,6 @@
 mod commands;
 mod ingest_cmds;
+mod ui_cmds;
 mod state;
 mod tray;
 
@@ -70,6 +71,12 @@ pub fn run() {
             ingest_cmds::thresholds_set,
             ingest_cmds::course_catalog,
             ingest_cmds::intake_status,
+            ui_cmds::library_move,
+            ui_cmds::library_import,
+            ui_cmds::library_search,
+            ui_cmds::thumbnail,
+            ui_cmds::folder_summary,
+            ui_cmds::open_recycle_bin,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Shull File Butler");

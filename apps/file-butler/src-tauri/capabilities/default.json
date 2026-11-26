@@ -1,10 +1,17 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The main window may call File Butler's own typed commands and pick a folder. It gets no general filesystem, shell or opener access: opening and revealing files go through Rust commands confined to the active profile's library (ADR-0007).",
-  "windows": ["main"],
+  "description": "The main window may call File Butler's own typed commands and pick a folder. It gets no general filesystem, shell or opener access: opening and revealing files go through Rust commands confined to the active profile's library (ADR-0007). The custom title bar may minimise, maximise, close (which hides to the tray) and drag the window.",
+  "windows": [
+    "main"
+  ],
   "permissions": [
     "core:default",
-    "dialog:allow-open"
+    "dialog:allow-open",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close",
+    "core:window:allow-start-dragging",
+    "core:window:allow-is-maximized"
   ]
 }
