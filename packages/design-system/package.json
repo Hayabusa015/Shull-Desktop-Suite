@@ -1,0 +1,7 @@
+{
+  "name": "@shull/design-system",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Suite tokens (suite-tokens.json) + WorkWork course accents, generated to CSS.",
+  "exports": { "./tokens.css": "./tokens.generated.css", "./suite-tokens.json": "./suite-tokens.json" }
+}

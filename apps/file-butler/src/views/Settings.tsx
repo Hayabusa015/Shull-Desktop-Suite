@@ -1,0 +1,83 @@
+import { useEffect, useState } from 'react';
+import { Moon, ShieldCheck, Sun, TriangleAlert } from 'lucide-react';
+import type { AppInfo, IntegrityReport, ProfileSummary } from '@shull/shared-types';
+import { api } from '../api';
+import { ProfileForm } from './ProfileForm';
+
+export function Settings({ profiles, onProfiles, theme, setTheme }: {
+  profiles: ProfileSummary[]; onProfiles: () => void; theme: 'dark' | 'light'; setTheme: (t: 'dark' | 'light') => void;
+}) {
+  const [info, setInfo] = useState<AppInfo | null>(null);
+  const [integrity, setIntegrity] = useState<IntegrityReport | null>(null);
+  const [checking, setChecking] = useState(false);
+  useEffect(() => { api.appInfo().then(setInfo).catch(() => {}); }, []);
+  const gaps = info?.rulePack.courses.filter((c) => c.unmappedCodes.length) ?? [];
+  return (
+    <div>
+      <h1 className="page-title">Settings</h1>
+      <div className="settings-grid">
+        <section className="card" aria-labelledby="s-profiles">
+          <h2 className="section" id="s-profiles" style={{ marginTop: 0 }}>Profiles</h2>
+          {profiles.map((p) => (
+            <div key={p.id} className="profile-row">
+              <span className={`kind-dot ${p.kind}`} aria-hidden />
+              <div className="pmeta">
+                <div>{p.name} <small style={{ color: 'var(--text-muted)' }}>· {p.kind}{p.active ? ' · active' : ''}</small></div>
+                <div className="ppath" title={p.rootPath}>{p.rootPath}</div>
+              </div>
+              {!p.active && <button className="btn" onClick={async () => { await api.switchProfile(p.id); onProfiles(); }}>Switch</button>}
+            </div>
+          ))}
+          <h2 className="section">Add a profile</h2>
+          <ProfileForm defaultKind={profiles.some((p) => p.kind === 'personal') ? 'teaching' : 'personal'}
+            defaultName={profiles.some((p) => p.kind === 'personal') ? '' : 'Personal'} onCreated={onProfiles} />
+        </section>
+
+        <section className="card" aria-labelledby="s-look">
+          <h2 className="section" id="s-look" style={{ marginTop: 0 }}>Appearance</h2>
+          <div className="radio-row">
+            <label><input type="radio" name="theme" checked={theme === 'dark'} onChange={() => setTheme('dark')} /> <Moon size={16} aria-hidden /> Dark</label>
+            <label><input type="radio" name="theme" checked={theme === 'light'} onChange={() => setTheme('light')} /> <Sun size={16} aria-hidden /> Light</label>
+          </div>
+
+          <h2 className="section">Rules from WorkWork</h2>
+          {info ? (
+            <>
+              <dl className="kv">
+                <dt>Source</dt><dd>{info.rulePack.source}</dd>
+                <dt>Commit</dt><dd className="mono">{info.rulePack.commit.slice(0, 12)}</dd>
+                <dt>Committed</dt><dd>{new Date(info.rulePack.committedAt).toLocaleString()}</dd>
+                <dt>Courses</dt><dd>{info.rulePack.courses.map((c) => `${c.name} ${c.units} units / ${c.sections} sections`).join(' · ')}</dd>
+                <dt>Document types</dt><dd>{info.rulePack.types.map((t) => t.replace('_', ' ')).join(', ')}</dd>
+              </dl>
+              {gaps.length > 0 && (
+                <div className="notice" style={{ marginTop: 12 }}>
+                  <TriangleAlert size={18} aria-hidden />
+                  <span><strong>Some section codes aren't mapped to a unit.</strong> WorkWork's curriculum parser didn't place them, so File Butler won't
+                    auto-file them: {gaps.map((c) => `${c.name} ${c.unmappedCodes.join(', ')}`).join('; ')}. This needs fixing in WorkWork, not here.</span>
+                </div>
+              )}
+            </>
+          ) : <p>Loading…</p>}
+
+          <h2 className="section">Database</h2>
+          <button className="btn" disabled={checking} onClick={async () => { setChecking(true); try { setIntegrity(await api.integrity()); } finally { setChecking(false); } }}>
+            <ShieldCheck size={16} /> {checking ? 'Checking…' : 'Run integrity check'}
+          </button>
+          {integrity && (
+            <p style={{ fontSize: 13, color: 'var(--text-muted)' }} role="status">
+              {integrity.ok ? 'Passed.' : `Problems: ${[...integrity.integrity, ...integrity.foreignKeys].join('; ')}`} Schema v{integrity.schemaVersion}.
+            </p>
+          )}
+          {info && (
+            <dl className="kv" style={{ marginTop: 12 }}>
+              <dt>Version</dt><dd>{info.version}</dd>
+              <dt>This computer</dt><dd className="mono">{info.deviceId}</dd>
+              <dt>Data folder</dt><dd className="mono">{info.dataDir}</dd>
+            </dl>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}

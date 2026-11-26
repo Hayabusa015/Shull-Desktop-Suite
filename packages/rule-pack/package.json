@@ -1,0 +1,7 @@
+{
+  "name": "@shull/rule-pack",
+  "version": "0.1.0",
+  "private": true,
+  "description": "GENERATED WorkWork rule pack (ADR-0002).",
+  "exports": { "./rule-pack.json": "./rule-pack.json" }
+}

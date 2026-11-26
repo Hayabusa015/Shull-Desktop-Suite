@@ -7,12 +7,14 @@ use ts_rs::TS;
 #[serde(rename_all = "camelCase")]
 pub struct IntegrityReport {
     pub ok: bool,
+    #[ts(type = "number")]
     pub schema_version: i64,
     /// `PRAGMA integrity_check` lines other than "ok".
     pub integrity: Vec<String>,
     /// `PRAGMA foreign_key_check` rows, as "table rowid -> parent".
     pub foreign_keys: Vec<String>,
     /// Journal entries left pending by an interrupted operation (replayed in Phase 2).
+    #[ts(type = "number")]
     pub pending_journal: i64,
     pub checked_at: String,
 }

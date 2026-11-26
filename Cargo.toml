@@ -6,7 +6,7 @@ members = [
   "crates/classify",
   "crates/drive-provider",
   "crates/github-provider",
-  # "apps/file-butler/src-tauri",
+  "apps/file-butler/src-tauri",
 ]
 
 [workspace.package]

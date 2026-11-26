@@ -1,0 +1,20 @@
+{
+  "name": "shull-desktop-suite",
+  "private": true,
+  "packageManager": "pnpm@10.0.0",
+  "scripts": {
+    "rules": "node packages/rule-pack/compile.mjs",
+    "rules:check": "node packages/rule-pack/compile.mjs --check",
+    "tokens": "node packages/design-system/gen-tokens.mjs",
+    "tokens:check": "node packages/design-system/gen-tokens.mjs --check",
+    "butler:dev": "pnpm --filter @shull/file-butler tauri dev",
+    "butler:build": "pnpm --filter @shull/file-butler tauri build",
+    "test": "cargo test --workspace && pnpm -r --if-present test",
+    "typecheck": "pnpm -r --if-present typecheck"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  }
+}
