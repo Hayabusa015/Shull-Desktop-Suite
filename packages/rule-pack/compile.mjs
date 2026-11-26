@@ -110,11 +110,24 @@ const vec = { $comment: pack.$comment, source: pack.source, commit, vectors };
 const out = (name, obj) => [join(here, name), JSON.stringify(obj, null, 2) + '\n'];
 const files = [out('rule-pack.json', pack), out('naming-vectors.json', vec)];
 let drift = false;
+function safeParse(t) { try { return JSON.parse(t); } catch { return { $unparseable: t.slice(0, 80) }; } }
+/** Paths where the committed and fresh JSON differ, so a CI failure says what changed. */
+function diffPaths(a, b, path = '$', out = []) {
+  if (JSON.stringify(a) === JSON.stringify(b)) return out;
+  if (a && b && typeof a === 'object' && typeof b === 'object') {
+    for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) diffPaths(a[k], b[k], `${path}.${k}`, out);
+  } else out.push(`${path}: committed ${JSON.stringify(a)?.slice(0, 120)} | fresh ${JSON.stringify(b)?.slice(0, 120)}`);
+  return out;
+}
 for (const [p, text] of files) {
   if (flag('--check')) {
     let cur = '';
     try { cur = readFileSync(p, 'utf8'); } catch {}
-    if (cur !== text) { console.error(`DRIFT: ${p} differs from a fresh compile at WorkWork ${commit}`); drift = true; }
+    if (cur !== text) {
+      console.error(`DRIFT: ${p} differs from a fresh compile at WorkWork ${commit}`);
+      for (const d of diffPaths(safeParse(cur), JSON.parse(text)).slice(0, 15)) console.error(`  ${d}`);
+      drift = true;
+    }
   } else writeFileSync(p, text);
 }
 if (drift) process.exit(1);
