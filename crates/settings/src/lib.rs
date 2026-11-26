@@ -130,10 +130,10 @@ impl AppStore {
             return Err(SettingsError::Invalid("a profile needs a name".into()));
         }
         std::fs::create_dir_all(root).map_err(|e| SettingsError::Invalid(format!("cannot create {}: {e}", root.display())))?;
-        let root = root.canonicalize().map_err(|e| SettingsError::Invalid(e.to_string()))?;
+        let root = file_registry::paths::canonical(root).map_err(|e| SettingsError::Invalid(e.to_string()))?;
         for p in self.list_profiles()? {
             let other = PathBuf::from(&p.root_path);
-            if root.starts_with(&other) || other.starts_with(&root) {
+            if file_registry::paths::overlaps(&root, &other) {
                 return Err(SettingsError::Invalid(format!(
                     "{} overlaps the library of profile \"{}\" ({}). Profiles keep separate folders.",
                     root.display(),
@@ -217,7 +217,7 @@ impl AppStore {
     /// another profile watches (ADR-0008: one owner per folder) or any profile's library.
     pub fn claim_watch(&self, path: &Path, profile_id: &str) -> Result<(), SettingsError> {
         for (name, root) in self.library_roots()? {
-            if path.starts_with(&root) || root.starts_with(path) {
+            if file_registry::paths::overlaps(path, &root) {
                 return Err(SettingsError::Invalid(format!(
                     "{} overlaps the \"{name}\" library ({}). Watch an incoming folder such as Downloads, not a library.",
                     path.display(),
@@ -229,7 +229,7 @@ impl AppStore {
         let claims: Vec<(String, String, String)> = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<Result<_, _>>()?;
         for (other, owner, name) in claims {
             let o = PathBuf::from(&other);
-            if path.starts_with(&o) || o.starts_with(path) {
+            if file_registry::paths::overlaps(path, &o) {
                 let who = if owner == profile_id { "this profile".to_string() } else { format!("the \"{name}\" profile") };
                 return Err(SettingsError::Invalid(format!("{} overlaps {other}, already watched by {who}.", path.display())));
             }

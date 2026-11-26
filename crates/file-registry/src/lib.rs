@@ -3,6 +3,7 @@
 pub mod db;
 pub mod integrity;
 pub mod library;
+pub mod paths;
 pub mod routing;
 pub mod seed;
 pub mod time;

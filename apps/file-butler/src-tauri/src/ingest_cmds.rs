@@ -36,11 +36,12 @@ fn denied(app: &AppHandle, p: &Path) -> Option<String> {
     for d in ["/etc", "/usr", "/bin", "/System", "/Library"] {
         deny.push(PathBuf::from(d));
     }
-    if let Some(d) = deny.iter().find(|d| p.starts_with(d)) {
+    let pid = file_registry::paths::identity(p);
+    if let Some(d) = deny.iter().find(|d| pid.starts_with(file_registry::paths::identity(d))) {
         return Some(format!("{} is a system or application folder", d.display()));
     }
     if let Ok(home) = app.path().home_dir() {
-        if p == home {
+        if file_registry::paths::identity(p) == file_registry::paths::identity(&home) {
             return Some("your whole user folder can't be watched; choose Downloads or a specific folder".into());
         }
     }
@@ -63,7 +64,7 @@ pub fn watched_add(app: AppHandle, state: S, path: String, kind: String, recursi
     if !p.is_dir() {
         return Err(format!("{path} isn't a folder"));
     }
-    let p = p.canonicalize().map_err(|e| e.to_string())?;
+    let p = file_registry::paths::canonical(&p).map_err(|e| e.to_string())?;
     if let Some(why) = denied(&app, &p) {
         return Err(format!("Can't watch this folder: {why}."));
     }

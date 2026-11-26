@@ -17,6 +17,7 @@ trash.workspace = true
 ts-rs.workspace = true
 classify.workspace = true
 regex.workspace = true
+dunce.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

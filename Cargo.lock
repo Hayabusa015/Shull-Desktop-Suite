@@ -1113,6 +1113,7 @@ name = "file-registry"
 version = "0.1.0"
 dependencies = [
  "classify",
+ "dunce",
  "hex",
  "regex",
  "rusqlite",

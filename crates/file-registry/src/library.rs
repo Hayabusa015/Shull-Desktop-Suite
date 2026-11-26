@@ -108,7 +108,7 @@ impl Library {
     pub fn new(root: impl Into<PathBuf>) -> Result<Self, LibraryError> {
         let root = root.into();
         fs::create_dir_all(&root)?;
-        let root = root.canonicalize()?;
+        let root = crate::paths::canonical(&root)?;
         Ok(Library { root, courses: Vec::new() })
     }
 
@@ -141,7 +141,7 @@ impl Library {
                 break;
             }
         }
-        if probe.exists() && !probe.canonicalize()?.starts_with(&self.root) {
+        if probe.exists() && !crate::paths::canonical(&probe)?.starts_with(&self.root) {
             return Err(LibraryError::OutsideRoot(rel));
         }
         Ok(out)
@@ -190,7 +190,7 @@ impl Library {
                 continue;
             }
             // A child symlink pointing outside the root is skipped, not followed.
-            if let Ok(c) = e.path().canonicalize() {
+            if let Ok(c) = crate::paths::canonical(&e.path()) {
                 if !c.starts_with(&self.root) {
                     continue;
                 }
