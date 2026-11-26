@@ -1,6 +1,6 @@
 # Shull File Butler: Phase 0 audit and architecture plan
 
-**Status:** DRAFT for review. Nothing past Phase 0 gets built until this plan is approved.
+**Status:** APPROVED 2026-11-26 by Matthew Shull. All five questions answered (§5). Phase 1 started.
 **Date:** 2026-11-26
 **Scope:** Shull Desktop Suite monorepo. Only File Butler gets built. Repo Command and Content Factory get interfaces only.
 
@@ -39,7 +39,7 @@ Companion documents:
 | Log every Drive operation **before** it happens (ID, prior name, prior parent) | `standards/NAMING.md` §5, `reports/drive-operations/` | The same intent-before-act journal is used for local transactions (ADR-0006). |
 | Course colours: Chemistry **Energy Orange + Ice Blue**, Physics **Quantum Gold + Deep Purple**, Geology **Terra Teal + Rust Orange**. Text uses each course's `*Deep` variant. | `brand/tokens.json` (the only file where a hex value is written) | Generated into the design-system package at build time, the same way `scripts/build_app_css.py` does for SHULL OS. |
 | Typography: Trade Gothic Next, falling back to Archivo / Archivo Narrow (OFL, bundled) | `brand/tokens.json`, `brand/fonts/` | Butler bundles Archivo. Trade Gothic is licensed and isn't redistributed. |
-| SHULL OS app identity colour: Signal Green, screen only (SHULL-CHG-0024) | `brand/tokens.json` `identity.signal` | Butler's own accent is an **open question** (Q4). |
+| SHULL OS app identity colour: Signal Green, screen only (SHULL-CHG-0024) | `brand/tokens.json` `identity.signal` | Resolved: the suite has its own palette (ADR-0011). |
 
 ### 1.3 What can be reused
 
@@ -67,9 +67,9 @@ Precedence follows WorkWork `CLAUDE.md` §2. Where the brief and WorkWork disagr
 | # | Severity | The brief says | WorkWork says | Proposed resolution |
 |---|---|---|---|---|
 | **C1** | High | Chemistry is **Lab Lime** | Lab Lime was **retired by SHULL-CHG-0054**. Chemistry is Energy Orange + Ice Blue. | Butler takes colours from `tokens.json` only, so it shows Energy Orange. No action needed beyond your acknowledgement. |
-| **C2** | **Critical** | Local files are authoritative and **Google Drive is a backup** | Drive `SHULL Science/` is **canonical for finished teaching documents**, with Librarian-only filing, a pre-logged operation trail and the layout test | **Q1.** Recommendation: Butler's backups go to a **separate destination** (for example `Shull File Butler Backup/`) and **never write into `SHULL Science/`**. That library stays under WorkWork governance. Pushing a finished file into the library later would be an explicit "Send to Library" action that hands off to the Librarian process. It wouldn't be a backup. |
+| **C2** | **Critical: RESOLVED (Q1 = yes)** | Local files are authoritative and **Google Drive is a backup** | Drive `SHULL Science/` is **canonical for finished teaching documents**, with Librarian-only filing, a pre-logged operation trail and the layout test | **Q1.** Recommendation: Butler's backups go to a **separate destination** (for example `Shull File Butler Backup/`) and **never write into `SHULL Science/`**. That library stays under WorkWork governance. Pushing a finished file into the library later would be an explicit "Send to Library" action that hands off to the Librarian process. It wouldn't be a backup. |
 | C3 | Medium | (ClassOS) Physics cyan, Chemistry emerald, Geology amber | `tokens.json` | ClassOS is non-authoritative. Butler ignores it. Worth a separate fix in ClassOS someday. |
-| C4 | Medium | Categories: Presentations, Guided notes, Readings, Practice, Labs, Assessments, **Answer keys**, Reference sheets, **Unit packets**, Images, Other | Fixed Type list. `Key` is a **flag on a type** (its own separate file). There's no "Unit packet" type. Images aren't course documents. | Categories are a **UI grouping** over NAMING types. Answer key is an identity dimension, which also makes acceptance test 5 structural. "Unit packet" has no WorkWork type, so it's treated as Other with a descriptor until WorkWork defines it (Q5). |
+| C4 | Medium | Categories: Presentations, Guided notes, Readings, Practice, Labs, Assessments, **Answer keys**, Reference sheets, **Unit packets**, Images, Other | Fixed Type list. `Key` is a **flag on a type** (its own separate file). There's no "Unit packet" type. Images aren't course documents. | **Resolved (Q5): WorkWork naming only.** Teaching categories are exactly the NAMING types. Answer key is the `Key` flag (an identity dimension, which makes acceptance test 5 structural). No "Unit packet" category exists. Images follow NAMING §3. |
 | C5 | Low | Keep 5 previous revisions locally | Silent | No conflict. Drive keeps its own revision history on top when Provider B updates by ID. |
 | C6 | Info | A new desktop app | SHULL OS desktop (Electron) already has a local Library | Butler is independent and owns *files*. SHULL OS owns *document generation*. A future link: SHULL OS hands a built file to Butler's inbox folder. Neither app writes the other's data. |
 | C7 | Info | Repository named `Shull-Desktop-Suite` | Doesn't exist. This session can't create GitHub repositories. | **Q2.** You create it on GitHub and attach it to a session. Until then this plan lives in a local working tree only. |
@@ -179,11 +179,14 @@ Data integrity, duplicate prevention, revisions and backups (Phases 2–4) come 
 
 ---
 
-## 5. Questions for you
+## 5. Decisions (answered 2026-11-26)
 
-1. **Q1 (C2, critical).** Should Butler back up teaching files to its **own Drive folder** and leave `SHULL Science/` entirely to the WorkWork Librarian process? (Recommended: yes.) Or should Butler write into `SHULL Science/`? The second option would need a WorkWork change proposal, because it contradicts the canonical-library rule.
-2. **Q2.** Please create the GitHub repository `Hayabusa015/Shull-Desktop-Suite` (empty is fine) and attach it. Then this plan can be committed and Phase 1 pushed.
-3. **Q3.** Approve this plan and the start of Phase 1?
-4. **Q4.** Butler's accent colour: reuse SHULL OS's **Signal Green** (`identity.signal`) as the suite identity, or give it its own? Until you decide, it uses Signal Green and is labelled PROVISIONAL.
-5. **Q5.** "Unit packet" has no WorkWork document type. Should it stay a Butler-only grouping under Other, or does it need a WorkWork NAMING proposal?
-6. **Later (not blocking).** File Butler would be the third implementation of the naming grammar. Only the Secretary writes to WorkWork `standards/`, so the clean fix goes through a WorkWork proposal: a shared `naming-examples.json` fixture that all three implementations test against. Nothing gets written to WorkWork without your approval.
+| Q | Answer | Recorded in |
+|---|---|---|
+| Q1 Drive role | **Yes.** Butler backs up to its own Drive folder and never writes to `SHULL Science/`. | ADR-0005 |
+| Q2 Repository | Created: `Hayabusa015/Shull-Desktop-Suite` | — |
+| Q3 Approve plan | **Approved. Phase 1 started.** | — |
+| Q4 Accent | Suite palette Ink / Paper / Sand / Sage | ADR-0011 |
+| Q5 Unit packet | **WorkWork naming only.** No Butler-only categories in the teaching profile. | §2 C4, ADR-0003 |
+
+Still open, not blocking: the shared `naming-examples.json` fixture as a WorkWork proposal. Until that exists, Butler pins its naming port to vectors **generated by running WorkWork's own `templates/shull_name.cjs`** (ADR-0002), so it doesn't need a WorkWork change.

@@ -1,0 +1,26 @@
+{
+  "$comment": "Shull Desktop Suite identity palette. The ONLY place a suite hex value is written. Course colours are NOT here: they come from Hayabusa015/WorkWork brand/tokens.json (see ADR-0010, ADR-0011). Screen only.",
+  "version": 1,
+  "source": "Matthew Shull, palette image sent 2026-11-26 (Phase 1 kickoff). ADR-0011.",
+  "colors": {
+    "ink":   { "hex": "#1C1C1C", "name": "Ink",   "role": "dark ground; text on light" },
+    "paper": { "hex": "#F8F7F4", "name": "Paper", "role": "light ground; text on dark" },
+    "sand":  { "hex": "#D6BFA6", "name": "Sand",  "role": "primary accent: primary buttons, active nav, icons" },
+    "sage":  { "hex": "#A5B68D", "name": "Sage",  "role": "secondary accent: secondary buttons, charts, success-ish states" }
+  },
+  "contrast": {
+    "$comment": "WCAG 2.x ratios, computed by scripts/gen-tokens.mjs --check (fails if these drift).",
+    "ink/paper": 15.91,
+    "ink/sand": 9.63,
+    "ink/sage": 7.85,
+    "paper/sand": 1.65,
+    "paper/sage": 2.03
+  },
+  "rules": [
+    "Dark theme: sand and sage may be text, icons, borders and fills.",
+    "Light theme: sand and sage are fills and borders ONLY; text on them and beside them is ink. They fail as text on paper (1.65, 2.03).",
+    "Primary button: sand fill, ink text (9.63) in both themes.",
+    "Surface steps are color-mix() of ink and paper, never new hexes.",
+    "One accent per screen region: sand leads, sage supports."
+  ]
+}

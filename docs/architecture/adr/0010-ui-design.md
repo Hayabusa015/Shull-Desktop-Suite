@@ -2,8 +2,8 @@
 
 **Status:** Proposed · 2026-11-26
 
-- **Tokens:** `packages/design-system/tokens.generated.css` is generated from WorkWork `brand/tokens.json` with a `--check` drift test in CI. No hex value is hand-written anywhere in this repo. Course accents are scoped by `data-course`, as SHULL OS does, so a Chemistry row can't wear the Geology accent. Text uses each course's `*Deep` variant on light surfaces.
-- **App accent:** `identity.signal` (Signal Green) is **PROVISIONAL** pending Q4.
+- **Tokens:** `packages/design-system/tokens.generated.css` is generated from `suite-tokens.json` (chrome) and WorkWork `brand/tokens.json` (course accents) with a `--check` drift test in CI. No hex value is hand-written anywhere in this repo. Course accents are scoped by `data-course`, as SHULL OS does, so a Chemistry row can't wear the Geology accent. Text uses each course's `*Deep` variant on light surfaces.
+- **App accent:** suite palette Sand + Sage on Ink/Paper (ADR-0011, superseding the provisional Signal Green).
 - **Type:** Archivo / Archivo Narrow (bundled, OFL). Condensed for headings, regular for reading, tabular figures in lists.
 - **Components:** React Aria Components (headless, accessible, Apache-2.0, in the catalog) styled with our tokens. Lucide icons (ISC, in the catalog). Not a stock component kit, to avoid the generic dashboard look. A virtualized list (TanStack Virtual) handles 10k+ rows.
 - **Shell:** collapsible icon rail (Design-Armoury `Loved/collapsible-icon-rail-sidebar`: labels fade first, then the rail narrows over about 0.45 s, the active marker slides, and the state is remembered). Top bar holds the profile switcher, search and the backup status pill. Collapsible right preview panel.

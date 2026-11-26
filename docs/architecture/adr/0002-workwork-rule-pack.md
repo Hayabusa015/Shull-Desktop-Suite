@@ -15,3 +15,10 @@ WorkWork's one rule: *a fact lives in exactly one place.* Butler needs naming gr
 ## Consequences
 - A WorkWork rule change reaches Butler by regenerating the pack. A pack older than the configured age shows a warning, and nothing is ever silently stale.
 - The personal profile has no rule pack. Its rules are user-defined only.
+
+## Tension with WorkWork's "nothing stored" rule, stated plainly
+`app/curriculum.mjs` deliberately stores nothing: "a cached or generated copy of the unit and section map would be a second place a course fact lives." Butler has to work offline in the tray, with no WorkWork checkout, so it can't always read live. The mitigation:
+- The pack is **generated** by running WorkWork's own `app/curriculum.mjs` and `templates/shull_name.cjs` from a WorkWork checkout. No parser is reimplemented, and the pack is never hand-edited.
+- It carries the WorkWork **commit SHA** and generation date, shown in Settings and in every filing decision's evidence.
+- If a WorkWork checkout path is configured, Butler checks the pack against it at startup and on demand, and reports any difference as **stale**. It doesn't silently switch.
+- CI fails if the committed pack differs from a fresh compile at the pinned SHA.

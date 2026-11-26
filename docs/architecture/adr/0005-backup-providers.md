@@ -1,6 +1,6 @@
 # ADR-0005: Backup providers, destination ownership and Drive API rules
 
-**Status:** Proposed · 2026-11-26 · **Depends on Q1 (Drive role)**
+**Status:** Accepted · 2026-11-26 · Q1 answered: Butler's backup destination is its own Drive folder. It **never** writes into `SHULL Science/`, which stays under WorkWork Librarian governance.
 
 ## Interface (`crates/drive-provider`)
 ```rust
