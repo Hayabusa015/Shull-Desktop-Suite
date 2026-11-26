@@ -31,7 +31,7 @@ async function openWizard() {
   page.on('pageerror', (e) => errors.push(String(e)));
   await page.goto(URL_);
   await page.locator('.import-cta').click();
-  await page.locator('.src').first().waitFor();
+  await page.locator('.src', { hasText: 'Downloads' }).waitFor();
   return { page, errors };
 }
 
@@ -64,8 +64,8 @@ test('review groups repeated downloads and imports the chosen files', async () =
   await page.getByRole('button', { name: /^Import 3/ }).click();
   await page.locator('.done-list').waitFor();
   const done = await page.locator('.done-list').textContent();
-  assert.match(done, /1 filed with WorkWork names/);
-  assert.match(done, /2 waiting in the Inbox/);
+  assert.match(done, /1\s*filed with WorkWork names/);
+  assert.match(done, /2\s*waiting in the Inbox/);
   await page.getByRole('button', { name: 'Open Inbox' }).waitFor();
   await page.close();
 });
@@ -76,11 +76,12 @@ test('keep-my-folders mode and leaving Downloads untouched', async () => {
   await page.locator('.bucket').first().waitFor();
   await page.getByRole('button', { name: /Keep my folders as they are/ }).click();
   await page.getByLabel('Into library folder').fill('Flash Drive 2019');
-  await page.getByLabel(/leftover Downloads copies/).uncheck();
+  await page.locator('.switch', { hasText: 'leftover Downloads copies' }).click();
+  assert.equal(await page.getByLabel(/leftover Downloads copies/).isChecked(), false);
   await page.getByRole('button', { name: /^Import 4/ }).click();
   await page.locator('.done-list').waitFor();
   const done = await page.locator('.done-list').textContent();
-  assert.match(done, /4 copied keeping their folders/);
+  assert.match(done, /4\s*copied keeping their folders/);
   assert.doesNotMatch(done, /Recycle Bin/);
   await page.close();
 });

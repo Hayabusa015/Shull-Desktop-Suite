@@ -76,31 +76,44 @@ export function ImportWizard({ profile, onClose, onView, go }: { profile: Profil
   const chosenCount = picked.size;
   const downloadsLeftovers = plan ? plan.items.filter((i) => plan.roots.some((r) => r.kind === 'downloads' && i.source.startsWith(r.path))).length : 0;
 
+  const stepIndex = step === 'where' ? 0 : step === 'scanning' || step === 'review' ? 1 : 2;
+  const title = step === 'where' ? 'Where are your documents?' : step === 'scanning' ? 'Looking for documents…' : step === 'review' ? 'Here’s what I found' : step === 'importing' ? 'Importing…' : 'All done';
+  const sub = step === 'where' ? 'Tick every place your files might be. Your flash drive and Google Drive are only read; nothing on them changes.'
+    : step === 'scanning' ? 'Reading names and checking for copies. Nothing is copied yet.'
+    : step === 'review' ? 'Untick anything you don’t want. Nothing has been copied yet.'
+    : step === 'importing' ? 'Copying and checking each file against its original.'
+    : 'Everything below has been copied in and checked against its original.';
+  const ICON_FOR: Record<Tab, JSX.Element> = { ready: <Library size={20} />, needs: <Inbox size={20} />, duplicate: <Copy size={20} />, older: <History size={20} />, 'in-library': <CircleCheck size={20} /> };
+  const kindFor = (n: string) => (/\.pdf$/i.test(n) ? 'pdf' : /\.(docx?|odt|rtf)$/i.test(n) ? 'document' : /\.(pptx?|odp)$/i.test(n) ? 'presentation' : /\.(xlsx?|ods|csv)$/i.test(n) ? 'spreadsheet' : /\.(png|jpe?g|gif|webp|svg|heic|bmp|tiff?)$/i.test(n) ? 'image' : 'other') as 'pdf';
+
   return (
-    <div className="overlay" role="dialog" aria-modal="true" aria-label="Find and import documents">
+    <div className="overlay wiz-overlay" role="dialog" aria-modal="true" aria-label="Find and import documents">
       <div className="wizard enter" data-lenis-prevent>
         <header className="wiz-head">
-          <div>
+          <div className="wiz-tile" aria-hidden><FolderSearch size={30} /></div>
+          <div className="wiz-titles">
             <div className="wiz-kicker">Find &amp; Import</div>
-            <h2>{step === 'where' ? 'Where are your documents?' : step === 'scanning' ? 'Looking for documents…' : step === 'review' ? 'Here’s what I found' : step === 'importing' ? 'Importing…' : 'Done'}</h2>
+            <h2>{title}</h2>
+            <p>{sub}</p>
           </div>
           <ol className="wiz-steps" aria-label="Steps">
-            {(['where', 'review', 'done'] as const).map((s, i) => (
-              <li key={s} className={step === s || (s === 'review' && step === 'scanning') || (s === 'done' && step === 'importing') ? 'on' : ''}>{i + 1}. {s === 'where' ? 'Choose' : s === 'review' ? 'Review' : 'Import'}</li>
+            {['Choose', 'Review', 'Import'].map((label, i) => (
+              <li key={label} className={i === stepIndex ? 'on' : i < stepIndex ? 'past' : ''} aria-current={i === stepIndex ? 'step' : undefined}>
+                <span className="dot">{i < stepIndex ? <Check size={12} strokeWidth={3} /> : i + 1}</span>{label}
+              </li>
             ))}
           </ol>
-          {step !== 'scanning' && step !== 'importing' && <button className="btn icon ghost press" aria-label="Close" onClick={onClose}><X size={18} /></button>}
+          {step !== 'scanning' && step !== 'importing' && <button className="btn icon press" aria-label="Close" onClick={onClose}><X size={18} /></button>}
         </header>
 
         {step === 'where' && (
           <div className="wiz-body">
-            <p className="wiz-lead">Pick every place your files might be. File Butler only looks where you tick. Your flash drive and Google Drive are <b>only read</b>; nothing on them is changed.</p>
             <div className="src-grid">
               {sources.map((s) => {
                 const on = chosen.some((c) => c.path === s.path);
                 return (
                   <button key={s.path} type="button" className={`src press${on ? ' on' : ''}`} aria-pressed={on} onClick={() => toggleSource({ path: s.path, kind: s.kind })}>
-                    <span className="src-icon">{KIND_ICON[s.kind] ?? <FolderOpen size={22} />}</span>
+                    <span className={`src-icon k-${s.kind}`}>{KIND_ICON[s.kind] ?? <FolderOpen size={22} />}</span>
                     <span className="src-text"><b>{s.label}</b><span className="mono">{s.path}</span></span>
                     <span className={`check${on ? ' on' : ''}`}>{on ? <Check size={12} strokeWidth={3} /> : null}</span>
                   </button>
@@ -108,24 +121,30 @@ export function ImportWizard({ profile, onClose, onView, go }: { profile: Profil
               })}
               {chosen.filter((c) => c.kind === 'folder').map((c) => (
                 <button key={c.path} type="button" className="src on press" aria-pressed onClick={() => toggleSource(c)}>
-                  <span className="src-icon"><FolderOpen size={22} /></span>
+                  <span className="src-icon k-folder"><FolderOpen size={22} /></span>
                   <span className="src-text"><b>{c.path.split(/[\\/]/).filter(Boolean).pop()}</b><span className="mono">{c.path}</span></span>
                   <span className="check on"><Check size={12} strokeWidth={3} /></span>
                 </button>
               ))}
-            </div>
-            <div className="inline-form">
-              {isTauri ? <button className="btn press" onClick={addFolder}><FolderSearch size={16} /> Choose another folder…</button> : (
-                <>
-                  <input type="text" aria-label="Folder to search" placeholder="Folder to search" value={typed} onChange={(e) => setTyped(e.target.value)} style={{ minWidth: 280 }} />
-                  <button className="btn press" onClick={addFolder} disabled={!typed.trim()}><FolderSearch size={16} /> Add folder</button>
-                </>
+              {isTauri ? (
+                <button type="button" className="src add press" onClick={addFolder}>
+                  <span className="src-icon k-folder"><FolderSearch size={22} /></span>
+                  <span className="src-text"><b>Choose another folder…</b><span>Any folder on this computer</span></span>
+                </button>
+              ) : (
+                <div className="src add">
+                  <span className="src-icon k-folder"><FolderSearch size={22} /></span>
+                  <span className="src-text" style={{ gap: 6 }}>
+                    <input type="text" aria-label="Folder to search" placeholder="Folder to search" value={typed} onChange={(e) => setTyped(e.target.value)} />
+                    <button className="btn press" onClick={addFolder} disabled={!typed.trim()} style={{ height: 30 }}>Add folder</button>
+                  </span>
+                </div>
               )}
-              <label className="check"><input type="checkbox" checked={images} onChange={(e) => setImages(e.target.checked)} /> Include images</label>
             </div>
-            {sources.length === 0 && <div className="route-note">No flash drive found. Plug it in and reopen, or choose a folder.</div>}
+            {sources.every((s) => s.kind !== 'drive') && <div className="notice"><Usb size={17} aria-hidden /><span>No flash drive found. Plug it in, close this and open it again, or choose its folder.</span></div>}
             {err && <div className="err" role="alert">{err}</div>}
             <footer className="wiz-foot">
+              <label className="switch"><input type="checkbox" checked={images} onChange={(e) => setImages(e.target.checked)} /><span className="track" aria-hidden /> Include images</label>
               <span className="route-note">{chosen.length} place{chosen.length === 1 ? '' : 's'} chosen</span>
               <button className="btn primary press" disabled={!chosen.length} onClick={scan}>Find documents <ArrowRight size={16} /></button>
             </footer>
@@ -134,11 +153,12 @@ export function ImportWizard({ profile, onClose, onView, go }: { profile: Profil
 
         {(step === 'scanning' || step === 'importing') && (
           <div className="wiz-body center">
-            <div className="wiz-progress"><span style={{ width: progress.total ? `${Math.round((progress.done / progress.total) * 100)}%` : undefined }} className={progress.total ? '' : 'indeterminate'} /></div>
+            <div className="wiz-pulse" aria-hidden>{step === 'scanning' ? <FolderSearch size={40} /> : <Library size={40} />}</div>
             <div className="wiz-count" aria-live="polite">
-              {step === 'scanning' ? (progress.phase === 'plan' ? `Found ${progress.done} documents. Checking names and duplicates…` : `Found ${progress.done} document${progress.done === 1 ? '' : 's'} so far`) : `Imported ${progress.done} of ${progress.total}`}
+              {step === 'scanning' ? (progress.phase === 'plan' ? `Found ${progress.done} documents` : `Found ${progress.done} document${progress.done === 1 ? '' : 's'} so far`) : `Imported ${progress.done} of ${progress.total}`}
             </div>
-            {progress.current && <div className="route-note mono">{progress.current}</div>}
+            <div className="route-note">{step === 'scanning' && progress.phase === 'plan' ? 'Checking names, copies and versions…' : progress.current || '\u00a0'}</div>
+            <div className="meter wiz-meter" aria-hidden><span style={{ width: progress.total ? `${Math.round((progress.done / progress.total) * 100)}%` : undefined }} className={progress.total ? '' : 'indeterminate'} /></div>
           </div>
         )}
 
@@ -147,42 +167,50 @@ export function ImportWizard({ profile, onClose, onView, go }: { profile: Profil
             <div className="buckets" role="tablist" aria-label="What was found">
               {TABS.map((t) => (
                 <button key={t.id} role="tab" aria-selected={tab === t.id} className={`bucket press b-${t.id}`} onClick={() => setTab(t.id)} disabled={!counts[t.id]}>
-                  <span className="n">{counts[t.id] ?? 0}</span><span>{t.label}</span>
+                  <span className="b-icon">{ICON_FOR[t.id]}</span>
+                  <span className="n">{counts[t.id] ?? 0}</span><span className="b-label">{t.label}</span>
                 </button>
               ))}
             </div>
-            <div className="route-note" style={{ margin: '6px 2px 10px' }}>{TABS.find((t) => t.id === tab)?.hint} Looked at {plan.scanned.toLocaleString()} documents{plan.truncated ? ' (stopped at the limit; scan fewer places at a time)' : ''}.</div>
-            <div className="wiz-list" ref={listRef} data-autoscroll>
-              <ul>
-                {rows.length === 0 && <li className="route-note" style={{ padding: 16 }}>Nothing here.</li>}
-                {rows.map((i) => (
-                  <li key={i.id} className={`wrow${importable(i) && picked.has(i.id) ? ' on' : ''}`} data-course={i.course ?? undefined}>
-                    {importable(i) ? (
-                      <button type="button" className={`check${picked.has(i.id) ? ' on' : ''}`} aria-label={`${picked.has(i.id) ? 'Skip' : 'Import'} ${i.fileName}`}
-                        onClick={() => setPicked((s) => { const n = new Set(s); n.has(i.id) ? n.delete(i.id) : n.add(i.id); return n; })}>{picked.has(i.id) ? <Check size={12} strokeWidth={3} /> : null}</button>
-                    ) : <span style={{ width: 18 }} />}
-                    <FileIcon kind={/\.pdf$/i.test(i.fileName) ? 'pdf' : /\.(docx?|odt|rtf)$/i.test(i.fileName) ? 'document' : /\.(pptx?|odp)$/i.test(i.fileName) ? 'presentation' : /\.(xlsx?|ods|csv)$/i.test(i.fileName) ? 'spreadsheet' : /\.(png|jpe?g|gif|webp|svg|heic|bmp|tiff?)$/i.test(i.fileName) ? 'image' : 'other'} size={26} />
-                    <div className="wmain">
-                      <div className="wname">{i.fileName}{i.destName && i.destName !== i.fileName && <span className="renamed"> → {i.destName}</span>}</div>
-                      <div className="route-note">
-                        {mode === 'organize' && i.destFolder ? <><span className="mono">{i.destFolder}</span> · </> : null}
-                        {i.bucket === 'needs' || i.bucket === 'ready' ? (mode === 'as-is' ? 'copied keeping its folder' : i.reason) : i.reason}
-                        {i.keptAs && <> · kept: <span className="mono">{i.keptAs.split(/[\\/]/).pop()}</span></>}
+            <section className="panel wiz-table">
+              <div className="wiz-hint">{TABS.find((t) => t.id === tab)?.hint} <span className="route-note">Looked at {plan.scanned.toLocaleString()} documents{plan.truncated ? ' (stopped at the limit; scan fewer places at a time)' : ''}.</span></div>
+              <div className="wthead" role="row"><span /><span>Name</span><span>{tab === 'ready' || tab === 'needs' ? (mode === 'as-is' ? 'Goes to' : tab === 'ready' ? 'Files into' : 'Why') : 'Why'}</span><span>Size</span><span>Modified</span></div>
+              <div className="wiz-list" ref={listRef} data-autoscroll>
+                <ul>
+                  {rows.length === 0 && <li className="route-note" style={{ padding: 16 }}>Nothing here.</li>}
+                  {rows.map((i) => (
+                    <li key={i.id} className={`wrow${importable(i) && picked.has(i.id) ? ' on' : ''}`} data-course={i.course ?? undefined}>
+                      {importable(i) ? (
+                        <button type="button" className={`check${picked.has(i.id) ? ' on' : ''}`} aria-label={`${picked.has(i.id) ? 'Skip' : 'Import'} ${i.fileName}`}
+                          onClick={() => setPicked((x) => { const n = new Set(x); n.has(i.id) ? n.delete(i.id) : n.add(i.id); return n; })}>{picked.has(i.id) ? <Check size={12} strokeWidth={3} /> : null}</button>
+                      ) : <span className="cbar" aria-hidden />}
+                      <div className="wmain">
+                        <FileIcon kind={kindFor(i.fileName)} size={28} />
+                        <div style={{ minWidth: 0 }}>
+                          <div className="wname">{i.fileName}{i.destName && i.destName !== i.fileName && mode === 'organize' && <span className="renamed"> → {i.destName}</span>}</div>
+                          {i.keptAs && <div className="route-note">kept: <span className="mono">{i.keptAs.split(/[\\/]/).pop()}</span></div>}
+                        </div>
                       </div>
-                    </div>
-                    <div className="wmeta"><span>{bytes(i.size)}</span><span>{when(i.modified).split(',')[0]}</span></div>
-                  </li>
-                ))}
-              </ul>
-            </div>
-            <div className="wiz-options">
-              <div className="seg" role="group" aria-label="How to import">
-                <button type="button" aria-pressed={mode === 'organize'} disabled={profile.kind !== 'teaching'} onClick={() => setMode('organize')} style={{ width: 'auto', padding: '0 12px' }}><Library size={15} /> Organize with WorkWork names</button>
-                <button type="button" aria-pressed={mode === 'as-is'} onClick={() => setMode('as-is')} style={{ width: 'auto', padding: '0 12px' }}><Copy size={15} /> Keep my folders as they are</button>
+                      <div className="wwhere">
+                        {mode === 'organize' && i.destFolder ? <span className="mono">{i.destFolder}</span> : (i.bucket === 'needs' || i.bucket === 'ready') && mode === 'as-is' ? <span className="mono">{(target.trim() || 'Library')}/…</span> : <span>{i.reason}</span>}
+                        {mode === 'organize' && i.destFolder && <div className="route-note">{i.reason}</div>}
+                        {mode === 'organize' && i.bucket === 'needs' && <div className="route-note">{i.reason}</div>}
+                      </div>
+                      <span className="cell-muted">{bytes(i.size)}</span>
+                      <span className="cell-muted">{when(i.modified).split(',')[0]}</span>
+                    </li>
+                  ))}
+                </ul>
               </div>
-              {mode === 'as-is' && <label>Into library folder <input type="text" aria-label="Into library folder" value={target} onChange={(e) => setTarget(e.target.value)} style={{ width: 180 }} /></label>}
+            </section>
+            <div className="wiz-options panel">
+              <div className="seg" role="group" aria-label="How to import">
+                <button type="button" aria-pressed={mode === 'organize'} disabled={profile.kind !== 'teaching'} onClick={() => setMode('organize')}><Library size={15} /> Organize with WorkWork names</button>
+                <button type="button" aria-pressed={mode === 'as-is'} onClick={() => setMode('as-is')}><Copy size={15} /> Keep my folders as they are</button>
+              </div>
+              {mode === 'as-is' && <label className="inline-label">Into library folder <input type="text" aria-label="Into library folder" value={target} onChange={(e) => setTarget(e.target.value)} /></label>}
               {plan.hasDownloads && (
-                <label className="check"><input type="checkbox" checked={cleanup} onChange={(e) => setCleanup(e.target.checked)} /> Then move the {downloadsLeftovers} leftover Downloads copies to the Recycle Bin (recoverable)</label>
+                <label className="switch"><input type="checkbox" checked={cleanup} onChange={(e) => setCleanup(e.target.checked)} /><span className="track" aria-hidden /> Then move the {downloadsLeftovers} leftover Downloads copies to the Recycle Bin (recoverable)</label>
               )}
             </div>
             {err && <div className="err" role="alert">{err}</div>}
@@ -196,18 +224,18 @@ export function ImportWizard({ profile, onClose, onView, go }: { profile: Profil
 
         {step === 'done' && report && (
           <div className="wiz-body center">
-            <CircleCheck size={54} className="done-icon" aria-hidden />
+            <div className="wiz-pulse ok" aria-hidden><CircleCheck size={44} /></div>
             <ul className="done-list">
-              {report.filed > 0 && <li><Library size={16} /> <b>{report.filed}</b> filed with WorkWork names</li>}
-              {report.copiedAsIs > 0 && <li><Copy size={16} /> <b>{report.copiedAsIs}</b> copied keeping their folders</li>}
-              {report.toSort > 0 && <li><Inbox size={16} /> <b>{report.toSort}</b> waiting in the Inbox to be identified</li>}
-              <li><History size={16} /> <b>{report.skipped}</b> skipped (copies, older versions, already in your library)</li>
-              {report.cleaned > 0 && <li><Download size={16} /> <b>{report.cleaned}</b> leftover Downloads copies moved to the Recycle Bin</li>}
+              {report.filed > 0 && <li><span className="b-icon"><Library size={18} /></span><span className="n">{report.filed}</span><span>filed with WorkWork names</span></li>}
+              {report.copiedAsIs > 0 && <li><span className="b-icon"><Copy size={18} /></span><span className="n">{report.copiedAsIs}</span><span>copied keeping their folders</span></li>}
+              {report.toSort > 0 && <li><span className="b-icon"><Inbox size={18} /></span><span className="n">{report.toSort}</span><span>waiting in the Inbox to be identified</span></li>}
+              <li><span className="b-icon"><History size={18} /></span><span className="n">{report.skipped}</span><span>skipped (copies, older versions, already in your library)</span></li>
+              {report.cleaned > 0 && <li><span className="b-icon"><Download size={18} /></span><span className="n">{report.cleaned}</span><span>leftover Downloads copies moved to the Recycle Bin</span></li>}
             </ul>
             {report.errors.length > 0 && <div className="err" role="alert">{report.errors.length} problem{report.errors.length === 1 ? '' : 's'}: {report.errors.slice(0, 3).join('; ')}</div>}
-            <footer className="wiz-foot" style={{ justifyContent: 'center' }}>
+            <footer className="wiz-foot" style={{ justifyContent: 'center', borderTop: 0 }}>
               {report.toSort > 0 && <button className="btn press" onClick={() => { onClose(); onView('inbox'); }}><Inbox size={16} /> Open Inbox</button>}
-              <button className="btn primary press" onClick={() => { onClose(); go(''); }}>Show my library</button>
+              <button className="btn primary press" onClick={() => { onClose(); go(''); }}>Show my library <ArrowRight size={16} /></button>
             </footer>
           </div>
         )}
