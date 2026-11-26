@@ -1,0 +1,6 @@
+target/
+node_modules/
+dist/
+.vite/
+*.log
+apps/file-butler/src-tauri/gen/

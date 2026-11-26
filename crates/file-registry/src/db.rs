@@ -1,0 +1,153 @@
+use rusqlite::{params, Connection, OptionalExtension};
+use sha2::{Digest, Sha256};
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, thiserror::Error)]
+pub enum RegistryError {
+    #[error("database error: {0}")]
+    Sql(#[from] rusqlite::Error),
+    #[error("migration {version} ({name}) was edited after it was applied: recorded checksum {recorded}, file checksum {actual}")]
+    MigrationEdited { version: i64, name: String, recorded: String, actual: String },
+    #[error("database schema version {found} is newer than this build understands ({known}); update File Butler")]
+    SchemaTooNew { found: i64, known: i64 },
+    #[error("{0}")]
+    Other(String),
+}
+
+pub struct Migration {
+    pub version: i64,
+    pub name: &'static str,
+    pub sql: &'static str,
+}
+
+pub const PROFILE_MIGRATIONS: &[Migration] = &[Migration {
+    version: 1,
+    name: "0001_profile_schema",
+    sql: include_str!("../migrations/0001_profile_schema.sql"),
+}];
+
+fn checksum(sql: &str) -> String {
+    hex::encode(Sha256::digest(sql.replace("\r\n", "\n").as_bytes()))
+}
+
+/// Open (creating if needed) a SQLite file with File Butler's pragmas and apply pending migrations.
+pub fn open_with_migrations(path: &Path, migrations: &[Migration]) -> Result<Connection, RegistryError> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| RegistryError::Other(format!("cannot create {}: {e}", parent.display())))?;
+    }
+    let mut conn = Connection::open(path)?;
+    conn.execute_batch(
+        "PRAGMA foreign_keys = ON;
+         PRAGMA journal_mode = WAL;
+         PRAGMA synchronous = FULL;
+         PRAGMA busy_timeout = 5000;",
+    )?;
+    migrate(&mut conn, migrations)?;
+    Ok(conn)
+}
+
+pub fn migrate(conn: &mut Connection, migrations: &[Migration]) -> Result<(), RegistryError> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS schema_migrations (
+           version INTEGER PRIMARY KEY, name TEXT NOT NULL, checksum TEXT NOT NULL, applied_at TEXT NOT NULL)",
+    )?;
+    let known = migrations.iter().map(|m| m.version).max().unwrap_or(0);
+    let found: i64 = conn.query_row("SELECT COALESCE(MAX(version), 0) FROM schema_migrations", [], |r| r.get(0))?;
+    if found > known {
+        return Err(RegistryError::SchemaTooNew { found, known });
+    }
+    for m in migrations {
+        let recorded: Option<String> = conn
+            .query_row("SELECT checksum FROM schema_migrations WHERE version = ?1", [m.version], |r| r.get(0))
+            .optional()?;
+        let actual = checksum(m.sql);
+        match recorded {
+            Some(rec) if rec != actual => {
+                return Err(RegistryError::MigrationEdited { version: m.version, name: m.name.into(), recorded: rec, actual });
+            }
+            Some(_) => {}
+            None => {
+                let tx = conn.transaction()?;
+                tx.execute_batch(m.sql)?;
+                tx.execute(
+                    "INSERT INTO schema_migrations (version, name, checksum, applied_at) VALUES (?1, ?2, ?3, ?4)",
+                    params![m.version, m.name, actual, crate::time::now_rfc3339()],
+                )?;
+                tx.commit()?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// One profile's database. Holding a `ProfileDb` is the only way to read a profile's registry.
+pub struct ProfileDb {
+    pub conn: Connection,
+    pub path: PathBuf,
+}
+
+pub fn open_profile_db(path: &Path) -> Result<ProfileDb, RegistryError> {
+    Ok(ProfileDb { conn: open_with_migrations(path, PROFILE_MIGRATIONS)?, path: path.to_path_buf() })
+}
+
+impl ProfileDb {
+    pub fn schema_version(&self) -> Result<i64, RegistryError> {
+        Ok(self.conn.query_row("SELECT COALESCE(MAX(version),0) FROM schema_migrations", [], |r| r.get(0))?)
+    }
+
+    pub fn log_activity(&self, kind: &str, summary: &str, subject: Option<&str>) -> Result<(), RegistryError> {
+        self.conn.execute(
+            "INSERT INTO activity_events (id, at, kind, subject_id, summary) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![ulid::Ulid::new().to_string(), crate::time::now_rfc3339(), kind, subject, summary],
+        )?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn creates_schema_and_is_idempotent() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("p.db");
+        let db = open_profile_db(&p).unwrap();
+        assert_eq!(db.schema_version().unwrap(), 1);
+        let fk: i64 = db.conn.query_row("PRAGMA foreign_keys", [], |r| r.get(0)).unwrap();
+        assert_eq!(fk, 1);
+        drop(db);
+        let db = open_profile_db(&p).unwrap();
+        assert_eq!(db.schema_version().unwrap(), 1);
+        let n: i64 = db.conn.query_row("SELECT COUNT(*) FROM schema_migrations", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 1);
+    }
+
+    #[test]
+    fn edited_migration_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("p.db");
+        drop(open_profile_db(&p).unwrap());
+        let edited = [Migration { version: 1, name: "0001_profile_schema", sql: "CREATE TABLE x(y);" }];
+        let err = open_with_migrations(&p, &edited).unwrap_err();
+        assert!(matches!(err, RegistryError::MigrationEdited { version: 1, .. }), "{err}");
+    }
+
+    #[test]
+    fn newer_schema_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("p.db");
+        let db = open_profile_db(&p).unwrap();
+        db.conn.execute("INSERT INTO schema_migrations VALUES (99,'future','x','now')", []).unwrap();
+        drop(db);
+        assert!(matches!(open_profile_db(&p), Err(RegistryError::SchemaTooNew { found: 99, .. })));
+    }
+
+    #[test]
+    fn foreign_keys_are_enforced() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = open_profile_db(&dir.path().join("p.db")).unwrap();
+        let r = db.conn.execute("INSERT INTO units (id, course_id, number, title) VALUES ('u','missing',1,'x')", []);
+        assert!(r.is_err());
+    }
+}

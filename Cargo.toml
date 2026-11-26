@@ -1,0 +1,32 @@
+[workspace]
+resolver = "2"
+members = [
+  "crates/file-registry",
+  "crates/settings",
+  "crates/classify",
+  "crates/drive-provider",
+  "crates/github-provider",
+  # "apps/file-butler/src-tauri",
+]
+
+[workspace.package]
+edition = "2021"
+license = "UNLICENSED"
+rust-version = "1.80"
+
+[workspace.dependencies]
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "1"
+sha2 = "0.10"
+hex = "0.4"
+ulid = "1"
+trash = "5"
+ts-rs = "10"
+tempfile = "3"
+file-registry = { path = "crates/file-registry" }
+settings = { path = "crates/settings" }
+classify = { path = "crates/classify" }
+drive-provider = { path = "crates/drive-provider" }
+github-provider = { path = "crates/github-provider" }
