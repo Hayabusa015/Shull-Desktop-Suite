@@ -6,7 +6,7 @@ function Shell({ title, children, onClose }: { title: string; children: React.Re
   return (
     <ModalOverlay className="overlay" isOpen isDismissable onOpenChange={(o) => !o && onClose()}>
       <Modal>
-        <Dialog className="dialog">
+        <Dialog className="dialog" data-lenis-prevent>
           <Heading slot="title">{title}</Heading>
           {children}
         </Dialog>

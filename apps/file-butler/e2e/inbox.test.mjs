@@ -30,7 +30,7 @@ async function open(view = 'Inbox') {
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   await page.goto(URL_);
-  await page.getByRole('button', { name: new RegExp(`^${view}`) }).click();
+  await page.locator('.topnav .tab', { hasText: view }).click();
   return { page, errors };
 }
 const names = (page) => page.locator('.inbox-name').allTextContents();
@@ -42,7 +42,7 @@ async function expectNames(page, want) {
 test('inbox lists waiting files with reasons and evidence; badge counts them', async () => {
   const { page, errors } = await open();
   await expectNames(page, ['2.3 Lab.pdf', 'SHULL_GEO_U02_S2.3_Activity.docx', 'scan0001.pdf']);
-  assert.equal(await page.locator('.nav-item .count').textContent(), '3');
+  assert.equal(await page.locator('.tab .badge').textContent(), '3');
   const first = page.locator('.inbox-item').first();
   assert.match(await first.locator('.inbox-reason').textContent(), /Could be Chemistry or Geology or Physics/);
   assert.ok(await first.locator('.chips li').count() >= 2);
@@ -58,7 +58,7 @@ test('file as suggested and leave it both clear the item', async () => {
   await page.getByRole('status').filter({ hasText: 'Filed' }).waitFor();
   await page.locator('.inbox-item', { hasText: 'scan0001' }).getByRole('button', { name: /Leave it/ }).click();
   await expectNames(page, ['2.3 Lab.pdf']);
-  await page.waitForFunction(() => document.querySelector('.nav-item .count')?.textContent === '1');
+  await page.waitForFunction(() => document.querySelector('.tab .badge')?.textContent === '1');
   await page.close();
 });
 
@@ -84,9 +84,9 @@ test('choose dialog: filing is only possible once identified, and shows where it
 });
 
 test('personal profile: file to a folder and remember it as a rule', async () => {
-  const { page } = await open('Library');
+  const { page } = await open('Files');
   await page.getByLabel('Profile').selectOption({ label: 'Personal' });
-  await page.getByRole('button', { name: /^Inbox/ }).click();
+  await page.locator('.topnav .tab', { hasText: 'Inbox' }).click();
   await expectNames(page, ['benchy.gcode']);
   await page.getByRole('button', { name: /Choose/ }).click();
   const d = page.getByRole('dialog');
@@ -96,7 +96,7 @@ test('personal profile: file to a folder and remember it as a rule', async () =>
   await d.getByRole('button', { name: 'File it' }).click();
   await d.waitFor({ state: 'detached' });
   await expectNames(page, []);
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.locator('.topnav .tab', { hasText: 'Settings' }).click();
   await page.locator('.watch-row', { hasText: '.gcode files → Gaming' }).waitFor();
   await page.close();
 });
@@ -125,5 +125,23 @@ test('thresholds refuse an auto level below the suggestion level', async () => {
   await page.getByLabel('Suggestion threshold').fill('0.8');
   await page.getByRole('button', { name: 'Save' }).click();
   await page.getByRole('alert').filter({ hasText: 'at or above' }).waitFor();
+  await page.close();
+});
+
+test('drag an inbox card onto a sidebar folder to file it there', async () => {
+  const { page } = await open();
+  await page.locator('.tree-row', { hasText: 'Geology' }).click();
+  await page.locator('.topnav .tab', { hasText: 'Inbox' }).click();
+  await page.locator('.inbox-item').first().waitFor();
+  const card = await page.locator('.inbox-item', { hasText: 'scan0001' }).locator('.inbox-name').boundingBox();
+  const folder = await page.locator('.tree-row', { hasText: 'Unit 02' }).boundingBox();
+  await page.mouse.move(card.x + 10, card.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(card.x + 30, card.y + 20, { steps: 3 });
+  await page.mouse.move(folder.x + 60, folder.y + 14, { steps: 12 });
+  assert.match(await page.locator('.drag-ghost').textContent(), /File into Unit 02/);
+  await page.mouse.up();
+  await expectNames(page, ['2.3 Lab.pdf', 'SHULL_GEO_U02_S2.3_Activity.docx']);
+  await page.getByRole('status').filter({ hasText: 'Filed scan0001.pdf' }).waitFor();
   await page.close();
 });

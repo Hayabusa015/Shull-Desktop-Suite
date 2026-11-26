@@ -11,12 +11,17 @@ const d = (name: string, children: Node[]): Node => ({ name, dir: true, size: 0,
 const trees: Record<string, Node> = {
   teaching: d('', [
     d('Chemistry', [
-      d('Unit 02 - Electrons & Atomic Theory', [
-        d('Presentations + Guided Notes', [f('Unit 2 Guided Notes.docx', 2), f('2.1 Slides.pptx', 4, 2_400_000)]),
-        d('Worksheets', [f('2.3 Practice Set.docx', 1), f('2.3 Practice Set Key.docx', 1), f('2.3 Practice Set.pdf', 0)]),
-        d('Section 02.5 - Atomic & Electron Spectra', [f('2.5 Lab.pdf', 6), f('chem_u02_s2.5_spectra.png', 6, 310_000)]),
+      d('Unit 05 - Gases', [f('5.1 Slides.pptx', 30, 3_100_000), f('5.2 Practice Set.docx', 29)]),
+      d('Unit 06 - Nomenclature', [f('6.1 Practice Set.docx', 12)]),
+      d('Unit 07 - The Mole & Chemical Quantities', [
+        d('Presentations + Guided Notes', [f('7.1 Slides.pptx', 4, 8_400_000), f('Unit 7 Guided Notes - The Mole.docx', 2, 1_900_000)]),
+        d('Worksheets', [f('7.2 Practice Set.docx', 0, 1_100_000), f('7.2 Practice Set Key.docx', 0, 1_000_000)]),
+        d('Quiz', [f('7.3 Quiz A.docx', 6), f('7.3 Quiz A Key.docx', 6)]),
+        d('Section 07.4 - Section 7.4', [d('Labs-Case Studies-Projects', [f('7.4 Lab - Molar Mass.pdf', 8, 3_600_000)])]),
+        f('Unit 7 Reading - The Mole.pdf', 0, 2_800_000),
+        f('chem_u07_s7.1_avogadro.png', 9, 410_000),
       ]),
-      d('Reference', [f('Reference - Polyatomic Ions.pdf', 12)]),
+      d('Reference', [f('Reference - Polyatomic Ions.pdf', 40)]),
     ]),
     d('Physics', [d('Unit 04 - Work & Energy', [f('Unit 4 Reading - Work & Energy.pdf', 0), f('Unit 4 Reading Key - Work & Energy.pdf', 0)])]),
     d('Geology', [d('Unit 02 - Geologic Time', [f('2.3 Activity.docx', 9)])]),
@@ -70,7 +75,7 @@ const log = (kind: string, summary: string) => activity.unshift({ id: String(Mat
 
 /* ---- Phase 2 preview state ---- */
 const listeners = new Set<(e: EngineEvent) => void>();
-export function onMockIngest(cb: (e: EngineEvent) => void) { listeners.add(cb); return () => listeners.delete(cb); }
+export function onMockIngest(cb: (e: EngineEvent) => void) { listeners.add(cb); return () => { listeners.delete(cb); }; }
 const emit = (kind: string, summary: string) => listeners.forEach((l) => l({ profileId: active().id, kind, summary }));
 
 const DL = 'C:\\Users\\Preview\\Downloads';
@@ -185,6 +190,48 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
       return { files: files.length, folders: all.length - files.length, bytes: files.reduce((s, e) => s + e.size, 0), byKind: by((e) => e.kind), byCourse: by((e) => e.course), modifiedPerDay: perDay, truncated: false, resources: 0, backupConfigured: false };
     }
     case 'recent_activity': return activity.slice(0, a.limit ?? 100);
+    case 'library_move': {
+      const dest = find(a.dest);
+      return (a.paths as string[]).map((src) => {
+        const parts = src.split('/'); const parentPath = parts.slice(0, -1).join('/');
+        if (parentPath === a.dest) return { source: src, dest: null, error: 'already in that folder', renamed: false };
+        if ((a.dest + '/').startsWith(src + '/')) return { source: src, dest: null, error: "a folder can't be moved into itself", renamed: false };
+        const parent = find(parentPath); const n = find(src);
+        parent.children = parent.children!.filter((c) => c !== n);
+        let name = n.name, k = 2, renamed = false;
+        while (dest.children!.some((c) => c.name === name)) { const i = n.name.lastIndexOf('.'); name = n.dir || i < 1 ? `${n.name} (${k})` : `${n.name.slice(0, i)} (${k})${n.name.slice(i)}`; k++; renamed = true; }
+        n.name = name; dest.children!.push(n);
+        log('library.moved', `Moved ${src} → ${join(a.dest, name)}`);
+        return { source: src, dest: join(a.dest, name), error: null, renamed };
+      });
+    }
+    case 'library_import': return (a.paths as string[]).map((p) => ({ source: p, dest: null, error: 'importing needs the desktop app', renamed: false }));
+    case 'library_search': {
+      const all: Entry[] = []; walk(root(), '', all);
+      const words = String(a.query).toLowerCase().split(/\s+/).filter(Boolean);
+      return all.filter((e) => words.every((w) => e.name.toLowerCase().includes(w))).slice(0, 40).map((e) => ({ path: e.path, name: e.name, isFolder: e.kind === 'folder' }));
+    }
+    case 'thumbnail': return null;
+    case 'open_recycle_bin': return null;
+    case 'describe_name': {
+      const m = /^(?:(\d{1,2}\.\d)|Unit (\d+))\s+(Slides|Guided Notes|Practice Set|Quiz|Test|Lab|Reading|Activity|Reference)(?:\s+([A-D]))?(\s+Key)?/i.exec(a.name);
+      return m ? { docType: m[3], section: m[1] ?? null, unit: m[2] ? Number(m[2]) : null, key: !!m[5], version: m[4] ?? null } : { docType: null, section: null, unit: null, key: false, version: null };
+    }
+    case 'folder_summary': {
+      const n = find(a.path); const all: Entry[] = []; walk(n, a.path, all);
+      const files = all.filter((e) => e.kind !== 'folder');
+      const parts = String(a.path).split('/').filter(Boolean);
+      const course = active().kind === 'teaching' && parts[0] ? COURSES[parts[0].toLowerCase()] ?? null : null;
+      const um = parts.length === 2 && course ? /^unit\s+0*(\d+)/i.exec(parts[1]) : null;
+      const base = { kind: parts.length === 0 ? 'root' : 'folder', title: parts[parts.length - 1] ?? 'Library', course, unit: null as number | null, files: files.length, folders: all.length - files.length, bytes: files.reduce((t, e) => t + e.size, 0), sections: [] as { code: string; title: string; files: number }[], unitLevelFiles: 0, unitsTotal: 0, unitsPresent: 0, truncated: false };
+      if (course && parts.length === 1) return { ...base, kind: 'course', unitsTotal: course === 'chemistry' ? 16 : 10, unitsPresent: n.children!.filter((c) => /^unit/i.test(c.name)).length };
+      if (um) {
+        const u = Number(um[1]);
+        const codes = [1, 2, 3, 4, 5].map((i) => `${u}.${i}`);
+        return { ...base, kind: 'unit', unit: u, sections: codes.map((c) => ({ code: c, title: `Section ${c} (title from DECISIONS.md)`, files: files.filter((e) => e.name.startsWith(c + ' ')).length })), unitLevelFiles: files.filter((e) => e.name.startsWith(`Unit ${u} `)).length };
+      }
+      return base;
+    }
     case 'watched_list': return watched[kindOf()];
     case 'default_downloads': return DL;
     case 'watched_add': {

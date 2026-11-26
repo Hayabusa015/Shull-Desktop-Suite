@@ -18,6 +18,7 @@ export type { InboxItem } from './generated/InboxItem';
 export type { IntakeStatus } from './generated/IntakeStatus';
 export type { IntegrityReport } from './generated/IntegrityReport';
 export type { Layout } from './generated/Layout';
+export type { NameInfo } from './generated/NameInfo';
 export type { NameScope } from './generated/NameScope';
 export type { OpResult } from './generated/OpResult';
 export type { Outcome } from './generated/Outcome';

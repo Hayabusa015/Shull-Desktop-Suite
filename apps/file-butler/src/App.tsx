@@ -1,114 +1,183 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Command, Moon, Search, Sun } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Undo2 } from 'lucide-react';
 import type { ProfileSummary } from '@shull/shared-types';
-import { api, isTauri, onIngest, onProfileChanged } from './api';
-import { Rail, type View } from './components/Rail';
-import { Dashboard } from './views/Dashboard';
-import { Library } from './views/Library';
+import { api, isTauri, onExternalDrop, onIngest, onProfileChanged } from './api';
+import { DndProvider, useDnd, type DragPayload } from './lib/dnd';
+import { invalidate } from './lib/cache';
+import { useSmoothScroll } from './lib/smooth';
+import { readPref, writePref } from './lib/prefs';
+import { TitleBar, type View } from './components/TitleBar';
+import { Sidebar } from './components/Sidebar';
+import { StatusBar } from './components/StatusBar';
+import { CommandPalette } from './components/CommandPalette';
+import { Files } from './views/Files';
+import { Inbox } from './views/Inbox';
 import { Settings } from './views/Settings';
 import { Activity } from './views/Activity';
 import { Placeholder } from './views/Placeholder';
-import { Inbox } from './views/Inbox';
 import { ProfileForm } from './views/ProfileForm';
-import { readPref, writePref } from './lib/prefs';
 
 type Theme = 'dark' | 'light';
+type Toast = { msg: string; undo?: () => void; id: number };
 const systemTheme = (): Theme => (window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+const parentOf = (p: string) => p.split('/').slice(0, -1).join('/');
+
+function Page({ children, k }: { children: React.ReactNode; k: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useSmoothScroll(ref, [k]);
+  return <div className="page" ref={ref} data-autoscroll><div className="enter" key={k}>{children}</div></div>;
+}
+
+/** Explorer drops: highlight the folder under the pointer, copy into it (or the open folder). */
+function ExternalDropLayer({ enabled, cwd, cwdName, notify }: { enabled: boolean; cwd: string; cwdName: string; notify: (m: string) => void }) {
+  const dnd = useDnd();
+  const [over, setOver] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (!enabled) return;
+    let off = () => {};
+    onExternalDrop(async (e) => {
+      if (e.type === 'over') setOver(dnd.setExternalOver(e.x, e.y));
+      else if (e.type === 'leave') { dnd.clearExternal(); setOver(undefined); }
+      else {
+        const target = dnd.setExternalOver(e.x, e.y) ?? cwd;
+        dnd.clearExternal(); setOver(undefined);
+        const r = await api.importPaths(e.paths, target).catch((x) => [{ source: '', dest: null, error: String(x), renamed: false }]);
+        invalidate();
+        const ok = r.filter((x) => x.dest).length, bad = r.filter((x) => x.error);
+        notify(`${ok} item${ok === 1 ? '' : 's'} copied into ${target ? target.split('/').pop() : 'the library'}${bad.length ? ` · ${bad.length} skipped (${bad[0].error})` : ''}`);
+      }
+    }).then((f) => (off = f));
+    return () => off();
+  }, [enabled, cwd, dnd, notify]);
+  if (over === undefined || over !== null) return null; // a specific folder is highlighted instead
+  return <div className="external-drop" aria-hidden>Drop to copy into {cwdName}</div>;
+}
 
 export function App() {
   const [profiles, setProfiles] = useState<ProfileSummary[] | null>(null);
-  const [view, setView] = useState<View>(() => readPref('view', 'dashboard'));
-  const [collapsed, setCollapsed] = useState(() => readPref('railCollapsed', false));
+  const [view, setView] = useState<View>(() => readPref('view2', 'files'));
+  const [cwd, setCwd] = useState('');
+  const [collapsed, setCollapsed] = useState(() => readPref('sidebarCollapsed', false));
   const [theme, setTheme] = useState<Theme>(() => readPref<Theme | null>('theme', null) ?? systemTheme());
-  const [query, setQuery] = useState('');
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<Toast | null>(null);
   const [loadErr, setLoadErr] = useState<string | null>(null);
-  const [inboxCount, setInboxCount] = useState(0);
+  const [inbox, setInbox] = useState(0);
+  const [health, setHealth] = useState<{ ok: boolean; msg: string }>({ ok: true, msg: 'Checking…' });
+  const [files, setFiles] = useState<number | null>(null);
+  const [palette, setPalette] = useState(false);
 
+  const active = profiles?.find((p) => p.active) ?? null;
+  const notify = useCallback((msg: string, undo?: () => void) => setToast({ msg, undo, id: Date.now() }), []);
   const reload = useCallback(() => api.listProfiles().then(setProfiles).catch((e) => setLoadErr(String(e))), []);
   useEffect(() => { reload(); }, [reload]);
-  useEffect(() => { let off = () => {}; onProfileChanged(reload).then((f) => (off = f)); return () => off(); }, [reload]);
+  useEffect(() => { let off = () => {}; onProfileChanged(() => { invalidate(); reload(); }).then((f) => (off = f)); return () => off(); }, [reload]);
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
-  useEffect(() => writePref('view', view), [view]);
-  useEffect(() => writePref('railCollapsed', collapsed), [collapsed]);
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') { e.preventDefault(); setCollapsed((c) => !c); } };
-    window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
-  }, []);
-  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 3500); return () => clearTimeout(t); }, [toast]);
+  useEffect(() => writePref('view2', view), [view]);
+  useEffect(() => writePref('sidebarCollapsed', collapsed), [collapsed]);
+  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), toast.undo ? 7000 : 3800); return () => clearTimeout(t); }, [toast]);
+  useEffect(() => { setCwd(''); invalidate(); }, [active?.id]);
 
-  const chooseTheme = (t: Theme) => { setTheme(t); writePref('theme', t); };
-  const active = profiles?.find((p) => p.active) ?? null;
-  const refreshCount = useCallback(() => { if (active) api.intake().then((s) => setInboxCount(s.inbox)).catch(() => {}); }, [active?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { refreshCount(); }, [refreshCount]);
+  const refreshStatus = useCallback(() => {
+    if (!active) return;
+    api.intake().then((s) => {
+      setInbox(s.inbox);
+      api.integrity().then((r) => setHealth(r.ok
+        ? { ok: true, msg: s.watched ? (s.running ? `All systems operational · watching ${s.watched} folder${s.watched === 1 ? '' : 's'}` : 'Watching paused') : 'All systems operational · no folders watched' }
+        : { ok: false, msg: 'Database check found problems (see Settings)' })).catch(() => {});
+    }).catch(() => {});
+    api.summary('').then((x) => setFiles(x.files)).catch(() => {});
+  }, [active?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { refreshStatus(); }, [refreshStatus]);
   useEffect(() => {
     let off = () => {};
     onIngest((e) => {
       if (!active || e.profileId !== active.id) return;
-      refreshCount();
-      if (e.kind === 'filed' || e.kind === 'review' || e.kind === 'duplicate' || e.kind === 'failed' || e.kind === 'watch-error') setToast(e.summary);
+      invalidate(); refreshStatus();
+      if (['filed', 'review', 'duplicate', 'failed', 'watch-error', 'recovered'].includes(e.kind)) notify(e.summary);
     }).then((f) => (off = f));
     return () => off();
-  }, [active?.id, refreshCount]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [active?.id, refreshStatus, notify]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); setPalette(true); }
+      else if (mod && e.key.toLowerCase() === 'b') { e.preventDefault(); setCollapsed((c) => !c); }
+    };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, []);
 
-  const header = (
-    <header className="topbar">
-      <div className="brand"><Command size={26} aria-hidden /><span>Shull / Desktop</span><span className="app-name">· File Butler</span></div>
-      <span className="spacer" />
-      {active && profiles && (
-        <label className="profile-switch" title="Switch profile">
-          <span className={`kind-dot ${active.kind}`} aria-hidden />
-          <span className="sr-only">Profile</span>
-          <select value={active.id} onChange={async (e) => { setProfiles(await api.switchProfile(e.target.value)); setQuery(''); }}>
-            {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>
-        </label>
-      )}
-      {active && (
-        <label className="search">
-          <Search size={16} aria-hidden />
-          <span className="sr-only">Search this folder</span>
-          <input type="search" placeholder="Search this folder" value={query}
-            onChange={(e) => { setQuery(e.target.value); if (view !== 'library') setView('library'); }} />
-        </label>
-      )}
-      <button className="icon-btn" onClick={() => chooseTheme(theme === 'dark' ? 'light' : 'dark')} aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`} title="Theme">
-        {theme === 'dark' ? <Sun size={19} /> : <Moon size={19} />}
-      </button>
-    </header>
-  );
+  const go = useCallback((p: string) => { setCwd(p); setView('files'); }, []);
+  const chooseTheme = (t: Theme) => { setTheme(t); writePref('theme', t); };
+  const switchProfile = async (id: string) => { setProfiles(await api.switchProfile(id)); };
 
-  if (loadErr) return <div className="app">{header}<div className="rule" /><main className="main"><div className="err" role="alert">{loadErr}</div></main></div>;
-  if (!profiles) return <div className="app">{header}</div>;
+  const onDrop = useCallback(async (p: DragPayload, target: string) => {
+    if (p.kind === 'inbox') {
+      try {
+        const o = await api.inboxFile(p.id, { kind: 'folder', folder: target, newName: null, rememberExtension: false });
+        invalidate(); refreshStatus();
+        notify(o.outcome === 'filed' ? `Filed ${p.label} → ${o.dest}` : o.outcome === 'duplicate' ? `${p.label} is a copy of ${o.of}; quarantined` : 'Done');
+      } catch (e) { notify(String(e)); }
+      return;
+    }
+    const r = await api.move(p.paths, target).catch((e) => [{ source: '', dest: null, error: String(e), renamed: false }]);
+    invalidate();
+    const moved = r.filter((x) => x.dest);
+    const bad = r.filter((x) => x.error);
+    const where = target ? target.split('/').pop() : 'Library';
+    if (!moved.length) return notify(bad[0]?.error ?? 'Nothing moved');
+    notify(`Moved ${moved.length === 1 ? moved[0].source.split('/').pop() : `${moved.length} items`} to ${where}${moved.some((m) => m.renamed) ? ' (kept both: renamed)' : ''}${bad.length ? ` · ${bad.length} not moved` : ''}`,
+      async () => {
+        for (const m of moved) await api.move([m.dest!], parentOf(m.source)).catch(() => {});
+        invalidate(); notify('Move undone');
+      });
+  }, [notify, refreshStatus]);
 
-  return (
-    <div className="app">
-      {!isTauri && <div className="preview-banner" role="note">Preview data: running outside the desktop app. These files are invented samples, not your library.</div>}
-      {header}
-      <div className="rule" />
-      {!active ? (
-        <main className="main">
-          <div className="setup card">
+  if (loadErr) return <div className="app"><div className="err" role="alert" style={{ margin: 20 }}>{loadErr}</div></div>;
+  if (!profiles) return <div className="app" />;
+
+  if (!active) {
+    return (
+      <div className="app" style={{ gridTemplateRows: '64px 1fr' }}>
+        <TitleBar view="files" onView={() => {}} inbox={0} backupOn={false} onSearch={() => {}} />
+        <main className="page">
+          <div className="setup card enter">
             <h1 className="page-title" style={{ marginTop: 0 }}>Set up File Butler</h1>
             <p className="page-sub">Start with your teaching profile. It uses the WorkWork course structure and naming rules. You can add a personal profile afterwards in Settings; the two never share folders, rules or backups.</p>
             <ProfileForm defaultKind="teaching" defaultName="Teaching" onCreated={reload} submitLabel="Create teaching profile" />
           </div>
         </main>
-      ) : (
-        <div className="body">
-          <Rail view={view} onView={setView} collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)} counts={{ inbox: inboxCount }} />
+      </div>
+    );
+  }
+
+  const cwdName = cwd ? cwd.split('/').pop()! : `the ${active.name} library`;
+  return (
+    <DndProvider onDrop={onDrop}>
+      <div className="app">
+        {!isTauri && <div className="preview-banner" role="note">Preview data: running outside the desktop app</div>}
+        <TitleBar view={view} onView={setView} inbox={inbox} backupOn={false} onSearch={() => setPalette(true)} />
+        <div className={`body${collapsed ? ' collapsed' : ''}`}>
+          <Sidebar profiles={profiles} active={active} onSwitch={switchProfile} cwd={view === 'files' ? cwd : '\u0000'} go={go} view={view} onView={setView} duplicates={0} />
           <main className="main" id="main">
-            {view === 'dashboard' && <Dashboard profile={active} onView={setView} />}
-            {view === 'library' && <Library key={active.id} profile={active} query={query} notify={setToast} />}
-            {view === 'inbox' && <Inbox key={active.id} profile={active} notify={setToast} onView={setView} onCount={setInboxCount} />}
-            {view === 'activity' && <Activity profile={active} />}
-            {view === 'settings' && <Settings profiles={profiles} onProfiles={reload} theme={theme} setTheme={chooseTheme} notify={setToast} />}
-            {!['dashboard', 'inbox', 'library', 'activity', 'settings'].includes(view) && <Placeholder id={view} />}
+            {view === 'files' && <><Files key={active.id} profile={active} cwd={cwd} go={go} notify={notify} onView={setView} filterText="" /><ExternalDropLayer enabled cwd={cwd} cwdName={cwdName} notify={notify} /></>}
+            {view === 'inbox' && <Page k="inbox"><Inbox key={active.id} profile={active} notify={notify} onView={setView} onCount={setInbox} /></Page>}
+            {view === 'activity' && <Page k="activity"><Activity profile={active} /></Page>}
+            {view === 'settings' && <Page k="settings"><Settings profiles={profiles} onProfiles={reload} theme={theme} setTheme={chooseTheme} notify={notify} /></Page>}
+            {!['files', 'inbox', 'activity', 'settings'].includes(view) && <Page k={view}><Placeholder id={view} /></Page>}
+            {view !== 'files' && <ExternalDropLayer enabled={false} cwd={cwd} cwdName={cwdName} notify={notify} />}
           </main>
         </div>
+        <StatusBar ok={health.ok} message={health.msg} profile={active.name} files={files} inbox={inbox} />
+      </div>
+      {palette && <CommandPalette onClose={() => setPalette(false)} go={go} onView={setView} teaching={active.kind === 'teaching'}
+        openFile={(p) => { go(parentOf(p)); api.open(p).catch((e) => notify(String(e))); }} />}
+      {toast && (
+        <div className="toast" role="status" key={toast.id}>
+          <span>{toast.msg}</span>
+          {toast.undo && <button className="btn press" onClick={() => { const u = toast.undo!; setToast(null); u(); }}><Undo2 size={15} /> Undo</button>}
+        </div>
       )}
-      {toast && <div className="toast" role="status">{toast}</div>}
-    </div>
+    </DndProvider>
   );
 }

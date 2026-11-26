@@ -3,8 +3,9 @@ import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { ArrowRight, Check, ChevronRight, CircleAlert, EyeOff, FolderOpen, FolderTree, Inbox as InboxIcon, ListChecks } from 'lucide-react';
 import type { Catalog, FileTarget, InboxItem, ProfileSummary, Route } from '@shull/shared-types';
 import { api, onIngest } from '../api';
+import { useDnd } from '../lib/dnd';
 import { bytes, whenIso } from '../lib/format';
-import type { View } from '../components/Rail';
+import type { View } from '../components/TitleBar';
 
 const COURSE_NAME: Record<string, string> = { chemistry: 'Chemistry', physics: 'Physics', geology: 'Geology' };
 
@@ -98,7 +99,7 @@ function FileDialog({ item, teaching, catalog, onClose, onDone }: {
   return (
     <ModalOverlay className="overlay" isOpen isDismissable onOpenChange={(o) => !o && onClose()}>
       <Modal>
-        <Dialog className="dialog wide">
+        <Dialog className="dialog wide" data-lenis-prevent>
           <Heading slot="title">File {item.fileName}</Heading>
           {teaching && (
             <div className="seg" role="group" aria-label="How to file" style={{ marginBottom: 12 }}>
@@ -187,6 +188,7 @@ export function Inbox({ profile, notify, onView, onCount }: { profile: ProfileSu
   const [choosing, setChoosing] = useState<InboxItem | null>(null);
   const [watching, setWatching] = useState<number | null>(null);
   const teaching = profile.kind === 'teaching';
+  const dnd = useDnd();
   const load = useCallback(() => {
     api.inbox().then((i) => { setItems(i); onCount(i.length); }).catch(() => setItems([]));
     api.intake().then((s) => setWatching(s.watched)).catch(() => {});
@@ -200,7 +202,7 @@ export function Inbox({ profile, notify, onView, onCount }: { profile: ProfileSu
   return (
     <div>
       <h1 className="page-title">Inbox</h1>
-      <p className="page-sub">Files File Butler couldn't file with confidence. They stay where they arrived until you decide.</p>
+      <p className="page-sub">Files File Butler couldn't file with confidence. They stay where they arrived until you decide. Drag a card onto a folder in the sidebar to file it there.</p>
       {watching === 0 && (
         <div className="notice" style={{ marginBottom: 16 }}>
           <InboxIcon size={18} aria-hidden />
@@ -214,7 +216,8 @@ export function Inbox({ profile, notify, onView, onCount }: { profile: ProfileSu
           {items.map((i) => {
             const c = i.proposal?.classification;
             return (
-              <li key={i.id} className="card inbox-item" data-course={c?.course ?? undefined}>
+              <li key={i.id} className="card inbox-item" data-course={c?.course ?? undefined}
+                onPointerDown={(e) => { if (!i.present || (e.target as HTMLElement).closest('button, select, input, a')) return; dnd.begin(e, () => ({ kind: 'inbox', id: i.id, label: i.fileName })); }}>
                 <div className="inbox-head">
                   <div style={{ minWidth: 0 }}>
                     <div className="inbox-name" title={i.srcPath}>{i.fileName}</div>

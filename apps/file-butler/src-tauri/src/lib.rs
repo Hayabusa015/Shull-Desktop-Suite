@@ -77,6 +77,7 @@ pub fn run() {
             ui_cmds::thumbnail,
             ui_cmds::folder_summary,
             ui_cmds::open_recycle_bin,
+            ui_cmds::describe_name,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Shull File Butler");

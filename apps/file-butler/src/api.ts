@@ -3,7 +3,7 @@
  * and the UI shows a "Preview data" banner, so preview content can never be mistaken for real files. */
 import type {
   ActivityEvent, AppInfo, Catalog, DashboardStats, EngineEvent, Entry, FileTarget, InboxItem, IntakeStatus, IntegrityReport, Outcome,
-  ProfileKind, ProfileSummary, Properties, Route, Thresholds, UserRule, WatchedFolder,
+  ProfileKind, ProfileSummary, Properties, Route, Thresholds, UserRule, WatchedFolder, OpResult, SearchHit, FolderSummary, NameInfo,
 } from '@shull/shared-types';
 
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -59,7 +59,47 @@ export const api = {
   setThresholds: (auto: number, suggest: number) => call<void>('thresholds_set', { auto, suggest }),
   catalog: () => call<Catalog>('course_catalog'),
   intake: () => call<IntakeStatus>('intake_status'),
+  // Redesign
+  move: (paths: string[], dest: string) => call<OpResult[]>('library_move', { paths, dest }),
+  importPaths: (paths: string[], dest: string) => call<OpResult[]>('library_import', { paths, dest }),
+  search: (query: string) => call<SearchHit[]>('library_search', { query }),
+  thumbnail: (path: string) => call<string | null>('thumbnail', { path }),
+  summary: (path: string) => call<FolderSummary>('folder_summary', { path }),
+  openRecycleBin: () => call<void>('open_recycle_bin'),
+  describe: (name: string) => call<NameInfo>('describe_name', { name }),
 };
+
+export async function pickFiles(): Promise<string[]> {
+  if (!isTauri) return [];
+  const { open } = await import('@tauri-apps/plugin-dialog');
+  const r = await open({ multiple: true, directory: false });
+  return Array.isArray(r) ? r : typeof r === 'string' ? [r] : [];
+}
+
+/* Window controls for the custom title bar. */
+export async function windowAction(a: 'minimize' | 'toggleMaximize' | 'close') {
+  if (!isTauri) return;
+  const { getCurrentWindow } = await import('@tauri-apps/api/window');
+  const w = getCurrentWindow();
+  if (a === 'minimize') await w.minimize();
+  else if (a === 'toggleMaximize') await w.toggleMaximize();
+  else await w.close(); // hides to the tray (Rust CloseRequested handler)
+}
+
+export type ExternalDrop = { type: 'over'; x: number; y: number } | { type: 'drop'; x: number; y: number; paths: string[] } | { type: 'leave' };
+/** Files dragged in from Explorer (Tauri's native drop; HTML5 drop of OS files is not used). */
+export async function onExternalDrop(cb: (e: ExternalDrop) => void): Promise<() => void> {
+  if (!isTauri) return () => {};
+  const { getCurrentWebview } = await import('@tauri-apps/api/webview');
+  return getCurrentWebview().onDragDropEvent((ev) => {
+    const p = ev.payload as { type: string; position?: { x: number; y: number }; paths?: string[] };
+    const dpr = window.devicePixelRatio || 1;
+    const x = (p.position?.x ?? 0) / dpr, y = (p.position?.y ?? 0) / dpr;
+    if (p.type === 'enter' || p.type === 'over') cb({ type: 'over', x, y });
+    else if (p.type === 'drop') cb({ type: 'drop', x, y, paths: p.paths ?? [] });
+    else cb({ type: 'leave' });
+  });
+}
 
 /** Background intake events (filed, needs a decision, duplicate...). */
 export async function onIngest(cb: (e: EngineEvent) => void): Promise<() => void> {

@@ -68,3 +68,31 @@ pub fn open_recycle_bin() -> Cmd<()> {
         Err("The Recycle Bin shortcut is available on Windows.".into())
     }
 }
+
+/// What a file's name says it is (WorkWork grammar), for the details panel.
+#[derive(serde::Serialize, ts_rs::TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct NameInfo {
+    pub doc_type: Option<String>,
+    pub section: Option<String>,
+    pub unit: Option<u32>,
+    pub key: bool,
+    pub version: Option<String>,
+}
+
+#[tauri::command]
+pub fn describe_name(state: S, name: String) -> Cmd<NameInfo> {
+    let s = lock(&state);
+    let p = classify::parse_name(&name, &s.pack);
+    Ok(match p {
+        Some(p) => NameInfo {
+            doc_type: Some(p.doc_type.replace('_', " ")),
+            section: match &p.scope { classify::NameScope::Section { code } => Some(code.clone()), _ => None },
+            unit: match &p.scope { classify::NameScope::Unit { number } => Some(*number), _ => None },
+            key: p.key,
+            version: p.version,
+        },
+        None => NameInfo { doc_type: None, section: None, unit: None, key: false, version: None },
+    })
+}

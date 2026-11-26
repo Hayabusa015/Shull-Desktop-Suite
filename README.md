@@ -2,12 +2,12 @@
 
 Monorepo for the Shull Desktop Suite. **File Butler** is the first application. Repo Command and Content Factory exist as interfaces only.
 
-**Status:** Phase 2 complete: File Butler 0.2.0 (automatic intake: watched folders, classification, verified moves, Inbox). Phase 1 (0.1.0) verified on a clean Windows runner.
+**Status:** File Butler 0.2.1 (redesigned interface with drag and drop) on Phase 2: 0.2.0 (automatic intake: watched folders, classification, verified moves, Inbox). Phase 1 (0.1.0) verified on a clean Windows runner.
 
 | Start here | |
 |---|---|
 | `docs/architecture/PHASE0_PLAN.md` | Audit, conflicts, architecture, phase plan, decisions |
-| `docs/architecture/adr/` | ADR-0001 to ADR-0011 |
+| `docs/architecture/adr/` | ADR-0001 to ADR-0013 |
 | `docs/setup/DEVELOPMENT.md` | Build, test, regenerate |
 | `docs/user/FILE_BUTLER_GUIDE.md` | Using File Butler |
 | `docs/security/SECURITY_AND_PRIVACY.md` | What it can touch |

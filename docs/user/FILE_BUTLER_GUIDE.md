@@ -1,4 +1,4 @@
-# Shull File Butler: user guide (version 0.2)
+# Shull File Butler: user guide (version 0.2.1)
 
 File Butler keeps your teaching and personal files organized on your own computer. Your local files are the real copies. Google Drive backup arrives in a later version and will go to File Butler's own Drive folder, never into `SHULL Science/`.
 
@@ -33,10 +33,18 @@ Duplicates view and version history (Phase 3), Google Drive backup (Phase 4), th
 - Names Windows can't store (`: / \ * ? " < > |`, reserved names such as `CON`) are refused.
 - File Butler only looks inside your profile's library folder.
 
+## Drag and drop (0.2.1)
+
+- **Move:** drag files or folders onto a folder in the list, the grid, the sidebar tree or the breadcrumb. The toast offers **Undo**. Hold the item over a closed sidebar folder to open it. Press **Esc** to cancel a drag.
+- **Copy in from Explorer:** drag files or folders from Explorer onto a folder (or anywhere in the open folder). The originals stay where they were.
+- **File from the Inbox:** drag an Inbox card onto a sidebar folder.
+- Nothing is ever overwritten. A name that's taken becomes "name (2)".
+
 ## Keyboard
 
 | Key | Action |
 |---|---|
+| Ctrl+K | Search units, folders and files |
 | Ctrl+B | Collapse or expand the sidebar |
 | ↑ ↓ (← → in thumbnails) | Move selection |
 | Enter | Open |
