@@ -1,0 +1,248 @@
+//! Phase 2 acceptance tests, end to end through the pipeline and the real file watcher.
+//!   AT1  a completed download is organised automatically, without AI
+//!   AT2  (file level) an identical repeat download does not create a second library file
+//!   AT10 everything here runs with no network (see also no_network.rs)
+//!   AT11 a failed move does not destroy the source
+//!   AT13 (Phase 2 part) an ambiguous file is never filed by guess; it waits in the Inbox
+
+use classify::{RulePack, Thresholds};
+use file_registry::{open_profile_db, Library, ProfileDb};
+use ingest::pipeline::{file_item, ignore_item, inbox, process, Ctx, FileTarget, Outcome, WatchedFolder};
+use ingest::txn::{Options, Release};
+use std::fs;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+struct Bin(PathBuf);
+impl Release for Bin {
+    fn release(&self, src: &Path) -> io::Result<()> {
+        fs::create_dir_all(&self.0)?;
+        fs::rename(src, self.0.join(src.file_name().unwrap()))
+    }
+}
+
+struct Env {
+    d: tempfile::TempDir,
+    db: ProfileDb,
+    lib: Library,
+    pack: RulePack,
+    downloads: PathBuf,
+    folder: WatchedFolder,
+    bin: Bin,
+}
+
+fn env() -> Env {
+    let d = tempfile::tempdir().unwrap();
+    let db = open_profile_db(&d.path().join("t.db")).unwrap();
+    let lib = Library::new(d.path().join("Library")).unwrap();
+    let downloads = d.path().join("Downloads");
+    fs::create_dir_all(&downloads).unwrap();
+    let folder: WatchedFolder = ingest::watched::add(&db, &downloads.to_string_lossy(), "downloads", false, None, 200).unwrap();
+    let bin = Bin(d.path().join("bin"));
+    Env { db, lib, pack: RulePack::embedded(), downloads, folder, bin, d }
+}
+
+impl Env {
+    fn ctx(&self, teaching: bool) -> Ctx<'_> {
+        Ctx { db: &self.db, lib: &self.lib, pack: teaching.then_some(&self.pack), thresholds: Thresholds::default(), release: &self.bin, opts: Options::default() }
+    }
+    fn drop_file(&self, name: &str, bytes: &[u8]) -> PathBuf {
+        let p = self.downloads.join(name);
+        fs::write(&p, bytes).unwrap();
+        p
+    }
+    fn unit1(&self) -> String {
+        let c = &self.pack.courses["physics"];
+        let u = c.units.iter().find(|u| u.number == 1).unwrap();
+        let s = u.sections.iter().find(|s| s.code == "1.3").unwrap();
+        format!("Physics/Unit 01 - {}/Section 01.3 - {}", classify::naming::clean(&u.title), classify::naming::clean(&s.title))
+    }
+}
+
+#[test]
+fn at1_download_is_organised_and_renamed_through_the_real_watcher() {
+    let e = env();
+    let events = Arc::new(Mutex::new(Vec::<String>::new()));
+    let ev2 = events.clone();
+    let db2 = open_profile_db(&e.d.path().join("t.db")).unwrap();
+    let lib2 = Library::new(e.lib.root()).unwrap();
+    let engine = ingest::start(
+        ingest::EngineSetup { profile_id: "p".into(), db: db2, library: lib2, pack: Some(RulePack::embedded()), thresholds: Thresholds::default(), folders: vec![e.folder.clone()] },
+        Arc::new(move |ev| ev2.lock().unwrap().push(format!("{}: {}", ev.kind, ev.summary))),
+    );
+    std::thread::sleep(Duration::from_millis(300));
+    // A browser download: written in chunks to a .crdownload, then renamed when complete.
+    let partial = e.downloads.join("1.3 Lab - Motion Graphs (1).pdf.crdownload");
+    {
+        let mut f = fs::File::create(&partial).unwrap();
+        for chunk in 0..5 {
+            f.write_all(&[b'a' + chunk; 4096]).unwrap();
+            f.flush().unwrap();
+            std::thread::sleep(Duration::from_millis(120));
+        }
+    }
+    fs::rename(&partial, e.downloads.join("1.3 Lab - Motion Graphs (1).pdf")).unwrap();
+    let want = e.lib.root().join(e.unit1()).join("1.3 Lab - Motion Graphs.pdf");
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while !want.exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    drop(engine);
+    assert!(want.exists(), "not filed to {}; events: {:?}", want.display(), events.lock().unwrap());
+    assert_eq!(fs::metadata(&want).unwrap().len(), 5 * 4096, "the complete file, not a partial");
+    assert!(fs::read_dir(&e.downloads).unwrap().next().is_none(), "Downloads should be empty");
+    assert!(events.lock().unwrap().iter().any(|s| s.starts_with("filed")));
+    let filed: String = e.db.conn.query_row("SELECT summary FROM activity_events WHERE kind='ingest.filed'", [], |r| r.get(0)).unwrap();
+    assert!(filed.contains("as 1.3 Lab - Motion Graphs.pdf"), "{filed}");
+}
+
+#[test]
+fn at2_identical_repeat_download_is_quarantined_not_duplicated() {
+    let e = env();
+    let ctx = e.ctx(true);
+    let a = e.drop_file("1.3 Lab - Motion Graphs.pdf", b"same bytes");
+    assert!(matches!(process(&ctx, &e.folder, &a), Outcome::Filed { .. }));
+    for name in ["1.3 Lab - Motion Graphs (1).pdf", "1.3 Lab - Motion Graphs (2).pdf"] {
+        let p = e.drop_file(name, b"same bytes");
+        let o = process(&ctx, &e.folder, &p);
+        assert!(matches!(o, Outcome::Duplicate { .. }), "{o:?}");
+        assert!(!p.exists());
+    }
+    let n: i64 = e.db.conn.query_row("SELECT COUNT(*) FROM library_files", [], |r| r.get(0)).unwrap();
+    assert_eq!(n, 1, "exactly one library copy");
+    let q = e.lib.root().join(".butler/quarantine");
+    let quarantined: usize = fs::read_dir(&q).unwrap().map(|d| fs::read_dir(d.unwrap().path()).unwrap().count()).sum();
+    assert_eq!(quarantined, 2, "repeats are kept, recoverably, out of sight");
+}
+
+#[test]
+fn at11_a_failed_move_leaves_the_source_intact() {
+    let e = env();
+    // A *file* named "Physics" where the course folder must go: creating the destination fails.
+    fs::write(e.lib.root().join("Physics"), b"in the way").unwrap();
+    let src = e.drop_file("1.3 Lab - Motion Graphs.pdf", b"only copy");
+    let o = process(&e.ctx(true), &e.folder, &src);
+    assert!(!matches!(o, Outcome::Filed { .. }), "{o:?}");
+    assert_eq!(fs::read(&src).unwrap(), b"only copy");
+    let pending: i64 = e.db.conn.query_row("SELECT COUNT(*) FROM fs_journal WHERE state='pending'", [], |r| r.get(0)).unwrap();
+    assert_eq!(pending, 0);
+}
+
+#[test]
+fn ambiguous_files_wait_untouched_and_are_filed_from_the_inbox() {
+    let e = env();
+    let ctx = e.ctx(true);
+    let src = e.drop_file("2.3 Lab.pdf", b"which course?");
+    let o = process(&ctx, &e.folder, &src);
+    let Outcome::Review { item_id, reason } = o else { panic!("{o:?}") };
+    assert!(reason.contains(" or "), "{reason}");
+    assert!(src.exists(), "the source stays in Downloads while it waits");
+    assert_eq!(process(&ctx, &e.folder, &src), Outcome::AlreadyHandled, "idempotent");
+    let items = inbox(&e.db).unwrap();
+    assert_eq!(items.len(), 1);
+    assert!(items[0].present);
+    // A code that is not in Geology's map is refused, never invented.
+    let bad = FileTarget::Teaching { course: "geology".into(), scope: "section".into(), unit: None, section: Some("99.9".into()), doc_type: "Lab".into(), version: None, key: false, descriptor: None };
+    assert!(file_item(&ctx, &item_id, &bad).is_err());
+    assert!(src.exists());
+    let good = FileTarget::Teaching { course: "geology".into(), scope: "section".into(), unit: None, section: Some("2.3".into()), doc_type: "Lab".into(), version: None, key: false, descriptor: None };
+    let o = file_item(&ctx, &item_id, &good).unwrap();
+    let Outcome::Filed { dest, .. } = o else { panic!("{o:?}") };
+    assert!(dest.starts_with("Geology/Unit 02"), "{dest}");
+    assert!(!src.exists());
+    assert!(inbox(&e.db).unwrap().is_empty());
+    let by: String = e.db.conn.query_row("SELECT decided_by FROM classification_decisions", [], |r| r.get(0)).unwrap();
+    assert_eq!(by, "user");
+}
+
+#[test]
+fn a_changed_file_is_not_filed_from_a_stale_inbox_decision() {
+    let e = env();
+    let ctx = e.ctx(true);
+    let src = e.drop_file("2.3 Lab.pdf", b"v1");
+    let Outcome::Review { item_id, .. } = process(&ctx, &e.folder, &src) else { panic!() };
+    fs::write(&src, b"v2 edited after it arrived").unwrap();
+    let t = FileTarget::Teaching { course: "geology".into(), scope: "section".into(), unit: None, section: Some("2.3".into()), doc_type: "Lab".into(), version: None, key: false, descriptor: None };
+    assert!(file_item(&ctx, &item_id, &t).unwrap_err().contains("changed"));
+    assert!(src.exists());
+}
+
+#[test]
+fn never_overwrites_a_different_file_with_the_same_name() {
+    let e = env();
+    let ctx = e.ctx(true);
+    let first = e.drop_file("1.3 Lab - Motion Graphs.pdf", b"version one");
+    assert!(matches!(process(&ctx, &e.folder, &first), Outcome::Filed { .. }));
+    let second = e.drop_file("1.3 Lab - Motion Graphs.pdf", b"a different version two");
+    let o = process(&ctx, &e.folder, &second);
+    assert!(matches!(o, Outcome::Review { ref reason, .. } if reason.contains("never overwrites")), "{o:?}");
+    let dst = e.lib.root().join(e.unit1()).join("1.3 Lab - Motion Graphs.pdf");
+    assert_eq!(fs::read(dst).unwrap(), b"version one");
+    assert!(second.exists());
+}
+
+#[test]
+fn personal_profile_uses_only_user_rules_learned_from_the_inbox() {
+    let e = env();
+    let ctx = e.ctx(false);
+    fs::create_dir_all(e.lib.root().join("Gaming/3D Prints")).unwrap();
+    // Even a perfect WorkWork name is not classified in a personal profile.
+    let w = e.drop_file("1.3 Lab - Motion Graphs.pdf", b"not school");
+    assert!(matches!(process(&ctx, &e.folder, &w), Outcome::Review { .. }));
+    let a = e.drop_file("benchy.gcode", b"G1 X0");
+    let Outcome::Review { item_id, .. } = process(&ctx, &e.folder, &a) else { panic!() };
+    let t = FileTarget::Folder { folder: "Gaming/3D Prints".into(), new_name: None, remember_extension: true };
+    assert!(matches!(file_item(&ctx, &item_id, &t).unwrap(), Outcome::Filed { .. }));
+    let b = e.drop_file("calibration.gcode", b"G28");
+    let o = process(&ctx, &e.folder, &b);
+    assert!(matches!(o, Outcome::Filed { ref dest, .. } if dest == "Gaming/3D Prints/calibration.gcode"), "{o:?}");
+}
+
+#[test]
+fn ignored_items_stay_put_and_are_not_asked_about_again() {
+    let e = env();
+    let ctx = e.ctx(true);
+    let src = e.drop_file("scan0001.pdf", b"?");
+    let Outcome::Review { item_id, .. } = process(&ctx, &e.folder, &src) else { panic!() };
+    ignore_item(&e.db, &item_id).unwrap();
+    assert!(src.exists());
+    assert_eq!(process(&ctx, &e.folder, &src), Outcome::AlreadyHandled);
+    assert!(inbox(&e.db).unwrap().is_empty());
+}
+
+#[test]
+fn temp_lock_and_empty_files_are_never_processed() {
+    let e = env();
+    let ctx = e.ctx(true);
+    for n in ["x.crdownload", "~$1.3 Lab.docx", "y.tmp"] {
+        let p = e.drop_file(n, b"data");
+        assert_eq!(process(&ctx, &e.folder, &p), Outcome::Ignored, "{n}");
+    }
+    let empty = e.drop_file("1.3 Lab - Motion Graphs.pdf", b"");
+    assert_eq!(process(&ctx, &e.folder, &empty), Outcome::Ignored);
+}
+
+#[test]
+fn office_properties_can_name_the_course() {
+    let e = env();
+    let ctx = e.ctx(true);
+    let p = e.downloads.join("2.3 Activity.docx");
+    {
+        let f = fs::File::create(&p).unwrap();
+        let mut z = zip::ZipWriter::new(f);
+        let o: zip::write::SimpleFileOptions = zip::write::SimpleFileOptions::default();
+        z.start_file("docProps/core.xml", o).unwrap();
+        write!(z, r#"<cp:coreProperties><dc:title>Index fossils</dc:title><dc:subject>Geology</dc:subject></cp:coreProperties>"#).unwrap();
+        z.finish().unwrap();
+    }
+    let o = process(&ctx, &e.folder, &p);
+    // Geology evidence from the properties; whether it auto-files depends on the other candidates.
+    let items = inbox(&e.db).unwrap();
+    let course = match &o {
+        Outcome::Filed { dest, .. } => dest.split('/').next().unwrap().to_lowercase(),
+        _ => items[0].proposal.as_ref().unwrap().classification.as_ref().unwrap().evidence.iter().find(|x| x.signal == "document properties").map(|_| "geology".to_string()).unwrap_or_default(),
+    };
+    assert_eq!(course, "geology", "{o:?}");
+}

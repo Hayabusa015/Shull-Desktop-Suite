@@ -3,9 +3,11 @@
 pub mod db;
 pub mod integrity;
 pub mod library;
+pub mod routing;
 pub mod seed;
 pub mod time;
 
 pub use db::{open_profile_db, Migration, ProfileDb, RegistryError, PROFILE_MIGRATIONS};
 pub use integrity::IntegrityReport;
 pub use library::{Entry, EntryKind, Library, LibraryError, Properties};
+pub use routing::{route, Layout, Placement, Route};

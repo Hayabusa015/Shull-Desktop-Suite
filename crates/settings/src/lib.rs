@@ -9,7 +9,8 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use ts_rs::TS;
 
-pub const APP_MIGRATIONS: &[Migration] = &[Migration {
+pub const APP_MIGRATIONS: &[Migration] = &[
+  Migration {
     version: 1,
     name: "0001_app_schema",
     sql: "CREATE TABLE profiles (
@@ -23,7 +24,17 @@ pub const APP_MIGRATIONS: &[Migration] = &[Migration {
           CREATE TABLE devices (
             id TEXT PRIMARY KEY, name TEXT NOT NULL, first_seen TEXT NOT NULL,
             clock_skew_ms INTEGER, is_this_device INTEGER NOT NULL DEFAULT 0);",
-}];
+  },
+  // A folder may be watched by one profile only (ADR-0008); the claim lives above the profiles.
+  Migration {
+    version: 2,
+    name: "0002_watch_claims",
+    sql: "CREATE TABLE watch_claims (
+            path TEXT PRIMARY KEY,
+            profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+            claimed_at TEXT NOT NULL);",
+  },
+];
 
 /// Personal profile starter categories (user-editable).
 pub const PERSONAL_CATEGORIES: &[&str] = &["Family", "Coaching", "Software Projects", "Gaming", "Images", "Miscellaneous"];

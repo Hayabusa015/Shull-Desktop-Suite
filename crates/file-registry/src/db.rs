@@ -14,17 +14,23 @@ pub enum RegistryError {
     Other(String),
 }
 
+#[derive(Clone, Copy)]
 pub struct Migration {
     pub version: i64,
     pub name: &'static str,
     pub sql: &'static str,
 }
 
-pub const PROFILE_MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    name: "0001_profile_schema",
-    sql: include_str!("../migrations/0001_profile_schema.sql"),
-}];
+impl Migration {
+    pub const fn clone_static(&self) -> Migration {
+        Migration { version: self.version, name: self.name, sql: self.sql }
+    }
+}
+
+pub const PROFILE_MIGRATIONS: &[Migration] = &[
+    Migration { version: 1, name: "0001_profile_schema", sql: include_str!("../migrations/0001_profile_schema.sql") },
+    Migration { version: 2, name: "0002_ingest", sql: include_str!("../migrations/0002_ingest.sql") },
+];
 
 fn checksum(sql: &str) -> String {
     hex::encode(Sha256::digest(sql.replace("\r\n", "\n").as_bytes()))
@@ -113,14 +119,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("p.db");
         let db = open_profile_db(&p).unwrap();
-        assert_eq!(db.schema_version().unwrap(), 1);
+        assert_eq!(db.schema_version().unwrap(), 2);
         let fk: i64 = db.conn.query_row("PRAGMA foreign_keys", [], |r| r.get(0)).unwrap();
         assert_eq!(fk, 1);
         drop(db);
         let db = open_profile_db(&p).unwrap();
-        assert_eq!(db.schema_version().unwrap(), 1);
+        assert_eq!(db.schema_version().unwrap(), 2);
         let n: i64 = db.conn.query_row("SELECT COUNT(*) FROM schema_migrations", [], |r| r.get(0)).unwrap();
-        assert_eq!(n, 1);
+        assert_eq!(n, 2);
     }
 
     #[test]
@@ -128,7 +134,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("p.db");
         drop(open_profile_db(&p).unwrap());
-        let edited = [Migration { version: 1, name: "0001_profile_schema", sql: "CREATE TABLE x(y);" }];
+        let edited = [Migration { version: 1, name: "0001_profile_schema", sql: "CREATE TABLE x(y);" }, PROFILE_MIGRATIONS[1].clone_static()];
         let err = open_with_migrations(&p, &edited).unwrap_err();
         assert!(matches!(err, RegistryError::MigrationEdited { version: 1, .. }), "{err}");
     }

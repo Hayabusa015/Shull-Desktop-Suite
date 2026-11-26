@@ -4,6 +4,7 @@ members = [
   "crates/file-registry",
   "crates/settings",
   "crates/classify",
+  "crates/ingest",
   "crates/drive-provider",
   "crates/github-provider",
   "apps/file-butler/src-tauri",
@@ -25,6 +26,11 @@ ulid = "1"
 trash = "5"
 ts-rs = "10"
 tempfile = "3"
+regex = "1"
+notify = "=8.2.0"
+zip = { version = "=2.6.1", default-features = false, features = ["deflate"] }
+md-5 = "0.10"
+ingest = { path = "crates/ingest" }
 file-registry = { path = "crates/file-registry" }
 settings = { path = "crates/settings" }
 classify = { path = "crates/classify" }
