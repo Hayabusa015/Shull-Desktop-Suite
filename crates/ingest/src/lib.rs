@@ -18,5 +18,8 @@ pub mod summary;
 pub mod txn;
 pub mod watched;
 
-pub use pipeline::{file_item, ignore_item, inbox, preview, process, Ctx, FileTarget, InboxItem, Outcome, Proposal, WatchedFolder};
 pub use engine::{start, Engine, EngineEvent, EngineSetup, Notify};
+pub use pipeline::{
+    file_item, ignore_item, inbox, preview, process, Ctx, FileTarget, InboxItem, Outcome, Proposal,
+    WatchedFolder,
+};

@@ -173,7 +173,7 @@ export function ImportWizard({ profile, onClose, onView, go }: { profile: Profil
               ))}
             </div>
             <section className="panel wiz-table">
-              <div className="wiz-hint">{TABS.find((t) => t.id === tab)?.hint} <span className="route-note">Looked at {plan.scanned.toLocaleString()} documents{plan.truncated ? ' (stopped at the limit; scan fewer places at a time)' : ''}.</span></div>
+              <div className="wiz-hint">{TABS.find((t) => t.id === tab)?.hint} <span className="route-note">Looked at {plan.scanned.toLocaleString()} documents{plan.truncated ? ' (stopped at the limit; scan fewer places at a time)' : ''}.{plan.onlineOnly ? ` ${plan.onlineOnly.toLocaleString()} file${plan.onlineOnly === 1 ? ' is' : 's are'} online-only in Google Drive and weren’t downloaded; to include them, right-click the folder in Drive → Offline access → Available offline, then scan again.` : ''}</span></div>
               <div className="wthead" role="row"><span /><span>Name</span><span>{tab === 'ready' || tab === 'needs' ? (mode === 'as-is' ? 'Goes to' : tab === 'ready' ? 'Files into' : 'Why') : 'Why'}</span><span>Size</span><span>Modified</span></div>
               <div className="wiz-list" ref={listRef} data-autoscroll>
                 <ul>

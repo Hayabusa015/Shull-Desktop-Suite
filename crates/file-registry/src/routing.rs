@@ -47,17 +47,36 @@ pub struct Placement {
 pub enum Route {
     Place(Placement),
     /// WorkWork says to stop and ask. The reason is shown in the Inbox.
-    Stop { reason: String },
+    Stop {
+        reason: String,
+    },
 }
 
 const NEW_LAYOUT_MARKERS: &[&str] = &["Test", "Worksheets", "Presentations + Guided Notes"];
 const LEGACY_MARKERS: &[&str] = &["guided notes", "presentations", "tests-quizizz", "homework"];
-const LAYOUT_SENSITIVE: &[&str] = &["Slides", "Guided_Notes", "Quiz", "Test", "Practice_Set", "Activity", "Organizer"];
+const LAYOUT_SENSITIVE: &[&str] = &[
+    "Slides",
+    "Guided_Notes",
+    "Quiz",
+    "Test",
+    "Practice_Set",
+    "Activity",
+    "Organizer",
+];
 const LABS: &str = "Labs-Case Studies-Projects";
 
 fn children(dir: &Path) -> Vec<(String, bool)> {
     let mut v: Vec<(String, bool)> = fs::read_dir(dir)
-        .map(|rd| rd.filter_map(|e| e.ok()).map(|e| (e.file_name().to_string_lossy().to_string(), e.path().is_dir())).collect())
+        .map(|rd| {
+            rd.filter_map(|e| e.ok())
+                .map(|e| {
+                    (
+                        e.file_name().to_string_lossy().to_string(),
+                        e.path().is_dir(),
+                    )
+                })
+                .collect()
+        })
         .unwrap_or_default();
     v.retain(|(n, _)| !n.starts_with('.') && !ignored_system_file(n));
     v.sort();
@@ -65,7 +84,10 @@ fn children(dir: &Path) -> Vec<(String, bool)> {
 }
 
 fn find_folder(dir: &Path, name: &str) -> Option<String> {
-    children(dir).into_iter().find(|(n, d)| *d && n.eq_ignore_ascii_case(name)).map(|(n, _)| n)
+    children(dir)
+        .into_iter()
+        .find(|(n, d)| *d && n.eq_ignore_ascii_case(name))
+        .map(|(n, _)| n)
 }
 
 /// Windows-safe folder title from a DECISIONS.md title (NAMING §2 illegal characters dropped).
@@ -80,14 +102,25 @@ pub fn layout_test(unit_dir: &Path, pack: &RulePack) -> Result<(Layout, u8), Str
     }
     let kids = children(unit_dir);
     // Step 2. `Quiz` exists in both layouts, so only the other three folders mark a new-layout unit.
-    if kids.iter().any(|(n, d)| *d && NEW_LAYOUT_MARKERS.iter().any(|f| n.eq_ignore_ascii_case(f))) {
+    if kids
+        .iter()
+        .any(|(n, d)| *d && NEW_LAYOUT_MARKERS.iter().any(|f| n.eq_ignore_ascii_case(f)))
+    {
         return Ok((Layout::New, 2));
     }
     let section_re = Regex::new(r"(?i)^section\s+\d").unwrap();
-    let legacy_folder = kids.iter().any(|(n, d)| *d && LEGACY_MARKERS.contains(&n.to_lowercase().as_str()))
-        || kids.iter().filter(|(n, d)| *d && section_re.is_match(n)).any(|(n, _)| {
-            children(&unit_dir.join(n)).iter().any(|(c, d)| *d && (c.eq_ignore_ascii_case("tests-quizizz") || c.eq_ignore_ascii_case("homework")))
-        });
+    let legacy_folder = kids
+        .iter()
+        .any(|(n, d)| *d && LEGACY_MARKERS.contains(&n.to_lowercase().as_str()))
+        || kids
+            .iter()
+            .filter(|(n, d)| *d && section_re.is_match(n))
+            .any(|(n, _)| {
+                children(&unit_dir.join(n)).iter().any(|(c, d)| {
+                    *d && (c.eq_ignore_ascii_case("tests-quizizz")
+                        || c.eq_ignore_ascii_case("homework"))
+                })
+            });
     if legacy_folder {
         return Ok((Layout::Legacy, 3));
     }
@@ -101,7 +134,9 @@ pub fn layout_test(unit_dir: &Path, pack: &RulePack) -> Result<(Layout, u8), Str
                 continue;
             }
             match parse_name(&n, pack) {
-                Some(p) if LAYOUT_SENSITIVE.contains(&p.doc_type.as_str()) => return Ok((Layout::Legacy, 4)),
+                Some(p) if LAYOUT_SENSITIVE.contains(&p.doc_type.as_str()) => {
+                    return Ok((Layout::Legacy, 4))
+                }
                 Some(_) => {}
                 None => {
                     unreadable.get_or_insert(n);
@@ -124,10 +159,26 @@ struct Tree<'a> {
 
 impl Tree<'_> {
     /// Child folder of `parent` (library-relative) matching `pred`; created as `new_name` if absent.
-    fn folder(&mut self, parent: &str, pred: impl Fn(&str) -> bool, new_name: &str, what: &str) -> Result<String, String> {
+    fn folder(
+        &mut self,
+        parent: &str,
+        pred: impl Fn(&str) -> bool,
+        new_name: &str,
+        what: &str,
+    ) -> Result<String, String> {
         let abs = self.lib.resolve(parent).map_err(|e| e.to_string())?;
-        let matches: Vec<String> = children(&abs).into_iter().filter(|(n, d)| *d && pred(n)).map(|(n, _)| n).collect();
-        let join = |n: &str| if parent.is_empty() { n.to_string() } else { format!("{parent}/{n}") };
+        let matches: Vec<String> = children(&abs)
+            .into_iter()
+            .filter(|(n, d)| *d && pred(n))
+            .map(|(n, _)| n)
+            .collect();
+        let join = |n: &str| {
+            if parent.is_empty() {
+                n.to_string()
+            } else {
+                format!("{parent}/{n}")
+            }
+        };
         match matches.len() {
             1 => Ok(join(&matches[0])),
             0 => {
@@ -147,22 +198,49 @@ pub fn route(lib: &Library, pack: &RulePack, c: &Classification, file_name: &str
     }
 }
 
-fn route_inner(lib: &Library, pack: &RulePack, c: &Classification, file_name: &str) -> Result<Placement, String> {
+fn route_inner(
+    lib: &Library,
+    pack: &RulePack,
+    c: &Classification,
+    file_name: &str,
+) -> Result<Placement, String> {
     let slug = c.course.as_deref().ok_or("The course isn't known.")?;
-    let course = pack.courses.get(slug).ok_or("The course isn't in the rule pack.")?;
-    let mut t = Tree { lib, create: vec![] };
+    let course = pack
+        .courses
+        .get(slug)
+        .ok_or("The course isn't in the rule pack.")?;
+    let mut t = Tree {
+        lib,
+        create: vec![],
+    };
     let scope = c.scope.as_deref().unwrap_or("");
     let doc_type = c.doc_type.as_deref().unwrap_or("");
 
     if scope == "image" {
         // NAMING §3: images live in _Brand/Image Library/<Course>/, never in a course folder. Not created here.
         let brand = find_folder(lib.root(), "_Brand").ok_or("There's no _Brand folder in the library for images (NAMING §3). Create it or choose a folder.")?;
-        let il = find_folder(&lib.root().join(&brand), "Image Library").ok_or("There's no _Brand/Image Library folder.")?;
-        let cf = find_folder(&lib.root().join(&brand).join(&il), &course.name).ok_or(format!("There's no _Brand/Image Library/{} folder.", course.name))?;
-        return Ok(Placement { folder: format!("{brand}/{il}/{cf}"), file_name: file_name.into(), create: vec![], layout: None, layout_step: None, rule: "NAMING §3: images go to _Brand/Image Library".into() });
+        let il = find_folder(&lib.root().join(&brand), "Image Library")
+            .ok_or("There's no _Brand/Image Library folder.")?;
+        let cf = find_folder(&lib.root().join(&brand).join(&il), &course.name).ok_or(format!(
+            "There's no _Brand/Image Library/{} folder.",
+            course.name
+        ))?;
+        return Ok(Placement {
+            folder: format!("{brand}/{il}/{cf}"),
+            file_name: file_name.into(),
+            create: vec![],
+            layout: None,
+            layout_step: None,
+            rule: "NAMING §3: images go to _Brand/Image Library".into(),
+        });
     }
 
-    let course_dir = t.folder("", |n| n.eq_ignore_ascii_case(&course.name), &course.name, "course")?;
+    let course_dir = t.folder(
+        "",
+        |n| n.eq_ignore_ascii_case(&course.name),
+        &course.name,
+        "course",
+    )?;
 
     if scope == "course" {
         let abs = lib.resolve(&course_dir).map_err(|e| e.to_string())?;
@@ -170,26 +248,66 @@ fn route_inner(lib: &Library, pack: &RulePack, c: &Classification, file_name: &s
             "{} has no Reference folder. WorkWork doesn't create it (SHULL-CHG-0069); add it, then file this again.",
             course.name
         ))?;
-        return Ok(Placement { folder: format!("{course_dir}/{r}"), file_name: file_name.into(), create: t.create, layout: None, layout_step: None, rule: "Course-level Reference → [Course]/Reference (SHULL-CHG-0069)".into() });
+        return Ok(Placement {
+            folder: format!("{course_dir}/{r}"),
+            file_name: file_name.into(),
+            create: t.create,
+            layout: None,
+            layout_step: None,
+            rule: "Course-level Reference → [Course]/Reference (SHULL-CHG-0069)".into(),
+        });
     }
 
     let n = c.unit.ok_or("The unit isn't known.")?;
-    let unit = course.units.iter().find(|u| u.number == n).ok_or(format!("Unit {n} isn't in {}'s DECISIONS.md.", course.name))?;
+    let unit = course
+        .units
+        .iter()
+        .find(|u| u.number == n)
+        .ok_or(format!("Unit {n} isn't in {}'s DECISIONS.md.", course.name))?;
     let unit_re = Regex::new(&format!(r"(?i)^unit\s+0*{n}(?:\D|$)")).unwrap();
-    let unit_dir = t.folder(&course_dir, |x| unit_re.is_match(x), &format!("Unit {n:02} - {}", folder_title(&unit.title)), "unit")?;
+    let unit_dir = t.folder(
+        &course_dir,
+        |x| unit_re.is_match(x),
+        &format!("Unit {n:02} - {}", folder_title(&unit.title)),
+        "unit",
+    )?;
     let unit_abs = lib.resolve(&unit_dir).map_err(|e| e.to_string())?;
     let (layout, step) = layout_test(&unit_abs, pack)?;
 
     let section_dir = |t: &mut Tree| -> Result<String, String> {
         let code = c.section.clone().ok_or("The section isn't known.")?;
         let (u, s) = code.split_once('.').ok_or("bad section code")?;
-        let s_obj = unit.sections.iter().find(|x| x.code == code).ok_or(format!("Section {code} isn't in Unit {n}."))?;
-        let re = Regex::new(&format!(r"(?i)^section\s+0*{}\.{}(?:\D|$)", regex::escape(u), regex::escape(s))).unwrap();
-        t.folder(&unit_dir, |x| re.is_match(x), &format!("Section {:02}.{s} - {}", u.parse::<u32>().unwrap_or(0), folder_title(&s_obj.title)), "section")
+        let s_obj = unit
+            .sections
+            .iter()
+            .find(|x| x.code == code)
+            .ok_or(format!("Section {code} isn't in Unit {n}."))?;
+        let re = Regex::new(&format!(
+            r"(?i)^section\s+0*{}\.{}(?:\D|$)",
+            regex::escape(u),
+            regex::escape(s)
+        ))
+        .unwrap();
+        t.folder(
+            &unit_dir,
+            |x| re.is_match(x),
+            &format!(
+                "Section {:02}.{s} - {}",
+                u.parse::<u32>().unwrap_or(0),
+                folder_title(&s_obj.title)
+            ),
+            "section",
+        )
     };
     let single = scope == "section";
     // The parent a loose file goes in: its section if single-section, else the unit.
-    let loose = |t: &mut Tree| -> Result<String, String> { if single { section_dir(t) } else { Ok(unit_dir.clone()) } };
+    let loose = |t: &mut Tree| -> Result<String, String> {
+        if single {
+            section_dir(t)
+        } else {
+            Ok(unit_dir.clone())
+        }
+    };
 
     let (folder, rule) = match layout {
         Layout::New => {
@@ -203,16 +321,28 @@ fn route_inner(lib: &Library, pack: &RulePack, c: &Classification, file_name: &s
             if let Some(f) = content {
                 // Reuse before create, case-insensitively; created on demand (SHULL-CHG-0104).
                 let p = t.folder(&unit_dir, |x| x.eq_ignore_ascii_case(f), f, "content")?;
-                (p, format!("New-layout unit: {} → {f}", doc_type.replace('_', " ")))
+                (
+                    p,
+                    format!("New-layout unit: {} → {f}", doc_type.replace('_', " ")),
+                )
             } else if matches!(doc_type, "Lab" | "Rubric") && single {
                 let sec = section_dir(&mut t)?;
                 let sec_abs = lib.resolve(&sec).map_err(|e| e.to_string())?;
                 match find_folder(&sec_abs, LABS) {
-                    Some(l) => (format!("{sec}/{l}"), format!("Labs and rubrics → Section/{LABS}")),
-                    None => (sec, format!("Labs and rubrics → loose in the section ({LABS} not present)")),
+                    Some(l) => (
+                        format!("{sec}/{l}"),
+                        format!("Labs and rubrics → Section/{LABS}"),
+                    ),
+                    None => (
+                        sec,
+                        format!("Labs and rubrics → loose in the section ({LABS} not present)"),
+                    ),
                 }
             } else {
-                (loose(&mut t)?, "No row in the new-layout table → loose in the section or unit".into())
+                (
+                    loose(&mut t)?,
+                    "No row in the new-layout table → loose in the section or unit".into(),
+                )
             }
         }
         Layout::Legacy => {
@@ -231,15 +361,28 @@ fn route_inner(lib: &Library, pack: &RulePack, c: &Classification, file_name: &s
                 let sec = section_dir(&mut t)?;
                 let sec_abs = lib.resolve(&sec).map_err(|e| e.to_string())?;
                 match find_folder(&sec_abs, LABS) {
-                    Some(l) => (format!("{sec}/{l}"), format!("Legacy unit: labs → Section/{LABS}")),
+                    Some(l) => (
+                        format!("{sec}/{l}"),
+                        format!("Legacy unit: labs → Section/{LABS}"),
+                    ),
                     None => (sec, "Legacy unit: labs → loose in the section".into()),
                 }
             } else {
-                (loose(&mut t)?, "Legacy unit: loose in the section (single section) or unit".into())
+                (
+                    loose(&mut t)?,
+                    "Legacy unit: loose in the section (single section) or unit".into(),
+                )
             }
         }
     };
-    Ok(Placement { folder, file_name: file_name.into(), create: t.create, layout: Some(layout), layout_step: Some(step), rule })
+    Ok(Placement {
+        folder,
+        file_name: file_name.into(),
+        create: t.create,
+        layout: Some(layout),
+        layout_step: Some(step),
+        rule,
+    })
 }
 
 #[cfg(test)]
@@ -253,7 +396,15 @@ mod tests {
         (d, lib, RulePack::embedded())
     }
     fn cls(name: &str, hint: Option<&str>) -> Classification {
-        classify(&FileFacts { file_name: name.into(), folder_course_hint: hint.map(Into::into), ..Default::default() }, &RulePack::embedded(), Thresholds::default())
+        classify(
+            &FileFacts {
+                file_name: name.into(),
+                folder_course_hint: hint.map(Into::into),
+                ..Default::default()
+            },
+            &RulePack::embedded(),
+            Thresholds::default(),
+        )
     }
     fn place(lib: &Library, pack: &RulePack, name: &str, hint: Option<&str>) -> Route {
         let c = cls(name, hint);
@@ -261,18 +412,32 @@ mod tests {
     }
     fn unit_dir(pack: &RulePack, slug: &str, n: u32) -> String {
         let c = &pack.courses[slug];
-        format!("{}/Unit {n:02} - {}", c.name, folder_title(&c.units.iter().find(|u| u.number == n).unwrap().title))
+        format!(
+            "{}/Unit {n:02} - {}",
+            c.name,
+            folder_title(&c.units.iter().find(|u| u.number == n).unwrap().title)
+        )
     }
 
     #[test]
     fn new_unit_is_created_and_worksheets_folder_made_on_demand() {
         let (_d, lib, pack) = setup();
-        let Route::Place(p) = place(&lib, &pack, "1.3 Practice Set - Motion Graphs.docx", None) else { panic!() };
+        let Route::Place(p) = place(&lib, &pack, "1.3 Practice Set - Motion Graphs.docx", None)
+        else {
+            panic!()
+        };
         let ud = unit_dir(&pack, "physics", 1);
         assert_eq!(p.layout, Some(Layout::New));
         assert_eq!(p.layout_step, Some(1));
         assert_eq!(p.folder, format!("{ud}/Worksheets"));
-        assert_eq!(p.create, vec!["Physics".to_string(), ud.clone(), format!("{ud}/Worksheets")]);
+        assert_eq!(
+            p.create,
+            vec![
+                "Physics".to_string(),
+                ud.clone(),
+                format!("{ud}/Worksheets")
+            ]
+        );
     }
 
     #[test]
@@ -281,16 +446,28 @@ mod tests {
         let ud = unit_dir(&pack, "physics", 1);
         fs::create_dir_all(lib.root().join(&ud).join("Guided Notes")).unwrap();
         // Slides in a legacy unit with no Presentations folder → loose in the unit, nothing created.
-        let Route::Place(p) = place(&lib, &pack, "1.3 Slides - Motion Graphs.pptx", None) else { panic!() };
+        let Route::Place(p) = place(&lib, &pack, "1.3 Slides - Motion Graphs.pptx", None) else {
+            panic!()
+        };
         assert_eq!((p.layout, p.layout_step), (Some(Layout::Legacy), Some(3)));
         assert_eq!(p.folder, ud);
         assert!(p.create.is_empty());
         // Guided notes → the existing Guided Notes folder, matched case-insensitively.
-        let Route::Place(g) = place(&lib, &pack, "Unit 1 Guided Notes - 1D Motion.docx", None) else { panic!() };
+        let Route::Place(g) = place(&lib, &pack, "Unit 1 Guided Notes - 1D Motion.docx", None)
+        else {
+            panic!()
+        };
         assert_eq!(g.folder, format!("{ud}/Guided Notes"));
         // Homework in a legacy unit → loose in the section (created per §2 rule 3).
-        let Route::Place(h) = place(&lib, &pack, "1.3 Practice Set - Motion Graphs.docx", None) else { panic!() };
-        assert!(h.folder.starts_with(&format!("{ud}/Section 01.3 - ")), "{}", h.folder);
+        let Route::Place(h) = place(&lib, &pack, "1.3 Practice Set - Motion Graphs.docx", None)
+        else {
+            panic!()
+        };
+        assert!(
+            h.folder.starts_with(&format!("{ud}/Section 01.3 - ")),
+            "{}",
+            h.folder
+        );
     }
 
     #[test]
@@ -299,12 +476,17 @@ mod tests {
         let ud = unit_dir(&pack, "physics", 1);
         fs::create_dir_all(lib.root().join(&ud)).unwrap();
         fs::write(lib.root().join(&ud).join("1.1 Quiz.docx"), b"q").unwrap();
-        let Route::Place(p) = place(&lib, &pack, "1.3 Lab - Motion Graphs.pdf", None) else { panic!() };
+        let Route::Place(p) = place(&lib, &pack, "1.3 Lab - Motion Graphs.pdf", None) else {
+            panic!()
+        };
         assert_eq!(p.layout_step, Some(4));
         fs::remove_file(lib.root().join(&ud).join("1.1 Quiz.docx")).unwrap();
         fs::write(lib.root().join(&ud).join("notes from tuesday.docx"), b"?").unwrap();
         let r = place(&lib, &pack, "1.3 Lab - Motion Graphs.pdf", None);
-        assert!(matches!(r, Route::Stop { ref reason } if reason.contains("step 5")), "{r:?}");
+        assert!(
+            matches!(r, Route::Stop { ref reason } if reason.contains("step 5")),
+            "{r:?}"
+        );
     }
 
     #[test]
@@ -312,13 +494,28 @@ mod tests {
         let (_d, lib, pack) = setup();
         let ud = unit_dir(&pack, "physics", 1);
         fs::create_dir_all(lib.root().join(&ud).join("tEST")).unwrap();
-        let secs = lib.root().join(&ud).join("Section 01.3 - Motion Graphs").join("Labs-Case Studies-Projects");
+        let secs = lib
+            .root()
+            .join(&ud)
+            .join("Section 01.3 - Motion Graphs")
+            .join("Labs-Case Studies-Projects");
         fs::create_dir_all(&secs).unwrap();
-        let Route::Place(t) = place(&lib, &pack, "Unit 1 Test A - 1D Motion.docx", None) else { panic!() };
+        let Route::Place(t) = place(&lib, &pack, "Unit 1 Test A - 1D Motion.docx", None) else {
+            panic!()
+        };
         assert_eq!(t.layout_step, Some(2));
-        assert_eq!(t.folder, format!("{ud}/tEST"), "reuse the existing folder whatever its case, never a near-duplicate");
-        let Route::Place(l) = place(&lib, &pack, "1.3 Lab - Motion Graphs.pdf", None) else { panic!() };
-        assert_eq!(l.folder, format!("{ud}/Section 01.3 - Motion Graphs/Labs-Case Studies-Projects"));
+        assert_eq!(
+            t.folder,
+            format!("{ud}/tEST"),
+            "reuse the existing folder whatever its case, never a near-duplicate"
+        );
+        let Route::Place(l) = place(&lib, &pack, "1.3 Lab - Motion Graphs.pdf", None) else {
+            panic!()
+        };
+        assert_eq!(
+            l.folder,
+            format!("{ud}/Section 01.3 - Motion Graphs/Labs-Case Studies-Projects")
+        );
         assert!(l.create.is_empty());
     }
 
@@ -332,16 +529,23 @@ mod tests {
         // and Unit 10 is not mistaken for Unit 1
         fs::remove_dir(lib.root().join("Physics/Unit 1 - old")).unwrap();
         fs::create_dir_all(lib.root().join("Physics/Unit 10 - Modern")).unwrap();
-        let Route::Place(p) = place(&lib, &pack, "1.3 Lab - Motion Graphs.pdf", None) else { panic!() };
+        let Route::Place(p) = place(&lib, &pack, "1.3 Lab - Motion Graphs.pdf", None) else {
+            panic!()
+        };
         assert!(p.folder.starts_with("Physics/Unit 01 - Motion"));
     }
 
     #[test]
     fn course_reference_needs_an_existing_reference_folder() {
         let (_d, lib, pack) = setup();
-        assert!(matches!(place(&lib, &pack, "Reference - Polyatomic Ions.pdf", None), Route::Stop { .. }));
+        assert!(matches!(
+            place(&lib, &pack, "Reference - Polyatomic Ions.pdf", None),
+            Route::Stop { .. }
+        ));
         fs::create_dir_all(lib.root().join("Chemistry/reference")).unwrap();
-        let Route::Place(p) = place(&lib, &pack, "Reference - Polyatomic Ions.pdf", None) else { panic!() };
+        let Route::Place(p) = place(&lib, &pack, "Reference - Polyatomic Ions.pdf", None) else {
+            panic!()
+        };
         assert_eq!(p.folder, "Chemistry/reference");
     }
 }

@@ -1,13 +1,13 @@
 mod backup_cmds;
 mod backup_worker;
 mod commands;
-mod prefs;
 mod import_cmds;
 mod ingest_cmds;
+mod prefs;
 mod revision_cmds;
-mod ui_cmds;
 mod state;
 mod tray;
+mod ui_cmds;
 
 use state::AppState;
 use std::sync::Mutex;
@@ -19,19 +19,30 @@ use tauri::{Manager, WindowEvent};
 pub fn trace(stage: &str) {
     use std::io::Write;
     let p = std::env::temp_dir().join("shull-file-butler-startup.log");
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) {
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(p)
+    {
         let _ = writeln!(f, "{} {stage}", file_registry::time::now_rfc3339());
     }
 }
 
 /// A do-nothing plugin that records when start-up reaches it (plugins initialise in order).
 fn mark<R: tauri::Runtime>(stage: &'static str) -> tauri::plugin::TauriPlugin<R> {
-    tauri::plugin::Builder::new(stage.split(':').next().unwrap_or("mark").replace([' ', '+'], "-").leak() as &str)
-        .setup(move |_, _| {
-            trace(stage);
-            Ok(())
-        })
-        .build()
+    tauri::plugin::Builder::new(
+        stage
+            .split(':')
+            .next()
+            .unwrap_or("mark")
+            .replace([' ', '+'], "-")
+            .leak() as &str,
+    )
+    .setup(move |_, _| {
+        trace(stage);
+        Ok(())
+    })
+    .build()
 }
 
 pub fn run() {
@@ -42,14 +53,19 @@ pub fn run() {
     tauri::Builder::default()
         // A second launch focuses the running instance instead of starting another core.
         .plugin(mark("plugins: start"))
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| tray::show_main(app)))
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            tray::show_main(app)
+        }))
         .plugin(mark("single-instance ready"))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(mark("opener + dialog ready"))
         .plugin(tauri_plugin_notification::init())
         .plugin(mark("notification ready"))
-        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--minimized"])))
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec!["--minimized"]),
+        ))
         .plugin(mark("autostart ready"))
         .setup(|app| {
             trace("setup");
@@ -61,9 +77,15 @@ pub fn run() {
                 prefs::notify_event(&handle, &ev.kind, &ev.summary);
                 let _ = handle.emit("ingest", ev);
             });
-            let state = AppState::new(data_dir, notify).map_err(|e| -> Box<dyn std::error::Error> { trace(&format!("state error: {e}")); e.into() })?;
+            let state =
+                AppState::new(data_dir, notify).map_err(|e| -> Box<dyn std::error::Error> {
+                    trace(&format!("state error: {e}"));
+                    e.into()
+                })?;
             trace("state ready");
-            app.manage(prefs::Prefs(std::sync::RwLock::new(prefs::load(&state.store))));
+            app.manage(prefs::Prefs(std::sync::RwLock::new(prefs::load(
+                &state.store,
+            ))));
             // Started by Windows at sign-in: stay in the tray if that's the preference.
             let by_windows = std::env::args().any(|a| a == "--minimized");
             let hidden = by_windows && prefs::load(&state.store).start_hidden;
@@ -75,8 +97,17 @@ pub fn run() {
             // The window is built last, so filing and backups are already running while WebView2
             // starts (that can take many seconds on a cold machine). When Windows starts File Butler
             // at sign-in with "start in the tray" on, the window is built hidden.
-            if let Some(cfg) = app.config().app.windows.iter().find(|w| w.label == "main").cloned() {
-                let w = tauri::WebviewWindowBuilder::from_config(app.handle(), &cfg)?.visible(!hidden).build()?;
+            if let Some(cfg) = app
+                .config()
+                .app
+                .windows
+                .iter()
+                .find(|w| w.label == "main")
+                .cloned()
+            {
+                let w = tauri::WebviewWindowBuilder::from_config(app.handle(), &cfg)?
+                    .visible(!hidden)
+                    .build()?;
                 let _ = w;
             }
             trace("window created");

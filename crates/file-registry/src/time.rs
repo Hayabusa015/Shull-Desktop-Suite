@@ -2,7 +2,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 /// UTC now as RFC 3339 with milliseconds, without pulling in a date crate.
 pub fn now_rfc3339() -> String {
-    let d = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+    let d = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
     rfc3339_from_ms(d.as_millis() as i64)
 }
 
@@ -31,7 +33,13 @@ mod tests {
     #[test]
     fn known_instants() {
         assert_eq!(super::rfc3339_from_ms(0), "1970-01-01T00:00:00.000Z");
-        assert_eq!(super::rfc3339_from_ms(1_795_716_882_063), "2026-11-26T18:14:42.063Z");
-        assert_eq!(super::rfc3339_from_ms(951_782_400_000), "2000-02-29T00:00:00.000Z");
+        assert_eq!(
+            super::rfc3339_from_ms(1_795_716_882_063),
+            "2026-11-26T18:14:42.063Z"
+        );
+        assert_eq!(
+            super::rfc3339_from_ms(951_782_400_000),
+            "2000-02-29T00:00:00.000Z"
+        );
     }
 }

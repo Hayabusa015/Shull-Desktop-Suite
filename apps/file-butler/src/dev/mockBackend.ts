@@ -150,7 +150,7 @@ function makePlan(roots: { path: string; kind: string }[]): ImportPlan {
   add('1.3 Lab - Motion Graphs (2).pdf', 'duplicate', { reason: 'Exact copy (same content)', keptAs: `${DL}\\1.3 Lab - Motion Graphs.pdf` });
   add('1.3 Lab - Motion Graphs.pdf', 'older', { reason: 'Older version: a newer copy in the same folder is imported instead', keptAs: `${DL}\\1.3 Lab - Motion Graphs (3).pdf` });
   add('Reference - Polyatomic Ions.pdf', 'in-library', { reason: 'Already in your library', keptAs: 'Chemistry/Reference/Reference - Polyatomic Ions.pdf' });
-  return { roots, items, scanned: items.length, truncated: false, hasDownloads: roots.some((r) => r.kind === 'downloads') };
+  return { roots, items, scanned: items.length, truncated: false, hasDownloads: roots.some((r) => r.kind === 'downloads'), onlineOnly: roots.some((r) => r.kind === 'google-drive') ? 12 : 0 };
 }
 
 let stamping = true;

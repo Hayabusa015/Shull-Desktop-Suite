@@ -83,7 +83,11 @@ impl RulePack {
 
     /// The unit and section for a code, only if WorkWork's decisions file maps it.
     pub fn section(&self, course: &str, code: &str) -> Option<(&Unit, &Section)> {
-        self.courses.get(course)?.units.iter().find_map(|u| u.sections.iter().find(|s| s.code == code).map(|s| (u, s)))
+        self.courses
+            .get(course)?
+            .units
+            .iter()
+            .find_map(|u| u.sections.iter().find(|s| s.code == code).map(|s| (u, s)))
     }
 
     pub fn info(&self) -> RulePackInfo {

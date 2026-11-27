@@ -26,20 +26,37 @@ pub struct Preferences {
 
 impl Default for Preferences {
     fn default() -> Self {
-        Preferences { launch_at_startup: false, start_hidden: true, notify_review: true, notify_filed: false, notify_backup: true, setup_done: false }
+        Preferences {
+            launch_at_startup: false,
+            start_hidden: true,
+            notify_review: true,
+            notify_filed: false,
+            notify_backup: true,
+            setup_done: false,
+        }
     }
 }
 
 pub struct Prefs(pub RwLock<Preferences>);
 
 pub fn load(store: &settings::AppStore) -> Preferences {
-    store.get("preferences").ok().flatten().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default()
+    store
+        .get("preferences")
+        .ok()
+        .flatten()
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default()
 }
 
 /// Show a Windows notification for a background event, if the user wants one and the window isn't
 /// already in front. Notifications carry the summary only (file names, never document content).
 pub fn notify_event(app: &AppHandle, kind: &str, summary: &str) {
-    let Some(p) = app.try_state::<Prefs>().map(|p| p.0.read().map(|g| g.clone()).unwrap_or_default()) else { return };
+    let Some(p) = app
+        .try_state::<Prefs>()
+        .map(|p| p.0.read().map(|g| g.clone()).unwrap_or_default())
+    else {
+        return;
+    };
     let wanted = match kind {
         "review" => p.notify_review,
         "filed" | "revised" => p.notify_filed,
@@ -49,7 +66,10 @@ pub fn notify_event(app: &AppHandle, kind: &str, summary: &str) {
     if !wanted {
         return;
     }
-    let in_front = app.get_webview_window("main").map(|w| w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false)).unwrap_or(false);
+    let in_front = app
+        .get_webview_window("main")
+        .map(|w| w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false))
+        .unwrap_or(false);
     if in_front {
         return;
     }
@@ -59,7 +79,12 @@ pub fn notify_event(app: &AppHandle, kind: &str, summary: &str) {
         "revised" => "New version kept",
         _ => "Backup",
     };
-    let _ = app.notification().builder().title(title).body(summary).show();
+    let _ = app
+        .notification()
+        .builder()
+        .title(title)
+        .body(summary)
+        .show();
 }
 
 type S<'a> = State<'a, std::sync::Mutex<crate::state::AppState>>;
@@ -75,17 +100,30 @@ pub fn prefs_get(app: AppHandle, prefs: State<Prefs>) -> Result<Preferences, Str
 }
 
 #[tauri::command]
-pub fn prefs_set(app: AppHandle, state: S, prefs: State<Prefs>, value: Preferences) -> Result<Preferences, String> {
+pub fn prefs_set(
+    app: AppHandle,
+    state: S,
+    prefs: State<Prefs>,
+    value: Preferences,
+) -> Result<Preferences, String> {
     let al = app.autolaunch();
-    let r = if value.launch_at_startup { al.enable() } else { al.disable() };
+    let r = if value.launch_at_startup {
+        al.enable()
+    } else {
+        al.disable()
+    };
     if let Err(e) = r {
         if value.launch_at_startup {
-            return Err(format!("Windows didn't allow File Butler to start automatically: {e}"));
+            return Err(format!(
+                "Windows didn't allow File Butler to start automatically: {e}"
+            ));
         }
     }
     {
         let s = state.lock().unwrap_or_else(|p| p.into_inner());
-        s.store.set("preferences", &serde_json::to_value(&value).unwrap()).map_err(|e| e.to_string())?;
+        s.store
+            .set("preferences", &serde_json::to_value(&value).unwrap())
+            .map_err(|e| e.to_string())?;
     }
     *prefs.0.write().map_err(|e| e.to_string())? = value.clone();
     Ok(value)

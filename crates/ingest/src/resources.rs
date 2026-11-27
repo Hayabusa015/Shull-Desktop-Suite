@@ -50,7 +50,15 @@ fn e2s<E: std::fmt::Display>(e: E) -> String {
 // Settings
 
 fn setting(db: &ProfileDb, key: &str) -> Option<String> {
-    db.conn.query_row("SELECT value_json FROM profile_settings WHERE key=?1", [key], |r| r.get(0)).optional().ok().flatten()
+    db.conn
+        .query_row(
+            "SELECT value_json FROM profile_settings WHERE key=?1",
+            [key],
+            |r| r.get(0),
+        )
+        .optional()
+        .ok()
+        .flatten()
 }
 fn set_setting(db: &ProfileDb, key: &str, json: &str) -> rusqlite::Result<()> {
     db.conn
@@ -60,7 +68,8 @@ fn set_setting(db: &ProfileDb, key: &str, json: &str) -> rusqlite::Result<()> {
 
 /// This computer's id as recorded on revisions (created once per profile database).
 pub fn device_id(db: &ProfileDb) -> String {
-    if let Some(v) = setting(db, "device_id").and_then(|j| serde_json::from_str::<String>(&j).ok()) {
+    if let Some(v) = setting(db, "device_id").and_then(|j| serde_json::from_str::<String>(&j).ok())
+    {
         return v;
     }
     let id = new_id();
@@ -70,7 +79,9 @@ pub fn device_id(db: &ProfileDb) -> String {
 
 /// Whether File Butler writes its identity stamp into Office files it files (default: yes).
 pub fn stamping_enabled(db: &ProfileDb) -> bool {
-    setting(db, "stamp_identity").and_then(|j| serde_json::from_str::<bool>(&j).ok()).unwrap_or(true)
+    setting(db, "stamp_identity")
+        .and_then(|j| serde_json::from_str::<bool>(&j).ok())
+        .unwrap_or(true)
 }
 pub fn set_stamping(db: &ProfileDb, on: bool) -> rusqlite::Result<()> {
     set_setting(db, "stamp_identity", if on { "true" } else { "false" })
@@ -96,7 +107,9 @@ pub struct Identity {
 pub fn format_role(ext: &str) -> &'static str {
     match ext {
         "pdf" => "export",
-        "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "bmp" | "tif" | "tiff" | "heic" => "image",
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "bmp" | "tif" | "tiff" | "heic" => {
+            "image"
+        }
         _ => "source",
     }
 }
@@ -118,7 +131,11 @@ fn name_of(rel: &str) -> &str {
 /// The course a library path sits under (its top folder named like a WorkWork course).
 pub fn course_of_path(pack: Option<&RulePack>, rel: &str) -> Option<String> {
     let top = rel.split('/').next()?;
-    pack?.courses.values().find(|c| c.name.eq_ignore_ascii_case(top) || c.slug.eq_ignore_ascii_case(top)).map(|c| c.slug.clone())
+    pack?
+        .courses
+        .values()
+        .find(|c| c.name.eq_ignore_ascii_case(top) || c.slug.eq_ignore_ascii_case(top))
+        .map(|c| c.slug.clone())
 }
 
 /// How a file at `rel` is identified. A WorkWork name under a known course gives a teaching identity
@@ -152,7 +169,11 @@ pub fn identity(pack: Option<&RulePack>, rel: &str, course: Option<&str>) -> Ide
     }
     let clean = classify::parse::strip_decorations(&stem);
     Identity {
-        ident_key: format!("p|{}/{}", parent_of(rel).to_lowercase(), clean.to_lowercase()),
+        ident_key: format!(
+            "p|{}/{}",
+            parent_of(rel).to_lowercase(),
+            clean.to_lowercase()
+        ),
         title: clean,
         course: course.map(String::from),
         doc_type: None,
@@ -199,8 +220,12 @@ fn file_row_where(db: &ProfileDb, clause: &str, arg: &str) -> rusqlite::Result<O
     let sql = format!(
         "SELECT f.id, f.variant_id, v.resource_id, f.current_path, f.current_revision_id FROM resource_files f JOIN variants v ON v.id=f.variant_id WHERE {clause}"
     );
-    let r: Option<(String, String, String, String, Option<String>)> =
-        db.conn.query_row(&sql, [arg], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))).optional()?;
+    let r: Option<(String, String, String, String, Option<String>)> = db
+        .conn
+        .query_row(&sql, [arg], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+        })
+        .optional()?;
     Ok(match r {
         None => None,
         Some((id, variant_id, resource_id, current_path, head)) => {
@@ -208,7 +233,13 @@ fn file_row_where(db: &ProfileDb, clause: &str, arg: &str) -> rusqlite::Result<O
                 Some(h) => rev_row(db, &h)?,
                 None => None,
             };
-            Some(FileRow { id, variant_id, resource_id, current_path, head })
+            Some(FileRow {
+                id,
+                variant_id,
+                resource_id,
+                current_path,
+                head,
+            })
         }
     })
 }
@@ -232,7 +263,13 @@ fn store_rel(resource_id: &str, rev_id: &str, ext: &str) -> String {
 }
 
 /// Copy `src` into the store as `rel`, flushed and verified against `sha`. Returns the store kind.
-fn store_copy(lib: &Library, src: &Path, rel: &str, sha: &str, allow_link: bool) -> Result<&'static str, String> {
+fn store_copy(
+    lib: &Library,
+    src: &Path,
+    rel: &str,
+    sha: &str,
+    allow_link: bool,
+) -> Result<&'static str, String> {
     let dst = lib.root().join(rel);
     if let Some(d) = dst.parent() {
         fs::create_dir_all(d).map_err(e2s)?;
@@ -244,18 +281,24 @@ fn store_copy(lib: &Library, src: &Path, rel: &str, sha: &str, allow_link: bool)
         return Err(format!("the version store already holds a different {rel}"));
     }
     if allow_link && fs::hard_link(src, &dst).is_ok() {
-        if sha256_file(&dst).map(|h| h == sha).unwrap_or(false) {
-            return Ok("link");
-        }
-        let _ = fs::remove_file(&dst);
+        // A hard link is the same file, so it needs no second read; it is re-verified by hash
+        // before it is ever used to restore.
+        return Ok("link");
     }
     let tmp = dst.with_extension("butler-tmp");
     fs::copy(src, &tmp).map_err(e2s)?;
-    fs::OpenOptions::new().read(true).write(true).open(&tmp).and_then(|f| f.sync_all()).map_err(e2s)?;
+    fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&tmp)
+        .and_then(|f| f.sync_all())
+        .map_err(e2s)?;
     let got = sha256_file(&tmp).map_err(e2s)?;
     if got != sha {
         let _ = fs::remove_file(&tmp);
-        return Err(format!("the stored copy did not match (expected {sha}, got {got})"));
+        return Err(format!(
+            "the stored copy did not match (expected {sha}, got {got})"
+        ));
     }
     fs::rename(&tmp, &dst).map_err(e2s)?;
     Ok("copy")
@@ -275,7 +318,10 @@ fn stored_ok(lib: &Library, rev: &RevRow) -> Option<PathBuf> {
 pub enum Known {
     InLibrary(String),
     /// An older revision of a library file (the path is the file's current path).
-    OlderRevision { path: String, revision_id: String },
+    OlderRevision {
+        path: String,
+        revision_id: String,
+    },
 }
 
 pub fn lookup_hash(db: &ProfileDb, sha: &str) -> rusqlite::Result<Option<Known>> {
@@ -294,7 +340,16 @@ pub fn lookup_hash(db: &ProfileDb, sha: &str) -> rusqlite::Result<Option<Known>>
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .optional()?;
-    Ok(hit.map(|(rid, path, state)| if state == "current" { Known::InLibrary(path) } else { Known::OlderRevision { path, revision_id: rid } }))
+    Ok(hit.map(|(rid, path, state)| {
+        if state == "current" {
+            Known::InLibrary(path)
+        } else {
+            Known::OlderRevision {
+                path,
+                revision_id: rid,
+            }
+        }
+    }))
 }
 
 fn note_hash(db: &ProfileDb, sha: &str, size: i64, rev_id: &str) -> rusqlite::Result<()> {
@@ -316,12 +371,19 @@ pub enum Match {
     /// Exact bytes already present (or an older revision of something present).
     Duplicate(Known),
     /// A new revision of this resource file. `why` is shown in Activity.
-    Revision { file_id: String, why: String },
+    Revision {
+        file_id: String,
+        why: String,
+    },
     /// A new format or variant of an existing resource.
-    Attach { resource_id: String },
+    Attach {
+        resource_id: String,
+    },
     NewResource,
     /// Could be a revision of more than one thing, or the evidence disagrees: ask.
-    Ambiguous { reason: String },
+    Ambiguous {
+        reason: String,
+    },
 }
 
 pub struct Incoming<'a> {
@@ -330,7 +392,11 @@ pub struct Incoming<'a> {
     pub identity: &'a Identity,
 }
 
-fn variant_id(db: &ProfileDb, resource_id: &str, id: &Identity) -> rusqlite::Result<Option<String>> {
+fn variant_id(
+    db: &ProfileDb,
+    resource_id: &str,
+    id: &Identity,
+) -> rusqlite::Result<Option<String>> {
     db.conn
         .query_row(
             "SELECT id FROM variants WHERE resource_id=?1 AND is_key=?2 AND version_letter=?3 AND differentiation=?4",
@@ -340,9 +406,17 @@ fn variant_id(db: &ProfileDb, resource_id: &str, id: &Identity) -> rusqlite::Res
         .optional()
 }
 
-fn file_in_variant(db: &ProfileDb, variant_id: &str, id: &Identity) -> rusqlite::Result<Option<String>> {
+fn file_in_variant(
+    db: &ProfileDb,
+    variant_id: &str,
+    id: &Identity,
+) -> rusqlite::Result<Option<String>> {
     db.conn
-        .query_row("SELECT id FROM resource_files WHERE variant_id=?1 AND format_role=?2 AND extension=?3", params![variant_id, id.format_role, id.extension], |r| r.get(0))
+        .query_row(
+            "SELECT id FROM resource_files WHERE variant_id=?1 AND format_role=?2 AND extension=?3",
+            params![variant_id, id.format_role, id.extension],
+            |r| r.get(0),
+        )
         .optional()
 }
 
@@ -355,7 +429,13 @@ pub fn match_incoming(r: &Revs, inc: &Incoming) -> Result<Match, String> {
     // 2. File Butler's own stamp.
     if let Some(st) = docprops::read_stamp(inc.path) {
         let rid = st.resource_id.clone().unwrap_or_default();
-        let exists: bool = r.db.conn.query_row("SELECT COUNT(*) FROM resources WHERE id=?1", [&rid], |x| x.get::<_, i64>(0)).map_err(e2s)? > 0;
+        let exists: bool =
+            r.db.conn
+                .query_row("SELECT COUNT(*) FROM resources WHERE id=?1", [&rid], |x| {
+                    x.get::<_, i64>(0)
+                })
+                .map_err(e2s)?
+                > 0;
         if exists {
             let vid = match st.variant.clone() {
                 Some(v) => Some(v),
@@ -363,7 +443,10 @@ pub fn match_incoming(r: &Revs, inc: &Incoming) -> Result<Match, String> {
             };
             if let Some(vid) = vid {
                 if let Some(fid) = file_in_variant(r.db, &vid, inc.identity).map_err(e2s)? {
-                    return Ok(Match::Revision { file_id: fid, why: "it carries File Butler's identity for this document".into() });
+                    return Ok(Match::Revision {
+                        file_id: fid,
+                        why: "it carries File Butler's identity for this document".into(),
+                    });
                 }
             }
             return Ok(Match::Attach { resource_id: rid });
@@ -371,8 +454,15 @@ pub fn match_incoming(r: &Revs, inc: &Incoming) -> Result<Match, String> {
     }
     // 4. Conservative candidate: same identity key, variant and format.
     let resources: Vec<String> = {
-        let mut q = r.db.conn.prepare("SELECT id FROM resources WHERE ident_key=?1 AND archived=0").map_err(e2s)?;
-        let v = q.query_map([&inc.identity.ident_key], |x| x.get(0)).map_err(e2s)?.collect::<Result<_, _>>().map_err(e2s)?;
+        let mut q =
+            r.db.conn
+                .prepare("SELECT id FROM resources WHERE ident_key=?1 AND archived=0")
+                .map_err(e2s)?;
+        let v = q
+            .query_map([&inc.identity.ident_key], |x| x.get(0))
+            .map_err(e2s)?
+            .collect::<Result<_, _>>()
+            .map_err(e2s)?;
         v
     };
     let mut candidates = Vec::new();
@@ -385,12 +475,21 @@ pub fn match_incoming(r: &Revs, inc: &Incoming) -> Result<Match, String> {
     }
     match candidates.len() {
         0 => Ok(match resources.as_slice() {
-            [one] => Match::Attach { resource_id: one.clone() },
+            [one] => Match::Attach {
+                resource_id: one.clone(),
+            },
             [] => Match::NewResource,
-            _ => Match::Ambiguous { reason: format!("{} documents in the library could be the one this belongs to", resources.len()) },
+            _ => Match::Ambiguous {
+                reason: format!(
+                    "{} documents in the library could be the one this belongs to",
+                    resources.len()
+                ),
+            },
         }),
         1 => {
-            let f = file_by_id(r.db, &candidates[0]).map_err(e2s)?.ok_or("resource file vanished")?;
+            let f = file_by_id(r.db, &candidates[0])
+                .map_err(e2s)?
+                .ok_or("resource file vanished")?;
             // Contradicting Office properties (title or author both present and different) stop it.
             let cur = docprops::read(&r.lib.root().join(&f.current_path));
             let new = docprops::read(inc.path);
@@ -403,9 +502,14 @@ pub fn match_incoming(r: &Revs, inc: &Incoming) -> Result<Match, String> {
                     return Ok(Match::Ambiguous { reason: format!("It has the same name as {} but a different title inside, so it may be a different document", f.current_path) });
                 }
             }
-            Ok(Match::Revision { file_id: f.id, why: "same course, section, type, version and format".into() })
+            Ok(Match::Revision {
+                file_id: f.id,
+                why: "same course, section, type, version and format".into(),
+            })
         }
-        n => Ok(Match::Ambiguous { reason: format!("It matches {n} documents in the library equally well") }),
+        n => Ok(Match::Ambiguous {
+            reason: format!("It matches {n} documents in the library equally well"),
+        }),
     }
 }
 
@@ -428,8 +532,15 @@ pub fn epoch_secs(ts: &str) -> Option<i64> {
     let time = time.trim_end_matches('Z');
     let time = time.split(['+']).next()?;
     let mut tp = time.split(':');
-    let (hh, mm) = (tp.next()?.parse::<i64>().ok()?, tp.next()?.parse::<i64>().ok()?);
-    let ss = tp.next().and_then(|s| s.split('.').next()).and_then(|s| s.parse::<i64>().ok()).unwrap_or(0);
+    let (hh, mm) = (
+        tp.next()?.parse::<i64>().ok()?,
+        tp.next()?.parse::<i64>().ok()?,
+    );
+    let ss = tp
+        .next()
+        .and_then(|s| s.split('.').next())
+        .and_then(|s| s.parse::<i64>().ok())
+        .unwrap_or(0);
     // Days from civil (Howard Hinnant).
     let y2 = if m <= 2 { y - 1 } else { y };
     let era = y2.div_euclid(400);
@@ -445,7 +556,12 @@ pub fn epoch_secs(ts: &str) -> Option<i64> {
 pub const SKEW_SECS: i64 = 120;
 
 /// Is the incoming copy newer than the current head? (ADR-0004 §Which revision is newest)
-pub fn order(db: &ProfileDb, head: &RevRow, claimed_parent: Option<&str>, incoming_modified: Option<&str>) -> Order {
+pub fn order(
+    db: &ProfileDb,
+    head: &RevRow,
+    claimed_parent: Option<&str>,
+    incoming_modified: Option<&str>,
+) -> Order {
     // Lineage: a fast-forward from the head always wins.
     if claimed_parent == Some(head.id.as_str()) {
         return Order::Newer;
@@ -467,7 +583,10 @@ pub fn order(db: &ProfileDb, head: &RevRow, claimed_parent: Option<&str>, incomi
         false
     };
     let forked = claimed_parent.map(head_ancestor).unwrap_or(false);
-    match (head.doc_modified_at.as_deref().and_then(epoch_secs), incoming_modified.and_then(epoch_secs)) {
+    match (
+        head.doc_modified_at.as_deref().and_then(epoch_secs),
+        incoming_modified.and_then(epoch_secs),
+    ) {
         (Some(h), Some(i)) if i - h > SKEW_SECS => Order::Newer,
         (Some(h), Some(i)) if h - i > SKEW_SECS => Order::Older,
         (Some(_), Some(_)) => Order::Unclear,
@@ -527,7 +646,36 @@ fn stamp_in_place(path: &Path, stamp: &Stamp) -> Option<String> {
 }
 
 fn mtime_size(p: &Path) -> (i64, i64) {
-    (fs::metadata(p).map(|m| m.len() as i64).unwrap_or(0), index::mtime_ms(p))
+    (
+        fs::metadata(p).map(|m| m.len() as i64).unwrap_or(0),
+        index::mtime_ms(p),
+    )
+}
+
+/// A savepoint: works on its own or inside a caller's transaction (the sweep batches adoptions).
+/// Rolled back unless committed.
+struct Savepoint<'a> {
+    db: &'a ProfileDb,
+    done: bool,
+}
+
+impl<'a> Savepoint<'a> {
+    fn new(db: &'a ProfileDb) -> Result<Self, String> {
+        db.conn.execute_batch("SAVEPOINT reg").map_err(e2s)?;
+        Ok(Savepoint { db, done: false })
+    }
+    fn commit(mut self) -> Result<(), String> {
+        self.done = true;
+        self.db.conn.execute_batch("RELEASE reg").map_err(e2s)
+    }
+}
+
+impl Drop for Savepoint<'_> {
+    fn drop(&mut self) {
+        if !self.done {
+            let _ = self.db.conn.execute_batch("ROLLBACK TO reg; RELEASE reg");
+        }
+    }
 }
 
 pub struct Registered {
@@ -540,11 +688,19 @@ pub struct Registered {
 /// Register a file that is already at `rel` in the library as a new resource file (new resource,
 /// or a new variant/format of `attach`). `stamp`: write the identity into Office files. `adopt`:
 /// the file was already in the library (stored by hard link where possible, never stamped).
-pub fn register(r: &Revs, rel: &str, sha: &str, id: &Identity, attach: Option<&str>, stamp: bool, adopt: bool) -> Result<Registered, String> {
+pub fn register(
+    r: &Revs,
+    rel: &str,
+    sha: &str,
+    id: &Identity,
+    attach: Option<&str>,
+    stamp: bool,
+    adopt: bool,
+) -> Result<Registered, String> {
     let abs = r.lib.resolve(rel).map_err(e2s)?;
     let props = docprops::read(&abs);
     let claimed = docprops::read_stamp(&abs).and_then(|s| s.revision);
-    let tx = r.db.conn.unchecked_transaction().map_err(e2s)?;
+    let tx = Savepoint::new(r.db)?;
     let resource_id = match attach {
         Some(a) => a.to_string(),
         None => ensure_resource(r, id)?,
@@ -562,7 +718,14 @@ pub fn register(r: &Revs, rel: &str, sha: &str, id: &Identity, attach: Option<&s
     let rev_id = new_id();
     let mut final_sha = sha.to_string();
     if stamp && !adopt {
-        if let Some(h) = stamp_in_place(&abs, &Stamp { resource_id: Some(resource_id.clone()), variant: Some(variant.clone()), revision: Some(rev_id.clone()) }) {
+        if let Some(h) = stamp_in_place(
+            &abs,
+            &Stamp {
+                resource_id: Some(resource_id.clone()),
+                variant: Some(variant.clone()),
+                revision: Some(rev_id.clone()),
+            },
+        ) {
             final_sha = h;
         }
     }
@@ -586,9 +749,16 @@ pub fn register(r: &Revs, rel: &str, sha: &str, id: &Identity, attach: Option<&s
     if final_sha != sha {
         note_hash(r.db, sha, size, &rev_id).map_err(e2s)?;
     }
-    tx.commit().map_err(e2s)?;
-    let _ = index::add(r.db, r.lib, rel);
-    Ok(Registered { resource_id, file_id, revision_id: rev_id, sha: final_sha })
+    tx.commit()?;
+    if !adopt || final_sha != sha {
+        let _ = index::add(r.db, r.lib, rel);
+    }
+    Ok(Registered {
+        resource_id,
+        file_id,
+        revision_id: rev_id,
+        sha: final_sha,
+    })
 }
 
 /// The current file differs from its recorded head (saved in place outside File Butler): record it.
@@ -619,23 +789,28 @@ fn capture_in_place(r: &Revs, f: &FileRow) -> Result<Option<RevRow>, String> {
         .optional()
         .map_err(|e| { let _ = r.db.conn.execute_batch("ROLLBACK"); e2s(e) })?;
     let head_now = still.as_ref().and_then(|(id, _)| id.clone());
-    if head_now != f.head.as_ref().map(|h| h.id.clone()) || still.as_ref().and_then(|(_, s)| s.as_deref()) == Some(sha.as_str()) {
+    if head_now != f.head.as_ref().map(|h| h.id.clone())
+        || still.as_ref().and_then(|(_, s)| s.as_deref()) == Some(sha.as_str())
+    {
         let _ = r.db.conn.execute_batch("ROLLBACK");
         let _ = fs::remove_file(r.lib.root().join(&srel));
-        return match head_now { Some(h) => rev_row(r.db, &h).map_err(e2s), None => Ok(None) };
+        return match head_now {
+            Some(h) => rev_row(r.db, &h).map_err(e2s),
+            None => Ok(None),
+        };
     }
     let res = (|| -> Result<(), String> {
-    r.db.conn.execute("UPDATE revisions SET state='archived' WHERE resource_file_id=?1 AND state='current'", [&f.id]).map_err(e2s)?;
-    r.db.conn
+        r.db.conn.execute("UPDATE revisions SET state='archived' WHERE resource_file_id=?1 AND state='current'", [&f.id]).map_err(e2s)?;
+        r.db.conn
         .execute(
             "INSERT INTO revisions (id, resource_file_id, parent_revision_id, sha256, size, store_path, device_id, observed_at, doc_modified_at, provenance, pinned, state, file_name, claimed_parent, store_kind)
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,'in-place',0,'current',?10,?11,?12)",
             params![rev_id, f.id, f.head.as_ref().map(|h| h.id.clone()), sha, size, srel, device_id(r.db), now(), modified, name_of(&f.current_path), claimed, kind],
         )
         .map_err(e2s)?;
-    r.db.conn.execute("UPDATE resource_files SET current_revision_id=?1, seen_size=?2, seen_mtime_ms=?3 WHERE id=?4", params![rev_id, size, mtime, f.id]).map_err(e2s)?;
-    note_hash(r.db, &sha, size, &rev_id).map_err(e2s)?;
-    Ok(())
+        r.db.conn.execute("UPDATE resource_files SET current_revision_id=?1, seen_size=?2, seen_mtime_ms=?3 WHERE id=?4", params![rev_id, size, mtime, f.id]).map_err(e2s)?;
+        note_hash(r.db, &sha, size, &rev_id).map_err(e2s)?;
+        Ok(())
     })();
     match res {
         Ok(()) => r.db.conn.execute_batch("COMMIT").map_err(e2s)?,
@@ -645,7 +820,11 @@ fn capture_in_place(r: &Revs, f: &FileRow) -> Result<Option<RevRow>, String> {
         }
     }
     let _ = index::add(r.db, r.lib, &f.current_path);
-    let _ = r.db.log_activity("revision.in-place", &format!("Recorded an edit made in place: {}", f.current_path), Some(&f.id));
+    let _ = r.db.log_activity(
+        "revision.in-place",
+        &format!("Recorded an edit made in place: {}", f.current_path),
+        Some(&f.id),
+    );
     Ok(rev_row(r.db, &rev_id).map_err(e2s)?)
 }
 
@@ -665,14 +844,31 @@ pub enum Provenance {
 /// if allowed; (3) the new content is stored and verified; (4) the temporary file replaces the
 /// current file; (5) the database records it; (6) the incoming source is released (ingest only);
 /// (7) old revisions are pruned to current + 5.
-pub fn apply(r: &Revs, file_id: &str, src: &Path, sha: &str, prov: Provenance, stamp: bool) -> Result<String, String> {
+pub fn apply(
+    r: &Revs,
+    file_id: &str,
+    src: &Path,
+    sha: &str,
+    prov: Provenance,
+    stamp: bool,
+) -> Result<String, String> {
     apply_as(r, file_id, src, sha, prov, stamp, None)
 }
 
 /// As `apply`, keeping a revision id chosen elsewhere (a refresh keeps the other computer's id so
 /// both computers' revision chains stay identical).
-pub fn apply_as(r: &Revs, file_id: &str, src: &Path, sha: &str, prov: Provenance, stamp: bool, keep_id: Option<&str>) -> Result<String, String> {
-    let f = file_by_id(r.db, file_id).map_err(e2s)?.ok_or("That document is no longer tracked")?;
+pub fn apply_as(
+    r: &Revs,
+    file_id: &str,
+    src: &Path,
+    sha: &str,
+    prov: Provenance,
+    stamp: bool,
+    keep_id: Option<&str>,
+) -> Result<String, String> {
+    let f = file_by_id(r.db, file_id)
+        .map_err(e2s)?
+        .ok_or("That document is no longer tracked")?;
     let head = capture_in_place(r, &f)?;
     let cur = r.lib.resolve(&f.current_path).map_err(e2s)?;
     // (1) The bytes being replaced must be safe in the store first.
@@ -681,12 +877,19 @@ pub fn apply_as(r: &Revs, file_id: &str, src: &Path, sha: &str, prov: Provenance
             let ext = split_name(name_of(&f.current_path)).1;
             let srel = store_rel(&f.resource_id, &h.id, &ext);
             store_copy(r.lib, &cur, &srel, &h.sha, false)?;
-            r.db.conn.execute("UPDATE revisions SET store_path=?1, store_kind='copy' WHERE id=?2", params![srel, h.id]).map_err(e2s)?;
+            r.db.conn
+                .execute(
+                    "UPDATE revisions SET store_path=?1, store_kind='copy' WHERE id=?2",
+                    params![srel, h.id],
+                )
+                .map_err(e2s)?;
         }
     }
     // (2) Stage the new content beside the current file.
     if sha256_file(src).map_err(e2s)? != sha {
-        return Err("The incoming file changed while it was being processed; nothing was replaced".into());
+        return Err(
+            "The incoming file changed while it was being processed; nothing was replaced".into(),
+        );
     }
     if let Some(d) = cur.parent() {
         fs::create_dir_all(d).map_err(e2s)?;
@@ -697,13 +900,27 @@ pub fn apply_as(r: &Revs, file_id: &str, src: &Path, sha: &str, prov: Provenance
     let rev_id = keep_id.map(String::from).unwrap_or_else(new_id);
     let mut staged = false;
     if stamp && docprops::stampable(&cur) {
-        staged = docprops::write_stamped(src, &tmp, &Stamp { resource_id: Some(f.resource_id.clone()), variant: Some(f.variant_id.clone()), revision: Some(rev_id.clone()) }).is_ok();
+        staged = docprops::write_stamped(
+            src,
+            &tmp,
+            &Stamp {
+                resource_id: Some(f.resource_id.clone()),
+                variant: Some(f.variant_id.clone()),
+                revision: Some(rev_id.clone()),
+            },
+        )
+        .is_ok();
     }
     if !staged {
         let _ = fs::remove_file(&tmp);
         fs::copy(src, &tmp).map_err(e2s)?;
     }
-    fs::OpenOptions::new().read(true).write(true).open(&tmp).and_then(|x| x.sync_all()).map_err(e2s)?;
+    fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&tmp)
+        .and_then(|x| x.sync_all())
+        .map_err(e2s)?;
     let new_sha = sha256_file(&tmp).map_err(e2s)?;
     if !staged && new_sha != sha {
         let _ = fs::remove_file(&tmp);
@@ -720,14 +937,22 @@ pub fn apply_as(r: &Revs, file_id: &str, src: &Path, sha: &str, prov: Provenance
     if let Err(e) = fs::rename(&tmp, &cur) {
         let _ = fs::remove_file(&tmp);
         let _ = fs::remove_file(r.lib.root().join(&srel));
-        return Err(format!("Couldn't replace {} (is it open in another program?): {e}", f.current_path));
+        return Err(format!(
+            "Couldn't replace {} (is it open in another program?): {e}",
+            f.current_path
+        ));
     }
     // (5) Record.
     let (size, mtime) = mtime_size(&cur);
     let modified = docprops::read(&cur).and_then(|p| p.modified);
     let claimed = docprops::read_stamp(src).and_then(|s| s.revision);
     let tx = r.db.conn.unchecked_transaction().map_err(e2s)?;
-    r.db.conn.execute("UPDATE revisions SET state='archived' WHERE resource_file_id=?1 AND state='current'", [&f.id]).map_err(e2s)?;
+    r.db.conn
+        .execute(
+            "UPDATE revisions SET state='archived' WHERE resource_file_id=?1 AND state='current'",
+            [&f.id],
+        )
+        .map_err(e2s)?;
     r.db.conn
         .execute(
             "INSERT INTO revisions (id, resource_file_id, parent_revision_id, sha256, size, store_path, device_id, observed_at, doc_modified_at, provenance, pinned, state, file_name, claimed_parent, store_kind)
@@ -736,7 +961,12 @@ pub fn apply_as(r: &Revs, file_id: &str, src: &Path, sha: &str, prov: Provenance
         )
         .map_err(e2s)?;
     r.db.conn.execute("UPDATE resource_files SET current_revision_id=?1, seen_size=?2, seen_mtime_ms=?3 WHERE id=?4", params![rev_id, size, mtime, f.id]).map_err(e2s)?;
-    r.db.conn.execute("UPDATE resources SET archived=0 WHERE id=?1", [&f.resource_id]).map_err(e2s)?;
+    r.db.conn
+        .execute(
+            "UPDATE resources SET archived=0 WHERE id=?1",
+            [&f.resource_id],
+        )
+        .map_err(e2s)?;
     note_hash(r.db, &new_sha, size, &rev_id).map_err(e2s)?;
     if new_sha != sha {
         note_hash(r.db, sha, size, &rev_id).map_err(e2s)?;
@@ -756,7 +986,9 @@ pub fn apply_as(r: &Revs, file_id: &str, src: &Path, sha: &str, prov: Provenance
 
 /// Keep an incoming copy that is *older* than the current file as history, without replacing it.
 pub fn keep_as_history(r: &Revs, file_id: &str, src: &Path, sha: &str) -> Result<String, String> {
-    let f = file_by_id(r.db, file_id).map_err(e2s)?.ok_or("That document is no longer tracked")?;
+    let f = file_by_id(r.db, file_id)
+        .map_err(e2s)?
+        .ok_or("That document is no longer tracked")?;
     let rev_id = new_id();
     let ext = split_name(name_of(&f.current_path)).1;
     let srel = store_rel(&f.resource_id, &rev_id, &ext);
@@ -773,7 +1005,11 @@ pub fn keep_as_history(r: &Revs, file_id: &str, src: &Path, sha: &str) -> Result
         .map_err(e2s)?;
     note_hash(r.db, sha, size, &rev_id).map_err(e2s)?;
     if let Err(e) = r.release.release(src) {
-        let _ = r.db.log_activity("revision.warning", &format!("Kept an older copy in history, but couldn't recycle the download: {e}"), Some(&f.id));
+        let _ = r.db.log_activity(
+            "revision.warning",
+            &format!("Kept an older copy in history, but couldn't recycle the download: {e}"),
+            Some(&f.id),
+        );
     }
     prune(r, &f.id)?;
     Ok(rev_id)
@@ -788,7 +1024,11 @@ pub fn prune(r: &Revs, file_id: &str) -> Result<u32, String> {
             .conn
             .prepare("SELECT id, store_path FROM revisions WHERE resource_file_id=?1 AND state='archived' AND pinned=0 ORDER BY observed_at DESC, id DESC")
             .map_err(e2s)?;
-        let v = q.query_map([file_id], |x| Ok((x.get(0)?, x.get(1)?))).map_err(e2s)?.collect::<Result<Vec<_>, _>>().map_err(e2s)?;
+        let v = q
+            .query_map([file_id], |x| Ok((x.get(0)?, x.get(1)?)))
+            .map_err(e2s)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(e2s)?;
         v
     };
     let mut n = 0;
@@ -796,43 +1036,80 @@ pub fn prune(r: &Revs, file_id: &str) -> Result<u32, String> {
         if let Some(s) = store {
             let p = r.lib.root().join(&s);
             if p.exists() {
-                r.release.release(&p).map_err(|e| format!("Couldn't move an old version to the Recycle Bin: {e}"))?;
+                r.release
+                    .release(&p)
+                    .map_err(|e| format!("Couldn't move an old version to the Recycle Bin: {e}"))?;
             }
         }
-        r.db.conn.execute("UPDATE revisions SET state='pruned', store_path=NULL WHERE id=?1", [&id]).map_err(e2s)?;
+        r.db.conn
+            .execute(
+                "UPDATE revisions SET state='pruned', store_path=NULL WHERE id=?1",
+                [&id],
+            )
+            .map_err(e2s)?;
         n += 1;
     }
     if n > 0 {
-        let _ = r.db.log_activity("revision.pruned", &format!("Moved {n} old version{} to the Recycle Bin (current + {KEEP_PREVIOUS} kept)", if n == 1 { "" } else { "s" }), Some(file_id));
+        let _ = r.db.log_activity(
+            "revision.pruned",
+            &format!(
+                "Moved {n} old version{} to the Recycle Bin (current + {KEEP_PREVIOUS} kept)",
+                if n == 1 { "" } else { "s" }
+            ),
+            Some(file_id),
+        );
     }
     Ok(n)
 }
 
 /// Make an earlier revision current again. The current content is kept in history first.
 pub fn restore(r: &Revs, revision_id: &str, stamp: bool) -> Result<String, String> {
-    let (file_id, state): (String, String) = r
-        .db
-        .conn
-        .query_row("SELECT resource_file_id, state FROM revisions WHERE id=?1", [revision_id], |x| Ok((x.get(0)?, x.get(1)?)))
-        .optional()
-        .map_err(e2s)?
-        .ok_or("That version doesn't exist")?;
+    let (file_id, state): (String, String) =
+        r.db.conn
+            .query_row(
+                "SELECT resource_file_id, state FROM revisions WHERE id=?1",
+                [revision_id],
+                |x| Ok((x.get(0)?, x.get(1)?)),
+            )
+            .optional()
+            .map_err(e2s)?
+            .ok_or("That version doesn't exist")?;
     if state == "current" {
         return Err("That version is already the current one".into());
     }
     if state == "pruned" {
-        return Err("That version was moved to the Recycle Bin. Restore it from there first.".into());
+        return Err(
+            "That version was moved to the Recycle Bin. Restore it from there first.".into(),
+        );
     }
     let rev = rev_row(r.db, revision_id).map_err(e2s)?.ok_or("missing")?;
-    let src = stored_ok(r.lib, &rev).ok_or("The stored copy of that version is missing or damaged, so it can't be restored")?;
+    let src = stored_ok(r.lib, &rev)
+        .ok_or("The stored copy of that version is missing or damaged, so it can't be restored")?;
     let new_id = apply(r, &file_id, &src, &rev.sha, Provenance::Restore, stamp)?;
-    let path: String = r.db.conn.query_row("SELECT current_path FROM resource_files WHERE id=?1", [&file_id], |x| x.get(0)).map_err(e2s)?;
-    let _ = r.db.log_activity("revision.restored", &format!("Restored an earlier version of {path}"), Some(&file_id));
+    let path: String =
+        r.db.conn
+            .query_row(
+                "SELECT current_path FROM resource_files WHERE id=?1",
+                [&file_id],
+                |x| x.get(0),
+            )
+            .map_err(e2s)?;
+    let _ = r.db.log_activity(
+        "revision.restored",
+        &format!("Restored an earlier version of {path}"),
+        Some(&file_id),
+    );
     Ok(new_id)
 }
 
 pub fn set_pinned(db: &ProfileDb, revision_id: &str, pinned: bool) -> Result<(), String> {
-    let n = db.conn.execute("UPDATE revisions SET pinned=?1 WHERE id=?2 AND state!='pruned'", params![pinned as i64, revision_id]).map_err(e2s)?;
+    let n = db
+        .conn
+        .execute(
+            "UPDATE revisions SET pinned=?1 WHERE id=?2 AND state!='pruned'",
+            params![pinned as i64, revision_id],
+        )
+        .map_err(e2s)?;
     if n == 0 {
         return Err("That version can't be pinned".into());
     }
@@ -875,8 +1152,15 @@ pub fn sweep(r: &Revs) -> Result<SweepStats, String> {
     let mut st = SweepStats::default();
     index::refresh(r.db, r.lib).map_err(e2s)?;
     let files: Vec<(String, String, Option<i64>, Option<i64>)> = {
-        let mut q = r.db.conn.prepare("SELECT id, current_path, seen_size, seen_mtime_ms FROM resource_files").map_err(e2s)?;
-        let v = q.query_map([], |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?, x.get(3)?))).map_err(e2s)?.collect::<Result<Vec<_>, _>>().map_err(e2s)?;
+        let mut q =
+            r.db.conn
+                .prepare("SELECT id, current_path, seen_size, seen_mtime_ms FROM resource_files")
+                .map_err(e2s)?;
+        let v = q
+            .query_map([], |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?, x.get(3)?)))
+            .map_err(e2s)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(e2s)?;
         v
     };
     for (id, path, size, mtime) in files {
@@ -891,7 +1175,12 @@ pub fn sweep(r: &Revs) -> Result<SweepStats, String> {
                     st.in_place += 1;
                     prune(r, &id)?;
                 } else {
-                    r.db.conn.execute("UPDATE resource_files SET seen_size=?1, seen_mtime_ms=?2 WHERE id=?3", params![s, m, id]).map_err(e2s)?;
+                    r.db.conn
+                        .execute(
+                            "UPDATE resource_files SET seen_size=?1, seen_mtime_ms=?2 WHERE id=?3",
+                            params![s, m, id],
+                        )
+                        .map_err(e2s)?;
                 }
             }
             continue;
@@ -918,7 +1207,12 @@ pub fn sweep(r: &Revs) -> Result<SweepStats, String> {
         };
         match moved_to {
             Some(np) => {
-                r.db.conn.execute("UPDATE resource_files SET current_path=?1 WHERE id=?2", params![np, id]).map_err(e2s)?;
+                r.db.conn
+                    .execute(
+                        "UPDATE resource_files SET current_path=?1 WHERE id=?2",
+                        params![np, id],
+                    )
+                    .map_err(e2s)?;
                 st.moved += 1;
             }
             None => {
@@ -938,30 +1232,65 @@ pub fn sweep(r: &Revs) -> Result<SweepStats, String> {
             .conn
             .prepare("SELECT path, sha256 FROM library_files WHERE path NOT IN (SELECT current_path FROM resource_files) ORDER BY path")
             .map_err(e2s)?;
-        let v = q.query_map([], |x| Ok((x.get(0)?, x.get(1)?))).map_err(e2s)?.collect::<Result<Vec<_>, _>>().map_err(e2s)?;
+        let v = q
+            .query_map([], |x| Ok((x.get(0)?, x.get(1)?)))
+            .map_err(e2s)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(e2s)?;
         v
     };
+    // Adoption in batches: one commit per 250 files instead of one per file.
+    let mut in_batch = 0usize;
+    let batching = r.db.conn.is_autocommit() && r.db.conn.execute_batch("BEGIN IMMEDIATE").is_ok();
     for (path, sha) in untracked {
+        if batching && in_batch >= 250 {
+            r.db.conn
+                .execute_batch("COMMIT; BEGIN IMMEDIATE")
+                .map_err(e2s)?;
+            in_batch = 0;
+        }
+        in_batch += 1;
         let course = course_of_path(r.pack, &path);
         let id = identity(r.pack, &path, course.as_deref());
         // Adoption attaches formats/variants to a resource only when exactly one resource has this
         // identity; it never turns a file into a revision of another.
         let attach: Option<String> = {
-            let mut q = r.db.conn.prepare("SELECT id FROM resources WHERE ident_key=?1 AND archived=0 LIMIT 2").map_err(e2s)?;
-            let v: Vec<String> = q.query_map([&id.ident_key], |x| x.get(0)).map_err(e2s)?.collect::<Result<_, _>>().map_err(e2s)?;
-            if v.len() == 1 { v.into_iter().next() } else { None }
+            let mut q =
+                r.db.conn
+                    .prepare("SELECT id FROM resources WHERE ident_key=?1 AND archived=0 LIMIT 2")
+                    .map_err(e2s)?;
+            let v: Vec<String> = q
+                .query_map([&id.ident_key], |x| x.get(0))
+                .map_err(e2s)?
+                .collect::<Result<_, _>>()
+                .map_err(e2s)?;
+            if v.len() == 1 {
+                v.into_iter().next()
+            } else {
+                None
+            }
         };
         match register(r, &path, &sha, &id, attach.as_deref(), false, true) {
             Ok(_) => st.adopted += 1,
             Err(e) => {
-                let _ = r.db.log_activity("resource.warning", &format!("Couldn't start tracking {path}: {e}"), None);
+                let _ = r.db.log_activity(
+                    "resource.warning",
+                    &format!("Couldn't start tracking {path}: {e}"),
+                    None,
+                );
             }
         }
+    }
+    if batching {
+        r.db.conn.execute_batch("COMMIT").map_err(e2s)?;
     }
     if st.adopted + st.in_place + st.moved + st.missing > 0 {
         let _ = r.db.log_activity(
             "resource.sweep",
-            &format!("Library check: {} newly tracked, {} edited in place, {} moved, {} missing", st.adopted, st.in_place, st.moved, st.missing),
+            &format!(
+                "Library check: {} newly tracked, {} edited in place, {} moved, {} missing",
+                st.adopted, st.in_place, st.moved, st.missing
+            ),
             None,
         );
     }
@@ -1032,7 +1361,9 @@ fn variant_label(is_key: bool, version: &str, diff: &str) -> String {
 }
 
 pub fn history(r: &Revs, rel: &str) -> Result<Option<FileHistory>, String> {
-    let Some(f) = file_by_path(r.db, rel).map_err(e2s)? else { return Ok(None) };
+    let Some(f) = file_by_path(r.db, rel).map_err(e2s)? else {
+        return Ok(None);
+    };
     let (title, is_key, version, diff): (String, bool, String, String) = r
         .db
         .conn
@@ -1045,7 +1376,13 @@ pub fn history(r: &Revs, rel: &str) -> Result<Option<FileHistory>, String> {
     let fmt = |sql: &str, arg: &str, not: &str| -> Result<Vec<FormatInfo>, String> {
         let mut q = r.db.conn.prepare(sql).map_err(e2s)?;
         let v = q
-            .query_map(params![arg, not], |x| Ok(FormatInfo { path: x.get(0)?, format_role: x.get(1)?, extension: x.get(2)? }))
+            .query_map(params![arg, not], |x| {
+                Ok(FormatInfo {
+                    path: x.get(0)?,
+                    format_role: x.get(1)?,
+                    extension: x.get(2)?,
+                })
+            })
             .map_err(e2s)?
             .collect::<Result<Vec<_>, _>>()
             .map_err(e2s)?;
@@ -1090,16 +1427,36 @@ pub fn history(r: &Revs, rel: &str) -> Result<Option<FileHistory>, String> {
         .map_err(e2s)?
         .into_iter()
         .map(|(mut info, store, sha)| {
-            info.restorable = info.state == "archived" && store.map(|s| sha256_file(&r.lib.root().join(s)).map(|h| h == sha).unwrap_or(false)).unwrap_or(false);
+            info.restorable = info.state == "archived"
+                && store
+                    .map(|s| {
+                        sha256_file(&r.lib.root().join(s))
+                            .map(|h| h == sha)
+                            .unwrap_or(false)
+                    })
+                    .unwrap_or(false);
             info
         })
         .collect();
-    Ok(Some(FileHistory { resource_id: f.resource_id, file_id: f.id, title, variant: variant_label(is_key, &version, &diff), formats, siblings, revisions, keep: KEEP_PREVIOUS as u32 }))
+    Ok(Some(FileHistory {
+        resource_id: f.resource_id,
+        file_id: f.id,
+        title,
+        variant: variant_label(is_key, &version, &diff),
+        formats,
+        siblings,
+        revisions,
+        keep: KEEP_PREVIOUS as u32,
+    }))
 }
 
 /// Number of kept versions (current + archived) for each tracked file in a folder.
 pub fn revision_counts(db: &ProfileDb, folder: &str) -> Result<Vec<(String, u32)>, String> {
-    let like = if folder.is_empty() { "%".to_string() } else { format!("{folder}/%") };
+    let like = if folder.is_empty() {
+        "%".to_string()
+    } else {
+        format!("{folder}/%")
+    };
     let mut q = db
         .conn
         .prepare(
@@ -1108,11 +1465,15 @@ pub fn revision_counts(db: &ProfileDb, folder: &str) -> Result<Vec<(String, u32)
         )
         .map_err(e2s)?;
     let v = q
-        .query_map([like], |x| Ok((x.get::<_, String>(0)?, x.get::<_, i64>(1)? as u32)))
+        .query_map([like], |x| {
+            Ok((x.get::<_, String>(0)?, x.get::<_, i64>(1)? as u32))
+        })
         .map_err(e2s)?
         .collect::<Result<Vec<_>, _>>()
         .map_err(e2s)?;
-    Ok(v.into_iter().filter(|(p, _)| parent_of(p) == folder).collect())
+    Ok(v.into_iter()
+        .filter(|(p, _)| parent_of(p) == folder)
+        .collect())
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -1140,7 +1501,16 @@ pub fn recent_revisions(db: &ProfileDb, limit: u32) -> Result<Vec<RecentRevision
         )
         .map_err(e2s)?;
     let v = q
-        .query_map([limit], |x| Ok(RecentRevision { path: x.get(0)?, title: x.get(1)?, revision_id: x.get(2)?, observed_at: x.get(3)?, provenance: x.get(4)?, versions: x.get::<_, i64>(5)? as u32 }))
+        .query_map([limit], |x| {
+            Ok(RecentRevision {
+                path: x.get(0)?,
+                title: x.get(1)?,
+                revision_id: x.get(2)?,
+                observed_at: x.get(3)?,
+                provenance: x.get(4)?,
+                versions: x.get::<_, i64>(5)? as u32,
+            })
+        })
         .map_err(e2s)?
         .collect::<Result<Vec<_>, _>>()
         .map_err(e2s)?;

@@ -7,7 +7,12 @@ pub enum RegistryError {
     #[error("database error: {0}")]
     Sql(#[from] rusqlite::Error),
     #[error("migration {version} ({name}) was edited after it was applied: recorded checksum {recorded}, file checksum {actual}")]
-    MigrationEdited { version: i64, name: String, recorded: String, actual: String },
+    MigrationEdited {
+        version: i64,
+        name: String,
+        recorded: String,
+        actual: String,
+    },
     #[error("database schema version {found} is newer than this build understands ({known}); update File Butler")]
     SchemaTooNew { found: i64, known: i64 },
     #[error("{0}")]
@@ -23,16 +28,40 @@ pub struct Migration {
 
 impl Migration {
     pub const fn clone_static(&self) -> Migration {
-        Migration { version: self.version, name: self.name, sql: self.sql }
+        Migration {
+            version: self.version,
+            name: self.name,
+            sql: self.sql,
+        }
     }
 }
 
 pub const PROFILE_MIGRATIONS: &[Migration] = &[
-    Migration { version: 1, name: "0001_profile_schema", sql: include_str!("../migrations/0001_profile_schema.sql") },
-    Migration { version: 2, name: "0002_ingest", sql: include_str!("../migrations/0002_ingest.sql") },
-    Migration { version: 3, name: "0003_resources", sql: include_str!("../migrations/0003_resources.sql") },
-    Migration { version: 4, name: "0004_backup", sql: include_str!("../migrations/0004_backup.sql") },
-    Migration { version: 5, name: "0005_search", sql: include_str!("../migrations/0005_search.sql") },
+    Migration {
+        version: 1,
+        name: "0001_profile_schema",
+        sql: include_str!("../migrations/0001_profile_schema.sql"),
+    },
+    Migration {
+        version: 2,
+        name: "0002_ingest",
+        sql: include_str!("../migrations/0002_ingest.sql"),
+    },
+    Migration {
+        version: 3,
+        name: "0003_resources",
+        sql: include_str!("../migrations/0003_resources.sql"),
+    },
+    Migration {
+        version: 4,
+        name: "0004_backup",
+        sql: include_str!("../migrations/0004_backup.sql"),
+    },
+    Migration {
+        version: 5,
+        name: "0005_search",
+        sql: include_str!("../migrations/0005_search.sql"),
+    },
 ];
 
 fn checksum(sql: &str) -> String {
@@ -40,9 +69,14 @@ fn checksum(sql: &str) -> String {
 }
 
 /// Open (creating if needed) a SQLite file with File Butler's pragmas and apply pending migrations.
-pub fn open_with_migrations(path: &Path, migrations: &[Migration]) -> Result<Connection, RegistryError> {
+pub fn open_with_migrations(
+    path: &Path,
+    migrations: &[Migration],
+) -> Result<Connection, RegistryError> {
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| RegistryError::Other(format!("cannot create {}: {e}", parent.display())))?;
+        std::fs::create_dir_all(parent).map_err(|e| {
+            RegistryError::Other(format!("cannot create {}: {e}", parent.display()))
+        })?;
     }
     let mut conn = Connection::open(path)?;
     conn.execute_batch(
@@ -61,18 +95,31 @@ pub fn migrate(conn: &mut Connection, migrations: &[Migration]) -> Result<(), Re
            version INTEGER PRIMARY KEY, name TEXT NOT NULL, checksum TEXT NOT NULL, applied_at TEXT NOT NULL)",
     )?;
     let known = migrations.iter().map(|m| m.version).max().unwrap_or(0);
-    let found: i64 = conn.query_row("SELECT COALESCE(MAX(version), 0) FROM schema_migrations", [], |r| r.get(0))?;
+    let found: i64 = conn.query_row(
+        "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
+        [],
+        |r| r.get(0),
+    )?;
     if found > known {
         return Err(RegistryError::SchemaTooNew { found, known });
     }
     for m in migrations {
         let recorded: Option<String> = conn
-            .query_row("SELECT checksum FROM schema_migrations WHERE version = ?1", [m.version], |r| r.get(0))
+            .query_row(
+                "SELECT checksum FROM schema_migrations WHERE version = ?1",
+                [m.version],
+                |r| r.get(0),
+            )
             .optional()?;
         let actual = checksum(m.sql);
         match recorded {
             Some(rec) if rec != actual => {
-                return Err(RegistryError::MigrationEdited { version: m.version, name: m.name.into(), recorded: rec, actual });
+                return Err(RegistryError::MigrationEdited {
+                    version: m.version,
+                    name: m.name.into(),
+                    recorded: rec,
+                    actual,
+                });
             }
             Some(_) => {}
             None => {
@@ -96,15 +143,27 @@ pub struct ProfileDb {
 }
 
 pub fn open_profile_db(path: &Path) -> Result<ProfileDb, RegistryError> {
-    Ok(ProfileDb { conn: open_with_migrations(path, PROFILE_MIGRATIONS)?, path: path.to_path_buf() })
+    Ok(ProfileDb {
+        conn: open_with_migrations(path, PROFILE_MIGRATIONS)?,
+        path: path.to_path_buf(),
+    })
 }
 
 impl ProfileDb {
     pub fn schema_version(&self) -> Result<i64, RegistryError> {
-        Ok(self.conn.query_row("SELECT COALESCE(MAX(version),0) FROM schema_migrations", [], |r| r.get(0))?)
+        Ok(self.conn.query_row(
+            "SELECT COALESCE(MAX(version),0) FROM schema_migrations",
+            [],
+            |r| r.get(0),
+        )?)
     }
 
-    pub fn log_activity(&self, kind: &str, summary: &str, subject: Option<&str>) -> Result<(), RegistryError> {
+    pub fn log_activity(
+        &self,
+        kind: &str,
+        summary: &str,
+        subject: Option<&str>,
+    ) -> Result<(), RegistryError> {
         self.conn.execute(
             "INSERT INTO activity_events (id, at, kind, subject_id, summary) VALUES (?1, ?2, ?3, ?4, ?5)",
             params![ulid::Ulid::new().to_string(), crate::time::now_rfc3339(), kind, subject, summary],
@@ -123,12 +182,18 @@ mod tests {
         let p = dir.path().join("p.db");
         let db = open_profile_db(&p).unwrap();
         assert_eq!(db.schema_version().unwrap(), 5);
-        let fk: i64 = db.conn.query_row("PRAGMA foreign_keys", [], |r| r.get(0)).unwrap();
+        let fk: i64 = db
+            .conn
+            .query_row("PRAGMA foreign_keys", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(fk, 1);
         drop(db);
         let db = open_profile_db(&p).unwrap();
         assert_eq!(db.schema_version().unwrap(), 5);
-        let n: i64 = db.conn.query_row("SELECT COUNT(*) FROM schema_migrations", [], |r| r.get(0)).unwrap();
+        let n: i64 = db
+            .conn
+            .query_row("SELECT COUNT(*) FROM schema_migrations", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(n, 5);
     }
 
@@ -137,9 +202,22 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("p.db");
         drop(open_profile_db(&p).unwrap());
-        let edited = [Migration { version: 1, name: "0001_profile_schema", sql: "CREATE TABLE x(y);" }, PROFILE_MIGRATIONS[1].clone_static(), PROFILE_MIGRATIONS[2].clone_static(), PROFILE_MIGRATIONS[3].clone_static(), PROFILE_MIGRATIONS[4].clone_static()];
+        let edited = [
+            Migration {
+                version: 1,
+                name: "0001_profile_schema",
+                sql: "CREATE TABLE x(y);",
+            },
+            PROFILE_MIGRATIONS[1].clone_static(),
+            PROFILE_MIGRATIONS[2].clone_static(),
+            PROFILE_MIGRATIONS[3].clone_static(),
+            PROFILE_MIGRATIONS[4].clone_static(),
+        ];
         let err = open_with_migrations(&p, &edited).unwrap_err();
-        assert!(matches!(err, RegistryError::MigrationEdited { version: 1, .. }), "{err}");
+        assert!(
+            matches!(err, RegistryError::MigrationEdited { version: 1, .. }),
+            "{err}"
+        );
     }
 
     #[test]
@@ -147,16 +225,27 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("p.db");
         let db = open_profile_db(&p).unwrap();
-        db.conn.execute("INSERT INTO schema_migrations VALUES (99,'future','x','now')", []).unwrap();
+        db.conn
+            .execute(
+                "INSERT INTO schema_migrations VALUES (99,'future','x','now')",
+                [],
+            )
+            .unwrap();
         drop(db);
-        assert!(matches!(open_profile_db(&p), Err(RegistryError::SchemaTooNew { found: 99, .. })));
+        assert!(matches!(
+            open_profile_db(&p),
+            Err(RegistryError::SchemaTooNew { found: 99, .. })
+        ));
     }
 
     #[test]
     fn foreign_keys_are_enforced() {
         let dir = tempfile::tempdir().unwrap();
         let db = open_profile_db(&dir.path().join("p.db")).unwrap();
-        let r = db.conn.execute("INSERT INTO units (id, course_id, number, title) VALUES ('u','missing',1,'x')", []);
+        let r = db.conn.execute(
+            "INSERT INTO units (id, course_id, number, title) VALUES ('u','missing',1,'x')",
+            [],
+        );
         assert!(r.is_err());
     }
 }
@@ -167,7 +256,9 @@ mod fts_probe {
     fn fts5_with_contentless_delete_is_available() {
         let c = rusqlite::Connection::open_in_memory().unwrap();
         c.execute_batch("CREATE VIRTUAL TABLE t USING fts5(a, content='', contentless_delete=1); INSERT INTO t(rowid,a) VALUES (1,'hello world'); DELETE FROM t WHERE rowid=1;").unwrap();
-        let v: String = c.query_row("select sqlite_version()", [], |r| r.get(0)).unwrap();
+        let v: String = c
+            .query_row("select sqlite_version()", [], |r| r.get(0))
+            .unwrap();
         eprintln!("sqlite {v}");
     }
 }

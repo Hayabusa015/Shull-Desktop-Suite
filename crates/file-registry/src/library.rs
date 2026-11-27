@@ -57,7 +57,9 @@ pub fn kind_for(ext: &str) -> EntryKind {
         "ppt" | "pptx" | "odp" | "key" => EntryKind::Presentation,
         "xls" | "xlsx" | "ods" | "csv" | "numbers" => EntryKind::Spreadsheet,
         "pdf" => EntryKind::Pdf,
-        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "svg" | "heic" | "tif" | "tiff" => EntryKind::Image,
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "svg" | "heic" | "tif" | "tiff" => {
+            EntryKind::Image
+        }
         "txt" | "md" | "json" | "html" | "css" | "js" | "ts" | "py" => EntryKind::Text,
         "zip" | "7z" | "rar" | "tar" | "gz" => EntryKind::Archive,
         _ => EntryKind::Other,
@@ -109,12 +111,18 @@ impl Library {
         let root = root.into();
         fs::create_dir_all(&root)?;
         let root = crate::paths::canonical(&root)?;
-        Ok(Library { root, courses: Vec::new() })
+        Ok(Library {
+            root,
+            courses: Vec::new(),
+        })
     }
 
     /// Recognise `Chemistry/`, `Physics/`, `Geology/` (the WorkWork Drive tree's course level) as courses.
     pub fn with_courses(mut self, courses: impl IntoIterator<Item = (String, String)>) -> Self {
-        self.courses = courses.into_iter().map(|(name, slug)| (name.to_lowercase(), slug)).collect();
+        self.courses = courses
+            .into_iter()
+            .map(|(name, slug)| (name.to_lowercase(), slug))
+            .collect();
         self
     }
 
@@ -148,30 +156,62 @@ impl Library {
     }
 
     fn rel_of(&self, abs: &Path) -> String {
-        abs.strip_prefix(&self.root).unwrap_or(abs).components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/")
+        abs.strip_prefix(&self.root)
+            .unwrap_or(abs)
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy())
+            .collect::<Vec<_>>()
+            .join("/")
     }
 
     fn course_of(&self, rel: &str) -> Option<String> {
         let first = rel.split('/').next()?.to_lowercase();
-        self.courses.iter().find(|(n, _)| *n == first).map(|(_, s)| s.clone())
+        self.courses
+            .iter()
+            .find(|(n, _)| *n == first)
+            .map(|(_, s)| s.clone())
     }
 
     fn entry(&self, abs: &Path) -> Result<Entry, LibraryError> {
         let md = fs::metadata(abs)?;
-        let name = abs.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let name = abs
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default();
         let rel = self.rel_of(abs);
         let is_dir = md.is_dir();
-        let extension = if is_dir { String::new() } else { abs.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default() };
+        let extension = if is_dir {
+            String::new()
+        } else {
+            abs.extension()
+                .map(|e| e.to_string_lossy().to_lowercase())
+                .unwrap_or_default()
+        };
         let has_children = is_dir
-            && fs::read_dir(abs).map(|mut d| d.any(|e| e.map(|e| e.path().is_dir() && !hidden(&e.file_name().to_string_lossy())).unwrap_or(false))).unwrap_or(false);
+            && fs::read_dir(abs)
+                .map(|mut d| {
+                    d.any(|e| {
+                        e.map(|e| e.path().is_dir() && !hidden(&e.file_name().to_string_lossy()))
+                            .unwrap_or(false)
+                    })
+                })
+                .unwrap_or(false);
         Ok(Entry {
-            kind: if is_dir { EntryKind::Folder } else { kind_for(&extension) },
+            kind: if is_dir {
+                EntryKind::Folder
+            } else {
+                kind_for(&extension)
+            },
             course: self.course_of(&rel),
             name,
             path: rel,
             extension,
             size: if is_dir { 0 } else { md.len() },
-            modified: md.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64),
+            modified: md
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as i64),
             has_children,
         })
     }
@@ -200,14 +240,20 @@ impl Library {
             }
         }
         out.sort_by(|a, b| {
-            (a.kind != EntryKind::Folder).cmp(&(b.kind != EntryKind::Folder)).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+            (a.kind != EntryKind::Folder)
+                .cmp(&(b.kind != EntryKind::Folder))
+                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
         });
         Ok(out)
     }
 
     /// Folders only, for the tree.
     pub fn tree_children(&self, rel: &str) -> Result<Vec<Entry>, LibraryError> {
-        Ok(self.list_dir(rel)?.into_iter().filter(|e| e.kind == EntryKind::Folder).collect())
+        Ok(self
+            .list_dir(rel)?
+            .into_iter()
+            .filter(|e| e.kind == EntryKind::Folder)
+            .collect())
     }
 
     pub fn properties(&self, rel: &str, with_hash: bool) -> Result<Properties, LibraryError> {
@@ -217,13 +263,25 @@ impl Library {
         }
         let md = fs::metadata(&abs)?;
         let entry = self.entry(&abs)?;
-        let sha256 = if with_hash && md.is_file() { Some(sha256_file(&abs)?) } else { None };
+        let sha256 = if with_hash && md.is_file() {
+            Some(sha256_file(&abs)?)
+        } else {
+            None
+        };
         // Count exactly what the list shows (hidden, lock and system files excluded).
-        let item_count = if md.is_dir() { self.list_dir(rel)?.len() as u64 } else { 0 };
+        let item_count = if md.is_dir() {
+            self.list_dir(rel)?.len() as u64
+        } else {
+            0
+        };
         Ok(Properties {
             entry,
             absolute_path: abs.to_string_lossy().to_string(),
-            created: md.created().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64),
+            created: md
+                .created()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as i64),
             read_only: md.permissions().readonly(),
             sha256,
             item_count,
@@ -251,9 +309,15 @@ impl Library {
         if !src.exists() || src == self.root {
             return Err(LibraryError::NotFound(rel.into()));
         }
-        let parent = src.parent().ok_or_else(|| LibraryError::NotFound(rel.into()))?.to_path_buf();
+        let parent = src
+            .parent()
+            .ok_or_else(|| LibraryError::NotFound(rel.into()))?
+            .to_path_buf();
         let dst = parent.join(new_name);
-        let same_name_ignoring_case = src.file_name().map(|n| n.to_string_lossy().eq_ignore_ascii_case(new_name)).unwrap_or(false);
+        let same_name_ignoring_case = src
+            .file_name()
+            .map(|n| n.to_string_lossy().eq_ignore_ascii_case(new_name))
+            .unwrap_or(false);
         if !same_name_ignoring_case && exists_case_insensitive(&parent, new_name)? {
             return Err(LibraryError::Exists(self.rel_of(&dst)));
         }
@@ -267,7 +331,8 @@ impl Library {
         if !p.exists() || p == self.root {
             return Err(LibraryError::NotFound(rel.into()));
         }
-        trash::delete(&p).map_err(|e| LibraryError::Io(format!("could not move to the Recycle Bin: {e}")))
+        trash::delete(&p)
+            .map_err(|e| LibraryError::Io(format!("could not move to the Recycle Bin: {e}")))
     }
 }
 
@@ -278,7 +343,13 @@ fn hidden(name: &str) -> bool {
 /// Office lock files and OS clutter are never shown (the same list the Phase 2 stability stage ignores).
 pub fn ignored_system_file(name: &str) -> bool {
     let l = name.to_lowercase();
-    l.starts_with("~$") || l == "desktop.ini" || l == "thumbs.db" || l.ends_with(".crdownload") || l.ends_with(".part") || l.ends_with(".tmp") || l.ends_with(".butler-tmp")
+    l.starts_with("~$")
+        || l == "desktop.ini"
+        || l == "thumbs.db"
+        || l.ends_with(".crdownload")
+        || l.ends_with(".part")
+        || l.ends_with(".tmp")
+        || l.ends_with(".butler-tmp")
 }
 
 fn exists_case_insensitive(dir: &Path, name: &str) -> Result<bool, LibraryError> {
@@ -293,18 +364,30 @@ fn exists_case_insensitive(dir: &Path, name: &str) -> Result<bool, LibraryError>
 
 /// Windows-safe names. The illegal character list is WorkWork standards/NAMING.md §2.
 pub fn validate_name(name: &str) -> Result<(), LibraryError> {
-    let bad = |reason: &str| Err(LibraryError::InvalidName { name: name.into(), reason: reason.into() });
+    let bad = |reason: &str| {
+        Err(LibraryError::InvalidName {
+            name: name.into(),
+            reason: reason.into(),
+        })
+    };
     if name.trim().is_empty() {
         return bad("a name cannot be empty");
     }
-    if let Some(c) = name.chars().find(|c| matches!(c, ':' | '/' | '\\' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control()) {
-        return bad(&format!("\"{c}\" is not allowed in Windows or synced-folder names"));
+    if let Some(c) = name.chars().find(|c| {
+        matches!(c, ':' | '/' | '\\' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control()
+    }) {
+        return bad(&format!(
+            "\"{c}\" is not allowed in Windows or synced-folder names"
+        ));
     }
     if name.ends_with('.') || name.ends_with(' ') || name.starts_with(' ') {
         return bad("a name cannot start with a space or end with a space or dot");
     }
     let stem = name.split('.').next().unwrap_or("").to_ascii_uppercase();
-    const RESERVED: &[&str] = &["CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"];
+    const RESERVED: &[&str] = &[
+        "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
+        "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    ];
     if RESERVED.contains(&stem.as_str()) {
         return bad("that name is reserved by Windows");
     }
@@ -337,9 +420,15 @@ mod tests {
 
     fn lib() -> (tempfile::TempDir, Library) {
         let d = tempfile::tempdir().unwrap();
-        let l = Library::new(d.path().join("Library")).unwrap().with_courses([("Chemistry".into(), "chemistry".into())]);
+        let l = Library::new(d.path().join("Library"))
+            .unwrap()
+            .with_courses([("Chemistry".into(), "chemistry".into())]);
         fs::create_dir_all(l.root().join("Chemistry/Unit 01 - Matter")).unwrap();
-        fs::write(l.root().join("Chemistry/Unit 01 - Matter/1.1 Slides.pptx"), b"x").unwrap();
+        fs::write(
+            l.root().join("Chemistry/Unit 01 - Matter/1.1 Slides.pptx"),
+            b"x",
+        )
+        .unwrap();
         fs::write(l.root().join("Chemistry/~$1.1 Slides.pptx"), b"lock").unwrap();
         fs::create_dir_all(l.root().join(BUTLER_DIR)).unwrap();
         fs::write(l.root().join("notes.txt"), b"hello").unwrap();
@@ -350,7 +439,10 @@ mod tests {
     fn lists_folders_first_and_hides_butler_and_lock_files() {
         let (_d, l) = lib();
         let root = l.list_dir("").unwrap();
-        assert_eq!(root.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["Chemistry", "notes.txt"]);
+        assert_eq!(
+            root.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(),
+            ["Chemistry", "notes.txt"]
+        );
         assert!(root[0].has_children);
         let chem = l.list_dir("Chemistry").unwrap();
         assert_eq!(chem.len(), 1, "lock file must be hidden: {chem:?}");
@@ -364,12 +456,21 @@ mod tests {
     fn refuses_to_leave_the_root() {
         let (d, l) = lib();
         fs::write(d.path().join("secret.txt"), b"no").unwrap();
-        assert!(matches!(l.resolve("../secret.txt"), Err(LibraryError::OutsideRoot(_))));
-        assert!(matches!(l.list_dir("Chemistry/../../"), Err(LibraryError::OutsideRoot(_))));
+        assert!(matches!(
+            l.resolve("../secret.txt"),
+            Err(LibraryError::OutsideRoot(_))
+        ));
+        assert!(matches!(
+            l.list_dir("Chemistry/../../"),
+            Err(LibraryError::OutsideRoot(_))
+        ));
         #[cfg(unix)]
         {
             std::os::unix::fs::symlink(d.path(), l.root().join("escape")).unwrap();
-            assert!(matches!(l.resolve("escape/secret.txt"), Err(LibraryError::OutsideRoot(_))));
+            assert!(matches!(
+                l.resolve("escape/secret.txt"),
+                Err(LibraryError::OutsideRoot(_))
+            ));
             assert!(l.list_dir("").unwrap().iter().all(|e| e.name != "escape"));
         }
     }
@@ -378,12 +479,28 @@ mod tests {
     fn create_rename_and_refuse_clobber() {
         let (_d, l) = lib();
         l.create_folder("Chemistry", "Unit 02 - Electrons").unwrap();
-        assert!(matches!(l.create_folder("Chemistry", "unit 02 - electrons"), Err(LibraryError::Exists(_))));
-        assert!(matches!(l.create_folder("", "Bad:Name"), Err(LibraryError::InvalidName { .. })));
-        assert!(matches!(l.create_folder("", "CON"), Err(LibraryError::InvalidName { .. })));
+        assert!(matches!(
+            l.create_folder("Chemistry", "unit 02 - electrons"),
+            Err(LibraryError::Exists(_))
+        ));
+        assert!(matches!(
+            l.create_folder("", "Bad:Name"),
+            Err(LibraryError::InvalidName { .. })
+        ));
+        assert!(matches!(
+            l.create_folder("", "CON"),
+            Err(LibraryError::InvalidName { .. })
+        ));
         fs::write(l.root().join("a.txt"), b"a").unwrap();
-        assert!(matches!(l.rename("a.txt", "notes.txt"), Err(LibraryError::Exists(_))));
-        assert_eq!(fs::read(l.root().join("notes.txt")).unwrap(), b"hello", "existing file untouched");
+        assert!(matches!(
+            l.rename("a.txt", "notes.txt"),
+            Err(LibraryError::Exists(_))
+        ));
+        assert_eq!(
+            fs::read(l.root().join("notes.txt")).unwrap(),
+            b"hello",
+            "existing file untouched"
+        );
         let e = l.rename("a.txt", "b.txt").unwrap();
         assert_eq!(e.path, "b.txt");
         l.rename("b.txt", "B.txt").unwrap(); // case-only rename of itself is allowed
@@ -393,7 +510,10 @@ mod tests {
     fn properties_and_hash() {
         let (_d, l) = lib();
         let p = l.properties("notes.txt", true).unwrap();
-        assert_eq!(p.sha256.as_deref(), Some("2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"));
+        assert_eq!(
+            p.sha256.as_deref(),
+            Some("2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824")
+        );
         assert_eq!(p.entry.size, 5);
         let f = l.properties("Chemistry", false).unwrap();
         assert_eq!(f.item_count, 1);

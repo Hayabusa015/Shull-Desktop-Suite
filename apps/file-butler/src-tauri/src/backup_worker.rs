@@ -32,15 +32,33 @@ pub fn oauth_client(store: &settings::AppStore) -> Option<OAuthClient> {
 }
 
 pub fn built_in_client() -> Option<OAuthClient> {
-    option_env!("SHULL_GOOGLE_CLIENT_ID").filter(|s| !s.is_empty()).map(|id| OAuthClient { client_id: id.into(), client_secret: option_env!("SHULL_GOOGLE_CLIENT_SECRET").filter(|s| !s.is_empty()).map(String::from) })
+    option_env!("SHULL_GOOGLE_CLIENT_ID")
+        .filter(|s| !s.is_empty())
+        .map(|id| OAuthClient {
+            client_id: id.into(),
+            client_secret: option_env!("SHULL_GOOGLE_CLIENT_SECRET")
+                .filter(|s| !s.is_empty())
+                .map(String::from),
+        })
 }
 
-pub fn provider_for(dest: &Destination, profile_id: &str, oauth: Option<&OAuthClient>) -> Result<Box<dyn BackupProvider>, String> {
+pub fn provider_for(
+    dest: &Destination,
+    profile_id: &str,
+    oauth: Option<&OAuthClient>,
+) -> Result<Box<dyn BackupProvider>, String> {
     match dest.kind.as_str() {
         "drive-desktop" => Ok(Box::new(DesktopFolder::new(&dest.location))),
         "drive-api" => {
             let c = oauth.ok_or("Google sign-in isn't set up in this copy of File Butler (Settings → Backup → Google sign-in).")?;
-            Ok(Box::new(DriveApi::new(Endpoints::google(), c.clone(), Box::new(CredentialStore::for_profile(profile_id)), dest.location.clone(), dest.label.clone(), Options::default())))
+            Ok(Box::new(DriveApi::new(
+                Endpoints::google(),
+                c.clone(),
+                Box::new(CredentialStore::for_profile(profile_id)),
+                dest.location.clone(),
+                dest.label.clone(),
+                Options::default(),
+            )))
         }
         k => Err(format!("unknown backup kind {k}")),
     }
@@ -68,7 +86,14 @@ impl Drop for BackupWorker {
     }
 }
 
-pub fn start(profile_id: String, db: ProfileDb, library: Library, pack: Option<RulePack>, oauth: Option<OAuthClient>, notify: Notify) -> BackupWorker {
+pub fn start(
+    profile_id: String,
+    db: ProfileDb,
+    library: Library,
+    pack: Option<RulePack>,
+    oauth: Option<OAuthClient>,
+    notify: Notify,
+) -> BackupWorker {
     let stop = Arc::new(AtomicBool::new(false));
     let (tx, rx) = channel::<()>();
     let stop2 = stop.clone();
@@ -145,5 +170,9 @@ pub fn start(profile_id: String, db: ProfileDb, library: Library, pack: Option<R
             }
         })
         .expect("spawn backup thread");
-    BackupWorker { stop, wake: tx, handle: Some(handle) }
+    BackupWorker {
+        stop,
+        wake: tx,
+        handle: Some(handle),
+    }
 }

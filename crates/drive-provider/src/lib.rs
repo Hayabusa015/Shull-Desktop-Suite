@@ -106,10 +106,26 @@ pub trait BackupProvider: Send + Sync {
     fn describe(&self) -> String;
     /// Store `src` as this job's revision. Idempotent per (resource_file_id, revision_id): a retry
     /// after a lost response must not create a second remote file.
-    fn put(&self, job: &BackupJob, src: &Path, existing: Option<&RemoteMapping>, save_session: SaveSession) -> Result<PutOutcome, ProviderError>;
-    fn verify(&self, mapping: &RemoteMapping, sha256: &str, md5: &str) -> Result<Verification, ProviderError>;
+    fn put(
+        &self,
+        job: &BackupJob,
+        src: &Path,
+        existing: Option<&RemoteMapping>,
+        save_session: SaveSession,
+    ) -> Result<PutOutcome, ProviderError>;
+    fn verify(
+        &self,
+        mapping: &RemoteMapping,
+        sha256: &str,
+        md5: &str,
+    ) -> Result<Verification, ProviderError>;
     /// Write a resource's manifest (identity, variants, revision chain). Returns its remote id.
-    fn put_manifest(&self, resource_id: &str, json: &[u8], existing: Option<&str>) -> Result<String, ProviderError>;
+    fn put_manifest(
+        &self,
+        resource_id: &str,
+        json: &[u8],
+        existing: Option<&str>,
+    ) -> Result<String, ProviderError>;
     /// Every manifest at the destination, as raw JSON.
     fn list_manifests(&self) -> Result<Vec<Vec<u8>>, ProviderError>;
     /// Download a backed-up file to `to` (restore and second-computer refresh).
@@ -198,7 +214,16 @@ pub fn check_destination_name(location: &str) -> Result<(), ProviderError> {
 
 /// The folder name File Butler uses inside Drive for a profile.
 pub fn destination_folder_name(profile_name: &str) -> String {
-    let clean: String = profile_name.chars().map(|c| if r#"<>:"/\|?*"#.contains(c) || c.is_control() { ' ' } else { c }).collect();
+    let clean: String = profile_name
+        .chars()
+        .map(|c| {
+            if r#"<>:"/\|?*"#.contains(c) || c.is_control() {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect();
     format!("Shull File Butler/{}", clean.trim())
 }
 
@@ -258,7 +283,12 @@ impl DesktopFolder {
     }
 
     /// Claim the folder for one profile. A folder claimed by another profile or provider is refused.
-    pub fn claim(&self, profile_id: &str, token: &str, now: &str) -> Result<ClaimRecord, ProviderError> {
+    pub fn claim(
+        &self,
+        profile_id: &str,
+        token: &str,
+        now: &str,
+    ) -> Result<ClaimRecord, ProviderError> {
         check_destination_name(&self.root.to_string_lossy())?;
         fs::create_dir_all(&self.root)?;
         let p = self.root.join(CLAIM_FILE);
@@ -270,14 +300,25 @@ impl DesktopFolder {
                 return Err(ProviderError::AlreadyClaimed);
             }
         }
-        let c = ClaimRecord { profile_id: profile_id.into(), provider: ProviderKind::DriveDesktop, token: token.into(), claimed_at: now.into() };
+        let c = ClaimRecord {
+            profile_id: profile_id.into(),
+            provider: ProviderKind::DriveDesktop,
+            token: token.into(),
+            claimed_at: now.into(),
+        };
         fs::write(&p, serde_json::to_vec_pretty(&c).unwrap())?;
         Ok(c)
     }
 
     fn rel_to_abs(&self, remote_id: &str) -> Result<PathBuf, ProviderError> {
-        if remote_id.split('/').any(|c| c == ".." || c.is_empty()) || remote_id.starts_with('/') || remote_id.contains('\\') || remote_id.contains(':') {
-            return Err(ProviderError::Other(format!("unsafe backup path {remote_id}")));
+        if remote_id.split('/').any(|c| c == ".." || c.is_empty())
+            || remote_id.starts_with('/')
+            || remote_id.contains('\\')
+            || remote_id.contains(':')
+        {
+            return Err(ProviderError::Other(format!(
+                "unsafe backup path {remote_id}"
+            )));
         }
         Ok(self.root.join(remote_id))
     }
@@ -290,10 +331,16 @@ impl DesktopFolder {
         tmp.push(".butler-tmp");
         let tmp = PathBuf::from(tmp);
         fs::copy(src, &tmp)?;
-        fs::OpenOptions::new().read(true).write(true).open(&tmp)?.sync_all()?;
+        fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&tmp)?
+            .sync_all()?;
         if sha256_of(&tmp)? != sha {
             let _ = fs::remove_file(&tmp);
-            return Err(ProviderError::Other("the copy in the backup folder didn't match; it will be retried".into()));
+            return Err(ProviderError::Other(
+                "the copy in the backup folder didn't match; it will be retried".into(),
+            ));
         }
         fs::rename(&tmp, dst)?;
         Ok(())
@@ -333,7 +380,13 @@ impl BackupProvider for DesktopFolder {
         self.root.display().to_string()
     }
 
-    fn put(&self, job: &BackupJob, src: &Path, existing: Option<&RemoteMapping>, _save: SaveSession) -> Result<PutOutcome, ProviderError> {
+    fn put(
+        &self,
+        job: &BackupJob,
+        src: &Path,
+        existing: Option<&RemoteMapping>,
+        _save: SaveSession,
+    ) -> Result<PutOutcome, ProviderError> {
         let remote_id = format!("files/{}", job.library_path);
         let dst = self.rel_to_abs(&remote_id)?;
         // The file moved in the library since its last backup: move the backup copy too, so the
@@ -355,15 +408,29 @@ impl BackupProvider for DesktopFolder {
         Ok(PutOutcome::WrittenLocalOnly { remote_id })
     }
 
-    fn verify(&self, mapping: &RemoteMapping, sha256: &str, _md5: &str) -> Result<Verification, ProviderError> {
+    fn verify(
+        &self,
+        mapping: &RemoteMapping,
+        sha256: &str,
+        _md5: &str,
+    ) -> Result<Verification, ProviderError> {
         let p = self.rel_to_abs(&mapping.remote_id)?;
         if !p.exists() {
             return Ok(Verification::Missing);
         }
-        Ok(if sha256_of(&p)? == sha256 { Verification::LocalOnly } else { Verification::Mismatch })
+        Ok(if sha256_of(&p)? == sha256 {
+            Verification::LocalOnly
+        } else {
+            Verification::Mismatch
+        })
     }
 
-    fn put_manifest(&self, resource_id: &str, json: &[u8], _existing: Option<&str>) -> Result<String, ProviderError> {
+    fn put_manifest(
+        &self,
+        resource_id: &str,
+        json: &[u8],
+        _existing: Option<&str>,
+    ) -> Result<String, ProviderError> {
         let rid = format!(".butler/manifest/{resource_id}.json");
         let p = self.rel_to_abs(&rid)?;
         if let Some(d) = p.parent() {
@@ -378,7 +445,9 @@ impl BackupProvider for DesktopFolder {
     fn list_manifests(&self) -> Result<Vec<Vec<u8>>, ProviderError> {
         let dir = self.root.join(".butler/manifest");
         let mut out = Vec::new();
-        let Ok(rd) = fs::read_dir(&dir) else { return Ok(out) };
+        let Ok(rd) = fs::read_dir(&dir) else {
+            return Ok(out);
+        };
         for e in rd.flatten() {
             let p = e.path();
             if p.extension().map(|x| x == "json").unwrap_or(false) {
@@ -407,8 +476,17 @@ mod tests {
 
     fn job(path: &str, src: &Path) -> BackupJob {
         BackupJob {
-            id: "j".into(), resource_id: "R".into(), resource_file_id: "F".into(), revision_id: "V1".into(), variant_id: "VA".into(), profile_id: "P".into(),
-            library_path: path.into(), sha256: sha256_of(src).unwrap(), md5: md5_of(src).unwrap(), size: fs::metadata(src).unwrap().len(), resumable_session: None,
+            id: "j".into(),
+            resource_id: "R".into(),
+            resource_file_id: "F".into(),
+            revision_id: "V1".into(),
+            variant_id: "VA".into(),
+            profile_id: "P".into(),
+            library_path: path.into(),
+            sha256: sha256_of(src).unwrap(),
+            md5: md5_of(src).unwrap(),
+            size: fs::metadata(src).unwrap().len(),
+            resumable_session: None,
         }
     }
 
@@ -419,9 +497,19 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let f = DesktopFolder::new(d.path().join("Shull File Butler/Teaching"));
         let c = f.claim("P1", "tok", "now").unwrap();
-        assert_eq!(f.claim("P1", "other", "later").unwrap(), c, "re-claiming by its owner is fine");
-        assert!(matches!(f.claim("P2", "x", "now"), Err(ProviderError::AlreadyClaimed)));
-        assert_eq!(destination_folder_name("Teaching: 2026"), "Shull File Butler/Teaching  2026");
+        assert_eq!(
+            f.claim("P1", "other", "later").unwrap(),
+            c,
+            "re-claiming by its owner is fine"
+        );
+        assert!(matches!(
+            f.claim("P2", "x", "now"),
+            Err(ProviderError::AlreadyClaimed)
+        ));
+        assert_eq!(
+            destination_folder_name("Teaching: 2026"),
+            "Shull File Butler/Teaching  2026"
+        );
     }
 
     #[test]
@@ -432,14 +520,28 @@ mod tests {
         fs::write(&src, b"v1").unwrap();
         let j = job("Physics/1.3 Lab.pdf", &src);
         let out = f.put(&j, &src, None, &|_| {}).unwrap();
-        assert_eq!(out, PutOutcome::WrittenLocalOnly { remote_id: "files/Physics/1.3 Lab.pdf".into() });
-        let m = RemoteMapping { resource_file_id: "F".into(), remote_id: "files/Physics/1.3 Lab.pdf".into() };
-        assert_eq!(f.verify(&m, &j.sha256, &j.md5).unwrap(), Verification::LocalOnly);
+        assert_eq!(
+            out,
+            PutOutcome::WrittenLocalOnly {
+                remote_id: "files/Physics/1.3 Lab.pdf".into()
+            }
+        );
+        let m = RemoteMapping {
+            resource_file_id: "F".into(),
+            remote_id: "files/Physics/1.3 Lab.pdf".into(),
+        };
+        assert_eq!(
+            f.verify(&m, &j.sha256, &j.md5).unwrap(),
+            Verification::LocalOnly
+        );
         // Moved in the library: the backup copy moves (no stale duplicate).
         let j2 = job("Physics/Unit 1/1.3 Lab.pdf", &src);
         f.put(&j2, &src, Some(&m), &|_| {}).unwrap();
         assert!(!d.path().join("dest/files/Physics/1.3 Lab.pdf").exists());
-        assert!(d.path().join("dest/files/Physics/Unit 1/1.3 Lab.pdf").exists());
+        assert!(d
+            .path()
+            .join("dest/files/Physics/Unit 1/1.3 Lab.pdf")
+            .exists());
         // Manifests.
         f.put_manifest("R", b"{\"a\":1}", None).unwrap();
         assert_eq!(f.list_manifests().unwrap(), vec![b"{\"a\":1}".to_vec()]);

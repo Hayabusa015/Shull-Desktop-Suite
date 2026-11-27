@@ -10,7 +10,12 @@ use std::path::Path;
 use std::time::UNIX_EPOCH;
 
 pub fn mtime_ms(p: &Path) -> i64 {
-    fs::metadata(p).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64).unwrap_or(0)
+    fs::metadata(p)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
 }
 
 #[derive(Debug, Default)]
@@ -52,7 +57,8 @@ pub fn refresh(db: &ProfileDb, lib: &Library) -> rusqlite::Result<IndexStats> {
         r.collect::<Result<_, _>>()?
     };
     for k in known.into_iter().filter(|k| !seen.contains(k)) {
-        db.conn.execute("DELETE FROM library_files WHERE path=?1", [k])?;
+        db.conn
+            .execute("DELETE FROM library_files WHERE path=?1", [k])?;
         st.removed += 1;
     }
     Ok(st)
@@ -60,9 +66,18 @@ pub fn refresh(db: &ProfileDb, lib: &Library) -> rusqlite::Result<IndexStats> {
 
 fn upsert(db: &ProfileDb, lib: &Library, rel: &str, st: &mut IndexStats) -> rusqlite::Result<()> {
     let p = lib.root().join(rel);
-    let Ok(md) = fs::metadata(&p) else { return Ok(()) };
+    let Ok(md) = fs::metadata(&p) else {
+        return Ok(());
+    };
     let (size, mtime) = (md.len() as i64, mtime_ms(&p));
-    let cur: Option<(i64, i64)> = db.conn.query_row("SELECT size, mtime_ms FROM library_files WHERE path=?1", [rel], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+    let cur: Option<(i64, i64)> = db
+        .conn
+        .query_row(
+            "SELECT size, mtime_ms FROM library_files WHERE path=?1",
+            [rel],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
     if cur == Some((size, mtime)) {
         return Ok(());
     }
@@ -84,11 +99,22 @@ pub fn add(db: &ProfileDb, lib: &Library, rel: &str) -> rusqlite::Result<()> {
 
 /// The library path of a file with this exact content, if any.
 pub fn find_by_hash(db: &ProfileDb, sha: &str) -> rusqlite::Result<Option<String>> {
-    db.conn.query_row("SELECT path FROM library_files WHERE sha256=?1 ORDER BY path LIMIT 1", [sha], |r| r.get(0)).optional()
+    db.conn
+        .query_row(
+            "SELECT path FROM library_files WHERE sha256=?1 ORDER BY path LIMIT 1",
+            [sha],
+            |r| r.get(0),
+        )
+        .optional()
 }
 
 pub fn rel_path(lib: &Library, p: &Path) -> String {
-    p.strip_prefix(lib.root()).unwrap_or(p).components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/")
+    p.strip_prefix(lib.root())
+        .unwrap_or(p)
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 #[cfg(test)]
@@ -109,7 +135,10 @@ mod tests {
         let s = refresh(&db, &lib).unwrap();
         assert_eq!(s.hashed, 0, "unchanged files are not re-hashed");
         let sha = sha256_file(&lib.root().join("Physics/a.pdf")).unwrap();
-        assert_eq!(find_by_hash(&db, &sha).unwrap().as_deref(), Some("Physics/a.pdf"));
+        assert_eq!(
+            find_by_hash(&db, &sha).unwrap().as_deref(),
+            Some("Physics/a.pdf")
+        );
         fs::remove_file(lib.root().join("Physics/a.pdf")).unwrap();
         assert_eq!(refresh(&db, &lib).unwrap().removed, 1);
         assert_eq!(find_by_hash(&db, &sha).unwrap(), None);

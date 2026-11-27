@@ -23,7 +23,11 @@ const MAX_CHARS: usize = 2_000_000;
 const MAX_FILE: u64 = 60 * 1024 * 1024;
 
 fn table(private: bool) -> &'static str {
-    if private { "fts_private" } else { "fts_docs" }
+    if private {
+        "fts_private"
+    } else {
+        "fts_docs"
+    }
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -46,21 +50,40 @@ pub fn extract(path: &Path) -> Result<String, String> {
 
 /// As `extract`, keeping paragraph breaks as newlines (a heading stays on its own line).
 fn extract_lines(path: &Path) -> Result<String, String> {
-    let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-    let size = std::fs::metadata(path).map(|m| m.len()).map_err(|e| e.to_string())?;
+    let ext = path
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    let size = std::fs::metadata(path)
+        .map(|m| m.len())
+        .map_err(|e| e.to_string())?;
     if size > MAX_FILE {
         return Err("too large to read".into());
     }
     let text = match ext.as_str() {
-        "docx" | "docm" => ooxml(path, |n| n == "word/document.xml" || n.starts_with("word/header") || n.starts_with("word/footer") || n == "word/footnotes.xml"),
-        "pptx" | "pptm" => ooxml(path, |n| (n.starts_with("ppt/slides/slide") || n.starts_with("ppt/notesSlides/")) && n.ends_with(".xml")),
+        "docx" | "docm" => ooxml(path, |n| {
+            n == "word/document.xml"
+                || n.starts_with("word/header")
+                || n.starts_with("word/footer")
+                || n == "word/footnotes.xml"
+        }),
+        "pptx" | "pptm" => ooxml(path, |n| {
+            (n.starts_with("ppt/slides/slide") || n.starts_with("ppt/notesSlides/"))
+                && n.ends_with(".xml")
+        }),
         "xlsx" | "xlsm" => ooxml(path, |n| n == "xl/sharedStrings.xml"),
         "pdf" => pdf(path),
         "txt" | "md" | "csv" | "tsv" | "json" | "rtf" | "html" | "htm" => {
             let mut b = Vec::new();
-            File::open(path).and_then(|f| f.take(4 * 1024 * 1024).read_to_end(&mut b)).map_err(|e| e.to_string())?;
+            File::open(path)
+                .and_then(|f| f.take(4 * 1024 * 1024).read_to_end(&mut b))
+                .map_err(|e| e.to_string())?;
             let s = String::from_utf8_lossy(&b).to_string();
-            Ok(if matches!(ext.as_str(), "html" | "htm") { strip_tags(&s) } else { s })
+            Ok(if matches!(ext.as_str(), "html" | "htm") {
+                strip_tags(&s)
+            } else {
+                s
+            })
         }
         _ => Err("no text to read".into()),
     }?;
@@ -85,7 +108,15 @@ fn strip_tags(xml: &str) -> String {
                 in_tag = false;
                 // Paragraph, row and slide-text boundaries become spaces so words don't run together.
                 let t = tag.trim_start_matches('/');
-                let para = (t.starts_with("w:p") && !t.starts_with("w:pPr")) || (t.starts_with("a:p") && !t.starts_with("a:pPr")) || t.starts_with("si") || t.starts_with("p ") || t == "p" || t.starts_with("div") || t.starts_with("li") || t.starts_with("br") || t.starts_with("w:br");
+                let para = (t.starts_with("w:p") && !t.starts_with("w:pPr"))
+                    || (t.starts_with("a:p") && !t.starts_with("a:pPr"))
+                    || t.starts_with("si")
+                    || t.starts_with("p ")
+                    || t == "p"
+                    || t.starts_with("div")
+                    || t.starts_with("li")
+                    || t.starts_with("br")
+                    || t.starts_with("w:br");
                 if para {
                     out.push('\n');
                 } else if t.starts_with("w:tab") || t.starts_with("td") {
@@ -96,14 +127,35 @@ fn strip_tags(xml: &str) -> String {
             _ => out.push(c),
         }
     }
-    out.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&#39;", "'")
+    out.replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&#39;", "'")
 }
 
 fn ooxml(path: &Path, want: impl Fn(&str) -> bool) -> Result<String, String> {
-    let mut zip = zip::ZipArchive::new(File::open(path).map_err(|e| e.to_string())?).map_err(|_| "not a readable Office file".to_string())?;
-    let mut names: Vec<String> = zip.file_names().filter(|n| want(n)).map(String::from).collect();
+    let mut zip = zip::ZipArchive::new(File::open(path).map_err(|e| e.to_string())?)
+        .map_err(|_| "not a readable Office file".to_string())?;
+    let mut names: Vec<String> = zip
+        .file_names()
+        .filter(|n| want(n))
+        .map(String::from)
+        .collect();
     // Slides in order (slide2 before slide10).
-    names.sort_by_key(|n| (n.chars().filter(|c| !c.is_ascii_digit()).collect::<String>(), n.chars().filter(|c| c.is_ascii_digit()).collect::<String>().parse::<u64>().unwrap_or(0)));
+    names.sort_by_key(|n| {
+        (
+            n.chars()
+                .filter(|c| !c.is_ascii_digit())
+                .collect::<String>(),
+            n.chars()
+                .filter(|c| c.is_ascii_digit())
+                .collect::<String>()
+                .parse::<u64>()
+                .unwrap_or(0),
+        )
+    });
     let mut out = String::new();
     for n in names {
         let mut e = zip.by_name(&n).map_err(|e| e.to_string())?;
@@ -144,7 +196,12 @@ pub fn head(path: &Path) -> Option<String> {
     }
     let raw = extract_lines(path).ok()?;
     // Collapse spaces inside lines but keep the line breaks, then drop empty lines.
-    let t: String = raw.lines().map(|l| l.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n");
+    let t: String = raw
+        .lines()
+        .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
     let mut cut = t.len().min(1500);
     while !t.is_char_boundary(cut) {
         cut -= 1;
@@ -166,18 +223,28 @@ pub struct IndexStats {
 
 /// Bring the index up to date with `library_files` (run `index::refresh` first). Works for at most
 /// `budget`, then stops; the next call continues. Returns what is left.
-pub fn update(db: &ProfileDb, lib: &Library, private: bool, budget: Duration) -> rusqlite::Result<IndexStats> {
+pub fn update(
+    db: &ProfileDb,
+    lib: &Library,
+    private: bool,
+    budget: Duration,
+) -> rusqlite::Result<IndexStats> {
     let t = table(private);
     let start = Instant::now();
     let mut st = IndexStats::default();
     // Forget files that are gone.
     let gone: Vec<(i64, String)> = {
-        let mut q = db.conn.prepare("SELECT id, path FROM fts_state WHERE path NOT IN (SELECT path FROM library_files)")?;
-        let v = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
+        let mut q = db.conn.prepare(
+            "SELECT id, path FROM fts_state WHERE path NOT IN (SELECT path FROM library_files)",
+        )?;
+        let v = q
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<_, _>>()?;
         v
     };
     for (id, _) in gone {
-        db.conn.execute(&format!("DELETE FROM {t} WHERE rowid=?1"), [id])?;
+        db.conn
+            .execute(&format!("DELETE FROM {t} WHERE rowid=?1"), [id])?;
         db.conn.execute("DELETE FROM fts_state WHERE id=?1", [id])?;
         st.removed += 1;
     }
@@ -186,7 +253,9 @@ pub fn update(db: &ProfileDb, lib: &Library, private: bool, budget: Duration) ->
         let mut q = db.conn.prepare(
             "SELECT l.path, l.sha256, s.id FROM library_files l LEFT JOIN fts_state s ON s.path=l.path WHERE s.id IS NULL OR s.sha256 != l.sha256 ORDER BY l.mtime_ms DESC",
         )?;
-        let v = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<Result<_, _>>()?;
+        let v = q
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .collect::<Result<_, _>>()?;
         v
     };
     for (i, (path, sha, old)) in todo.iter().enumerate() {
@@ -196,24 +265,38 @@ pub fn update(db: &ProfileDb, lib: &Library, private: bool, budget: Duration) ->
         }
         let abs = lib.root().join(path);
         let name = path.rsplit('/').next().unwrap_or(path).to_string();
-        let stem = name.rsplit_once('.').map(|(a, _)| a).unwrap_or(&name).to_string();
+        let stem = name
+            .rsplit_once('.')
+            .map(|(a, _)| a)
+            .unwrap_or(&name)
+            .to_string();
         let (body, note) = match extract(&abs) {
             Ok(b) => (b, None),
             Err(why) => (String::new(), Some(why)),
         };
         let tx = db.conn.unchecked_transaction()?;
         if let Some(id) = old {
-            db.conn.execute(&format!("DELETE FROM {t} WHERE rowid=?1"), [id])?;
+            db.conn
+                .execute(&format!("DELETE FROM {t} WHERE rowid=?1"), [id])?;
             db.conn.execute("DELETE FROM fts_state WHERE id=?1", [id])?;
         }
         db.conn.execute(
             "INSERT INTO fts_state (path, sha256, chars, note, indexed_at) VALUES (?1,?2,?3,?4,?5)",
-            params![path, sha, body.chars().count() as i64, note, file_registry::time::now_rfc3339()],
+            params![
+                path,
+                sha,
+                body.chars().count() as i64,
+                note,
+                file_registry::time::now_rfc3339()
+            ],
         )?;
         let id = db.conn.last_insert_rowid();
         // The name is indexed with separators turned into spaces, so "Motion_Graphs" finds "graphs".
         let name_words = stem.replace(['_', '-', '.', '(', ')'], " ");
-        db.conn.execute(&format!("INSERT INTO {t} (rowid, name, body) VALUES (?1, ?2, ?3)"), params![id, name_words, body])?;
+        db.conn.execute(
+            &format!("INSERT INTO {t} (rowid, name, body) VALUES (?1, ?2, ?3)"),
+            params![id, name_words, body],
+        )?;
         tx.commit()?;
         st.indexed += 1;
     }
@@ -245,8 +328,15 @@ fn fts_query(q: &str) -> Option<String> {
 }
 
 /// Files whose name or text contains every word, best first.
-pub fn query(db: &ProfileDb, private: bool, q: &str, limit: usize) -> rusqlite::Result<Vec<ContentHit>> {
-    let Some(fq) = fts_query(q) else { return Ok(vec![]) };
+pub fn query(
+    db: &ProfileDb,
+    private: bool,
+    q: &str,
+    limit: usize,
+) -> rusqlite::Result<Vec<ContentHit>> {
+    let Some(fq) = fts_query(q) else {
+        return Ok(vec![]);
+    };
     let t = table(private);
     let sql = if private {
         format!("SELECT s.path, NULL, 0 FROM {t} JOIN fts_state s ON s.id={t}.rowid WHERE {t} MATCH ?1 ORDER BY bm25({t}, 5.0, 1.0) LIMIT ?2")
@@ -267,14 +357,26 @@ pub fn query(db: &ProfileDb, private: bool, q: &str, limit: usize) -> rusqlite::
     for row in rows {
         let (path, snippet, in_text) = row?;
         let name = path.rsplit('/').next().unwrap_or(&path).to_string();
-        out.push(ContentHit { path, name, snippet: snippet.filter(|s| in_text && s.contains('«')), in_text });
+        out.push(ContentHit {
+            path,
+            name,
+            snippet: snippet.filter(|s| in_text && s.contains('«')),
+            in_text,
+        });
     }
     Ok(out)
 }
 
 /// Why a file has no searchable text, if it doesn't ("a scanned PDF with no text layer").
 pub fn note_for(db: &ProfileDb, path: &str) -> Option<String> {
-    db.conn.query_row("SELECT note FROM fts_state WHERE path=?1", [path], |r| r.get::<_, Option<String>>(0)).optional().ok().flatten().flatten()
+    db.conn
+        .query_row("SELECT note FROM fts_state WHERE path=?1", [path], |r| {
+            r.get::<_, Option<String>>(0)
+        })
+        .optional()
+        .ok()
+        .flatten()
+        .flatten()
 }
 
 /// Rebuild one file's entry now (after a rename or a new version), if it's in the content index.
@@ -296,7 +398,8 @@ mod tests {
         let mut z = zip::ZipWriter::new(File::create(path).unwrap());
         let o: zip::write::SimpleFileOptions = zip::write::SimpleFileOptions::default();
         for (i, s) in slides.iter().enumerate() {
-            z.start_file(format!("ppt/slides/slide{}.xml", i + 1), o).unwrap();
+            z.start_file(format!("ppt/slides/slide{}.xml", i + 1), o)
+                .unwrap();
             write!(z, "<p:sld><a:p><a:r><a:t>{s}</a:t></a:r></a:p></p:sld>").unwrap();
         }
         z.finish().unwrap();
@@ -306,7 +409,12 @@ mod tests {
     fn extracts_words_from_office_text_and_html() {
         let d = tempfile::tempdir().unwrap();
         let w = d.path().join("a.docx");
-        write_office(&w, "Avogadro &amp; the mole", "Matt", "2026-01-01T00:00:00Z");
+        write_office(
+            &w,
+            "Avogadro &amp; the mole",
+            "Matt",
+            "2026-01-01T00:00:00Z",
+        );
         assert!(extract(&w).unwrap().contains("Avogadro & the mole"));
         let p = d.path().join("s.pptx");
         pptx(&p, &["Molar mass", "Stoichiometry"]);
@@ -316,7 +424,10 @@ mod tests {
         std::fs::write(d.path().join("x.html"), "<p>Boyle</p><p>Charles</p>").unwrap();
         assert_eq!(extract(&d.path().join("x.html")).unwrap(), "Boyle Charles");
         std::fs::write(d.path().join("bad.pdf"), b"%PDF-1.4 not really").unwrap();
-        assert!(extract(&d.path().join("bad.pdf")).is_err(), "a damaged PDF is an error, not a crash");
+        assert!(
+            extract(&d.path().join("bad.pdf")).is_err(),
+            "a damaged PDF is an error, not a crash"
+        );
         std::fs::write(d.path().join("bad.docx"), b"nope").unwrap();
         assert!(extract(&d.path().join("bad.docx")).is_err());
     }
@@ -326,9 +437,20 @@ mod tests {
         let db = open_profile_db(&d.path().join("p.db")).unwrap();
         let lib = Library::new(d.path().join("Lib")).unwrap();
         std::fs::create_dir_all(lib.root().join("Chemistry/Unit 07")).unwrap();
-        pptx(&lib.root().join("Chemistry/Unit 07/7.1 Slides.pptx"), &["Avogadro's number", "6.022 × 10²³ particles per mole"]);
-        std::fs::write(lib.root().join("Chemistry/Unit 07/7.2 Practice_Set.txt"), "Convert grams to moles using molar mass.").unwrap();
-        std::fs::write(lib.root().join("Chemistry/notes.txt"), "Nothing about that here.").unwrap();
+        pptx(
+            &lib.root().join("Chemistry/Unit 07/7.1 Slides.pptx"),
+            &["Avogadro's number", "6.022 × 10²³ particles per mole"],
+        );
+        std::fs::write(
+            lib.root().join("Chemistry/Unit 07/7.2 Practice_Set.txt"),
+            "Convert grams to moles using molar mass.",
+        )
+        .unwrap();
+        std::fs::write(
+            lib.root().join("Chemistry/notes.txt"),
+            "Nothing about that here.",
+        )
+        .unwrap();
         index::refresh(&db, &lib).unwrap();
         let st = update(&db, &lib, private, Duration::from_secs(30)).unwrap();
         assert_eq!((st.indexed, st.pending), (3, 0));
@@ -342,20 +464,46 @@ mod tests {
         assert_eq!(h.len(), 1);
         assert_eq!(h[0].path, "Chemistry/Unit 07/7.1 Slides.pptx");
         assert!(h[0].in_text);
-        assert!(h[0].snippet.as_deref().unwrap().contains("«Avogadro"), "{:?}", h[0].snippet);
+        assert!(
+            h[0].snippet.as_deref().unwrap().contains("«Avogadro"),
+            "{:?}",
+            h[0].snippet
+        );
         // Every word must appear; words are prefixes; names count too.
-        assert_eq!(query(&db, false, "molar mass grams", 10).unwrap()[0].name, "7.2 Practice_Set.txt");
-        assert_eq!(query(&db, false, "practice set", 10).unwrap().len(), 1, "name words split on _");
+        assert_eq!(
+            query(&db, false, "molar mass grams", 10).unwrap()[0].name,
+            "7.2 Practice_Set.txt"
+        );
+        assert_eq!(
+            query(&db, false, "practice set", 10).unwrap().len(),
+            1,
+            "name words split on _"
+        );
         assert!(query(&db, false, "avogadro grams", 10).unwrap().is_empty());
-        assert!(query(&db, false, "\"); DROP TABLE x; --", 10).unwrap().is_empty(), "user input can't break the query");
+        assert!(
+            query(&db, false, "\"); DROP TABLE x; --", 10)
+                .unwrap()
+                .is_empty(),
+            "user input can't break the query"
+        );
         // Edits are picked up; deleted files drop out.
         std::fs::write(lib.root().join("Chemistry/notes.txt"), "Avogadro again").unwrap();
         index::refresh(&db, &lib).unwrap();
-        assert_eq!(update(&db, &lib, false, Duration::from_secs(5)).unwrap().indexed, 1);
+        assert_eq!(
+            update(&db, &lib, false, Duration::from_secs(5))
+                .unwrap()
+                .indexed,
+            1
+        );
         assert_eq!(query(&db, false, "avogadro", 10).unwrap().len(), 2);
         std::fs::remove_file(lib.root().join("Chemistry/notes.txt")).unwrap();
         index::refresh(&db, &lib).unwrap();
-        assert_eq!(update(&db, &lib, false, Duration::from_secs(5)).unwrap().removed, 1);
+        assert_eq!(
+            update(&db, &lib, false, Duration::from_secs(5))
+                .unwrap()
+                .removed,
+            1
+        );
         assert_eq!(query(&db, false, "avogadro", 10).unwrap().len(), 1);
     }
 
@@ -366,13 +514,22 @@ mod tests {
         assert_eq!(h.len(), 2);
         assert!(h.iter().all(|x| x.snippet.is_none()));
         // No document text is stored in the database file.
-        let stored: i64 = db.conn.query_row("SELECT COUNT(*) FROM fts_docs", [], |r| r.get(0)).unwrap();
+        let stored: i64 = db
+            .conn
+            .query_row("SELECT COUNT(*) FROM fts_docs", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(stored, 0);
         let bytes = std::fs::read(&db.path).unwrap();
-        db.conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
+        db.conn
+            .execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")
+            .unwrap();
         let bytes2 = std::fs::read(&db.path).unwrap();
         for b in [bytes, bytes2] {
-            assert!(!b.windows(b"grams to moles".len()).any(|w| w == b"grams to moles"), "document text must not be in the database");
+            assert!(
+                !b.windows(b"grams to moles".len())
+                    .any(|w| w == b"grams to moles"),
+                "document text must not be in the database"
+            );
         }
     }
 

@@ -21,7 +21,12 @@ fn with_revs<T>(s: &AppState, f: impl FnOnce(&Revs) -> Result<T, String>) -> Res
     let p = s.active()?;
     let release = RecycleBin;
     let pack = (p.kind == ProfileKind::Teaching).then_some(&s.pack);
-    f(&Revs { db: &p.db, lib: &p.library, pack, release: &release })
+    f(&Revs {
+        db: &p.db,
+        lib: &p.library,
+        pack,
+        release: &release,
+    })
 }
 
 #[tauri::command]
@@ -31,7 +36,9 @@ pub fn file_history(state: S, path: String) -> Cmd<Option<FileHistory>> {
 
 #[tauri::command]
 pub fn revision_restore(state: S, revision_id: String) -> Cmd<String> {
-    with_revs(&lock(&state), |r| resources::restore(r, &revision_id, resources::stamping_enabled(r.db)))
+    with_revs(&lock(&state), |r| {
+        resources::restore(r, &revision_id, resources::stamping_enabled(r.db))
+    })
 }
 
 #[tauri::command]
@@ -42,7 +49,11 @@ pub fn revision_pin(state: S, revision_id: String, pinned: bool) -> Cmd<()> {
 /// Kept versions per file in one folder, keyed by library path.
 #[tauri::command]
 pub fn revision_counts(state: S, folder: String) -> Cmd<BTreeMap<String, u32>> {
-    Ok(resources::revision_counts(&lock(&state).active()?.db, &folder)?.into_iter().collect())
+    Ok(
+        resources::revision_counts(&lock(&state).active()?.db, &folder)?
+            .into_iter()
+            .collect(),
+    )
 }
 
 #[tauri::command]

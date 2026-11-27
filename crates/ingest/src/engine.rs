@@ -77,7 +77,10 @@ struct Snap {
 
 fn snap(p: &Path) -> Option<Snap> {
     let md = fs::metadata(p).ok()?;
-    md.is_file().then(|| Snap { size: md.len(), mtime: index::mtime_ms(p) })
+    md.is_file().then(|| Snap {
+        size: md.len(),
+        mtime: index::mtime_ms(p),
+    })
 }
 
 /// True when no other process holds the file open for writing.
@@ -86,7 +89,11 @@ fn can_open(p: &Path) -> bool {
     {
         use std::os::windows::fs::OpenOptionsExt;
         // share_mode(FILE_SHARE_READ): fails while a writer (browser, Office) still has it open.
-        fs::OpenOptions::new().read(true).share_mode(0x1).open(p).is_ok()
+        fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0x1)
+            .open(p)
+            .is_ok()
     }
     #[cfg(not(windows))]
     {
@@ -248,5 +255,9 @@ pub fn start(setup: EngineSetup, notify_ui: Notify) -> Engine {
             drop(watcher);
         })
         .expect("spawn ingest thread");
-    Engine { stop, wake, handle: Some(handle) }
+    Engine {
+        stop,
+        wake,
+        handle: Some(handle),
+    }
 }

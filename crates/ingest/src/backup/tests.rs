@@ -17,7 +17,13 @@ impl Release for Bin {
     fn release(&self, src: &Path) -> io::Result<()> {
         fs::create_dir_all(&self.0)?;
         let n = fs::read_dir(&self.0)?.count();
-        fs::rename(src, self.0.join(format!("{n}-{}", src.file_name().unwrap().to_string_lossy())))
+        fs::rename(
+            src,
+            self.0.join(format!(
+                "{n}-{}",
+                src.file_name().unwrap().to_string_lossy()
+            )),
+        )
     }
 }
 
@@ -33,20 +39,44 @@ fn computer(root: &Path, name: &str) -> Computer {
     let dbpath = root.join(format!("{name}.db"));
     let db = open_profile_db(&dbpath).unwrap();
     let lib = Library::new(root.join(format!("{name}-lib"))).unwrap();
-    Computer { db, lib, bin: Bin(root.join(format!("{name}-bin"))), pack: classify::RulePack::embedded(), dbpath }
+    Computer {
+        db,
+        lib,
+        bin: Bin(root.join(format!("{name}-bin"))),
+        pack: classify::RulePack::embedded(),
+        dbpath,
+    }
 }
 
 impl Computer {
     fn r(&self) -> Revs<'_> {
-        Revs { db: &self.db, lib: &self.lib, pack: Some(&self.pack), release: &self.bin }
+        Revs {
+            db: &self.db,
+            lib: &self.lib,
+            pack: Some(&self.pack),
+            release: &self.bin,
+        }
     }
     fn file(&self, rel: &str, bytes: &[u8]) -> resources::Registered {
         let p = self.lib.root().join(rel);
         fs::create_dir_all(p.parent().unwrap()).unwrap();
         fs::write(&p, bytes).unwrap();
         let sha = sha256_file(&p).unwrap();
-        let id = identity(Some(&self.pack), rel, course_of_path(Some(&self.pack), rel).as_deref());
-        let attach = match resources::match_incoming(&self.r(), &resources::Incoming { path: &p, sha: "-", identity: &id }).unwrap() {
+        let id = identity(
+            Some(&self.pack),
+            rel,
+            course_of_path(Some(&self.pack), rel).as_deref(),
+        );
+        let attach = match resources::match_incoming(
+            &self.r(),
+            &resources::Incoming {
+                path: &p,
+                sha: "-",
+                identity: &id,
+            },
+        )
+        .unwrap()
+        {
             resources::Match::Attach { resource_id } => Some(resource_id),
             _ => None,
         };
@@ -60,7 +90,11 @@ impl Computer {
     }
     fn chains(&self) -> Vec<(String, String, Vec<(String, Option<String>, String)>)> {
         let mut q = self.db.conn.prepare("SELECT v.resource_id, f.id FROM resource_files f JOIN variants v ON v.id=f.variant_id ORDER BY f.id").unwrap();
-        let files: Vec<(String, String)> = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().collect::<Result<_, _>>().unwrap();
+        let files: Vec<(String, String)> = q
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
         files
             .into_iter()
             .map(|(rid, fid)| {
@@ -74,7 +108,14 @@ impl Computer {
 
 fn desktop_dest(c: &Computer, folder: &DesktopFolder) -> Destination {
     folder.claim("P", "tok", "now").unwrap();
-    set_destination(&c.db, "drive-desktop", &folder.root.to_string_lossy(), &folder.root.to_string_lossy(), "tok").unwrap()
+    set_destination(
+        &c.db,
+        "drive-desktop",
+        &folder.root.to_string_lossy(),
+        &folder.root.to_string_lossy(),
+        "tok",
+    )
+    .unwrap()
 }
 
 #[test]
@@ -87,37 +128,89 @@ fn queue_writes_to_the_drive_folder_and_tracks_states() {
     let dest = desktop_dest(&a, &folder);
     let st = run(&a.r(), &folder, &dest, "P", 50).unwrap();
     assert_eq!((st.written, st.verified, st.manifests), (2, 0, 1), "{st:?}");
-    assert_eq!(fs::read(folder.root.join("files/Physics/1.3 Lab - Motion Graphs.pdf")).unwrap(), b"lab v1");
+    assert_eq!(
+        fs::read(
+            folder
+                .root
+                .join("files/Physics/1.3 Lab - Motion Graphs.pdf")
+        )
+        .unwrap(),
+        b"lab v1"
+    );
     let s = status(&a.db).unwrap();
     assert_eq!((s.tracked, s.written, s.verified, s.queued), (2, 2, 0, 0));
-    assert_eq!(file_states(&a.db, "Physics").unwrap().get("Physics/1.3 Lab - Motion Graphs.pdf").map(String::as_str), Some("written"));
+    assert_eq!(
+        file_states(&a.db, "Physics")
+            .unwrap()
+            .get("Physics/1.3 Lab - Motion Graphs.pdf")
+            .map(String::as_str),
+        Some("written")
+    );
     // Nothing changed: a second run does nothing.
     let st = run(&a.r(), &folder, &dest, "P", 50).unwrap();
     assert_eq!(st.written + st.manifests, 0);
     // A new version is queued, backed up to the same place, and the manifest records the chain.
     a.new_version(&lab.file_id, b"lab v2", d.path());
-    assert_eq!(file_states(&a.db, "Physics").unwrap().get("Physics/1.3 Lab - Motion Graphs.pdf"), None, "the new version isn't backed up yet");
+    assert_eq!(
+        file_states(&a.db, "Physics")
+            .unwrap()
+            .get("Physics/1.3 Lab - Motion Graphs.pdf"),
+        None,
+        "the new version isn't backed up yet"
+    );
     let st = run(&a.r(), &folder, &dest, "P", 50).unwrap();
     assert_eq!((st.written, st.manifests), (1, 1));
-    assert_eq!(fs::read(folder.root.join("files/Physics/1.3 Lab - Motion Graphs.pdf")).unwrap(), b"lab v2");
+    assert_eq!(
+        fs::read(
+            folder
+                .root
+                .join("files/Physics/1.3 Lab - Motion Graphs.pdf")
+        )
+        .unwrap(),
+        b"lab v2"
+    );
     let ms = read_manifests(&folder, "P").unwrap();
     assert_eq!(ms.len(), 1);
     let lab_m = ms[0].files.iter().find(|f| f.id == lab.file_id).unwrap();
     assert_eq!(lab_m.revisions.len(), 2);
-    assert_eq!(lab_m.revisions[1].parent.as_deref(), Some(lab_m.revisions[0].id.as_str()));
+    assert_eq!(
+        lab_m.revisions[1].parent.as_deref(),
+        Some(lab_m.revisions[0].id.as_str())
+    );
     // Verify: a damaged backup copy is noticed and re-queued.
-    fs::write(folder.root.join("files/Physics/1.3 Lab - Motion Graphs.pdf"), b"damaged").unwrap();
+    fs::write(
+        folder
+            .root
+            .join("files/Physics/1.3 Lab - Motion Graphs.pdf"),
+        b"damaged",
+    )
+    .unwrap();
     let v = verify_all(&a.r(), &folder, &dest).unwrap();
     assert_eq!(v.get("mismatch"), Some(&1));
     assert_eq!(run(&a.r(), &folder, &dest, "P", 50).unwrap().written, 1);
-    assert_eq!(fs::read(folder.root.join("files/Physics/1.3 Lab - Motion Graphs.pdf")).unwrap(), b"lab v2");
+    assert_eq!(
+        fs::read(
+            folder
+                .root
+                .join("files/Physics/1.3 Lab - Motion Graphs.pdf")
+        )
+        .unwrap(),
+        b"lab v2"
+    );
 }
 
 #[test]
 fn refuses_shull_science_as_a_destination() {
     let d = tempfile::tempdir().unwrap();
     let a = computer(d.path(), "a");
-    assert!(set_destination(&a.db, "drive-desktop", "G:\\My Drive\\SHULL Science", "x", "t").is_err());
+    assert!(set_destination(
+        &a.db,
+        "drive-desktop",
+        "G:\\My Drive\\SHULL Science",
+        "x",
+        "t"
+    )
+    .is_err());
     assert!(destination(&a.db).unwrap().is_none());
 }
 
@@ -133,18 +226,36 @@ impl BackupProvider for Flaky {
     fn describe(&self) -> String {
         "flaky".into()
     }
-    fn put(&self, job: &BackupJob, _src: &Path, _e: Option<&RemoteMapping>, save: SaveSession) -> Result<PutOutcome, ProviderError> {
+    fn put(
+        &self,
+        job: &BackupJob,
+        _src: &Path,
+        _e: Option<&RemoteMapping>,
+        save: SaveSession,
+    ) -> Result<PutOutcome, ProviderError> {
         if let Some(e) = self.script.lock().unwrap().pop() {
             save("https://upload.example/session-1");
             return Err(e);
         }
         *self.puts.lock().unwrap() += 1;
-        Ok(PutOutcome::Confirmed { remote_id: format!("drive-{}", job.resource_file_id) })
+        Ok(PutOutcome::Confirmed {
+            remote_id: format!("drive-{}", job.resource_file_id),
+        })
     }
-    fn verify(&self, _m: &RemoteMapping, _s: &str, _md5: &str) -> Result<Verification, ProviderError> {
+    fn verify(
+        &self,
+        _m: &RemoteMapping,
+        _s: &str,
+        _md5: &str,
+    ) -> Result<Verification, ProviderError> {
         Ok(Verification::Confirmed)
     }
-    fn put_manifest(&self, rid: &str, _j: &[u8], _e: Option<&str>) -> Result<String, ProviderError> {
+    fn put_manifest(
+        &self,
+        rid: &str,
+        _j: &[u8],
+        _e: Option<&str>,
+    ) -> Result<String, ProviderError> {
         Ok(format!("m-{rid}"))
     }
     fn list_manifests(&self) -> Result<Vec<Vec<u8>>, ProviderError> {
@@ -160,22 +271,48 @@ fn offline_sign_in_and_errors_keep_jobs_queued_and_never_claim_success() {
     let d = tempfile::tempdir().unwrap();
     let a = computer(d.path(), "a");
     a.file("Physics/1.3 Lab - Motion Graphs.pdf", b"lab");
-    let dest = set_destination(&a.db, "drive-api", "FOLDER1", "Google Drive › Shull File Butler › Teaching", "t").unwrap();
+    let dest = set_destination(
+        &a.db,
+        "drive-api",
+        "FOLDER1",
+        "Google Drive › Shull File Butler › Teaching",
+        "t",
+    )
+    .unwrap();
     // Scripted (popped from the end): offline, then sign-in needed, then a server error.
-    let p = Flaky { script: Mutex::new(vec![ProviderError::Other("500".into()), ProviderError::AuthRequired, ProviderError::Offline("no network".into())]), puts: Mutex::new(0) };
+    let p = Flaky {
+        script: Mutex::new(vec![
+            ProviderError::Other("500".into()),
+            ProviderError::AuthRequired,
+            ProviderError::Offline("no network".into()),
+        ]),
+        puts: Mutex::new(0),
+    };
     let st = run(&a.r(), &p, &dest, "P", 10).unwrap();
     assert_eq!(st.stopped.as_deref(), Some("offline"));
     let s = status(&a.db).unwrap();
     assert_eq!((s.verified, s.retrying), (0, 1));
     // The resumable session was saved before anything was sent.
-    let sess: Option<String> = a.db.conn.query_row("SELECT resumable_session_uri FROM backup_jobs", [], |r| r.get(0)).unwrap();
+    let sess: Option<String> =
+        a.db.conn
+            .query_row("SELECT resumable_session_uri FROM backup_jobs", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
     assert_eq!(sess.as_deref(), Some("https://upload.example/session-1"));
-    a.db.conn.execute("UPDATE backup_jobs SET next_attempt_at=NULL", []).unwrap();
-    assert_eq!(run(&a.r(), &p, &dest, "P", 10).unwrap().stopped.as_deref(), Some("auth"));
+    a.db.conn
+        .execute("UPDATE backup_jobs SET next_attempt_at=NULL", [])
+        .unwrap();
+    assert_eq!(
+        run(&a.r(), &p, &dest, "P", 10).unwrap().stopped.as_deref(),
+        Some("auth")
+    );
     assert_eq!(status(&a.db).unwrap().paused, 1);
     let st = run(&a.r(), &p, &dest, "P", 10).unwrap();
     assert_eq!(st.retried, 1, "a server error backs off");
-    a.db.conn.execute("UPDATE backup_jobs SET next_attempt_at=NULL", []).unwrap();
+    a.db.conn
+        .execute("UPDATE backup_jobs SET next_attempt_at=NULL", [])
+        .unwrap();
     let st = run(&a.r(), &p, &dest, "P", 10).unwrap();
     assert_eq!(st.verified, 1);
     assert_eq!(*p.puts.lock().unwrap(), 1);
@@ -201,15 +338,38 @@ fn at15_rebuild_after_database_loss_keeps_ids_and_revision_chains() {
     fs::remove_file(&dbpath).unwrap();
     let _ = fs::remove_file(dbpath.with_extension("db-wal"));
     let _ = fs::remove_file(dbpath.with_extension("db-shm"));
-    let b = Computer { db: open_profile_db(&dbpath).unwrap(), lib: Library::new(&lib_root).unwrap(), bin: Bin(d.path().join("bin2")), pack: classify::RulePack::embedded(), dbpath };
+    let b = Computer {
+        db: open_profile_db(&dbpath).unwrap(),
+        lib: Library::new(&lib_root).unwrap(),
+        bin: Bin(d.path().join("bin2")),
+        pack: classify::RulePack::embedded(),
+        dbpath,
+    };
     folder.claim("P", "tok", "now").unwrap();
-    let dest2 = set_destination(&b.db, "drive-desktop", &folder.root.to_string_lossy(), &folder.root.to_string_lossy(), "tok").unwrap();
+    let dest2 = set_destination(
+        &b.db,
+        "drive-desktop",
+        &folder.root.to_string_lossy(),
+        &folder.root.to_string_lossy(),
+        "tok",
+    )
+    .unwrap();
     let ms = read_manifests(&folder, "P").unwrap();
     let st = rebuild(&b.db, &b.lib, Some(&dest2), &ms).unwrap();
-    assert_eq!((st.resources, st.files, st.revisions, st.missing_locally), (2, 3, 5, 0), "{st:?}");
-    assert_eq!(b.chains(), before, "resource ids and revision chains are identical");
+    assert_eq!(
+        (st.resources, st.files, st.revisions, st.missing_locally),
+        (2, 3, 5, 0),
+        "{st:?}"
+    );
+    assert_eq!(
+        b.chains(),
+        before,
+        "resource ids and revision chains are identical"
+    );
     // The surviving version store is reused: earlier versions are still restorable.
-    let h = resources::history(&b.r(), "Physics/1.3 Lab - Motion Graphs.pdf").unwrap().unwrap();
+    let h = resources::history(&b.r(), "Physics/1.3 Lab - Motion Graphs.pdf")
+        .unwrap()
+        .unwrap();
     assert_eq!(h.revisions.iter().filter(|r| r.restorable).count(), 2);
     // A sweep afterwards finds nothing new to adopt or record.
     let s = sweep(&b.r()).unwrap();
@@ -226,10 +386,32 @@ fn second_computer_sees_a_newer_version_and_refreshes_explicitly() {
     let lab = home.file("Physics/1.3 Lab - Motion Graphs.pdf", b"v1");
     run(&home.r(), &folder, &dh, "P", 50).unwrap();
     // School starts from the backup: rebuild, then fetch the file into its library.
-    let ds = set_destination(&school.db, "drive-desktop", &folder.root.to_string_lossy(), "x", "tok").unwrap();
-    rebuild(&school.db, &school.lib, Some(&ds), &read_manifests(&folder, "P").unwrap()).unwrap();
+    let ds = set_destination(
+        &school.db,
+        "drive-desktop",
+        &folder.root.to_string_lossy(),
+        "x",
+        "tok",
+    )
+    .unwrap();
+    rebuild(
+        &school.db,
+        &school.lib,
+        Some(&ds),
+        &read_manifests(&folder, "P").unwrap(),
+    )
+    .unwrap();
     restore_file(&school.r(), &folder, &ds, &lab.file_id).unwrap();
-    assert_eq!(fs::read(school.lib.root().join("Physics/1.3 Lab - Motion Graphs.pdf")).unwrap(), b"v1");
+    assert_eq!(
+        fs::read(
+            school
+                .lib
+                .root()
+                .join("Physics/1.3 Lab - Motion Graphs.pdf")
+        )
+        .unwrap(),
+        b"v1"
+    );
     // Home edits; school is told, and pulls only when asked.
     let v2 = home.new_version(&lab.file_id, b"v2 from home", d.path());
     run(&home.r(), &folder, &dh, "P", 50).unwrap();
@@ -237,10 +419,29 @@ fn second_computer_sees_a_newer_version_and_refreshes_explicitly() {
     let newer = newer_in_backup(&school.db, &ms).unwrap();
     assert_eq!(newer.len(), 1);
     assert!(!newer[0].diverged && !newer[0].this_device);
-    assert_eq!(fs::read(school.lib.root().join("Physics/1.3 Lab - Motion Graphs.pdf")).unwrap(), b"v1", "nothing pulled automatically");
+    assert_eq!(
+        fs::read(
+            school
+                .lib
+                .root()
+                .join("Physics/1.3 Lab - Motion Graphs.pdf")
+        )
+        .unwrap(),
+        b"v1",
+        "nothing pulled automatically"
+    );
     let got = refresh(&school.r(), &folder, &ms, &lab.file_id).unwrap();
     assert_eq!(got, v2, "the same revision id on both computers");
-    assert_eq!(fs::read(school.lib.root().join("Physics/1.3 Lab - Motion Graphs.pdf")).unwrap(), b"v2 from home");
+    assert_eq!(
+        fs::read(
+            school
+                .lib
+                .root()
+                .join("Physics/1.3 Lab - Motion Graphs.pdf")
+        )
+        .unwrap(),
+        b"v2 from home"
+    );
     assert!(newer_in_backup(&school.db, &ms).unwrap().is_empty());
     // If school had also edited it, refresh refuses rather than overwrite.
     let v3 = home.new_version(&lab.file_id, b"v3 from home", d.path());
@@ -250,6 +451,15 @@ fn second_computer_sees_a_newer_version_and_refreshes_explicitly() {
     let newer = newer_in_backup(&school.db, &ms).unwrap();
     assert!(newer[0].diverged && newer[0].revision_id == v3);
     assert!(refresh(&school.r(), &folder, &ms, &lab.file_id).is_err());
-    assert_eq!(fs::read(school.lib.root().join("Physics/1.3 Lab - Motion Graphs.pdf")).unwrap(), b"school edit");
+    assert_eq!(
+        fs::read(
+            school
+                .lib
+                .root()
+                .join("Physics/1.3 Lab - Motion Graphs.pdf")
+        )
+        .unwrap(),
+        b"school edit"
+    );
     let _ = RefCell::new(0);
 }

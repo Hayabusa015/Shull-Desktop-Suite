@@ -37,13 +37,22 @@ impl ProfileDb {
         {
             let mut st = self.conn.prepare("PRAGMA foreign_key_check")?;
             let rows = st.query_map([], |r| {
-                Ok(format!("{} row {} -> {}", r.get::<_, String>(0)?, r.get::<_, Option<i64>>(1)?.unwrap_or(-1), r.get::<_, String>(2)?))
+                Ok(format!(
+                    "{} row {} -> {}",
+                    r.get::<_, String>(0)?,
+                    r.get::<_, Option<i64>>(1)?.unwrap_or(-1),
+                    r.get::<_, String>(2)?
+                ))
             })?;
             for r in rows {
                 foreign_keys.push(r?);
             }
         }
-        let pending_journal = self.conn.query_row("SELECT COUNT(*) FROM fs_journal WHERE state='pending'", [], |r| r.get(0))?;
+        let pending_journal = self.conn.query_row(
+            "SELECT COUNT(*) FROM fs_journal WHERE state='pending'",
+            [],
+            |r| r.get(0),
+        )?;
         Ok(IntegrityReport {
             ok: integrity.is_empty() && foreign_keys.is_empty(),
             schema_version: self.schema_version()?,

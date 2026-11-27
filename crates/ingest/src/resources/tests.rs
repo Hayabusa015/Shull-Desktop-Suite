@@ -11,7 +11,13 @@ impl Release for Bin {
     fn release(&self, src: &Path) -> io::Result<()> {
         fs::create_dir_all(&self.0)?;
         let n = fs::read_dir(&self.0)?.count();
-        fs::rename(src, self.0.join(format!("{n}-{}", src.file_name().unwrap().to_string_lossy())))
+        fs::rename(
+            src,
+            self.0.join(format!(
+                "{n}-{}",
+                src.file_name().unwrap().to_string_lossy()
+            )),
+        )
     }
 }
 
@@ -28,12 +34,23 @@ fn t() -> T {
     let db = open_profile_db(&d.path().join("p.db")).unwrap();
     let lib = Library::new(d.path().join("Lib")).unwrap();
     let bin = Bin(d.path().join("bin"));
-    T { db, lib, pack: RulePack::embedded(), bin, d }
+    T {
+        db,
+        lib,
+        pack: RulePack::embedded(),
+        bin,
+        d,
+    }
 }
 
 impl T {
     fn r(&self) -> Revs<'_> {
-        Revs { db: &self.db, lib: &self.lib, pack: Some(&self.pack), release: &self.bin }
+        Revs {
+            db: &self.db,
+            lib: &self.lib,
+            pack: Some(&self.pack),
+            release: &self.bin,
+        }
     }
     fn put(&self, rel: &str, bytes: &[u8]) -> String {
         let p = self.lib.root().join(rel);
@@ -49,12 +66,25 @@ impl T {
         (p, s)
     }
     fn id(&self, rel: &str) -> Identity {
-        identity(Some(&self.pack), rel, course_of_path(Some(&self.pack), rel).as_deref())
+        identity(
+            Some(&self.pack),
+            rel,
+            course_of_path(Some(&self.pack), rel).as_deref(),
+        )
     }
     fn reg(&self, rel: &str, bytes: &[u8]) -> Registered {
         let sha = self.put(rel, bytes);
         let id = self.id(rel);
-        let attach = match match_incoming(&self.r(), &Incoming { path: &self.lib.root().join(rel), sha: "-", identity: &id }).unwrap() {
+        let attach = match match_incoming(
+            &self.r(),
+            &Incoming {
+                path: &self.lib.root().join(rel),
+                sha: "-",
+                identity: &id,
+            },
+        )
+        .unwrap()
+        {
             Match::Attach { resource_id } => Some(resource_id),
             _ => None,
         };
@@ -75,7 +105,10 @@ fn identity_reads_workwork_names_and_falls_back_to_folder_and_name() {
     let x = t();
     let a = x.id(LAB);
     assert_eq!(a.ident_key, "t|physics|section|1.3|lab");
-    assert_eq!((a.is_key, a.version.as_str(), a.format_role), (false, "", "export"));
+    assert_eq!(
+        (a.is_key, a.version.as_str(), a.format_role),
+        (false, "", "export")
+    );
     let p = identity(None, "Receipts/Groceries (2).pdf", None);
     assert_eq!(p.ident_key, "p|receipts/groceries");
     assert_eq!(p.title, "Groceries");
@@ -89,7 +122,11 @@ fn at5_answer_key_is_a_variant_not_a_revision() {
     assert_eq!(lab.resource_id, key.resource_id, "same resource");
     assert_ne!(lab.file_id, key.file_id);
     assert_eq!(x.count("SELECT COUNT(*) FROM variants"), 2);
-    assert_eq!(x.count("SELECT COUNT(*) FROM revisions WHERE parent_revision_id IS NOT NULL"), 0, "no revision link");
+    assert_eq!(
+        x.count("SELECT COUNT(*) FROM revisions WHERE parent_revision_id IS NOT NULL"),
+        0,
+        "no revision link"
+    );
 }
 
 #[test]
@@ -99,15 +136,36 @@ fn at6_modified_assessment_stays_distinct() {
     let m = x.reg("Physics/Unit 2 Test - Modified.pdf", b"modified test");
     assert_eq!(a.resource_id, m.resource_id);
     let v: Vec<String> = {
-        let mut q = x.db.conn.prepare("SELECT differentiation FROM variants ORDER BY differentiation").unwrap();
-        let v = q.query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap();
+        let mut q =
+            x.db.conn
+                .prepare("SELECT differentiation FROM variants ORDER BY differentiation")
+                .unwrap();
+        let v = q
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
         v
     };
     assert_eq!(v, vec!["".to_string(), "modified".to_string()]);
     // A new copy of the modified test is a revision of the modified test only.
     let (p, s) = x.download("Unit 2 Test - Modified.pdf", b"modified test v2");
     let id = x.id("Physics/Unit 2 Test - Modified.pdf");
-    assert_eq!(match_incoming(&x.r(), &Incoming { path: &p, sha: &s, identity: &id }).unwrap(), Match::Revision { file_id: m.file_id, why: "same course, section, type, version and format".into() });
+    assert_eq!(
+        match_incoming(
+            &x.r(),
+            &Incoming {
+                path: &p,
+                sha: &s,
+                identity: &id
+            }
+        )
+        .unwrap(),
+        Match::Revision {
+            file_id: m.file_id,
+            why: "same course, section, type, version and format".into()
+        }
+    );
 }
 
 #[test]
@@ -115,17 +173,36 @@ fn at7_word_and_pdf_export_share_one_variant() {
     let x = t();
     let src = x.d.path().join("w.docx");
     write_office(&src, "Motion Graphs", "Matt", "2026-11-01T10:00:00Z");
-    let w = x.reg("Physics/1.3 Lab - Motion Graphs.docx", &fs::read(&src).unwrap());
+    let w = x.reg(
+        "Physics/1.3 Lab - Motion Graphs.docx",
+        &fs::read(&src).unwrap(),
+    );
     let p = x.reg("Physics/1.3 Lab - Motion Graphs.pdf", b"%PDF export");
     assert_eq!(w.resource_id, p.resource_id);
     let vids: Vec<String> = {
-        let mut q = x.db.conn.prepare("SELECT variant_id || '|' || format_role FROM resource_files ORDER BY format_role").unwrap();
-        let v = q.query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap();
+        let mut q = x
+            .db
+            .conn
+            .prepare(
+                "SELECT variant_id || '|' || format_role FROM resource_files ORDER BY format_role",
+            )
+            .unwrap();
+        let v = q
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
         v
     };
     assert_eq!(vids.len(), 2);
-    assert_eq!(vids[0].split('|').next(), vids[1].split('|').next(), "one variant, two formats: {vids:?}");
-    let h = history(&x.r(), "Physics/1.3 Lab - Motion Graphs.docx").unwrap().unwrap();
+    assert_eq!(
+        vids[0].split('|').next(),
+        vids[1].split('|').next(),
+        "one variant, two formats: {vids:?}"
+    );
+    let h = history(&x.r(), "Physics/1.3 Lab - Motion Graphs.docx")
+        .unwrap()
+        .unwrap();
     assert_eq!(h.formats.len(), 1);
     assert_eq!(h.formats[0].extension, "pdf");
 }
@@ -143,17 +220,40 @@ fn at4_current_plus_five_kept_older_to_recycle_bin_pinned_exempt() {
     }
     // 9 revisions: current (v9) + 5 previous (v4..v8) + pinned v1 kept; v2, v3 pruned.
     assert_eq!(fs::read(x.lib.root().join(LAB)).unwrap(), b"v9");
-    assert_eq!(x.count("SELECT COUNT(*) FROM revisions WHERE state='current'"), 1);
-    assert_eq!(x.count("SELECT COUNT(*) FROM revisions WHERE state='archived'"), 6);
-    assert_eq!(x.count("SELECT COUNT(*) FROM revisions WHERE state='pruned'"), 2);
-    assert_eq!(x.count("SELECT COUNT(*) FROM revisions WHERE state='archived' AND pinned=1"), 1);
-    let stored = fs::read_dir(x.lib.root().join(".butler/versions").join(&first.resource_id)).unwrap().count();
+    assert_eq!(
+        x.count("SELECT COUNT(*) FROM revisions WHERE state='current'"),
+        1
+    );
+    assert_eq!(
+        x.count("SELECT COUNT(*) FROM revisions WHERE state='archived'"),
+        6
+    );
+    assert_eq!(
+        x.count("SELECT COUNT(*) FROM revisions WHERE state='pruned'"),
+        2
+    );
+    assert_eq!(
+        x.count("SELECT COUNT(*) FROM revisions WHERE state='archived' AND pinned=1"),
+        1
+    );
+    let stored = fs::read_dir(
+        x.lib
+            .root()
+            .join(".butler/versions")
+            .join(&first.resource_id),
+    )
+    .unwrap()
+    .count();
     assert_eq!(stored, 7, "current + 5 + pinned are in the store");
     // 8 downloads released + 2 pruned versions, all in the (fake) Recycle Bin, none deleted.
     assert_eq!(x.bin_count(), 10);
     let h = history(&x.r(), LAB).unwrap().unwrap();
     assert_eq!(h.revisions.len(), 9);
-    assert!(h.revisions.iter().filter(|r| r.state == "archived").all(|r| r.restorable));
+    assert!(h
+        .revisions
+        .iter()
+        .filter(|r| r.state == "archived")
+        .all(|r| r.restorable));
 }
 
 #[test]
@@ -165,9 +265,18 @@ fn restore_brings_back_an_earlier_version_and_keeps_the_current_one() {
     restore(&x.r(), &first.revision_id, true).unwrap();
     assert_eq!(fs::read(x.lib.root().join(LAB)).unwrap(), b"v1");
     let h = history(&x.r(), LAB).unwrap().unwrap();
-    assert_eq!(h.revisions.iter().map(|r| r.provenance.as_str()).collect::<Vec<_>>(), vec!["restore", "ingest", "ingest"]);
+    assert_eq!(
+        h.revisions
+            .iter()
+            .map(|r| r.provenance.as_str())
+            .collect::<Vec<_>>(),
+        vec!["restore", "ingest", "ingest"]
+    );
     assert!(h.revisions[1].restorable, "v2 can be restored in turn");
-    assert!(restore(&x.r(), &h.revisions[0].id, true).is_err(), "current can't be restored onto itself");
+    assert!(
+        restore(&x.r(), &h.revisions[0].id, true).is_err(),
+        "current can't be restored onto itself"
+    );
 }
 
 #[test]
@@ -191,7 +300,10 @@ fn at3_in_place_edit_and_stamped_copy_keep_resource_identity() {
     let h = history(&x.r(), doc).unwrap().unwrap();
     assert_eq!(h.resource_id, reg.resource_id);
     assert_eq!(h.revisions[0].provenance, "in-place");
-    assert!(h.revisions[1].restorable, "the version before the edit is in the store");
+    assert!(
+        h.revisions[1].restorable,
+        "the version before the edit is in the store"
+    );
 
     // (b) A copy taken elsewhere, renamed, comes back carrying the stamp.
     let away = x.d.path().join("away.docx");
@@ -200,11 +312,28 @@ fn at3_in_place_edit_and_stamped_copy_keep_resource_identity() {
     docprops::write_stamped(&away, &p, &st).unwrap();
     let sha = sha256_file(&p).unwrap();
     let unrelated = identity(Some(&x.pack), "Downloads/my lab copy.docx", None);
-    match match_incoming(&x.r(), &Incoming { path: &p, sha: &sha, identity: &unrelated }).unwrap() {
+    match match_incoming(
+        &x.r(),
+        &Incoming {
+            path: &p,
+            sha: &sha,
+            identity: &unrelated,
+        },
+    )
+    .unwrap()
+    {
         Match::Revision { file_id, .. } => {
             assert_eq!(file_id, reg.file_id);
             let head = file_by_id(&x.db, &file_id).unwrap().unwrap().head.unwrap();
-            assert_eq!(order(&x.db, &head, st.revision.as_deref(), Some("2026-11-03T10:00:00Z")), Order::Newer);
+            assert_eq!(
+                order(
+                    &x.db,
+                    &head,
+                    st.revision.as_deref(),
+                    Some("2026-11-03T10:00:00Z")
+                ),
+                Order::Newer
+            );
             apply(&x.r(), &file_id, &p, &sha, Provenance::Ingest, true).unwrap();
         }
         m => panic!("expected a revision, got {m:?}"),
@@ -232,21 +361,67 @@ fn at12_fork_resolves_by_document_date_and_the_loser_is_kept_first() {
     };
     let (home, hs) = mk("home.docx", "2026-11-05T20:00:00Z");
     let (school, ss) = mk("school.docx", "2026-11-05T08:00:00Z");
-    let head = file_by_id(&x.db, &reg.file_id).unwrap().unwrap().head.unwrap();
-    assert_eq!(order(&x.db, &head, st.revision.as_deref(), Some("2026-11-05T20:00:00Z")), Order::Newer, "fast-forward");
+    let head = file_by_id(&x.db, &reg.file_id)
+        .unwrap()
+        .unwrap()
+        .head
+        .unwrap();
+    assert_eq!(
+        order(
+            &x.db,
+            &head,
+            st.revision.as_deref(),
+            Some("2026-11-05T20:00:00Z")
+        ),
+        Order::Newer,
+        "fast-forward"
+    );
     apply(&x.r(), &reg.file_id, &home, &hs, Provenance::Ingest, true).unwrap();
     // The school copy is a sibling of the home edit (same parent): a fork, and it is older.
-    let head = file_by_id(&x.db, &reg.file_id).unwrap().unwrap().head.unwrap();
-    assert_eq!(order(&x.db, &head, st.revision.as_deref(), Some("2026-11-05T08:00:00Z")), Order::Older);
+    let head = file_by_id(&x.db, &reg.file_id)
+        .unwrap()
+        .unwrap()
+        .head
+        .unwrap();
+    assert_eq!(
+        order(
+            &x.db,
+            &head,
+            st.revision.as_deref(),
+            Some("2026-11-05T08:00:00Z")
+        ),
+        Order::Older
+    );
     keep_as_history(&x.r(), &reg.file_id, &school, &ss).unwrap();
-    assert_eq!(docprops::read(&x.lib.root().join(doc)).unwrap().modified.as_deref(), Some("2026-11-05T20:00:00Z"), "the newer edit stays current");
+    assert_eq!(
+        docprops::read(&x.lib.root().join(doc))
+            .unwrap()
+            .modified
+            .as_deref(),
+        Some("2026-11-05T20:00:00Z"),
+        "the newer edit stays current"
+    );
     // Both losers (the original and the school copy) are in the store and restorable.
     let h = history(&x.r(), doc).unwrap().unwrap();
     assert_eq!(h.revisions.iter().filter(|r| r.restorable).count(), 2);
     // Dates within the skew margin, or a fork without dates, are never decided by guess.
-    assert_eq!(order(&x.db, &head, st.revision.as_deref(), Some("2026-11-05T20:01:00Z")), Order::Unclear);
-    let undated = RevRow { doc_modified_at: None, ..head.clone() };
-    assert_eq!(order(&x.db, &undated, st.revision.as_deref(), None), Order::Unclear);
+    assert_eq!(
+        order(
+            &x.db,
+            &head,
+            st.revision.as_deref(),
+            Some("2026-11-05T20:01:00Z")
+        ),
+        Order::Unclear
+    );
+    let undated = RevRow {
+        doc_modified_at: None,
+        ..head.clone()
+    };
+    assert_eq!(
+        order(&x.db, &undated, st.revision.as_deref(), None),
+        Order::Unclear
+    );
 }
 
 #[test]
@@ -254,17 +429,42 @@ fn at13_similar_names_and_contradicting_properties_never_become_revisions() {
     let x = t();
     let a = x.d.path().join("a.docx");
     write_office(&a, "Density", "Matt", "2026-11-01T10:00:00Z");
-    x.reg("Physics/1.3 Lab - Motion Graphs.docx", &fs::read(&a).unwrap());
+    x.reg(
+        "Physics/1.3 Lab - Motion Graphs.docx",
+        &fs::read(&a).unwrap(),
+    );
     // A similar name (different descriptor) is a different variant, not a revision.
     let (p, s) = x.download("1.3 Lab - Motion Graphs Day 2.docx", b"day 2");
     let id = x.id("Physics/1.3 Lab - Motion Graphs Day 2.docx");
-    assert!(matches!(match_incoming(&x.r(), &Incoming { path: &p, sha: &s, identity: &id }).unwrap(), Match::Attach { .. }));
+    assert!(matches!(
+        match_incoming(
+            &x.r(),
+            &Incoming {
+                path: &p,
+                sha: &s,
+                identity: &id
+            }
+        )
+        .unwrap(),
+        Match::Attach { .. }
+    ));
     // Same name but a different author inside: ask.
     let other = x.d.path().join("other.docx");
     write_office(&other, "Density", "Someone Else", "2026-11-09T10:00:00Z");
     let s2 = sha256_file(&other).unwrap();
     let id2 = x.id("Physics/1.3 Lab - Motion Graphs.docx");
-    assert!(matches!(match_incoming(&x.r(), &Incoming { path: &other, sha: &s2, identity: &id2 }).unwrap(), Match::Ambiguous { .. }));
+    assert!(matches!(
+        match_incoming(
+            &x.r(),
+            &Incoming {
+                path: &other,
+                sha: &s2,
+                identity: &id2
+            }
+        )
+        .unwrap(),
+        Match::Ambiguous { .. }
+    ));
     // Two library documents with the same identity: ask rather than pick one.
     let x2 = t();
     x2.put("Physics/A/1.3 Lab - Motion Graphs.pdf", b"one");
@@ -272,7 +472,18 @@ fn at13_similar_names_and_contradicting_properties_never_become_revisions() {
     sweep(&x2.r()).unwrap();
     let (p3, s3) = x2.download("1.3 Lab - Motion Graphs.pdf", b"three");
     let id3 = x2.id("Physics/1.3 Lab - Motion Graphs.pdf");
-    assert!(matches!(match_incoming(&x2.r(), &Incoming { path: &p3, sha: &s3, identity: &id3 }).unwrap(), Match::Ambiguous { .. }));
+    assert!(matches!(
+        match_incoming(
+            &x2.r(),
+            &Incoming {
+                path: &p3,
+                sha: &s3,
+                identity: &id3
+            }
+        )
+        .unwrap(),
+        Match::Ambiguous { .. }
+    ));
 }
 
 #[test]
@@ -282,7 +493,18 @@ fn at2_identical_bytes_are_one_resource_with_one_revision() {
     for n in ["1.3 Lab - Motion Graphs (1).pdf", "whatever.pdf"] {
         let (p, s) = x.download(n, b"same");
         let id = x.id(&format!("Physics/{n}"));
-        assert!(matches!(match_incoming(&x.r(), &Incoming { path: &p, sha: &s, identity: &id }).unwrap(), Match::Duplicate(Known::InLibrary(_))));
+        assert!(matches!(
+            match_incoming(
+                &x.r(),
+                &Incoming {
+                    path: &p,
+                    sha: &s,
+                    identity: &id
+                }
+            )
+            .unwrap(),
+            Match::Duplicate(Known::InLibrary(_))
+        ));
     }
     assert_eq!(x.count("SELECT COUNT(*) FROM resources"), 1);
     assert_eq!(x.count("SELECT COUNT(*) FROM revisions"), 1);
@@ -298,10 +520,16 @@ fn older_revision_bytes_are_recognised_and_stamping_keeps_the_original_hash() {
     let reg = x.reg("Physics/1.3 Lab - Motion Graphs.docx", &raw);
     assert_ne!(reg.sha, raw_sha, "stamping changed the bytes");
     // Downloading the unstamped original again is still a duplicate.
-    assert!(matches!(lookup_hash(&x.db, &raw_sha).unwrap(), Some(Known::InLibrary(_))));
+    assert!(matches!(
+        lookup_hash(&x.db, &raw_sha).unwrap(),
+        Some(Known::InLibrary(_))
+    ));
     let (p, s) = x.download("v2.docx", b"not office v2");
     apply(&x.r(), &reg.file_id, &p, &s, Provenance::Ingest, true).unwrap();
-    assert!(matches!(lookup_hash(&x.db, &reg.sha).unwrap(), Some(Known::OlderRevision { .. })));
+    assert!(matches!(
+        lookup_hash(&x.db, &reg.sha).unwrap(),
+        Some(Known::OlderRevision { .. })
+    ));
 }
 
 #[test]
@@ -312,12 +540,23 @@ fn sweep_adopts_follows_moves_and_archives_missing() {
     x.put("Notes/todo.txt", b"todo");
     let s = sweep(&x.r()).unwrap();
     assert_eq!(s.adopted, 3);
-    assert_eq!(x.count("SELECT COUNT(*) FROM resources"), 2, "lab pdf + docx share a resource");
+    assert_eq!(
+        x.count("SELECT COUNT(*) FROM resources"),
+        2,
+        "lab pdf + docx share a resource"
+    );
     // Adoption doesn't modify files (no stamp).
-    assert_eq!(fs::read(x.lib.root().join("Notes/todo.txt")).unwrap(), b"todo");
+    assert_eq!(
+        fs::read(x.lib.root().join("Notes/todo.txt")).unwrap(),
+        b"todo"
+    );
     // Moved outside File Butler.
     fs::create_dir_all(x.lib.root().join("Archive")).unwrap();
-    fs::rename(x.lib.root().join("Notes/todo.txt"), x.lib.root().join("Archive/todo.txt")).unwrap();
+    fs::rename(
+        x.lib.root().join("Notes/todo.txt"),
+        x.lib.root().join("Archive/todo.txt"),
+    )
+    .unwrap();
     let s = sweep(&x.r()).unwrap();
     assert_eq!((s.moved, s.adopted), (1, 0));
     assert!(file_by_path(&x.db, "Archive/todo.txt").unwrap().is_some());
@@ -334,4 +573,61 @@ fn epoch_parsing() {
     assert_eq!(epoch_secs("1970-01-01T00:00:00Z"), Some(0));
     assert_eq!(epoch_secs("2026-11-01T10:00:00.25Z"), Some(1793527200));
     assert_eq!(epoch_secs("garbage"), None);
+}
+
+/// Power lost part-way through `apply`. The steps are ordered so that every crash point leaves the
+/// library consistent and loses nothing: (a) after the new version was stored but before the file
+/// was replaced: nothing visible changed, the orphan copy is harmless; (b) after the file was
+/// replaced but before the database recorded it: the next sweep records it as an edit, and the
+/// version it replaced is still in the store.
+#[test]
+fn power_loss_during_a_replacement_loses_nothing() {
+    let x = t();
+    let first = x.reg(LAB, b"v1");
+    let abs = x.lib.root().join(LAB);
+    let store_dir = x
+        .lib
+        .root()
+        .join(".butler/versions")
+        .join(&first.resource_id);
+    // (a) The new version's stored copy exists; the replacement never happened.
+    fs::write(store_dir.join("ORPHAN.pdf"), b"v2").unwrap();
+    let s = sweep(&x.r()).unwrap();
+    assert_eq!((s.in_place, s.adopted, s.missing), (0, 0, 0));
+    assert_eq!(fs::read(&abs).unwrap(), b"v1");
+    // (b) The file was replaced (atomic rename) but the database never heard about it.
+    let tmp = x.d.path().join("staged.pdf");
+    fs::write(&tmp, b"v2 replaced").unwrap();
+    fs::rename(&tmp, &abs).unwrap();
+    let s = sweep(&x.r()).unwrap();
+    assert_eq!(s.in_place, 1, "recorded on the next library check");
+    let h = history(&x.r(), LAB).unwrap().unwrap();
+    assert_eq!(h.revisions.len(), 2);
+    assert!(
+        h.revisions[1].restorable,
+        "the replaced version is still in the store"
+    );
+    restore(&x.r(), &h.revisions[1].id, false).unwrap();
+    assert_eq!(fs::read(&abs).unwrap(), b"v1");
+}
+
+/// A file held open by another program can't be replaced: nothing changes and the error says why.
+#[cfg(windows)]
+#[test]
+fn a_file_open_in_another_program_is_not_replaced() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let x = t();
+    let first = x.reg(LAB, b"v1");
+    let _lock = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(x.lib.root().join(LAB))
+        .unwrap();
+    let (p, s) = x.download("v2.pdf", b"v2");
+    let err = apply(&x.r(), &first.file_id, &p, &s, Provenance::Ingest, false).unwrap_err();
+    assert!(err.contains("open in another program"), "{err}");
+    drop(_lock);
+    assert_eq!(fs::read(x.lib.root().join(LAB)).unwrap(), b"v1");
+    assert!(p.exists(), "the download is untouched");
+    assert_eq!(history(&x.r(), LAB).unwrap().unwrap().revisions.len(), 1);
 }

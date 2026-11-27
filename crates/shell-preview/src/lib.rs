@@ -37,24 +37,50 @@ mod imp {
     use std::os::windows::ffi::OsStrExt;
     use windows::core::PCWSTR;
     use windows::Win32::Foundation::SIZE;
-    use windows::Win32::Graphics::Gdi::{DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HGDIOBJ};
+    use windows::Win32::Graphics::Gdi::{
+        DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP, BITMAPINFO,
+        BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HGDIOBJ,
+    };
     use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
-    use windows::Win32::UI::Shell::{IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_BIGGERSIZEOK, SIIGBF_THUMBNAILONLY};
+    use windows::Win32::UI::Shell::{
+        IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_BIGGERSIZEOK,
+        SIIGBF_THUMBNAILONLY,
+    };
 
     pub fn thumbnail_bmp(path: &std::path::Path, size: u32) -> Option<Vec<u8>> {
         // A thread of our own keeps COM's apartment rules away from the caller's thread.
         let p = path.to_path_buf();
-        std::thread::spawn(move || unsafe { render(&p, size) }).join().ok().flatten()
+        std::thread::spawn(move || unsafe { render(&p, size) })
+            .join()
+            .ok()
+            .flatten()
     }
 
     unsafe fn render(path: &std::path::Path, size: u32) -> Option<Vec<u8>> {
         let init = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
         let out = (|| {
-            let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
-            let factory: IShellItemImageFactory = SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None).ok()?;
-            let hbmp = factory.GetImage(SIZE { cx: size as i32, cy: size as i32 }, SIIGBF_THUMBNAILONLY | SIIGBF_BIGGERSIZEOK).ok()?;
+            let wide: Vec<u16> = path
+                .as_os_str()
+                .encode_wide()
+                .chain(std::iter::once(0))
+                .collect();
+            let factory: IShellItemImageFactory =
+                SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None).ok()?;
+            let hbmp = factory
+                .GetImage(
+                    SIZE {
+                        cx: size as i32,
+                        cy: size as i32,
+                    },
+                    SIIGBF_THUMBNAILONLY | SIIGBF_BIGGERSIZEOK,
+                )
+                .ok()?;
             let mut bm = BITMAP::default();
-            let got = GetObjectW(HGDIOBJ(hbmp.0), std::mem::size_of::<BITMAP>() as i32, Some(&mut bm as *mut _ as *mut _));
+            let got = GetObjectW(
+                HGDIOBJ(hbmp.0),
+                std::mem::size_of::<BITMAP>() as i32,
+                Some(&mut bm as *mut _ as *mut _),
+            );
             let result = if got == 0 || bm.bmWidth <= 0 || bm.bmHeight <= 0 {
                 None
             } else {
@@ -73,7 +99,15 @@ mod imp {
                 };
                 let mut buf = vec![0u8; (w * h * 4) as usize];
                 let dc = GetDC(None);
-                let lines = GetDIBits(dc, hbmp, 0, h, Some(buf.as_mut_ptr() as *mut _), &mut info, DIB_RGB_COLORS);
+                let lines = GetDIBits(
+                    dc,
+                    hbmp,
+                    0,
+                    h,
+                    Some(buf.as_mut_ptr() as *mut _),
+                    &mut info,
+                    DIB_RGB_COLORS,
+                );
                 ReleaseDC(None, dc);
                 (lines as u32 == h).then(|| super::bmp_from_bgra(w, h, &buf))
             };
@@ -100,9 +134,16 @@ mod tests {
     fn bmp_header_is_valid() {
         let b = super::bmp_from_bgra(2, 1, &[0, 0, 255, 255, 255, 0, 0, 255]);
         assert_eq!(&b[..2], b"BM");
-        assert_eq!(u32::from_le_bytes(b[2..6].try_into().unwrap()) as usize, b.len());
+        assert_eq!(
+            u32::from_le_bytes(b[2..6].try_into().unwrap()) as usize,
+            b.len()
+        );
         assert_eq!(b.len(), 54 + 8);
-        assert_eq!(i32::from_le_bytes(b[22..26].try_into().unwrap()), -1, "top-down");
+        assert_eq!(
+            i32::from_le_bytes(b[22..26].try_into().unwrap()),
+            -1,
+            "top-down"
+        );
     }
 
     #[test]

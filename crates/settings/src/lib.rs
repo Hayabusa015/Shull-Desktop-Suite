@@ -10,10 +10,10 @@ use std::path::{Path, PathBuf};
 use ts_rs::TS;
 
 pub const APP_MIGRATIONS: &[Migration] = &[
-  Migration {
-    version: 1,
-    name: "0001_app_schema",
-    sql: "CREATE TABLE profiles (
+    Migration {
+        version: 1,
+        name: "0001_app_schema",
+        sql: "CREATE TABLE profiles (
             id TEXT PRIMARY KEY,
             name TEXT NOT NULL UNIQUE,
             kind TEXT NOT NULL CHECK (kind IN ('teaching','personal')),
@@ -24,20 +24,27 @@ pub const APP_MIGRATIONS: &[Migration] = &[
           CREATE TABLE devices (
             id TEXT PRIMARY KEY, name TEXT NOT NULL, first_seen TEXT NOT NULL,
             clock_skew_ms INTEGER, is_this_device INTEGER NOT NULL DEFAULT 0);",
-  },
-  // A folder may be watched by one profile only (ADR-0008); the claim lives above the profiles.
-  Migration {
-    version: 2,
-    name: "0002_watch_claims",
-    sql: "CREATE TABLE watch_claims (
+    },
+    // A folder may be watched by one profile only (ADR-0008); the claim lives above the profiles.
+    Migration {
+        version: 2,
+        name: "0002_watch_claims",
+        sql: "CREATE TABLE watch_claims (
             path TEXT PRIMARY KEY,
             profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
             claimed_at TEXT NOT NULL);",
-  },
+    },
 ];
 
 /// Personal profile starter categories (user-editable).
-pub const PERSONAL_CATEGORIES: &[&str] = &["Family", "Coaching", "Software Projects", "Gaming", "Images", "Miscellaneous"];
+pub const PERSONAL_CATEGORIES: &[&str] = &[
+    "Family",
+    "Coaching",
+    "Software Projects",
+    "Gaming",
+    "Images",
+    "Miscellaneous",
+];
 
 #[derive(Debug, thiserror::Error)]
 pub enum SettingsError {
@@ -65,7 +72,11 @@ impl ProfileKind {
         }
     }
     fn parse(s: &str) -> Self {
-        if s == "teaching" { ProfileKind::Teaching } else { ProfileKind::Personal }
+        if s == "teaching" {
+            ProfileKind::Teaching
+        } else {
+            ProfileKind::Personal
+        }
     }
 }
 
@@ -89,18 +100,29 @@ impl AppStore {
     /// `data_dir` is the per-user app data folder (e.g. %APPDATA%\org.shull.filebutler).
     pub fn open(data_dir: &Path) -> Result<Self, SettingsError> {
         let conn = open_with_migrations(&data_dir.join("app.db"), APP_MIGRATIONS)?;
-        let store = AppStore { conn, data_dir: data_dir.to_path_buf() };
+        let store = AppStore {
+            conn,
+            data_dir: data_dir.to_path_buf(),
+        };
         store.device_id()?;
         Ok(store)
     }
 
     /// This computer's stable id, created once (used to order revisions across home and work, ADR-0004).
     pub fn device_id(&self) -> Result<String, SettingsError> {
-        if let Some(id) = self.conn.query_row("SELECT id FROM devices WHERE is_this_device=1", [], |r| r.get(0)).optional()? {
+        if let Some(id) = self
+            .conn
+            .query_row("SELECT id FROM devices WHERE is_this_device=1", [], |r| {
+                r.get(0)
+            })
+            .optional()?
+        {
             return Ok(id);
         }
         let id = ulid::Ulid::new().to_string();
-        let name = std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_else(|_| "This computer".into());
+        let name = std::env::var("COMPUTERNAME")
+            .or_else(|_| std::env::var("HOSTNAME"))
+            .unwrap_or_else(|_| "This computer".into());
         self.conn.execute(
             "INSERT INTO devices (id, name, first_seen, is_this_device) VALUES (?1,?2,?3,1)",
             params![id, name, file_registry::time::now_rfc3339()],
@@ -110,27 +132,49 @@ impl AppStore {
 
     pub fn list_profiles(&self) -> Result<Vec<ProfileSummary>, SettingsError> {
         let active = self.active_profile_id()?;
-        let mut st = self.conn.prepare("SELECT id, name, kind, root_path FROM profiles ORDER BY created_at")?;
+        let mut st = self
+            .conn
+            .prepare("SELECT id, name, kind, root_path FROM profiles ORDER BY created_at")?;
         let rows = st.query_map([], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?))
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+            ))
         })?;
         let mut out = Vec::new();
         for row in rows {
             let (id, name, kind, root_path) = row?;
-            out.push(ProfileSummary { active: active.as_deref() == Some(id.as_str()), id, name, kind: ProfileKind::parse(&kind), root_path });
+            out.push(ProfileSummary {
+                active: active.as_deref() == Some(id.as_str()),
+                id,
+                name,
+                kind: ProfileKind::parse(&kind),
+                root_path,
+            });
         }
         Ok(out)
     }
 
     /// Create a profile with its own database file and library root.
     /// A root may not equal, contain, or sit inside another profile's root (ADR-0008).
-    pub fn create_profile(&self, name: &str, kind: ProfileKind, root: &Path, pack: Option<&RulePack>) -> Result<ProfileSummary, SettingsError> {
+    pub fn create_profile(
+        &self,
+        name: &str,
+        kind: ProfileKind,
+        root: &Path,
+        pack: Option<&RulePack>,
+    ) -> Result<ProfileSummary, SettingsError> {
         let name = name.trim();
         if name.is_empty() {
             return Err(SettingsError::Invalid("a profile needs a name".into()));
         }
-        std::fs::create_dir_all(root).map_err(|e| SettingsError::Invalid(format!("cannot create {}: {e}", root.display())))?;
-        let root = file_registry::paths::canonical(root).map_err(|e| SettingsError::Invalid(e.to_string()))?;
+        std::fs::create_dir_all(root).map_err(|e| {
+            SettingsError::Invalid(format!("cannot create {}: {e}", root.display()))
+        })?;
+        let root = file_registry::paths::canonical(root)
+            .map_err(|e| SettingsError::Invalid(e.to_string()))?;
         for p in self.list_profiles()? {
             let other = PathBuf::from(&p.root_path);
             if file_registry::paths::overlaps(&root, &other) {
@@ -142,17 +186,28 @@ impl AppStore {
                 )));
             }
             if p.name.eq_ignore_ascii_case(name) {
-                return Err(SettingsError::Invalid(format!("a profile named \"{name}\" already exists")));
+                return Err(SettingsError::Invalid(format!(
+                    "a profile named \"{name}\" already exists"
+                )));
             }
         }
         let id = ulid::Ulid::new().to_string();
-        let db_path = self.data_dir.join("profiles").join(format!("profile-{id}.db"));
+        let db_path = self
+            .data_dir
+            .join("profiles")
+            .join(format!("profile-{id}.db"));
         let mut db = open_profile_db(&db_path)?;
         match kind {
-            ProfileKind::Teaching => db.seed_from_rule_pack(pack.ok_or_else(|| SettingsError::Invalid("a teaching profile needs the WorkWork rule pack".into()))?)?,
+            ProfileKind::Teaching => db.seed_from_rule_pack(pack.ok_or_else(|| {
+                SettingsError::Invalid("a teaching profile needs the WorkWork rule pack".into())
+            })?)?,
             ProfileKind::Personal => db.seed_personal_categories(PERSONAL_CATEGORIES)?,
         }
-        db.log_activity("profile.created", &format!("Profile \"{name}\" created"), Some(&id))?;
+        db.log_activity(
+            "profile.created",
+            &format!("Profile \"{name}\" created"),
+            Some(&id),
+        )?;
         self.conn.execute(
             "INSERT INTO profiles (id, name, kind, db_path, root_path, created_at) VALUES (?1,?2,?3,?4,?5,?6)",
             params![id, name, kind.as_str(), db_path.to_string_lossy(), root.to_string_lossy(), file_registry::time::now_rfc3339()],
@@ -160,16 +215,31 @@ impl AppStore {
         if self.active_profile_id()?.is_none() {
             self.set_active(&id)?;
         }
-        Ok(self.list_profiles()?.into_iter().find(|p| p.id == id).expect("just inserted"))
+        Ok(self
+            .list_profiles()?
+            .into_iter()
+            .find(|p| p.id == id)
+            .expect("just inserted"))
     }
 
     pub fn active_profile_id(&self) -> Result<Option<String>, SettingsError> {
-        let v: Option<String> = self.conn.query_row("SELECT value_json FROM app_settings WHERE key='activeProfile'", [], |r| r.get(0)).optional()?;
+        let v: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT value_json FROM app_settings WHERE key='activeProfile'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?;
         Ok(v.and_then(|j| serde_json::from_str(&j).ok()))
     }
 
     pub fn set_active(&self, id: &str) -> Result<(), SettingsError> {
-        let exists: bool = self.conn.query_row("SELECT EXISTS(SELECT 1 FROM profiles WHERE id=?1)", [id], |r| r.get(0))?;
+        let exists: bool = self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM profiles WHERE id=?1)",
+            [id],
+            |r| r.get(0),
+        )?;
         if !exists {
             return Err(SettingsError::Invalid(format!("no profile {id}")));
         }
@@ -185,7 +255,14 @@ impl AppStore {
     }
 
     pub fn get(&self, key: &str) -> Result<Option<serde_json::Value>, SettingsError> {
-        let v: Option<String> = self.conn.query_row("SELECT value_json FROM app_settings WHERE key=?1", [key], |r| r.get(0)).optional()?;
+        let v: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT value_json FROM app_settings WHERE key=?1",
+                [key],
+                |r| r.get(0),
+            )
+            .optional()?;
         Ok(v.and_then(|j| serde_json::from_str(&j).ok()))
     }
 
@@ -194,23 +271,41 @@ impl AppStore {
     pub fn open_profile(&self, id: &str, pack: &RulePack) -> Result<OpenProfile, SettingsError> {
         let (name, kind, db_path, root): (String, String, String, String) = self
             .conn
-            .query_row("SELECT name, kind, db_path, root_path FROM profiles WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .query_row(
+                "SELECT name, kind, db_path, root_path FROM profiles WHERE id=?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
             .optional()?
             .ok_or_else(|| SettingsError::Invalid(format!("no profile {id}")))?;
         let kind = ProfileKind::parse(&kind);
         let db = open_profile_db(Path::new(&db_path))?;
         let mut library = Library::new(&root).map_err(|e| SettingsError::Invalid(e.to_string()))?;
         if kind == ProfileKind::Teaching {
-            library = library.with_courses(pack.courses.values().map(|c| (c.name.clone(), c.slug.clone())));
+            library = library.with_courses(
+                pack.courses
+                    .values()
+                    .map(|c| (c.name.clone(), c.slug.clone())),
+            );
         }
-        Ok(OpenProfile { id: id.to_string(), name, kind, db, library })
+        Ok(OpenProfile {
+            id: id.to_string(),
+            name,
+            kind,
+            db,
+            library,
+        })
     }
 }
 
 impl AppStore {
     /// Library roots of every profile (a watched folder may not overlap any of them).
     pub fn library_roots(&self) -> Result<Vec<(String, PathBuf)>, SettingsError> {
-        Ok(self.list_profiles()?.into_iter().map(|p| (p.name, PathBuf::from(p.root_path))).collect())
+        Ok(self
+            .list_profiles()?
+            .into_iter()
+            .map(|p| (p.name, PathBuf::from(p.root_path)))
+            .collect())
     }
 
     /// Claim a folder for one profile's watcher. Refused if it equals, contains or sits inside a folder
@@ -226,23 +321,37 @@ impl AppStore {
             }
         }
         let mut st = self.conn.prepare("SELECT w.path, w.profile_id, p.name FROM watch_claims w JOIN profiles p ON p.id = w.profile_id")?;
-        let claims: Vec<(String, String, String)> = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<Result<_, _>>()?;
+        let claims: Vec<(String, String, String)> = st
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .collect::<Result<_, _>>()?;
         for (other, owner, name) in claims {
             let o = PathBuf::from(&other);
             if file_registry::paths::overlaps(path, &o) {
-                let who = if owner == profile_id { "this profile".to_string() } else { format!("the \"{name}\" profile") };
-                return Err(SettingsError::Invalid(format!("{} overlaps {other}, already watched by {who}.", path.display())));
+                let who = if owner == profile_id {
+                    "this profile".to_string()
+                } else {
+                    format!("the \"{name}\" profile")
+                };
+                return Err(SettingsError::Invalid(format!(
+                    "{} overlaps {other}, already watched by {who}.",
+                    path.display()
+                )));
             }
         }
         self.conn.execute(
             "INSERT INTO watch_claims (path, profile_id, claimed_at) VALUES (?1, ?2, ?3)",
-            params![path.to_string_lossy(), profile_id, file_registry::time::now_rfc3339()],
+            params![
+                path.to_string_lossy(),
+                profile_id,
+                file_registry::time::now_rfc3339()
+            ],
         )?;
         Ok(())
     }
 
     pub fn release_watch(&self, path: &str) -> Result<(), SettingsError> {
-        self.conn.execute("DELETE FROM watch_claims WHERE path=?1", [path])?;
+        self.conn
+            .execute("DELETE FROM watch_claims WHERE path=?1", [path])?;
         Ok(())
     }
 
@@ -281,8 +390,22 @@ mod tests {
     #[test]
     fn profiles_have_separate_databases_and_roots() {
         let (d, s, pack) = setup();
-        let t = s.create_profile("Teaching", ProfileKind::Teaching, &d.path().join("Teaching"), Some(&pack)).unwrap();
-        let p = s.create_profile("Personal", ProfileKind::Personal, &d.path().join("Personal"), None).unwrap();
+        let t = s
+            .create_profile(
+                "Teaching",
+                ProfileKind::Teaching,
+                &d.path().join("Teaching"),
+                Some(&pack),
+            )
+            .unwrap();
+        let p = s
+            .create_profile(
+                "Personal",
+                ProfileKind::Personal,
+                &d.path().join("Personal"),
+                None,
+            )
+            .unwrap();
         assert!(t.active, "first profile becomes active");
         std::fs::write(d.path().join("Personal/family-photo.jpg"), b"x").unwrap();
         std::fs::write(d.path().join("Teaching/1.1 Slides.pptx"), b"y").unwrap();
@@ -290,38 +413,96 @@ mod tests {
         let tp = s.open_profile(&t.id, &pack).unwrap();
         let pp = s.open_profile(&p.id, &pack).unwrap();
         assert_ne!(tp.db.path, pp.db.path);
-        let teaching_names: Vec<_> = tp.library.list_dir("").unwrap().into_iter().map(|e| e.name).collect();
+        let teaching_names: Vec<_> = tp
+            .library
+            .list_dir("")
+            .unwrap()
+            .into_iter()
+            .map(|e| e.name)
+            .collect();
         assert_eq!(teaching_names, ["1.1 Slides.pptx"]);
         assert!(tp.library.resolve("../Personal/family-photo.jpg").is_err());
         // Teaching registry carries the WorkWork categories; personal carries its own and no courses.
-        let n = |db: &ProfileDb, sql: &str| -> i64 { db.conn.query_row(sql, [], |r| r.get(0)).unwrap() };
+        let n = |db: &ProfileDb, sql: &str| -> i64 {
+            db.conn.query_row(sql, [], |r| r.get(0)).unwrap()
+        };
         assert_eq!(n(&tp.db, "SELECT COUNT(*) FROM courses"), 3);
         assert_eq!(n(&pp.db, "SELECT COUNT(*) FROM courses"), 0);
-        assert_eq!(n(&pp.db, "SELECT COUNT(*) FROM categories WHERE name='Gaming'"), 1);
-        assert_eq!(n(&tp.db, "SELECT COUNT(*) FROM categories WHERE name='Gaming'"), 0);
+        assert_eq!(
+            n(
+                &pp.db,
+                "SELECT COUNT(*) FROM categories WHERE name='Gaming'"
+            ),
+            1
+        );
+        assert_eq!(
+            n(
+                &tp.db,
+                "SELECT COUNT(*) FROM categories WHERE name='Gaming'"
+            ),
+            0
+        );
     }
 
     #[test]
     fn overlapping_roots_and_duplicate_names_are_refused() {
         let (d, s, pack) = setup();
-        s.create_profile("Teaching", ProfileKind::Teaching, &d.path().join("Lib"), Some(&pack)).unwrap();
-        assert!(s.create_profile("Inside", ProfileKind::Personal, &d.path().join("Lib/Sub"), None).is_err());
-        assert!(s.create_profile("Outside", ProfileKind::Personal, d.path(), None).is_err());
-        assert!(s.create_profile("teaching", ProfileKind::Personal, &d.path().join("Other"), None).is_err());
-        assert!(s.create_profile("NoPack", ProfileKind::Teaching, &d.path().join("T2"), None).is_err());
+        s.create_profile(
+            "Teaching",
+            ProfileKind::Teaching,
+            &d.path().join("Lib"),
+            Some(&pack),
+        )
+        .unwrap();
+        assert!(s
+            .create_profile(
+                "Inside",
+                ProfileKind::Personal,
+                &d.path().join("Lib/Sub"),
+                None
+            )
+            .is_err());
+        assert!(s
+            .create_profile("Outside", ProfileKind::Personal, d.path(), None)
+            .is_err());
+        assert!(s
+            .create_profile(
+                "teaching",
+                ProfileKind::Personal,
+                &d.path().join("Other"),
+                None
+            )
+            .is_err());
+        assert!(s
+            .create_profile("NoPack", ProfileKind::Teaching, &d.path().join("T2"), None)
+            .is_err());
     }
 
     #[test]
     fn a_folder_is_watched_by_one_profile_only_and_never_a_library() {
         let (d, s, pack) = setup();
-        let t = s.create_profile("T", ProfileKind::Teaching, &d.path().join("T"), Some(&pack)).unwrap();
-        let p = s.create_profile("P", ProfileKind::Personal, &d.path().join("P"), None).unwrap();
+        let t = s
+            .create_profile("T", ProfileKind::Teaching, &d.path().join("T"), Some(&pack))
+            .unwrap();
+        let p = s
+            .create_profile("P", ProfileKind::Personal, &d.path().join("P"), None)
+            .unwrap();
         let dl = d.path().join("Downloads");
         std::fs::create_dir_all(dl.join("sub")).unwrap();
         s.claim_watch(&dl, &t.id).unwrap();
-        assert!(s.claim_watch(&dl, &p.id).is_err(), "same folder, other profile");
-        assert!(s.claim_watch(&dl.join("sub"), &p.id).is_err(), "nested inside another profile's folder");
-        assert!(s.claim_watch(&d.path().join("T").join("Inbox"), &t.id).is_err(), "inside a library");
+        assert!(
+            s.claim_watch(&dl, &p.id).is_err(),
+            "same folder, other profile"
+        );
+        assert!(
+            s.claim_watch(&dl.join("sub"), &p.id).is_err(),
+            "nested inside another profile's folder"
+        );
+        assert!(
+            s.claim_watch(&d.path().join("T").join("Inbox"), &t.id)
+                .is_err(),
+            "inside a library"
+        );
         s.release_watch(&dl.to_string_lossy()).unwrap();
         s.claim_watch(&dl, &p.id).unwrap();
     }
@@ -329,11 +510,21 @@ mod tests {
     #[test]
     fn switching_profiles() {
         let (d, s, pack) = setup();
-        let a = s.create_profile("A", ProfileKind::Personal, &d.path().join("A"), None).unwrap();
-        let b = s.create_profile("B", ProfileKind::Teaching, &d.path().join("B"), Some(&pack)).unwrap();
-        assert_eq!(s.active_profile_id().unwrap().as_deref(), Some(a.id.as_str()));
+        let a = s
+            .create_profile("A", ProfileKind::Personal, &d.path().join("A"), None)
+            .unwrap();
+        let b = s
+            .create_profile("B", ProfileKind::Teaching, &d.path().join("B"), Some(&pack))
+            .unwrap();
+        assert_eq!(
+            s.active_profile_id().unwrap().as_deref(),
+            Some(a.id.as_str())
+        );
         s.set_active(&b.id).unwrap();
-        assert_eq!(s.active_profile_id().unwrap().as_deref(), Some(b.id.as_str()));
+        assert_eq!(
+            s.active_profile_id().unwrap().as_deref(),
+            Some(b.id.as_str())
+        );
         assert!(s.set_active("nope").is_err());
     }
 }

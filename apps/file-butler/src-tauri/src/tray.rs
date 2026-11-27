@@ -19,11 +19,29 @@ fn build_menu(app: &AppHandle, s: &AppState) -> tauri::Result<Menu<Wry>> {
     let open = MenuItem::with_id(app, "open", "Open File Butler", true, None::<&str>)?;
     let profiles = Submenu::with_id(app, "profiles", "Switch profile", true)?;
     for p in s.store.list_profiles().unwrap_or_default() {
-        let label = if p.active { format!("● {}", p.name) } else { p.name.clone() };
-        profiles.append(&MenuItem::with_id(app, format!("profile:{}", p.id), label, !p.active, None::<&str>)?)?;
+        let label = if p.active {
+            format!("● {}", p.name)
+        } else {
+            p.name.clone()
+        };
+        profiles.append(&MenuItem::with_id(
+            app,
+            format!("profile:{}", p.id),
+            label,
+            !p.active,
+            None::<&str>,
+        )?)?;
     }
     let quit = MenuItem::with_id(app, "quit", "Quit File Butler", true, None::<&str>)?;
-    Menu::with_items(app, &[&open, &profiles, &PredefinedMenuItem::separator(app)?, &quit])
+    Menu::with_items(
+        app,
+        &[
+            &open,
+            &profiles,
+            &PredefinedMenuItem::separator(app)?,
+            &quit,
+        ],
+    )
 }
 
 pub fn install(app: &AppHandle) -> tauri::Result<()> {
@@ -52,7 +70,12 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
             _ => {}
         })
         .on_tray_icon_event(|tray, ev| {
-            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = ev {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = ev
+            {
                 show_main(tray.app_handle());
             }
         })

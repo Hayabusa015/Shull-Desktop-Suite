@@ -17,13 +17,20 @@ use ts_rs::TS;
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Preview {
     /// An image to show directly (`data:` URL).
-    Image { url: String, source: String },
+    Image {
+        url: String,
+        source: String,
+    },
     /// A PDF inside the library to render with pdf.js (library-relative).
-    Pdf { path: String },
+    Pdf {
+        path: String,
+    },
     None,
 }
 
-const OFFICE: &[&str] = &["docx", "doc", "docm", "pptx", "ppt", "pptm", "xlsx", "xls", "xlsm", "odt", "odp", "ods", "rtf"];
+const OFFICE: &[&str] = &[
+    "docx", "doc", "docm", "pptx", "ppt", "pptm", "xlsx", "xls", "xlsm", "odt", "odp", "ods", "rtf",
+];
 
 /// Where LibreOffice is, if installed.
 pub fn libreoffice() -> Option<PathBuf> {
@@ -43,10 +50,22 @@ fn convert_with(soffice: &Path, src: &Path, out_dir: &Path, timeout: Duration) -
     std::fs::create_dir_all(out_dir).ok()?;
     // A private profile directory so a running LibreOffice window isn't disturbed.
     let profile = out_dir.join("lo-profile");
-    let url = format!("file:///{}", profile.to_string_lossy().replace('\\', "/").trim_start_matches('/'));
+    let url = format!(
+        "file:///{}",
+        profile
+            .to_string_lossy()
+            .replace('\\', "/")
+            .trim_start_matches('/')
+    );
     let mut child = Command::new(soffice)
         .arg(format!("-env:UserInstallation={url}"))
-        .args(["--headless", "--norestore", "--convert-to", "pdf", "--outdir"])
+        .args([
+            "--headless",
+            "--norestore",
+            "--convert-to",
+            "pdf",
+            "--outdir",
+        ])
         .arg(out_dir)
         .arg(src)
         .stdin(Stdio::null())
@@ -73,7 +92,9 @@ fn convert_with(soffice: &Path, src: &Path, out_dir: &Path, timeout: Duration) -
 /// The best preview available for a library file. Can take a few seconds the first time when
 /// LibreOffice converts the file; the result is cached by content.
 pub fn office(lib: &Library, rel: &str, size: u32) -> Preview {
-    let Ok(abs) = lib.resolve(rel) else { return Preview::None };
+    let Ok(abs) = lib.resolve(rel) else {
+        return Preview::None;
+    };
     office_at(lib.root(), &abs, size)
 }
 
@@ -81,24 +102,40 @@ pub fn office(lib: &Library, rel: &str, size: u32) -> Preview {
 /// under a lock and render without holding one).
 pub fn office_at(root: &Path, abs: &Path, size: u32) -> Preview {
     let abs = abs.to_path_buf();
-    let ext = abs.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let ext = abs
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
     if !OFFICE.contains(&ext.as_str()) {
         return Preview::None;
     }
     if let Some(url) = docprops::thumbnail_data_url(&abs) {
-        return Preview::Image { url, source: "office".into() };
+        return Preview::Image {
+            url,
+            source: "office".into(),
+        };
     }
     if let Some(bmp) = shell_preview::thumbnail_bmp(&abs, size) {
-        return Preview::Image { url: format!("data:image/bmp;base64,{}", docprops::base64(&bmp)), source: "windows".into() };
+        return Preview::Image {
+            url: format!("data:image/bmp;base64,{}", docprops::base64(&bmp)),
+            source: "windows".into(),
+        };
     }
-    let Some(soffice) = libreoffice() else { return Preview::None };
-    let Ok(sha) = sha256_file(&abs) else { return Preview::None };
+    let Some(soffice) = libreoffice() else {
+        return Preview::None;
+    };
+    let Ok(sha) = sha256_file(&abs) else {
+        return Preview::None;
+    };
     let cache_rel = format!("{BUTLER_DIR}/preview/{}.pdf", &sha[..32]);
     let cache = root.join(&cache_rel);
     if cache.is_file() {
         return Preview::Pdf { path: cache_rel };
     }
-    let work = root.join(BUTLER_DIR).join("preview").join(format!("work-{}", &sha[..12]));
+    let work = root
+        .join(BUTLER_DIR)
+        .join("preview")
+        .join(format!("work-{}", &sha[..12]));
     let staged = work.join(format!("doc.{ext}"));
     if std::fs::create_dir_all(&work).is_err() || std::fs::copy(&abs, &staged).is_err() {
         return Preview::None;
@@ -125,7 +162,11 @@ mod tests {
         // An Office file with an embedded thumbnail uses it.
         let p = d.path().join("s.pptx");
         let mut z = zip::ZipWriter::new(std::fs::File::create(&p).unwrap());
-        z.start_file("docProps/thumbnail.png", zip::write::SimpleFileOptions::default()).unwrap();
+        z.start_file(
+            "docProps/thumbnail.png",
+            zip::write::SimpleFileOptions::default(),
+        )
+        .unwrap();
         std::io::Write::write_all(&mut z, b"\x89PNG fake").unwrap();
         z.finish().unwrap();
         match office(&lib, "s.pptx", 256) {
