@@ -16,7 +16,7 @@ Time needed: about 15 minutes, plus however long Find & Import takes on your fil
 
 | Step | You should see |
 |---|---|
-| Download `Shull File Butler_0.6.0_x64-setup.exe` from the release page. | A file of roughly 10–15 MB in Downloads. |
+| Download `Shull File Butler_0.6.0_x64-setup.exe` from the release page. | A file of roughly 6–10 MB in Downloads. |
 | Optional: check the download. In PowerShell, run `Get-FileHash "$env:USERPROFILE\Downloads\Shull File Butler_0.6.0_x64-setup.exe"`. | The same SHA-256 as the `.sha256` file on the release page. |
 | Double-click the installer. | **Unsigned build:** Windows SmartScreen says "Windows protected your PC". Click **More info → Run anyway**. That is expected until code signing is bought (ADR-0019). |
 | | No administrator prompt. If one appears, click **No** and write down what it said: File Butler should never need it. |
