@@ -53,7 +53,11 @@ Otherwise the details panel offers **Open in Word / PowerPoint / Excel**. The pr
   - Off by default: filed, new version kept.
 - Preferences are held in their own `RwLock`, so engine threads never lock the app state. Locking it from a callback could deadlock against `restart_engine`.
 - **Start with Windows** via `tauri-plugin-autostart`, with `--minimized`; the system setting is read back as the truth.
-- **Start in the tray** when started by Windows. The main window is now created hidden and shown in setup unless started minimized.
+- **Start in the tray** when started by Windows.
+- **Window built last.** The main window (`create: false` in the config) is built at the end of setup, and hidden for a sign-in start with start-in-tray on.
+  - A Windows trace (`%TEMP%\shull-file-butler-startup.log`) showed File Butler's own start-up takes about 0.2 s, while WebView2 took 8–31 s to create a window on a cold CI runner.
+  - Building the window last means filing, backups and the tray run from about 1 s, whatever WebView2 does.
+  - The smoke test now waits up to 45 s and prints the trace on failure.
 
 ## Deferred
 - OCR for scanned PDFs (it would need an engine; nothing is sent anywhere).
