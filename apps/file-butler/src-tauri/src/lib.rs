@@ -13,7 +13,22 @@ use state::AppState;
 use std::sync::Mutex;
 use tauri::{Manager, WindowEvent};
 
+/// A few lines in the temp folder about how far start-up got, and any crash. File Butler has no
+/// console window, so this is how a start-up problem on a user's PC (or the CI runner) is diagnosed.
+/// It holds stage names and error text only, never file contents.
+pub fn trace(stage: &str) {
+    use std::io::Write;
+    let p = std::env::temp_dir().join("shull-file-butler-startup.log");
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) {
+        let _ = writeln!(f, "{} {stage}", file_registry::time::now_rfc3339());
+    }
+}
+
 pub fn run() {
+    let _ = std::fs::remove_file(std::env::temp_dir().join("shull-file-butler-startup.log"));
+    trace(&format!("start {}", env!("CARGO_PKG_VERSION")));
+    std::panic::set_hook(Box::new(|info| trace(&format!("PANIC {info}"))));
+    trace("building");
     tauri::Builder::default()
         // A second launch focuses the running instance instead of starting another core.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| tray::show_main(app)))
@@ -22,6 +37,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--minimized"])))
         .setup(|app| {
+            trace("setup");
             let data_dir = app.path().app_data_dir()?;
             // Background ingest events go to the UI as "ingest" events (the UI filters by profile).
             let handle = app.handle().clone();
@@ -30,7 +46,8 @@ pub fn run() {
                 prefs::notify_event(&handle, &ev.kind, &ev.summary);
                 let _ = handle.emit("ingest", ev);
             });
-            let state = AppState::new(data_dir, notify).map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
+            let state = AppState::new(data_dir, notify).map_err(|e| -> Box<dyn std::error::Error> { trace(&format!("state error: {e}")); e.into() })?;
+            trace("state ready");
             app.manage(prefs::Prefs(std::sync::RwLock::new(prefs::load(&state.store))));
             // Started by Windows at sign-in: stay in the tray if that's the preference.
             let by_windows = std::env::args().any(|a| a == "--minimized");
@@ -45,6 +62,7 @@ pub fn run() {
             commands::allow_assets(app.handle(), &state);
             app.manage(Mutex::new(state));
             tray::install(app.handle())?;
+            trace("setup done");
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -136,5 +154,8 @@ pub fn run() {
             import_cmds::import_execute,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Shull File Butler");
+        .unwrap_or_else(|e| {
+            trace(&format!("run error: {e}"));
+            panic!("error while running Shull File Butler: {e}")
+        });
 }
