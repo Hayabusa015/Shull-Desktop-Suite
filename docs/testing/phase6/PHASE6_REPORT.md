@@ -70,3 +70,5 @@ It holds no document contents and no credentials, with tokens masked and the hom
 ## Not done in Phase 6
 
 - Acceptance test 17's clean-VM run: needs a Windows machine (Phase 7, or Matt's PC on Tuesday).
+
+Screenshot: `settings-diagnostics.png` (Settings › Help after saving a report, preview backend).
