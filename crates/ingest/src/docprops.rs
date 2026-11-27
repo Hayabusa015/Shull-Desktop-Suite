@@ -37,7 +37,10 @@ pub fn read(path: &Path) -> Option<CoreProps> {
         return None;
     }
     let mut xml = String::new();
-    entry.read_to_string(&mut xml).ok()?;
+    (&mut entry)
+        .take(256 * 1024)
+        .read_to_string(&mut xml)
+        .ok()?;
     Some(CoreProps {
         title: field(&xml, "dc:title"),
         subject: field(&xml, "dc:subject"),
@@ -64,7 +67,7 @@ fn read_entry(zip: &mut zip::ZipArchive<File>, name: &str) -> Option<String> {
         return None;
     }
     let mut s = String::new();
-    e.read_to_string(&mut s).ok()?;
+    (&mut e).take(512 * 1024).read_to_string(&mut s).ok()?;
     Some(s)
 }
 
@@ -196,7 +199,7 @@ pub fn write_stamped(src: &Path, dst: &Path, stamp: &Stamp) -> std::io::Result<(
         .compression_method(zip::CompressionMethod::Deflated);
     for i in 0..zin.len() {
         let e = zin.by_index_raw(i).map_err(|e| bad(&e.to_string()))?;
-        let name = e.name().to_string();
+        let name = e.name().map_err(|e| bad(&e.to_string()))?.into_owned();
         if matches!(
             name.as_str(),
             "docProps/custom.xml" | "[Content_Types].xml" | "_rels/.rels"

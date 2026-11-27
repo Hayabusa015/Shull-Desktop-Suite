@@ -284,6 +284,8 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
     }
     case 'open_entry': case 'reveal_entry': return null;
     case 'absolute_path': return `${active().rootPath}\\${a.path.replaceAll('/', '\\')}`;
+    case 'diagnostics_save': return 'C:\\Users\\Teacher\\Desktop\\File Butler diagnostics 2026-11-27 10-00.txt';
+    case 'diagnostics_reveal': return null;
     case 'integrity_check': return { ok: true, schemaVersion: 1, integrity: [], foreignKeys: [], pendingJournal: 0, checkedAt: new Date().toISOString() };
     case 'dashboard_stats': {
       const all: Entry[] = []; walk(root(), '', all);

@@ -140,8 +140,8 @@ fn ooxml(path: &Path, want: impl Fn(&str) -> bool) -> Result<String, String> {
         .map_err(|_| "not a readable Office file".to_string())?;
     let mut names: Vec<String> = zip
         .file_names()
+        .filter_map(|n| n.ok().map(|n| n.into_owned()))
         .filter(|n| want(n))
-        .map(String::from)
         .collect();
     // Slides in order (slide2 before slide10).
     names.sort_by_key(|n| {
@@ -162,8 +162,13 @@ fn ooxml(path: &Path, want: impl Fn(&str) -> bool) -> Result<String, String> {
         if e.size() > 64 * 1024 * 1024 {
             continue;
         }
-        let mut xml = String::new();
-        e.read_to_string(&mut xml).map_err(|e| e.to_string())?;
+        // The declared size can lie (a "zip bomb"): cap what is actually decompressed too.
+        let mut raw = Vec::new();
+        (&mut e)
+            .take(64 * 1024 * 1024)
+            .read_to_end(&mut raw)
+            .map_err(|e| e.to_string())?;
+        let xml = String::from_utf8_lossy(&raw);
         out.push_str(&strip_tags(&xml));
         out.push(' ');
         if out.len() > MAX_CHARS * 2 {
@@ -173,16 +178,51 @@ fn ooxml(path: &Path, want: impl Fn(&str) -> bool) -> Result<String, String> {
     Ok(out)
 }
 
+thread_local! {
+    static QUIET: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Run `f`, containing a panic and keeping it out of the crash log. The panic hook is wrapped once
+/// for the whole process (swapping hooks per call races between threads and could drop the app's
+/// own hook); the wrapper stays silent only on a thread that is inside `quietly`.
+fn quietly<R>(f: impl FnOnce() -> R + std::panic::UnwindSafe) -> std::thread::Result<R> {
+    static WRAP: std::sync::Once = std::sync::Once::new();
+    WRAP.call_once(|| {
+        let prev = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            if !QUIET.with(|q| q.get()) {
+                prev(info)
+            }
+        }));
+    });
+    QUIET.with(|q| q.set(true));
+    let r = std::panic::catch_unwind(f);
+    QUIET.with(|q| q.set(false));
+    r
+}
+
+/// How long one PDF may take to read before it's given up on (a damaged file can make the reader
+/// loop). The reading thread is abandoned, not the library worker.
+const PDF_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
+
 fn pdf(path: &Path) -> Result<String, String> {
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-    // The PDF reader can panic on damaged files; contain it and report "couldn't read".
-    let prev = std::panic::take_hook();
-    std::panic::set_hook(Box::new(|_| {}));
-    let r = std::panic::catch_unwind(move || pdf_extract::extract_text_from_mem(&bytes));
-    std::panic::set_hook(prev);
-    match r {
-        Ok(Ok(t)) if t.trim().is_empty() => Err("a scanned PDF with no text layer".into()),
-        Ok(Ok(t)) => Ok(t),
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("pdf-text".into())
+        // Deeply nested objects recurse; a stack overflow would end the whole process.
+        .stack_size(32 * 1024 * 1024)
+        .spawn(move || {
+            let r = quietly(move || pdf_extract::extract_text_from_mem(&bytes));
+            let _ = tx.send(r);
+        })
+        .map_err(|e| e.to_string())?;
+    match rx.recv_timeout(PDF_TIMEOUT) {
+        Ok(Ok(Ok(t))) if t.trim().is_empty() => Err("a scanned PDF with no text layer".into()),
+        Ok(Ok(Ok(t))) => Ok(t),
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+            Err("this PDF took too long to read".into())
+        }
         _ => Err("couldn't read this PDF's text".into()),
     }
 }
@@ -547,5 +587,81 @@ mod tests {
         assert_eq!((st.indexed, st.pending), (0, 5));
         let st = update(&db, &lib, false, Duration::from_secs(5)).unwrap();
         assert_eq!((st.indexed, st.pending), (5, 0));
+    }
+}
+
+#[cfg(test)]
+mod quiet_tests {
+    #[test]
+    fn contained_panics_are_quiet_only_on_their_own_thread() {
+        // Many threads contain panics at once; none of them leaks out.
+        let hs: Vec<_> = (0..8)
+            .map(|_| std::thread::spawn(|| super::quietly(|| panic!("damaged")).is_err()))
+            .collect();
+        assert!(hs.into_iter().all(|h| h.join().unwrap()));
+        // The quiet flag is per thread and cleared afterwards, so other panics still reach the hook.
+        assert!(!super::QUIET.with(|q| q.get()));
+        let _ = super::quietly(|| 1);
+        assert!(!super::QUIET.with(|q| q.get()));
+        let other = std::thread::spawn(|| super::QUIET.with(|q| q.get()));
+        assert!(!other.join().unwrap());
+    }
+}
+
+#[cfg(test)]
+mod pdf_tests {
+    /// A minimal, valid one-page PDF with a text layer (correct xref offsets).
+    pub(crate) fn tiny_pdf(text: &str) -> Vec<u8> {
+        let stream = format!("BT /F1 18 Tf 72 720 Td ({text}) Tj ET");
+        let objs = [
+            "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>".to_string(),
+            format!("<< /Length {} >>\nstream\n{stream}\nendstream", stream.len()),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_string(),
+        ];
+        let mut out = b"%PDF-1.4\n".to_vec();
+        let mut offs = vec![];
+        for (i, o) in objs.iter().enumerate() {
+            offs.push(out.len());
+            out.extend_from_slice(format!("{} 0 obj\n{o}\nendobj\n", i + 1).as_bytes());
+        }
+        let xref = out.len();
+        out.extend_from_slice(
+            format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1).as_bytes(),
+        );
+        for o in offs {
+            out.extend_from_slice(format!("{o:010} 00000 n \n").as_bytes());
+        }
+        out.extend_from_slice(
+            format!(
+                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+                objs.len() + 1
+            )
+            .as_bytes(),
+        );
+        out
+    }
+
+    #[test]
+    fn a_pdf_text_layer_is_read() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("lab.pdf");
+        std::fs::write(&p, tiny_pdf("1.3 Lab - Motion Graphs")).unwrap();
+        let t = super::extract(&p).unwrap();
+        assert!(t.contains("Motion Graphs"), "{t:?}");
+    }
+
+    #[test]
+    fn a_deeply_nested_pdf_does_not_end_the_process() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("nested.pdf");
+        let depth = 200_000;
+        let mut body = b"%PDF-1.4\n1 0 obj\n".to_vec();
+        body.extend(std::iter::repeat_n(b'[', depth));
+        body.extend(std::iter::repeat_n(b']', depth));
+        body.extend_from_slice(b"\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n");
+        std::fs::write(&p, body).unwrap();
+        assert!(super::extract(&p).is_err());
     }
 }

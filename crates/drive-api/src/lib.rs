@@ -205,8 +205,33 @@ fn short(s: &str) -> String {
     s.chars().take(200).collect()
 }
 
+/// A network failure, described without the URL's path or query: a resumable upload's URL carries
+/// an `upload_id` that works as a credential, and errors are stored and shown.
 fn transport(e: ureq::Transport) -> ProviderError {
-    ProviderError::Offline(e.to_string())
+    let host = e
+        .url()
+        .and_then(|u| u.host_str().map(str::to_string))
+        .unwrap_or_else(|| "Google".into());
+    let what = e
+        .message()
+        .map(|m| format!(": {}", strip_urls(m)))
+        .unwrap_or_default();
+    ProviderError::Offline(format!("Couldn't reach {host} ({}){what}", e.kind()))
+}
+
+/// Remove anything URL-shaped from a message (keeps the host).
+fn strip_urls(m: &str) -> String {
+    m.split_whitespace()
+        .map(|w| match w.find("://") {
+            Some(i) => {
+                let rest = &w[i + 3..];
+                let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+                format!("{}://{host}", &w[..i])
+            }
+            None => w.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Normalises ureq's result into (status, response) for 2xx/3xx, or a provider error.
@@ -1034,5 +1059,33 @@ impl BackupProvider for DriveApi {
         }
         fs::write(to, bytes)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod error_text_tests {
+    #[test]
+    fn urls_in_error_text_keep_only_the_host() {
+        let m = super::strip_urls("failed https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=ABCsecret123 reset");
+        assert_eq!(m, "failed https://www.googleapis.com reset");
+    }
+
+    #[test]
+    fn a_dropped_upload_does_not_reveal_its_session() {
+        // Nothing listens on this port: the connection fails at the transport layer.
+        let r =
+            ureq::put("http://127.0.0.1:9/upload/drive/v3/files?upload_id=SESSIONSECRET").call();
+        let Err(ureq::Error::Transport(t)) = r else {
+            panic!("expected a transport error")
+        };
+        let msg = match super::transport(t) {
+            drive_provider::ProviderError::Offline(m) => m,
+            e => panic!("{e:?}"),
+        };
+        assert!(
+            !msg.contains("SESSIONSECRET") && !msg.contains("upload_id"),
+            "{msg}"
+        );
+        assert!(msg.contains("127.0.0.1"), "{msg}");
     }
 }

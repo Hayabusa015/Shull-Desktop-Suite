@@ -18,7 +18,7 @@ license = "UNLICENSED"
 rust-version = "1.80"
 
 [workspace.dependencies]
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "1"
@@ -31,7 +31,7 @@ tempfile = "3"
 regex = "1"
 dunce = "=1.0.5"
 notify = "=8.2.0"
-zip = { version = "=2.6.1", default-features = false, features = ["deflate"] }
+zip = { version = "=9.8.2", default-features = false, features = ["deflate"] }
 md-5 = "0.10"
 ingest = { path = "crates/ingest" }
 file-registry = { path = "crates/file-registry" }

@@ -1,6 +1,7 @@
 mod backup_cmds;
 mod backup_worker;
 mod commands;
+mod diagnostics_cmds;
 mod import_cmds;
 mod ingest_cmds;
 mod prefs;
@@ -124,6 +125,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
+            diagnostics_cmds::diagnostics_save,
+            diagnostics_cmds::diagnostics_reveal,
             prefs::prefs_get,
             prefs::prefs_set,
             commands::list_profiles,

@@ -13,6 +13,7 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify }: {
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [integrity, setIntegrity] = useState<IntegrityReport | null>(null);
   const [checking, setChecking] = useState(false);
+  const [report, setReport] = useState<string | null>(null);
   const [stamp, setStamp] = useState<boolean | null>(null);
   const [oauth, setOauth] = useState<OAuthInfo | null>(null);
   const [prefs, setPrefs] = useState<Preferences | null>(null);
@@ -124,6 +125,13 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify }: {
               {integrity.ok ? 'Passed.' : `Problems: ${[...integrity.integrity, ...integrity.foreignKeys].join('; ')}`} Schema v{integrity.schemaVersion}.
             </p>
           )}
+          <h2 className="section">Help</h2>
+          <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>If something isn’t working, save a report and send it along. It lists file names, counts and error messages: never what’s inside your documents, and never passwords or sign-in tokens.</p>
+          <div className="row" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <AsyncButton onRun={async () => { const p = await api.diagnosticsSave(); setReport(p); notify('Diagnostics report saved'); }}>Save diagnostics report</AsyncButton>
+            {report && <button className="btn press" onClick={() => api.diagnosticsReveal(report).catch((x) => notify(String(x)))}>Show in folder</button>}
+          </div>
+          {report && <p className="mono" style={{ fontSize: 12, color: 'var(--text-muted)' }} role="status">Saved to {report}</p>}
           {info && (
             <dl className="kv" style={{ marginTop: 12 }}>
               <dt>Version</dt><dd>{info.version}</dd>

@@ -139,3 +139,13 @@ test('Settings: the document ID tag can be switched off', async () => {
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test('Settings: a diagnostics report can be saved and shown', async () => {
+  const { page, errors } = await openApp();
+  await page.locator('.topnav .tab', { hasText: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Save diagnostics report' }).click();
+  await page.getByRole('status').filter({ hasText: 'File Butler diagnostics' }).waitFor();
+  await page.getByRole('button', { name: 'Show in folder' }).click();
+  assert.deepEqual(errors, []);
+  await page.close();
+});

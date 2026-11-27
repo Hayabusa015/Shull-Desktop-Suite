@@ -30,6 +30,8 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
 
 export const api = {
   appInfo: () => call<AppInfo>('app_info'),
+  diagnosticsSave: () => call<string>('diagnostics_save'),
+  diagnosticsReveal: (path: string) => call<null>('diagnostics_reveal', { path }),
   listProfiles: () => call<ProfileSummary[]>('list_profiles'),
   createProfile: (name: string, kind: ProfileKind, root: string) => call<ProfileSummary>('create_profile', { name, kind, root }),
   switchProfile: (id: string) => call<ProfileSummary[]>('switch_profile', { id }),

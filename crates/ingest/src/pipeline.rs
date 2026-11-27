@@ -400,13 +400,15 @@ fn file_to(
                 .map(|h| resources::order(ctx.db, h, claimed.as_deref(), modified.as_deref()))
                 .unwrap_or(Order::Newer);
             let older = match ord {
-                Order::Unclear => return review(
-                    format!(
+                Order::Unclear => {
+                    return review(
+                        format!(
                         "It looks like a version of {} but File Butler can't tell which is newer",
                         f.current_path
                     ),
-                    Some(f.current_path),
-                ),
+                        Some(f.current_path),
+                    )
+                }
                 Order::Newer => {
                     resources::apply(&r, &file_id, src, sha, Provenance::Ingest, stamp)?;
                     false

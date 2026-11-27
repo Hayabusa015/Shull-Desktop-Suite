@@ -1,6 +1,7 @@
 //! File ingestion (Phase 2, ADR-0006): watched folders, stability, hashing, classification and
 //! journaled moves into the library. No AI and no network (acceptance test 18).
 pub mod backup;
+pub mod diagnostics;
 pub mod docprops;
 pub mod duplicates;
 pub mod engine;
