@@ -7,7 +7,7 @@ import type {
   ImportSource, ImportPlan, ImportReport, ImportProgress, ScanRoot, ExecuteRequest,
   FileHistory, RecentRevision, SweepStats, Duplicates,
   BackupView, BackupStatus, NewerInBackup, RebuildStats, OAuthInfo, RuleMatch, Sample, SampleResult,
-  RenameMode, RenameRow, RenameItem, RenameResult,
+  RenameMode, RenameRow, RenameItem, RenameResult, Preview, Preferences,
 } from '@shull/shared-types';
 
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -74,6 +74,9 @@ export const api = {
   renamePlan: (paths: string[], mode: RenameMode) => call<RenameRow[]>('rename_plan', { paths, mode }),
   renameApply: (items: RenameItem[]) => call<RenameResult>('rename_apply', { items }),
   thumbnail: (path: string) => call<string | null>('thumbnail', { path }),
+  officePreview: (path: string, size: number) => call<Preview>('office_preview', { path, size }),
+  prefs: () => call<Preferences>('prefs_get'),
+  setPrefs: (value: Preferences) => call<Preferences>('prefs_set', { value }),
   summary: (path: string) => call<FolderSummary>('folder_summary', { path }),
   openRecycleBin: () => call<void>('open_recycle_bin'),
   describe: (name: string) => call<NameInfo>('describe_name', { name }),

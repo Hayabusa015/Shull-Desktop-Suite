@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Moon, ShieldCheck, Sun, TriangleAlert } from '../lib/icons';
-import type { AppInfo, IntegrityReport, OAuthInfo, ProfileSummary } from '@shull/shared-types';
+import type { AppInfo, IntegrityReport, OAuthInfo, Preferences, ProfileSummary } from '@shull/shared-types';
 import { api } from '../api';
 import { ProfileForm } from './ProfileForm';
 import { IntakeSettings } from './IntakeSettings';
@@ -15,6 +15,14 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify }: {
   const [checking, setChecking] = useState(false);
   const [stamp, setStamp] = useState<boolean | null>(null);
   const [oauth, setOauth] = useState<OAuthInfo | null>(null);
+  const [prefs, setPrefs] = useState<Preferences | null>(null);
+  useEffect(() => { api.prefs().then(setPrefs).catch(() => {}); }, []);
+  const setPref = async (k: keyof Preferences, v: boolean) => {
+    if (!prefs) return;
+    const next = { ...prefs, [k]: v };
+    setPrefs(next);
+    try { setPrefs(await api.setPrefs(next)); } catch (x) { setPrefs(prefs); notify(String(x)); }
+  };
   const [cid, setCid] = useState('');
   const [csec, setCsec] = useState('');
   useEffect(() => { api.oauthGet().then((o) => { setOauth(o); setCid(o.builtIn ? '' : o.clientId ?? ''); }).catch(() => {}); }, []);
@@ -68,6 +76,18 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify }: {
               )}
             </>
           ) : <p>Loading…</p>}
+
+          <h2 className="section">Preferences</h2>
+          {prefs && (
+            <div className="pref-list">
+              <label className="switch"><input type="checkbox" checked={prefs.launchAtStartup} onChange={(e) => setPref('launchAtStartup', e.target.checked)} /><span className="track" aria-hidden /> Start File Butler when I sign in to Windows</label>
+              <label className="switch"><input type="checkbox" checked={prefs.startHidden} disabled={!prefs.launchAtStartup} onChange={(e) => setPref('startHidden', e.target.checked)} /><span className="track" aria-hidden /> …and keep it in the tray until I open it</label>
+              <p className="route-note">Show a Windows notification, while File Butler isn't in front, when:</p>
+              <label className="switch"><input type="checkbox" checked={prefs.notifyReview} onChange={(e) => setPref('notifyReview', e.target.checked)} /><span className="track" aria-hidden /> a file needs a decision</label>
+              <label className="switch"><input type="checkbox" checked={prefs.notifyFiled} onChange={(e) => setPref('notifyFiled', e.target.checked)} /><span className="track" aria-hidden /> a file was filed, or a new version kept</label>
+              <label className="switch"><input type="checkbox" checked={prefs.notifyBackup} onChange={(e) => setPref('notifyBackup', e.target.checked)} /><span className="track" aria-hidden /> backup has a problem</label>
+            </div>
+          )}
 
           <h2 className="section">Versions</h2>
           <label className="switch">

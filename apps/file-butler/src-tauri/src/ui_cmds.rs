@@ -70,6 +70,22 @@ pub fn thumbnail(state: S, path: String) -> Cmd<Option<String>> {
     Ok(ingest::docprops::thumbnail_data_url(&abs))
 }
 
+/// The best preview of an Office file: embedded thumbnail, the Windows Shell thumbnail, or a PDF
+/// made by LibreOffice when it's installed. Runs off the UI thread (a conversion takes seconds).
+#[tauri::command]
+pub async fn office_preview(app: tauri::AppHandle, path: String, size: u32) -> Cmd<ingest::preview::Preview> {
+    use tauri::Manager;
+    let (root, abs) = {
+        let st = app.state::<Mutex<AppState>>();
+        let s = lock(&st);
+        let lib = &s.active()?.library;
+        (lib.root().to_path_buf(), lib.resolve(&path).map_err(|e| e.to_string())?)
+    };
+    tauri::async_runtime::spawn_blocking(move || Ok(ingest::preview::office_at(&root, &abs, size)))
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 pub fn folder_summary(state: S, path: String) -> Cmd<FolderSummary> {
     let s = lock(&state);

@@ -1,4 +1,4 @@
-# File Butler data model (schema v4)
+# File Butler data model (schema v5)
 
 SQLite with `PRAGMA foreign_keys=ON`, `journal_mode=WAL` and `synchronous=FULL` on the journal tables. One database per profile (ADR-0008) plus `app.db`. IDs are ULIDs stored as TEXT. Timestamps are UTC ISO-8601 plus the recording `device_id`.
 
@@ -63,6 +63,15 @@ The version store is `<library>/.butler/versions/<resource-id>/<revision-id>.<ex
 | `backup_jobs.created_at, finished_at` | Queue order and "last backup" time |
 
 Job states: `queued`, `retry` (with `next_attempt_at` and backoff), `paused` (sign-in needed), `written` (in a Drive for Desktop folder), `verified` (Drive's md5Checksum matched), `failed` (after 8 attempts), `superseded` (a newer revision replaced it). `remote_mappings.verify_state` is `written`, `verified`, `mismatch` or `remote-missing`.
+
+## Schema v5 (Phase 5): `migrations/0005_search.sql`
+| Change | Purpose |
+|---|---|
+| `fts_docs` FTS5(name, body) | Teaching profile search index; stores text for snippets |
+| `fts_private` FTS5(name, body, `content=''`, `contentless_delete=1`) | Personal profile search index; no document text stored |
+| `fts_state(id, path UNIQUE, sha256, chars, note, indexed_at)` | Which file each index row is, the content hash it was built from, and why a file has no text |
+
+Rules (`classification_rules`) gain no columns: `match_json` adds `namePattern` and `nameExcludes`, and `action_json` adds `mode` (`file`/`suggest`), all optional and backward compatible.
 
 ## Integrity and recovery
 - `PRAGMA integrity_check` and `foreign_key_check` run at startup (quick) and weekly (full). Results go to Activity.

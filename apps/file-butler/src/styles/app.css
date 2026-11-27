@@ -829,3 +829,7 @@ button.sync-row.as-link:hover { background: var(--hover); }
 .rn-list li.rn-rename .rn-to { font-weight: 650; }
 .rn-list li.rn-same .rn-to, .rn-list li.rn-unknown .rn-to { color: var(--text-muted); }
 .rn-list li.rn-conflict, .rn-list li.rn-invalid { border-color: color-mix(in srgb, var(--semantic-danger, var(--sds-sand)) 60%, transparent); }
+.pref-list { display: grid; gap: 8px; }
+.pref-list .route-note { margin: 6px 0 0; }
+.no-preview { display: grid; justify-items: center; gap: 10px; }
+.no-preview .linkish { font-size: 12.5px; }

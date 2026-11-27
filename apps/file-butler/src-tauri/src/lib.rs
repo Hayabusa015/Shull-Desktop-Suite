@@ -1,6 +1,7 @@
 mod backup_cmds;
 mod backup_worker;
 mod commands;
+mod prefs;
 mod import_cmds;
 mod ingest_cmds;
 mod revision_cmds;
@@ -18,15 +19,27 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| tray::show_main(app)))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--minimized"])))
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             // Background ingest events go to the UI as "ingest" events (the UI filters by profile).
             let handle = app.handle().clone();
             let notify: ingest::Notify = std::sync::Arc::new(move |ev: ingest::EngineEvent| {
                 use tauri::Emitter;
+                prefs::notify_event(&handle, &ev.kind, &ev.summary);
                 let _ = handle.emit("ingest", ev);
             });
             let state = AppState::new(data_dir, notify).map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
+            app.manage(prefs::Prefs(std::sync::RwLock::new(prefs::load(&state.store))));
+            // Started by Windows at sign-in: stay in the tray if that's the preference.
+            let by_windows = std::env::args().any(|a| a == "--minimized");
+            let hidden = by_windows && prefs::load(&state.store).start_hidden;
+            if let Some(w) = app.get_webview_window("main") {
+                if !hidden {
+                    let _ = w.show();
+                }
+            }
             commands::allow_assets(app.handle(), &state);
             app.manage(Mutex::new(state));
             tray::install(app.handle())?;
@@ -43,6 +56,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
+            prefs::prefs_get,
+            prefs::prefs_set,
             commands::list_profiles,
             commands::create_profile,
             commands::switch_profile,
@@ -110,6 +125,7 @@ pub fn run() {
             ui_cmds::rename_plan,
             ui_cmds::rename_apply,
             ui_cmds::thumbnail,
+            ui_cmds::office_preview,
             ui_cmds::folder_summary,
             ui_cmds::open_recycle_bin,
             ui_cmds::describe_name,

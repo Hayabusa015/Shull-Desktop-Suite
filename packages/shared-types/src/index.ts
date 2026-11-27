@@ -41,6 +41,8 @@ export type { OpResult } from './generated/OpResult';
 export type { Outcome } from './generated/Outcome';
 export type { Placement } from './generated/Placement';
 export type { PlanItem } from './generated/PlanItem';
+export type { Preferences } from './generated/Preferences';
+export type { Preview } from './generated/Preview';
 export type { ProfileKind } from './generated/ProfileKind';
 export type { ProfileSummary } from './generated/ProfileSummary';
 export type { Properties } from './generated/Properties';

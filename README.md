@@ -2,7 +2,7 @@
 
 Monorepo for the Shull Desktop Suite. **File Butler** is the first application. Repo Command and Content Factory exist as interfaces only.
 
-**Status:** File Butler 0.4.0 (Phase 4: Google Drive backup through Drive for Desktop or sign-in, offline queue, refresh between computers, rebuild from backup; Phase 3: version history with restore, Duplicates view; interface polish: Phosphor icons, icon-rail sidebar, buttons that press and load; Find & Import wizard; redesigned interface with drag and drop) on Phase 2: 0.2.0 (automatic intake: watched folders, classification, verified moves, Inbox). Phase 1 (0.1.0) verified on a clean Windows runner.
+**Status:** File Butler 0.5.0 (Phase 5: rules editor, search inside documents, bulk rename, Office previews, notifications, start with Windows; Phase 4: Google Drive backup through Drive for Desktop or sign-in, offline queue, refresh between computers, rebuild from backup; Phase 3: version history with restore, Duplicates view; interface polish: Phosphor icons, icon-rail sidebar, buttons that press and load; Find & Import wizard; redesigned interface with drag and drop) on Phase 2: 0.2.0 (automatic intake: watched folders, classification, verified moves, Inbox). Phase 1 (0.1.0) verified on a clean Windows runner.
 
 | Start here | |
 |---|---|

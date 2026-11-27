@@ -49,7 +49,7 @@ test('author, test, enable, reorder, version and delete a rule without code', as
   // Live test against real names (Inbox and recent arrivals) and a typed one.
   await d.getByTestId('sample').first().waitFor();
   await page.waitForFunction(() => [...document.querySelectorAll('[data-testid="sample"].hit')].some((e) => e.textContent.includes('Costco receipt.pdf')));
-  assert.match(await d.getByTestId('sample').filter({ hasText: 'benchy.gcode' }).textContent(), /Not a \.pdf file/);
+  await page.waitForFunction(() => [...document.querySelectorAll('[data-testid="sample"].miss')].some((e) => e.textContent.includes('benchy.gcode') && e.textContent.includes('Not a .pdf file')));
   await d.getByLabel('Try a file name').fill('Target receipt draft.pdf');
   await d.getByRole('button', { name: 'Try' }).click();
   await d.getByLabel('but not containing').fill('draft');
@@ -62,6 +62,7 @@ test('author, test, enable, reorder, version and delete a rule without code', as
   await d.waitFor({ state: 'detached' });
   await page.getByRole('status').filter({ hasText: 'off until you turn it on' }).waitFor();
   const row = page.locator('.rule-row', { hasText: 'Receipts' });
+  await row.waitFor();
   assert.match(await row.textContent(), /\.pdf files containing “receipt” but not “draft” → Coaching · suggests it/);
   assert.equal(await row.getByLabel('Receipts on').isChecked(), false);
   await row.getByLabel('Receipts on').check({ force: true });
@@ -77,7 +78,7 @@ test('author, test, enable, reorder, version and delete a rule without code', as
   await d.getByLabel('Turn it on').check({ force: true });
   await d.getByRole('button', { name: 'Save rule' }).click();
   await d.waitFor({ state: 'detached' });
-  assert.deepEqual(await page.locator('.rule-row .rule-main b').allTextContents(), ['Receipts', 'All PDFs']);
+  await page.waitForFunction(() => JSON.stringify([...document.querySelectorAll('.rule-row .rule-main b')].map((e) => e.textContent)) === '["Receipts","All PDFs"]');
   await page.getByRole('button', { name: 'Move All PDFs up' }).click();
   await page.waitForFunction(() => document.querySelector('.rule-row .rule-main b')?.textContent === 'All PDFs');
 
@@ -86,7 +87,7 @@ test('author, test, enable, reorder, version and delete a rule without code', as
   await d.getByLabel('has a name containing').fill('invoice');
   await d.getByRole('button', { name: 'Save as new version' }).click();
   await d.waitFor({ state: 'detached' });
-  assert.equal(await page.locator('.rule-row', { hasText: 'Receipts' }).locator('.vh-tag').textContent(), 'v2');
+  await page.locator('.rule-row', { hasText: 'Receipts' }).locator('.vh-tag', { hasText: 'v2' }).waitFor();
 
   await page.getByRole('button', { name: 'Delete All PDFs' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Delete rule' }).click();

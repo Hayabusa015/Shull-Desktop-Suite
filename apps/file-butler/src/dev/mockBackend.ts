@@ -152,6 +152,7 @@ function makePlan(roots: { path: string; kind: string }[]): ImportPlan {
 }
 
 let stamping = true;
+let prefs = { launchAtStartup: false, startHidden: true, notifyReview: true, notifyFiled: false, notifyBackup: true };
 /* ---- Phase 4 preview state: backup ---- */
 type BDest = { kind: 'drive-desktop' | 'drive-api'; location: string; label: string; since: number };
 let bdest: BDest | null = null;
@@ -373,6 +374,9 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
       return { renamed: undo.length, failed: [], undo };
     }
     case 'thumbnail': return null;
+    case 'office_preview': return { kind: 'none' };
+    case 'prefs_get': return prefs;
+    case 'prefs_set': prefs = { ...a.value }; return prefs;
     case 'open_recycle_bin': return null;
     case 'describe_name': {
       const m = /^(?:(\d{1,2}\.\d)|Unit (\d+))\s+(Slides|Guided Notes|Practice Set|Quiz|Test|Lab|Reading|Activity|Reference)(?:\s+([A-D]))?(\s+Key)?/i.exec(a.name);

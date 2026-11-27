@@ -70,6 +70,9 @@ pub fn switch_profile(app: AppHandle, state: S, id: String) -> Cmd<Vec<ProfileSu
 pub fn allow_assets(app: &AppHandle, s: &AppState) {
     if let Some(p) = &s.active {
         let _ = app.asset_protocol_scope().allow_directory(p.library.root(), true);
+        // LibreOffice previews are cached in the hidden .butler folder, which a plain directory
+        // grant may not cover (leading-dot rules differ by platform). Allow that one folder too.
+        let _ = app.asset_protocol_scope().allow_directory(p.library.root().join(file_registry::library::BUTLER_DIR).join("preview"), false);
     }
 }
 

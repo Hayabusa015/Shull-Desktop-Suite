@@ -9,6 +9,7 @@ pub mod import_wizard;
 pub mod index;
 pub mod library_ops;
 pub mod pipeline;
+pub mod preview;
 pub mod rename;
 pub mod resources;
 pub mod rules;
