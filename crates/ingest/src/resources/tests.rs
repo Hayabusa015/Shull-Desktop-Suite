@@ -642,4 +642,12 @@ fn file_errors_read_plainly_whichever_step_they_come_from() {
     let full = super::e2s(std::io::Error::from_raw_os_error(28));
     assert!(full.starts_with("The disk is full"), "{full}");
     assert_eq!(super::e2s("plain text"), "plain text");
+    // As it really arrives: through the library layer (hashing the current file).
+    let via_lib = super::e2s(file_registry::LibraryError::from(
+        std::io::Error::from_raw_os_error(32),
+    ));
+    assert!(
+        via_lib.starts_with("Another program has the file open"),
+        "{via_lib}"
+    );
 }

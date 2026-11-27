@@ -43,17 +43,9 @@ impl From<io::Error> for TxnError {
     }
 }
 
-/// An I/O error in plain words for the cases a teacher can do something about.
+/// An I/O error in plain words (defined once, in `file_registry`).
 pub fn explain_io(e: &io::Error) -> String {
-    match e.raw_os_error() {
-        // ENOSPC (Linux/macOS), ERROR_DISK_FULL and ERROR_HANDLE_DISK_FULL (Windows)
-        Some(28) | Some(112) | Some(39) => "The disk is full. Nothing was moved or changed; free some space and File Butler will try again.".into(),
-        // ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION
-        Some(32) | Some(33) => "Another program has the file open (often Word or a PDF reader). Close it and File Butler will try again.".into(),
-        // EACCES / ERROR_ACCESS_DENIED
-        Some(13) | Some(5) => format!("Windows refused access ({e}). The file may be read-only or blocked by school settings."),
-        _ => e.to_string(),
-    }
+    file_registry::library::explain_io(e)
 }
 
 #[cfg(test)]

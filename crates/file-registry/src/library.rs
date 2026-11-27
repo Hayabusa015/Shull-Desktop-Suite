@@ -32,7 +32,21 @@ pub enum LibraryError {
 
 impl From<std::io::Error> for LibraryError {
     fn from(e: std::io::Error) -> Self {
-        LibraryError::Io(e.to_string())
+        LibraryError::Io(explain_io(&e))
+    }
+}
+
+/// An I/O error in plain words for the cases a teacher can do something about. The lowest layer
+/// does this, so the Windows error code is still there to read; every layer above shows the text.
+pub fn explain_io(e: &std::io::Error) -> String {
+    match e.raw_os_error() {
+        // ENOSPC (Linux/macOS), ERROR_DISK_FULL and ERROR_HANDLE_DISK_FULL (Windows)
+        Some(28) | Some(112) | Some(39) => "The disk is full. Nothing was moved or changed; free some space and File Butler will try again.".into(),
+        // ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION
+        Some(32) | Some(33) => "Another program has the file open (often Word or a PDF reader). Close it and File Butler will try again.".into(),
+        // EACCES / ERROR_ACCESS_DENIED
+        Some(13) | Some(5) => format!("Windows refused access ({e}). The file may be read-only or blocked by school settings."),
+        _ => e.to_string(),
     }
 }
 
@@ -517,5 +531,19 @@ mod tests {
         assert_eq!(p.entry.size, 5);
         let f = l.properties("Chemistry", false).unwrap();
         assert_eq!(f.item_count, 1);
+    }
+}
+
+#[cfg(test)]
+mod explain_tests {
+    #[test]
+    fn library_errors_keep_the_plain_wording_of_the_os_error() {
+        let locked = super::LibraryError::from(std::io::Error::from_raw_os_error(32)).to_string();
+        assert!(
+            locked.starts_with("Another program has the file open"),
+            "{locked}"
+        );
+        let full = super::LibraryError::from(std::io::Error::from_raw_os_error(112)).to_string();
+        assert!(full.starts_with("The disk is full"), "{full}");
     }
 }
