@@ -24,6 +24,16 @@ pub fn trace(stage: &str) {
     }
 }
 
+/// A do-nothing plugin that records when start-up reaches it (plugins initialise in order).
+fn mark<R: tauri::Runtime>(stage: &'static str) -> tauri::plugin::TauriPlugin<R> {
+    tauri::plugin::Builder::new(stage.split(':').next().unwrap_or("mark").replace([' ', '+'], "-").leak() as &str)
+        .setup(move |_, _| {
+            trace(stage);
+            Ok(())
+        })
+        .build()
+}
+
 pub fn run() {
     let _ = std::fs::remove_file(std::env::temp_dir().join("shull-file-butler-startup.log"));
     trace(&format!("start {}", env!("CARGO_PKG_VERSION")));
@@ -31,11 +41,16 @@ pub fn run() {
     trace("building");
     tauri::Builder::default()
         // A second launch focuses the running instance instead of starting another core.
+        .plugin(mark("plugins: start"))
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| tray::show_main(app)))
+        .plugin(mark("single-instance ready"))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(mark("opener + dialog ready"))
         .plugin(tauri_plugin_notification::init())
+        .plugin(mark("notification ready"))
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--minimized"])))
+        .plugin(mark("autostart ready"))
         .setup(|app| {
             trace("setup");
             let data_dir = app.path().app_data_dir()?;
