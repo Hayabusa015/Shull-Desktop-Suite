@@ -127,6 +127,7 @@ pub fn run() {
             ingest_cmds::rule_reorder,
             ingest_cmds::rule_test,
             ingest_cmds::rule_samples,
+            ingest_cmds::rule_suggestion,
             ingest_cmds::thresholds_get,
             ingest_cmds::thresholds_set,
             ingest_cmds::course_catalog,

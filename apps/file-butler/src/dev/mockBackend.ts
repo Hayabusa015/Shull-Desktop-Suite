@@ -152,6 +152,7 @@ function makePlan(roots: { path: string; kind: string }[]): ImportPlan {
 }
 
 let stamping = true;
+let lastFolderFiling: { name: string; folder: string } | null = null;
 let prefs = { launchAtStartup: false, startHidden: true, notifyReview: true, notifyFiled: false, notifyBackup: true };
 /* ---- Phase 4 preview state: backup ---- */
 type BDest = { kind: 'drive-desktop' | 'drive-api'; location: string; label: string; since: number };
@@ -415,6 +416,7 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
       const r = mockRoute(it, a.target);
       if (r.outcome !== 'place') throw new Error(r.reason);
       inbox[kindOf()] = inbox[kindOf()].filter((i) => i.id !== a.id);
+      if (a.target.kind === 'folder' && !a.target.rememberExtension) lastFolderFiling = { name: it.fileName, folder: a.target.folder };
       if (a.target.kind === 'folder' && a.target.rememberExtension) {
         const ext = it.fileName.split('.').pop()!.toLowerCase();
         rules[kindOf()] = [...rules[kindOf()], { id: `r-${Date.now()}`, name: `.${ext} files → ${a.target.folder}`, enabled: true, matcher: { extension: ext, nameContains: null, namePattern: null, nameExcludes: null, watchedFolderId: it.watchedFolderId }, folder: a.target.folder, mode: 'file', priority: (rules[kindOf()].length + 1) * 10, version: 1 }];
@@ -450,6 +452,13 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
       if (i >= 0 && j >= 0 && j < list.length) [list[i], list[j]] = [list[j], list[i]];
       rules[kindOf()] = list.map((r, n) => ({ ...r, priority: (n + 1) * 10 }));
       return null;
+    }
+    case 'rule_suggestion': {
+      if (!lastFolderFiling) return null;
+      const ext = lastFolderFiling.name.split('.').pop()!.toLowerCase();
+      const s = { name: `.${ext} files → ${lastFolderFiling.folder.split('/').pop()}`, matcher: { extension: ext, nameContains: null, namePattern: null, nameExcludes: null, watchedFolderId: null }, folder: lastFolderFiling.folder, count: 2, examples: [`earlier.${ext}`, lastFolderFiling.name] };
+      lastFolderFiling = null;
+      return s;
     }
     case 'rule_samples': return [
       ...inbox[kindOf()].map((i) => ({ name: i.fileName, watchedFolderId: i.watchedFolderId, source: 'inbox' })),

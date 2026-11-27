@@ -92,9 +92,14 @@ test('personal profile: file to a folder and remember it as a rule', async () =>
   const d = page.getByRole('dialog');
   assert.equal(await d.getByRole('button', { name: 'Teaching document' }).count(), 0, 'no WorkWork filing in a personal profile');
   await d.getByRole('button', { name: /Gaming/ }).click();
-  await d.getByLabel(/Always file \.gcode/).check();
   await d.getByRole('button', { name: 'File it' }).click();
   await d.waitFor({ state: 'detached' });
+  // Filed by hand (without "Always file"): File Butler offers a rule; accepting creates it.
+  const sug = page.getByRole('region', { name: 'Rule suggestion' });
+  await sug.waitFor();
+  assert.match(await sug.textContent(), /put 2 files like this in Gaming/);
+  await sug.getByRole('button', { name: 'Make it a rule' }).click();
+  await page.getByRole('status').filter({ hasText: 'New rule: .gcode files → Gaming' }).waitFor();
   await expectNames(page, ['Practice plan.docx']);
   // A same-named file can be saved as a new version of the library file (Phase 3).
   const item = page.locator('li', { hasText: 'Practice plan.docx' });

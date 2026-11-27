@@ -353,3 +353,47 @@ fn a_suggest_rule_waits_in_the_inbox_with_its_folder_offered() {
     let q = e.drop_file("Target receipt.pdf", b"t");
     assert!(matches!(process(&ctx, &e.folder, &q), Outcome::Filed { .. }));
 }
+
+/// A Word file with a meaningless name, whose own heading reads like a WorkWork name with the
+/// course's short title, is filed and named correctly without asking.
+#[test]
+fn a_download_with_a_meaningless_name_is_filed_by_its_heading() {
+    let e = env();
+    let ctx = e.ctx(true);
+    let p = e.downloads.join("lab_handout (3).docx");
+    {
+        let mut z = zip::ZipWriter::new(fs::File::create(&p).unwrap());
+        let o: zip::write::SimpleFileOptions = zip::write::SimpleFileOptions::default();
+        z.start_file("word/document.xml", o).unwrap();
+        write!(z, "<w:document><w:body><w:p><w:r><w:t>1.3 Lab - Motion Graphs</w:t></w:r></w:p><w:p><w:r><w:t>Name: ______</w:t></w:r></w:p></w:body></w:document>").unwrap();
+        z.finish().unwrap();
+    }
+    let o = process(&ctx, &e.folder, &p);
+    let want = format!("{}/1.3 Lab - Motion Graphs.docx", e.unit1());
+    assert!(matches!(o, Outcome::Filed { ref dest, .. } if *dest == want), "{o:?}");
+}
+
+/// Filing the same kind of file into the same folder twice by hand offers a rule (nothing is
+/// created until you accept); with the rule in place the third is filed on its own.
+#[test]
+fn repeated_inbox_choices_suggest_a_rule() {
+    let e = env();
+    let ctx = e.ctx(false);
+    fs::create_dir_all(e.lib.root().join("Coaching/Scans")).unwrap();
+    let file_one = |n: &str, b: &[u8]| -> String {
+        let p = e.drop_file(n, b);
+        let Outcome::Review { item_id, .. } = process(&ctx, &e.folder, &p) else { panic!("{n}") };
+        file_item(&ctx, &item_id, &FileTarget::Folder { folder: "Coaching/Scans".into(), new_name: None, remember_extension: false }).unwrap();
+        item_id
+    };
+    let first = file_one("scan0001.pdf", b"1");
+    assert!(ingest::rules::suggest_from_history(&e.db, &first).unwrap().is_none(), "once isn't a pattern");
+    let second = file_one("scan0002.pdf", b"2");
+    let s = ingest::rules::suggest_from_history(&e.db, &second).unwrap().expect("twice is");
+    assert_eq!((s.folder.as_str(), s.count), ("Coaching/Scans", 2));
+    assert_eq!(s.matcher.name_pattern.as_deref(), Some("scan*.pdf"));
+    assert!(ingest::rules::list(&e.db).unwrap().is_empty(), "nothing created until accepted");
+    ingest::rules::save(&e.db, None, &s.name, &s.matcher, &s.folder, "file", true).unwrap();
+    let p = e.drop_file("scan0003.pdf", b"3");
+    assert!(matches!(process(&ctx, &e.folder, &p), Outcome::Filed { ref dest, .. } if dest == "Coaching/Scans/scan0003.pdf"));
+}

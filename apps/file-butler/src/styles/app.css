@@ -833,3 +833,6 @@ button.sync-row.as-link:hover { background: var(--hover); }
 .pref-list .route-note { margin: 6px 0 0; }
 .no-preview { display: grid; justify-items: center; gap: 10px; }
 .no-preview .linkish { font-size: 12.5px; }
+.rule-suggest { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; border-color: var(--sds-sand); }
+.rule-suggest .rs-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.rule-suggest > svg { color: var(--sds-sand); flex: 0 0 auto; }

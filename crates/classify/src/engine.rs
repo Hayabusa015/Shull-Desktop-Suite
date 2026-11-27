@@ -35,6 +35,9 @@ pub struct FileFacts {
     pub title: Option<String>,
     pub subject: Option<String>,
     pub keywords: Option<String>,
+    /// The first part of the document's text (its heading, chip and first lines), when it has text.
+    /// Used only as evidence; never stored by the classifier.
+    pub content_head: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -106,19 +109,96 @@ struct Candidate {
     short: Option<String>,
 }
 
+/// How far into the document's text to look for its heading and code chip.
+const HEAD_CHARS: usize = 600;
+
+/// Courses the document's opening text names ("Chemistry", "Physics", "Geology", or a course code).
+fn courses_named_in(text: &str, pack: &RulePack) -> Vec<String> {
+    let t = text.to_lowercase();
+    let words: Vec<&str> = t.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    pack.courses
+        .values()
+        .filter(|c| {
+            let name = c.name.to_lowercase();
+            let code = c.code.to_lowercase();
+            words.iter().any(|w| *w == name) || (code.len() >= 3 && words.iter().any(|w| *w == code))
+                || (c.slug == "geology" && t.contains("earth science"))
+        })
+        .map(|c| c.slug.clone())
+        .collect()
+}
+
+/// A WorkWork-style name read from inside the document: the `U# / S#.#` chip (or a heading such as
+/// "7.2 Practice Set – The Mole" or "Unit 4 Reading"), plus the document type in its heading.
+/// Returns the name it implies, with the evidence, or None when the text doesn't say both.
+pub fn name_from_content(head: &str, title: Option<&str>, ext: &str, pack: &RulePack) -> Option<(String, Vec<Evidence>)> {
+    let mut text: String = head.chars().take(HEAD_CHARS).collect();
+    if let Some(t) = title {
+        text = format!("{t} \n {text}");
+    }
+    let types: Vec<String> = pack.types.iter().map(|t| t.replace('_', " ")).collect();
+    let type_alt = types.iter().map(|t| regex::escape(t)).collect::<Vec<_>>().join("|");
+    let mut ev_out = Vec::new();
+    // 1. A heading that is itself a WorkWork name: "7.2 Practice Set B Key - The Mole".
+    let heading = regex::Regex::new(&format!(r"(?i)\b(\d{{1,2}}\.\d{{1,2}}|unit\s+\d{{1,2}})\s+({type_alt})(\s+[A-C])?(\s+key)?(?:\s*[-–—:]\s*([A-Za-z][^\n|•·]{{1,40}}?))?(?:\s{{2,}}|\s*[\n|•·]|$)")).ok()?;
+    if let Some(c) = heading.captures(&text) {
+        let code = c[1].trim();
+        let ty = types.iter().find(|t| t.eq_ignore_ascii_case(c[2].trim())).cloned().unwrap_or_else(|| c[2].to_string());
+        let version = c.get(3).map(|v| format!(" {}", v.as_str().trim().to_uppercase())).unwrap_or_default();
+        let key = if c.get(4).is_some() { " Key" } else { "" };
+        let topic = c.get(5).map(|t| format!(" - {}", t.as_str().trim())).unwrap_or_default();
+        let code = if code.to_lowercase().starts_with("unit") { format!("Unit {}", code.split_whitespace().last().unwrap_or("")) } else { code.to_string() };
+        ev_out.push(ev("document heading", format!("the document's heading reads \"{}\"", c[0].trim())));
+        return Some((format!("{code} {ty}{version}{key}{topic}.{ext}"), ev_out));
+    }
+    // 2. The code chip ("U7 / S7.2") plus a document type named near the top.
+    let chip = regex::Regex::new(r"(?i)\bU(\d{1,2})\s*/\s*S(\d{1,2})\.(\d{1,2})\b").ok()?;
+    let c = chip.captures(&text)?;
+    if c[1] != c[2] {
+        return None; // a chip whose unit and section disagree is broken; never file by it
+    }
+    let code = format!("{}.{}", &c[2], &c[3]);
+    let ty_re = regex::Regex::new(&format!(r"(?i)\b({type_alt})\b")).ok()?;
+    let ty_m = ty_re.find(&text)?;
+    let ty = types.iter().find(|t| t.eq_ignore_ascii_case(ty_m.as_str())).cloned()?;
+    let key = if regex::Regex::new(r"(?i)\banswer\s+key\b|\bkey\b").ok()?.is_match(&text) { " Key" } else { "" };
+    ev_out.push(ev("document code", format!("the document carries the code chip {}", c[0].trim())));
+    Some((format!("{code} {ty}{key}.{ext}"), ev_out))
+}
+
 pub fn classify(facts: &FileFacts, pack: &RulePack, t: Thresholds) -> Classification {
     let mut evidence = Vec::new();
-    let Some(parsed) = parse_name(&facts.file_name, pack) else {
-        evidence.push(ev("filename", "does not follow the WorkWork naming grammar"));
-        return Classification::unresolved("The name doesn't say what this is. Choose where it goes.", evidence);
+    let mut base_from_name = true;
+    let parsed = match parse_name(&facts.file_name, pack) {
+        Some(p) => p,
+        None => {
+            // The name says nothing usable: read the document's own heading and code chip.
+            let ext = facts.file_name.rsplit_once('.').map(|(_, e)| e.to_lowercase()).unwrap_or_default();
+            let found = facts.content_head.as_deref().and_then(|h| name_from_content(h, facts.title.as_deref(), &ext, pack));
+            match found.and_then(|(n, e)| parse_name(&n, pack).map(|p| (p, e))) {
+                Some((p, e)) if !p.image => {
+                    evidence.push(ev("filename", "doesn't follow the WorkWork naming grammar"));
+                    evidence.extend(e);
+                    base_from_name = false;
+                    p
+                }
+                _ => {
+                    evidence.push(ev("filename", "does not follow the WorkWork naming grammar"));
+                    return Classification::unresolved("The name doesn't say what this is. Choose where it goes.", evidence);
+                }
+            }
+        }
     };
     if parsed.image {
         return classify_image(&parsed, pack, evidence);
     }
-    evidence.push(ev(
-        "filename",
-        if parsed.legacy { format!("legacy SHULL name, type {}", parsed.doc_type.replace('_', " ")) } else { format!("WorkWork name, type {}", parsed.doc_type.replace('_', " ")) },
-    ));
+    if base_from_name {
+        evidence.push(ev(
+            "filename",
+            if parsed.legacy { format!("legacy SHULL name, type {}", parsed.doc_type.replace('_', " ")) } else { format!("WorkWork name, type {}", parsed.doc_type.replace('_', " ")) },
+        ));
+    }
+    let named_courses = facts.content_head.as_deref().map(|h| courses_named_in(&h.chars().take(HEAD_CHARS).collect::<String>(), pack)).unwrap_or_default();
     let meta = [&facts.title, &facts.subject, &facts.keywords].iter().filter_map(|x| x.as_deref()).collect::<Vec<_>>().join(" ").to_lowercase();
     let topic_n = parsed.topic.as_deref().map(norm);
 
@@ -162,6 +242,11 @@ pub fn classify(facts: &FileFacts, pack: &RulePack, t: Thresholds) -> Classifica
             cand.score += 0.25;
             cand.notes.push(ev("document properties", format!("title/subject/keywords mention {}", c.name)));
         }
+        // The document's opening text names exactly this course (naming several decides nothing).
+        if named_courses.len() == 1 && named_courses[0] == c.slug {
+            cand.score += 0.35;
+            cand.notes.push(ev("document text", format!("the document's opening text names {}", c.name)));
+        }
         cands.push(cand);
     }
 
@@ -196,7 +281,9 @@ pub fn classify(facts: &FileFacts, pack: &RulePack, t: Thresholds) -> Classifica
     let best = &cands[0];
     let ambiguous = cands.len() > 1 && best.score - cands[1].score < 0.15;
 
-    let base = if parsed.legacy { 0.45 } else { 0.55 };
+    // A name read from inside the document counts a little less than a file name, so it files
+    // without asking only when the short title or the course text also agrees.
+    let base = if !base_from_name { 0.4 } else if parsed.legacy { 0.45 } else { 0.55 };
     let mut confidence = (base + best.score).min(1.0);
     evidence.extend(best.notes.iter().cloned());
     let mut reason = None;
@@ -234,6 +321,9 @@ pub fn classify(facts: &FileFacts, pack: &RulePack, t: Thresholds) -> Classifica
             None
         }
     };
+    if !base_from_name && reason.is_none() && confidence < t.auto {
+        reason = Some("Identified from the document's own heading: check the suggestion before filing.".into());
+    }
     if parsed.legacy && reason.is_none() {
         reason = Some("Legacy SHULL name: check the suggestion before filing.".into());
     }
@@ -346,6 +436,48 @@ mod tests {
         assert_eq!((i.course.as_deref(), i.scope.as_deref()), (Some("geology"), Some("image")));
         let u = c("scan0001.pdf");
         assert_eq!(u.status, Status::Unresolved);
+    }
+
+    fn content(name: &str, head: &str) -> Classification {
+        with(name, |f| f.content_head = Some(head.into()))
+    }
+
+    #[test]
+    fn a_meaningless_name_is_identified_by_the_documents_heading() {
+        // Physics 1.3's short title is "Motion Graphs": heading plus title agreement files it.
+        let r = content("physics lab (3).pdf", "1.3 Lab - Motion Graphs\nName: ____  Period: __\nPurpose: describe motion");
+        assert_eq!(r.course.as_deref(), Some("physics"), "{r:?}");
+        assert_eq!(r.proposed_name.as_deref(), Some("1.3 Lab - Motion Graphs.pdf"));
+        assert_eq!(r.status, Status::Auto, "{r:?}");
+        assert!(r.evidence.iter().any(|e| e.signal == "document heading"));
+        // A unit-level heading.
+        let u = content("download.pdf", "Unit 4 Reading Key - Work & Energy\n...");
+        assert_eq!(u.course.as_deref(), Some("physics"));
+        assert_eq!(u.proposed_name.as_deref(), Some("Unit 4 Reading Key - Work & Energy.pdf"));
+    }
+
+    #[test]
+    fn the_code_chip_and_course_text_identify_a_document_but_ask_first() {
+        let r = content("untitled.docx", "U1 / S1.3   PHYSICS\nLab\nPosition and velocity");
+        assert_eq!(r.course.as_deref(), Some("physics"), "{r:?}");
+        assert_eq!(r.proposed_name.as_deref(), Some("1.3 Lab - Motion Graphs.docx"));
+        assert_eq!(r.status, Status::Suggest, "a chip without the title is suggested, not auto-filed");
+        assert!(r.evidence.iter().any(|e| e.signal == "document code"));
+        // A chip whose unit and section disagree is never used.
+        assert_eq!(content("untitled.docx", "U2 / S1.3 Lab Physics").status, Status::Unresolved);
+        // No document type near the top: nothing to go on.
+        assert_eq!(content("untitled.docx", "U1 / S1.3 Physics").status, Status::Unresolved);
+        // Text that just mentions a code in passing isn't a heading.
+        assert_eq!(content("notes.docx", "We'll review this on Friday before the quiz.").status, Status::Unresolved);
+    }
+
+    #[test]
+    fn course_named_in_the_text_settles_a_shared_code() {
+        let r = content("2.3 Lab.pdf", "2.3 Lab\nGeology · Relative Dating");
+        assert_eq!(r.course.as_deref(), Some("geology"), "{r:?}");
+        // Naming two courses decides nothing.
+        let both = content("2.3 Lab.pdf", "Chemistry and Geology overlap here");
+        assert!(both.course.is_none());
     }
 
     #[test]

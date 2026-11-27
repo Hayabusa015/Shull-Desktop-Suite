@@ -299,6 +299,77 @@ pub fn samples(db: &ProfileDb, limit: u32) -> rusqlite::Result<Vec<Sample>> {
     Ok(out)
 }
 
+// ------------------------------------------------------------------------------------------------
+// Learning from the Inbox
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct RuleSuggestion {
+    pub name: String,
+    pub matcher: RuleMatch,
+    pub folder: String,
+    /// How many files you've put there by hand that this rule would have caught.
+    pub count: u32,
+    pub examples: Vec<String>,
+}
+
+/// The longest shared beginning of the names, if it's a meaningful word part (4+ letters).
+fn common_prefix(names: &[String]) -> Option<String> {
+    let first = names.first()?.to_lowercase();
+    let mut n = first.len();
+    for x in &names[1..] {
+        let x = x.to_lowercase();
+        n = n.min(first.chars().zip(x.chars()).take_while(|(a, b)| a == b).count());
+    }
+    let p: String = first.chars().take(n).collect();
+    let p = p.trim_end_matches(|c: char| !c.is_alphabetic()).to_string();
+    (p.chars().filter(|c| c.is_alphabetic()).count() >= 4).then_some(p)
+}
+
+/// After you file an Inbox item into a folder by hand: if you've done the same with this kind of
+/// file before (same extension, same folder), suggest a rule so it happens on its own next time.
+/// Nothing is created until you accept.
+pub fn suggest_from_history(db: &ProfileDb, item_id: &str) -> rusqlite::Result<Option<RuleSuggestion>> {
+    let row: Option<(String, Option<String>, Option<String>)> = db
+        .conn
+        .query_row("SELECT COALESCE(original_name,''), dest_path, watched_folder_id FROM ingest_items WHERE id=?1 AND status='filed'", [item_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .optional()?;
+    let Some((name, Some(dest), wf)) = row else { return Ok(None) };
+    let folder = dest.rsplit_once('/').map(|(a, _)| a.to_string()).unwrap_or_default();
+    let Some(ext) = name.rsplit_once('.').map(|(_, e)| e.to_lowercase()) else { return Ok(None) };
+    if first_match(db, &name, wf.as_deref().unwrap_or(""))?.is_some() {
+        return Ok(None); // a rule already handles it
+    }
+    let mut q = db.conn.prepare(
+        "SELECT COALESCE(original_name,''), dest_path FROM ingest_items WHERE status='filed' AND dest_path LIKE ?1 || '/%'
+         AND proposal_json LIKE '%You chose the folder%' ORDER BY COALESCE(created_at, updated_at) DESC LIMIT 200",
+    )?;
+    let names: Vec<String> = q
+        .query_map([&folder], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+        .filter_map(|r| r.ok())
+        .filter(|(n, d)| d.rsplit_once('/').map(|(p, _)| p) == Some(folder.as_str()) && n.to_lowercase().ends_with(&format!(".{ext}")))
+        .map(|(n, _)| n)
+        .collect();
+    if names.len() < 2 {
+        return Ok(None);
+    }
+    let stems: Vec<String> = names.iter().map(|n| n.rsplit_once('.').map(|(a, _)| a.to_string()).unwrap_or_else(|| n.clone())).collect();
+    let prefix = common_prefix(&stems);
+    let matcher = RuleMatch {
+        extension: Some(ext.clone()),
+        name_pattern: prefix.as_ref().map(|p| format!("{p}*.{ext}")),
+        watched_folder_id: wf,
+        ..Default::default()
+    };
+    let leaf = folder.rsplit('/').next().unwrap_or(&folder).to_string();
+    let label = match &prefix {
+        Some(p) => format!("“{p}…” files → {leaf}"),
+        None => format!(".{ext} files → {leaf}"),
+    };
+    Ok(Some(RuleSuggestion { name: label, matcher, folder, count: names.len() as u32, examples: names.into_iter().take(3).collect() }))
+}
+
 pub fn get(db: &ProfileDb, id: &str) -> rusqlite::Result<Option<UserRule>> {
     Ok(list(db)?.into_iter().find(|r| r.id == id))
 }

@@ -152,8 +152,23 @@ fn propose(ctx: &Ctx, folder: &WatchedFolder, path: &Path, name: &str) -> (Propo
         return (Proposal { classification: None, route: None, rule: None, reason: "No rule matches this file yet. Choose a folder (and optionally make it a rule).".into(), revision_of: None }, None);
     };
     let props = docprops::read(path).unwrap_or_default();
-    let facts = FileFacts { file_name: name.to_string(), folder_course_hint: folder.course_hint.clone(), title: props.title, subject: props.subject, keywords: props.keywords };
-    let c = classify(&facts, pack, ctx.thresholds);
+    let facts = FileFacts {
+        file_name: name.to_string(),
+        folder_course_hint: folder.course_hint.clone(),
+        title: props.title,
+        subject: props.subject,
+        keywords: props.keywords,
+        content_head: None,
+    };
+    let mut facts = facts;
+    let mut c = classify(&facts, pack, ctx.thresholds);
+    // The name alone wasn't enough: read the document's heading, code chip and course text.
+    if c.status != Status::Auto {
+        facts.content_head = crate::search::head(path);
+        if facts.content_head.is_some() {
+            c = classify(&facts, pack, ctx.thresholds);
+        }
+    }
     let target_name = c.proposed_name.clone().unwrap_or_else(|| name.to_string());
     let r = c.course.as_ref().map(|_| route(ctx.lib, pack, &c, &target_name));
     let reason = match (&c.status, &r) {

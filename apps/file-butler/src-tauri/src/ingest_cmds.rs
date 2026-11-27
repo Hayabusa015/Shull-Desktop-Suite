@@ -202,6 +202,13 @@ pub fn rule_test(state: S, matcher: ingest::rules::RuleMatch, editing: Option<St
     ingest::rules::test(&lock(&state).active()?.db, &matcher, editing.as_deref(), &samples).map_err(|e| e.to_string())
 }
 
+/// After filing an Inbox item by hand: a rule that would do it automatically next time, if you've
+/// done the same before. Nothing is created until you accept.
+#[tauri::command]
+pub fn rule_suggestion(state: S, item_id: String) -> Cmd<Option<ingest::rules::RuleSuggestion>> {
+    ingest::rules::suggest_from_history(&lock(&state).active()?.db, &item_id).map_err(|e| e.to_string())
+}
+
 /// Real file names to test with: the Inbox first, then recent arrivals.
 #[tauri::command]
 pub fn rule_samples(state: S) -> Cmd<Vec<ingest::rules::Sample>> {

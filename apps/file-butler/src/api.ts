@@ -7,7 +7,7 @@ import type {
   ImportSource, ImportPlan, ImportReport, ImportProgress, ScanRoot, ExecuteRequest,
   FileHistory, RecentRevision, SweepStats, Duplicates,
   BackupView, BackupStatus, NewerInBackup, RebuildStats, OAuthInfo, RuleMatch, Sample, SampleResult,
-  RenameMode, RenameRow, RenameItem, RenameResult, Preview, Preferences,
+  RenameMode, RenameRow, RenameItem, RenameResult, Preview, Preferences, RuleSuggestion,
 } from '@shull/shared-types';
 
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -63,6 +63,7 @@ export const api = {
   ruleReorder: (id: string, up: boolean) => call<void>('rule_reorder', { id, up }),
   ruleTest: (matcher: RuleMatch, editing: string | null, samples: Sample[]) => call<SampleResult[]>('rule_test', { matcher, editing, samples }),
   ruleSamples: () => call<Sample[]>('rule_samples'),
+  ruleSuggestion: (itemId: string) => call<RuleSuggestion | null>('rule_suggestion', { itemId }),
   thresholds: () => call<Thresholds>('thresholds_get'),
   setThresholds: (auto: number, suggest: number) => call<void>('thresholds_set', { auto, suggest }),
   catalog: () => call<Catalog>('course_catalog'),

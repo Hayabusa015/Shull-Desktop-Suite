@@ -84,7 +84,7 @@ pub fn plan(lib: &Library, pack: Option<&RulePack>, paths: &[String], mode: &Ren
                     None => (from.clone(), Some("WorkWork names are for the teaching profile".to_string())),
                     Some(pack) => {
                         let course = resources::course_of_path(Some(pack), p);
-                        let c = classify(&FileFacts { file_name: from.clone(), folder_course_hint: course, title: None, subject: None, keywords: None }, pack, Thresholds::default());
+                        let c = classify(&FileFacts { file_name: from.clone(), folder_course_hint: course, content_head: lib.resolve(p).ok().and_then(|a| crate::search::head(&a)), ..Default::default() }, pack, Thresholds::default());
                         match (&c.proposed_name, &c.status) {
                             (Some(n), Status::Auto | Status::Suggest) => (n.clone(), None),
                             _ => (from.clone(), Some(c.reason.unwrap_or_else(|| "File Butler can't tell what this is from its name".into()))),

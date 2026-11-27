@@ -31,6 +31,21 @@ fn table(private: bool) -> &'static str {
 
 /// The words in a file, or why there are none. Never panics: a damaged file yields `Err`.
 pub fn extract(path: &Path) -> Result<String, String> {
+    extract_lines(path).map(|t| {
+        let mut t = normalise(&t);
+        if t.len() > MAX_CHARS {
+            let mut cut = MAX_CHARS;
+            while !t.is_char_boundary(cut) {
+                cut -= 1;
+            }
+            t.truncate(cut);
+        }
+        t
+    })
+}
+
+/// As `extract`, keeping paragraph breaks as newlines (a heading stays on its own line).
+fn extract_lines(path: &Path) -> Result<String, String> {
     let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     let size = std::fs::metadata(path).map(|m| m.len()).map_err(|e| e.to_string())?;
     if size > MAX_FILE {
@@ -49,15 +64,7 @@ pub fn extract(path: &Path) -> Result<String, String> {
         }
         _ => Err("no text to read".into()),
     }?;
-    let mut t = normalise(&text);
-    if t.len() > MAX_CHARS {
-        let mut cut = MAX_CHARS;
-        while !t.is_char_boundary(cut) {
-            cut -= 1;
-        }
-        t.truncate(cut);
-    }
-    Ok(t)
+    Ok(text)
 }
 
 fn normalise(s: &str) -> String {
@@ -78,7 +85,10 @@ fn strip_tags(xml: &str) -> String {
                 in_tag = false;
                 // Paragraph, row and slide-text boundaries become spaces so words don't run together.
                 let t = tag.trim_start_matches('/');
-                if t.starts_with("w:p") || t.starts_with("a:p") || t.starts_with("w:tab") || t.starts_with("w:br") || t.starts_with("si") || t.starts_with("p ") || t == "p" || t.starts_with("br") || t.starts_with("div") || t.starts_with("li") || t.starts_with("td") {
+                let para = (t.starts_with("w:p") && !t.starts_with("w:pPr")) || (t.starts_with("a:p") && !t.starts_with("a:pPr")) || t.starts_with("si") || t.starts_with("p ") || t == "p" || t.starts_with("div") || t.starts_with("li") || t.starts_with("br") || t.starts_with("w:br");
+                if para {
+                    out.push('\n');
+                } else if t.starts_with("w:tab") || t.starts_with("td") {
                     out.push(' ');
                 }
             }
@@ -123,6 +133,23 @@ fn pdf(path: &Path) -> Result<String, String> {
         Ok(Ok(t)) => Ok(t),
         _ => Err("couldn't read this PDF's text".into()),
     }
+}
+
+/// The opening of a document's text (heading, code chip, first lines), for classification. Small
+/// files only, so filing a download never waits on a long PDF.
+pub fn head(path: &Path) -> Option<String> {
+    let size = std::fs::metadata(path).ok()?.len();
+    if size > 25 * 1024 * 1024 {
+        return None;
+    }
+    let raw = extract_lines(path).ok()?;
+    // Collapse spaces inside lines but keep the line breaks, then drop empty lines.
+    let t: String = raw.lines().map(|l| l.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n");
+    let mut cut = t.len().min(1500);
+    while !t.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    Some(t[..cut].to_string())
 }
 
 // ------------------------------------------------------------------------------------------------

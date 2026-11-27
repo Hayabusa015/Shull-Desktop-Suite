@@ -230,7 +230,15 @@ pub fn plan(db: &ProfileDb, lib: &Library, pack: Option<&RulePack>, thresholds: 
             continue;
         };
         let props = crate::docprops::read(&f.path).unwrap_or_default();
-        let c = classify(&FileFacts { file_name: name.clone(), folder_course_hint: None, title: props.title, subject: props.subject, keywords: props.keywords }, pack, thresholds);
+        let mut facts = FileFacts { file_name: name.clone(), folder_course_hint: None, title: props.title, subject: props.subject, keywords: props.keywords, content_head: None };
+        let mut c = classify(&facts, pack, thresholds);
+        // Only read inside the document when the name alone isn't enough (keeps big scans quick).
+        if c.status != classify::Status::Auto {
+            facts.content_head = crate::search::head(&f.path);
+            if facts.content_head.is_some() {
+                c = classify(&facts, pack, thresholds);
+            }
+        }
         let target = c.proposed_name.clone().unwrap_or_else(|| name.clone());
         let r = c.course.as_ref().map(|_| route(lib, pack, &c, &target));
         item.course = c.course.clone();
