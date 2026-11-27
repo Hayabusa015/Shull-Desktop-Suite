@@ -13,6 +13,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "Shull File Butler",
         "width": 1440,
         "height": 900,

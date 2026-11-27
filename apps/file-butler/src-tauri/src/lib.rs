@@ -67,17 +67,19 @@ pub fn run() {
             // Started by Windows at sign-in: stay in the tray if that's the preference.
             let by_windows = std::env::args().any(|a| a == "--minimized");
             let hidden = by_windows && prefs::load(&state.store).start_hidden;
-            // The window is created visible (a window created hidden can stall WebView2 start-up on
-            // Windows); when Windows starts File Butler at sign-in it goes to the tray at once.
-            if hidden {
-                if let Some(w) = app.get_webview_window("main") {
-                    let _ = w.hide();
-                }
-            }
+
             commands::allow_assets(app.handle(), &state);
             app.manage(Mutex::new(state));
             tray::install(app.handle())?;
             trace("setup done");
+            // The window is built last, so filing and backups are already running while WebView2
+            // starts (that can take many seconds on a cold machine). When Windows starts File Butler
+            // at sign-in with "start in the tray" on, the window is built hidden.
+            if let Some(cfg) = app.config().app.windows.iter().find(|w| w.label == "main").cloned() {
+                let w = tauri::WebviewWindowBuilder::from_config(app.handle(), &cfg)?.visible(!hidden).build()?;
+                let _ = w;
+            }
+            trace("window created");
             Ok(())
         })
         .on_window_event(|window, event| {
