@@ -24,7 +24,7 @@ const trees: Record<string, Node> = {
       d('Reference', [f('Reference - Polyatomic Ions.pdf', 40)]),
     ]),
     d('Physics', [d('Unit 04 - Work & Energy', [f('Unit 4 Reading - Work & Energy.pdf', 0), f('Unit 4 Reading Key - Work & Energy.pdf', 0)])]),
-    d('Geology', [d('Unit 02 - Geologic Time', [f('2.3 Activity.docx', 9)])]),
+    d('Geology', [d('Unit 02 - Geologic Time', [f('2.3 Activity.docx', 9), f('2.4 Activity (2).docx', 1), f('2.3 Activity - Copy.docx', 2)])]),
   ]),
   personal: d('', [d('Coaching', [f('Practice plan.docx', 3)]), d('Gaming', [f('build notes.txt', 8, 900)])]),
 };
@@ -329,7 +329,48 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
     case 'library_search': {
       const all: Entry[] = []; walk(root(), '', all);
       const words = String(a.query).toLowerCase().split(/\s+/).filter(Boolean);
-      return all.filter((e) => words.every((w) => e.name.toLowerCase().includes(w))).slice(0, 40).map((e) => ({ path: e.path, name: e.name, isFolder: e.kind === 'folder' }));
+      const hits = all.filter((e) => words.every((w) => e.name.toLowerCase().includes(w))).slice(0, 40).map((e) => ({ path: e.path, name: e.name, isFolder: e.kind === 'folder', snippet: null as string | null, inText: false }));
+      // Preview "document text" for a few files, so the palette's content results can be seen.
+      const text: Record<string, string> = {
+        'Chemistry/Unit 07 - The Mole & Chemical Quantities/Presentations + Guided Notes/7.1 Slides.pptx': "Avogadro's number: 6.022 × 10²³ particles in one mole of any substance",
+        'Chemistry/Unit 07 - The Mole & Chemical Quantities/Worksheets/7.2 Practice Set.docx': 'Convert grams to moles using the molar mass from the periodic table',
+      };
+      for (const [path, body] of Object.entries(text)) {
+        const l = body.toLowerCase();
+        if (!words.every((w) => l.includes(w)) || active().kind !== 'teaching') continue;
+        const snippet = body.replace(new RegExp(`(${words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'gi'), '«$1»');
+        const h = hits.find((x) => x.path === path);
+        if (h) h.snippet = snippet; else hits.push({ path, name: path.split('/').pop()!, isFolder: false, snippet, inText: true });
+      }
+      return hits;
+    }
+    case 'rename_plan': {
+      const rows = (a.paths as string[]).filter((p) => { try { return !find(p).dir; } catch { return false; } }).map((p) => {
+        const from = p.split('/').pop()!;
+        let to = from; let reason: string | null = null;
+        if (a.mode.kind === 'workwork') {
+          const m = from.match(/^(.*?)(?: \(\d+\)| - Copy)+(\.[^.]+)$/);
+          if (m) to = m[1] + m[2]; else if (/^(\d+\.\d+|Unit \d+) [A-Z]/.test(from)) to = from; else reason = "File Butler can't tell what this is from its name";
+        } else {
+          const i = from.lastIndexOf('.'); const stem = i > 0 ? from.slice(0, i) : from; const ext = i > 0 ? from.slice(i) : '';
+          to = (a.mode.find ? stem.split(a.mode.matchCase ? a.mode.find : new RegExp(a.mode.find.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i')).join(a.mode.replace) : stem).trim() + ext;
+        }
+        const dir = p.split('/').slice(0, -1).join('/');
+        const taken = to.toLowerCase() !== from.toLowerCase() && list(dir).some((e) => e.name.toLowerCase() === to.toLowerCase());
+        const status = to === from ? (reason ? 'unknown' : 'same') : /[:\/*?"<>|]/.test(to) ? 'invalid' : taken ? 'conflict' : 'rename';
+        return { path: p, from, to, status, reason: taken ? `${to} is already taken in this folder` : reason };
+      });
+      return rows;
+    }
+    case 'rename_apply': {
+      const undo: { path: string; to: string }[] = [];
+      for (const it of a.items as { path: string; to: string }[]) {
+        const dir = it.path.split('/').slice(0, -1).join('/');
+        const n = find(it.path); const from = n.name; n.name = it.to;
+        undo.push({ path: dir ? `${dir}/${it.to}` : it.to, to: from });
+      }
+      log('library.renamed', `Renamed ${undo.length} files`);
+      return { renamed: undo.length, failed: [], undo };
     }
     case 'thumbnail': return null;
     case 'open_recycle_bin': return null;

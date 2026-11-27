@@ -7,6 +7,7 @@ import type {
   ImportSource, ImportPlan, ImportReport, ImportProgress, ScanRoot, ExecuteRequest,
   FileHistory, RecentRevision, SweepStats, Duplicates,
   BackupView, BackupStatus, NewerInBackup, RebuildStats, OAuthInfo, RuleMatch, Sample, SampleResult,
+  RenameMode, RenameRow, RenameItem, RenameResult,
 } from '@shull/shared-types';
 
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -70,6 +71,8 @@ export const api = {
   move: (paths: string[], dest: string) => call<OpResult[]>('library_move', { paths, dest }),
   importPaths: (paths: string[], dest: string) => call<OpResult[]>('library_import', { paths, dest }),
   search: (query: string) => call<SearchHit[]>('library_search', { query }),
+  renamePlan: (paths: string[], mode: RenameMode) => call<RenameRow[]>('rename_plan', { paths, mode }),
+  renameApply: (items: RenameItem[]) => call<RenameResult>('rename_apply', { items }),
   thumbnail: (path: string) => call<string | null>('thumbnail', { path }),
   summary: (path: string) => call<FolderSummary>('folder_summary', { path }),
   openRecycleBin: () => call<void>('open_recycle_bin'),

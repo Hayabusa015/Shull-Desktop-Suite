@@ -107,6 +107,8 @@ pub fn run() {
             ui_cmds::library_move,
             ui_cmds::library_import,
             ui_cmds::library_search,
+            ui_cmds::rename_plan,
+            ui_cmds::rename_apply,
             ui_cmds::thumbnail,
             ui_cmds::folder_summary,
             ui_cmds::open_recycle_bin,

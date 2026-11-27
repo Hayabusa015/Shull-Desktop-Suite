@@ -1,4 +1,5 @@
-//! One background backup worker per profile with a destination. It has its own database connection
+//! One background library worker per profile (search index and library checks), which also runs
+//! backups when a destination is set. It has its own database connection
 //! (opened in state.rs only) and never serves the UI. Every cycle: check the library (edits made in
 //! place become revisions), then send due backup jobs until the queue is empty or the provider says
 //! stop (offline, signed out, rate-limited). It wakes every two minutes, or at once when poked.
@@ -80,6 +81,15 @@ pub fn start(profile_id: String, db: ProfileDb, library: Library, pack: Option<R
             while !stop2.load(Ordering::SeqCst) {
                 let revs = Revs { db: &db, lib: &library, pack: pack.as_ref(), release: &release };
                 let _ = resources::sweep(&revs);
+                // Search index: a bounded slice of work per cycle; a big library catches up over a few.
+                let private = pack.is_none();
+                let mut more = true;
+                for _ in 0..30 {
+                    if stop2.load(Ordering::SeqCst) || !more {
+                        break;
+                    }
+                    more = matches!(ingest::search::update(&db, &library, private, Duration::from_secs(4)), Ok(s) if s.pending > 0);
+                }
                 if let Ok(Some(dest)) = backup::destination(&db) {
                     match provider_for(&dest, &profile_id, oauth.as_ref()) {
                         Ok(p) => {

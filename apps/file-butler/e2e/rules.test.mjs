@@ -106,3 +106,47 @@ test('teaching profile: the WorkWork rules are shown read-only under yours', asy
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test('Ctrl+K finds words inside documents and shows them highlighted', async () => {
+  const { page, errors } = await openApp();
+  await page.keyboard.press('Control+k');
+  await page.getByRole('combobox', { name: 'Search files, resources, or units' }).fill('avogadro');
+  const hit = page.getByRole('option', { name: /7\.1 Slides\.pptx/ });
+  await hit.waitFor();
+  assert.equal(await page.locator('.palette .grp', { hasText: 'Inside documents' }).count(), 1);
+  assert.equal(await hit.locator('mark').first().textContent(), 'Avogadro');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('bulk rename: preview WorkWork names and find-and-replace, apply, then Undo', async () => {
+  const { page, errors } = await openApp();
+  for (const t of ['Geology', 'Unit 02']) { await page.locator('.trow', { hasText: t }).first().dblclick(); await page.waitForTimeout(250); }
+  await page.locator('.trow', { hasText: '2.3 Activity.docx' }).click();
+  await page.keyboard.press('Control+a');
+  await page.locator('.trow', { hasText: '2.4 Activity (2).docx' }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Give WorkWork names…' }).click();
+  const d = page.getByRole('dialog');
+  await d.getByTestId('rename-row').first().waitFor();
+  const row = (name) => d.getByTestId('rename-row').filter({ has: page.locator('.rn-from', { hasText: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }) });
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid="rename-row"]').length === 3);
+  assert.match(await row('2.4 Activity (2).docx').textContent(), /2\.4 Activity\.docx\s*Will rename/);
+  assert.match(await row('2.3 Activity - Copy.docx').textContent(), /Name taken/);
+  assert.match(await row('2.3 Activity.docx').textContent(), /No change/);
+  // Find and replace: the extension never changes.
+  await d.getByRole('tab', { name: 'Find and replace' }).click();
+  await d.getByLabel('Find').fill('Activity');
+  await d.getByLabel('Replace with').fill('Lab');
+  await page.waitForFunction(() => [...document.querySelectorAll('[data-testid="rename-row"]')].some((e) => e.textContent.includes('2.3 Lab.docx')));
+  await d.getByRole('tab', { name: 'WorkWork names' }).click();
+  await page.waitForFunction(() => [...document.querySelectorAll('[data-testid="rename-row"]')].some((e) => e.textContent.includes('Will rename')));
+  await d.getByRole('button', { name: /^Rename 1/ }).click();
+  await d.waitFor({ state: 'detached' });
+  const toast = page.getByRole('status').filter({ hasText: 'Renamed 1 file' });
+  await toast.waitFor();
+  await page.locator('.trow', { hasText: '2.4 Activity.docx' }).waitFor();
+  await toast.getByRole('button', { name: 'Undo' }).click();
+  await page.locator('.trow', { hasText: '2.4 Activity (2).docx' }).waitFor();
+  assert.deepEqual(errors, []);
+  await page.close();
+});

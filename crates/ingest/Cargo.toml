@@ -21,6 +21,7 @@ file-registry.workspace = true
 drive-provider.workspace = true
 sha2.workspace = true
 hex.workspace = true
+pdf-extract = "=0.7.12"
 
 [dev-dependencies]
 tempfile.workspace = true
