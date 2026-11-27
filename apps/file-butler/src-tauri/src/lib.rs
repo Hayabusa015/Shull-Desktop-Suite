@@ -35,9 +35,11 @@ pub fn run() {
             // Started by Windows at sign-in: stay in the tray if that's the preference.
             let by_windows = std::env::args().any(|a| a == "--minimized");
             let hidden = by_windows && prefs::load(&state.store).start_hidden;
-            if let Some(w) = app.get_webview_window("main") {
-                if !hidden {
-                    let _ = w.show();
+            // The window is created visible (a window created hidden can stall WebView2 start-up on
+            // Windows); when Windows starts File Butler at sign-in it goes to the tray at once.
+            if hidden {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.hide();
                 }
             }
             commands::allow_assets(app.handle(), &state);
