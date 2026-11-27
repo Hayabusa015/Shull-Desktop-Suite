@@ -625,9 +625,21 @@ fn a_file_open_in_another_program_is_not_replaced() {
         .unwrap();
     let (p, s) = x.download("v2.pdf", b"v2");
     let err = apply(&x.r(), &first.file_id, &p, &s, Provenance::Ingest, false).unwrap_err();
-    assert!(err.contains("open in another program"), "{err}");
+    assert!(err.contains("Another program has the file open"), "{err}");
     drop(_lock);
     assert_eq!(fs::read(x.lib.root().join(LAB)).unwrap(), b"v1");
     assert!(p.exists(), "the download is untouched");
     assert_eq!(history(&x.r(), LAB).unwrap().unwrap().revisions.len(), 1);
+}
+
+#[test]
+fn file_errors_read_plainly_whichever_step_they_come_from() {
+    let locked = super::e2s(std::io::Error::from_raw_os_error(32));
+    assert!(
+        locked.starts_with("Another program has the file open"),
+        "{locked}"
+    );
+    let full = super::e2s(std::io::Error::from_raw_os_error(28));
+    assert!(full.starts_with("The disk is full"), "{full}");
+    assert_eq!(super::e2s("plain text"), "plain text");
 }

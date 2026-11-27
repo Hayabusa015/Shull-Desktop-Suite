@@ -42,8 +42,13 @@ fn now() -> String {
 fn new_id() -> String {
     ulid::Ulid::new().to_string()
 }
-fn e2s<E: std::fmt::Display>(e: E) -> String {
-    e.to_string()
+/// Errors as text. File-system errors get the plain-language wording (disk full, file open in
+/// another program, access denied), whichever step they came from.
+fn e2s<E: std::fmt::Display + 'static>(e: E) -> String {
+    match (&e as &dyn std::any::Any).downcast_ref::<std::io::Error>() {
+        Some(io) => crate::txn::explain_io(io),
+        None => e.to_string(),
+    }
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -938,8 +943,9 @@ pub fn apply_as(
         let _ = fs::remove_file(&tmp);
         let _ = fs::remove_file(r.lib.root().join(&srel));
         return Err(format!(
-            "Couldn't replace {} (is it open in another program?): {e}",
-            f.current_path
+            "Couldn't replace {}: {}",
+            f.current_path,
+            crate::txn::explain_io(&e)
         ));
     }
     // (5) Record.
