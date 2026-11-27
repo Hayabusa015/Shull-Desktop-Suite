@@ -1,0 +1,139 @@
+//! One background backup worker per profile with a destination. It has its own database connection
+//! (opened in state.rs only) and never serves the UI. Every cycle: check the library (edits made in
+//! place become revisions), then send due backup jobs until the queue is empty or the provider says
+//! stop (offline, signed out, rate-limited). It wakes every two minutes, or at once when poked.
+
+use classify::RulePack;
+use drive_api::{CredentialStore, DriveApi, Endpoints, OAuthClient, Options};
+use drive_provider::{BackupProvider, DesktopFolder};
+use file_registry::{Library, ProfileDb};
+use ingest::backup::{self, Destination};
+use ingest::resources::{self, Revs};
+use ingest::txn::RecycleBin;
+use ingest::{EngineEvent, Notify};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
+use std::sync::Arc;
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+/// The OAuth client for Google sign-in: the one entered in Settings, else one built into this copy
+/// of the app (`SHULL_GOOGLE_CLIENT_ID` / `SHULL_GOOGLE_CLIENT_SECRET` at build time), else none.
+pub fn oauth_client(store: &settings::AppStore) -> Option<OAuthClient> {
+    if let Ok(Some(v)) = store.get("googleOAuthClient") {
+        if let Ok(c) = serde_json::from_value::<OAuthClient>(v) {
+            if !c.client_id.trim().is_empty() {
+                return Some(c);
+            }
+        }
+    }
+    built_in_client()
+}
+
+pub fn built_in_client() -> Option<OAuthClient> {
+    option_env!("SHULL_GOOGLE_CLIENT_ID").filter(|s| !s.is_empty()).map(|id| OAuthClient { client_id: id.into(), client_secret: option_env!("SHULL_GOOGLE_CLIENT_SECRET").filter(|s| !s.is_empty()).map(String::from) })
+}
+
+pub fn provider_for(dest: &Destination, profile_id: &str, oauth: Option<&OAuthClient>) -> Result<Box<dyn BackupProvider>, String> {
+    match dest.kind.as_str() {
+        "drive-desktop" => Ok(Box::new(DesktopFolder::new(&dest.location))),
+        "drive-api" => {
+            let c = oauth.ok_or("Google sign-in isn't set up in this copy of File Butler (Settings → Backup → Google sign-in).")?;
+            Ok(Box::new(DriveApi::new(Endpoints::google(), c.clone(), Box::new(CredentialStore::for_profile(profile_id)), dest.location.clone(), dest.label.clone(), Options::default())))
+        }
+        k => Err(format!("unknown backup kind {k}")),
+    }
+}
+
+pub struct BackupWorker {
+    stop: Arc<AtomicBool>,
+    wake: Sender<()>,
+    handle: Option<JoinHandle<()>>,
+}
+
+impl BackupWorker {
+    pub fn poke(&self) {
+        let _ = self.wake.send(());
+    }
+}
+
+impl Drop for BackupWorker {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        let _ = self.wake.send(());
+        if let Some(h) = self.handle.take() {
+            let _ = h.join();
+        }
+    }
+}
+
+pub fn start(profile_id: String, db: ProfileDb, library: Library, pack: Option<RulePack>, oauth: Option<OAuthClient>, notify: Notify) -> BackupWorker {
+    let stop = Arc::new(AtomicBool::new(false));
+    let (tx, rx) = channel::<()>();
+    let stop2 = stop.clone();
+    let handle = std::thread::Builder::new()
+        .name(format!("backup-{profile_id}"))
+        .spawn(move || {
+            let emit = |kind: &str, summary: String| notify(EngineEvent { profile_id: profile_id.clone(), kind: kind.into(), summary });
+            let release = RecycleBin;
+            let mut last_stop: Option<String> = None;
+            while !stop2.load(Ordering::SeqCst) {
+                let revs = Revs { db: &db, lib: &library, pack: pack.as_ref(), release: &release };
+                let _ = resources::sweep(&revs);
+                if let Ok(Some(dest)) = backup::destination(&db) {
+                    match provider_for(&dest, &profile_id, oauth.as_ref()) {
+                        Ok(p) => {
+                            let (mut done, mut stopped) = (0u32, None);
+                            for _ in 0..200 {
+                                if stop2.load(Ordering::SeqCst) {
+                                    break;
+                                }
+                                match backup::run(&revs, p.as_ref(), &dest, &profile_id, 25) {
+                                    Ok(st) => {
+                                        done += st.verified + st.written;
+                                        if st.stopped.is_some() {
+                                            stopped = st.stopped.clone();
+                                            break;
+                                        }
+                                        if st.verified + st.written + st.retried + st.failed == 0 {
+                                            break;
+                                        }
+                                    }
+                                    Err(e) => {
+                                        stopped = Some(e);
+                                        break;
+                                    }
+                                }
+                            }
+                            if done > 0 {
+                                emit("backup", format!("Backed up {done} file{}", if done == 1 { "" } else { "s" }));
+                            }
+                            if stopped != last_stop {
+                                if let Some(s) = &stopped {
+                                    emit("backup-stopped", match s.as_str() {
+                                        "offline" => "Backup is waiting for the internet connection".into(),
+                                        "auth" => "Backup paused: sign in to Google Drive again".into(),
+                                        "rate-limited" => "Google Drive asked File Butler to slow down; backup continues shortly".into(),
+                                        other => format!("Backup problem: {other}"),
+                                    });
+                                }
+                                last_stop = stopped;
+                            }
+                        }
+                        Err(e) => {
+                            if last_stop.as_deref() != Some(e.as_str()) {
+                                emit("backup-stopped", e.clone());
+                                last_stop = Some(e);
+                            }
+                        }
+                    }
+                }
+                match rx.recv_timeout(Duration::from_secs(120)) {
+                    Ok(()) | Err(RecvTimeoutError::Timeout) => {}
+                    Err(RecvTimeoutError::Disconnected) => break,
+                }
+            }
+        })
+        .expect("spawn backup thread");
+    BackupWorker { stop, wake: tx, handle: Some(handle) }
+}

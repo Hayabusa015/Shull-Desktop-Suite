@@ -1,3 +1,5 @@
+mod backup_cmds;
+mod backup_worker;
 mod commands;
 mod import_cmds;
 mod ingest_cmds;
@@ -73,6 +75,19 @@ pub fn run() {
             ingest_cmds::thresholds_set,
             ingest_cmds::course_catalog,
             ingest_cmds::intake_status,
+            backup_cmds::backup_view,
+            backup_cmds::backup_use_folder,
+            backup_cmds::backup_google_connect,
+            backup_cmds::backup_off,
+            backup_cmds::backup_now,
+            backup_cmds::backup_file_states,
+            backup_cmds::backup_verify,
+            backup_cmds::backup_newer,
+            backup_cmds::backup_refresh,
+            backup_cmds::backup_restore_file,
+            backup_cmds::backup_recover,
+            backup_cmds::oauth_client_get,
+            backup_cmds::oauth_client_set,
             revision_cmds::file_history,
             revision_cmds::revision_restore,
             revision_cmds::revision_pin,

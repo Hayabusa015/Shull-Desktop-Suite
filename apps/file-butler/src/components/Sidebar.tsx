@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Check, ChevronDown, ChevronRight, Clock, Copy, FolderSearch, GraduationCap, SidebarToggle, Star, Trash2, User, type Icon } from '../lib/icons';
 import { glide } from '../lib/motion';
-import type { Entry, ProfileSummary } from '@shull/shared-types';
+import type { BackupStatus, Entry, ProfileSummary } from '@shull/shared-types';
+import { backupSummary } from '../lib/backup';
 import { api, isTauri } from '../api';
 import { cached, load, onInvalidate, prefetch } from '../lib/cache';
 import { useSmoothScroll } from '../lib/smooth';
@@ -55,10 +56,11 @@ function SideLink({ icon: I, label, on, onClick, tip, children }: { icon: Icon; 
   );
 }
 
-export function Sidebar({ profiles, active, onSwitch, cwd, go, view, onView, duplicates, onImport, rail = false, onToggleRail }: {
+export function Sidebar({ profiles, active, onSwitch, cwd, go, view, onView, duplicates, onImport, rail = false, onToggleRail, backup }: {
   profiles: ProfileSummary[]; active: ProfileSummary; onSwitch: (id: string) => void; cwd: string; go: (p: string) => void; view: View; onView: (v: View) => void; duplicates: number; onImport: () => void;
-  rail?: boolean; onToggleRail?: () => void;
+  rail?: boolean; onToggleRail?: () => void; backup?: BackupStatus | null;
 }) {
+  const bk = backupSummary(backup ?? null);
   const [roots, setRoots] = useState<Entry[]>([]);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -124,8 +126,11 @@ export function Sidebar({ profiles, active, onSwitch, cwd, go, view, onView, dup
       <div className="side-card sync-card">
         <h3 className="lbl">Sync &amp; Backup</h3>
         <div className="sync-row" data-tip="Local (Master)"><span className="chk"><Check size={12} strokeWidth={3.5} /></span> <span className="lbl">Local (Master)</span></div>
-        <div className="sync-row" data-tip="Google Drive backup: Phase 4"><span className="chk off" /> <span className="lbl">Google Drive (Backup)</span></div>
-        <div className="sync-note lbl">Backup arrives in Phase 4. Nothing is claimed as backed up until then.</div>
+        <button type="button" className="sync-row as-link press" onClick={() => onView('backup')} data-tip={`Google Drive: ${bk.short}`}>
+          {bk.complete ? <span className="chk"><Check size={12} strokeWidth={3.5} /></span> : <span className={`chk off${bk.on ? ' pending' : ''}${bk.problem ? ' problem' : ''}`} />}
+          <span className="lbl">Google Drive (Backup)</span>
+        </button>
+        <div className="sync-note lbl">{bk.text}</div>
         <svg className="dunes" viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden>
           <path d="M0 40 C 60 18, 110 22, 170 34 S 260 52, 300 30 L300 60 L0 60 Z" />
           <path d="M0 52 C 70 34, 140 40, 200 50 S 270 58, 300 46 L300 60 L0 60 Z" />

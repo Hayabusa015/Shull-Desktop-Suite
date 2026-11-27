@@ -55,6 +55,16 @@ function Thumb({ entry, root }: { entry: Entry; root: string }) {
   );
 }
 
+const BK_LABEL: Record<string, string> = { verified: 'Backed up and verified in Google Drive', written: 'In your Google Drive folder (Drive for Desktop uploads it)', queued: 'Waiting to back up', failed: 'Couldn’t be backed up (see Backup)' };
+function BackupDot({ state }: { state?: string }) {
+  const label = state ? BK_LABEL[state] ?? state : 'Not backed up';
+  return (
+    <span className={`bk ${state ?? 'off'}`} aria-label={label} data-tip={label} data-tip-always>
+      {state === 'verified' || state === 'written' ? <Check size={11} strokeWidth={3.5} /> : null}
+    </span>
+  );
+}
+
 export function Files({ profile, cwd, go, notify, onView, filterText, onImport }: {
   profile: ProfileSummary; cwd: string; go: (p: string) => void; notify: (m: string, undo?: () => void) => void; onView: (v: View) => void; filterText: string; onImport: () => void;
 }) {
@@ -70,6 +80,9 @@ export function Files({ profile, cwd, go, notify, onView, filterText, onImport }
   // Kept versions per file in this folder (the Rev column).
   const [revs, setRevs] = useState<Record<string, number>>({});
   useEffect(() => { let live = true; api.revisionCounts(cwd).then((r) => live && setRevs(r)).catch(() => live && setRevs({})); return () => { live = false; }; }, [cwd, entries]);
+  // Backup state per file (the Backup column).
+  const [bks, setBks] = useState<Record<string, string>>({});
+  useEffect(() => { let live = true; api.backupFileStates(cwd).then((r) => live && setBks(r)).catch(() => live && setBks({})); return () => { live = false; }; }, [cwd, entries]);
   // Rows and tiles enter in a short stagger when a folder opens, then never again while scrolling.
   const [fresh, setFresh] = useState(true);
   useEffect(() => { setFresh(true); const t = setTimeout(() => setFresh(false), 700); return () => clearTimeout(t); }, [cwd]);
@@ -359,7 +372,7 @@ export function Files({ profile, cwd, go, notify, onView, filterText, onImport }
                               <span role="gridcell">{e.kind === 'folder' ? null : revs[e.path] ? (
                                 <span className={`rev${revs[e.path] > 1 ? ' many' : ''}`} aria-label={`${revs[e.path]} version${revs[e.path] === 1 ? '' : 's'} kept`}>v{revs[e.path]}</span>
                               ) : <span className="rev" aria-label="not tracked yet">—</span>}</span>
-                              <span role="gridcell"><span className="bk off" title="Backup arrives in Phase 4" aria-label="not backed up" /></span>
+                              <span role="gridcell">{e.kind === 'folder' ? null : <BackupDot state={bks[e.path]} />}</span>
                             </div>
                           );
                         })}

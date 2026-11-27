@@ -609,7 +609,22 @@ fn capture_in_place(r: &Revs, f: &FileRow) -> Result<Option<RevRow>, String> {
     let (size, mtime) = mtime_size(&abs);
     let modified = docprops::read(&abs).and_then(|p| p.modified);
     let claimed = docprops::read_stamp(&abs).and_then(|s| s.revision);
-    let tx = r.db.conn.unchecked_transaction().map_err(e2s)?;
+    // Another connection (the backup worker or the intake engine) may be recording the same edit:
+    // take the write lock, and re-check the head inside it so the edit is recorded exactly once.
+    r.db.conn.execute_batch("BEGIN IMMEDIATE").map_err(e2s)?;
+    let still: Option<(Option<String>, Option<String>)> = r
+        .db
+        .conn
+        .query_row("SELECT f.current_revision_id, rv.sha256 FROM resource_files f LEFT JOIN revisions rv ON rv.id=f.current_revision_id WHERE f.id=?1", [&f.id], |x| Ok((x.get(0)?, x.get(1)?)))
+        .optional()
+        .map_err(|e| { let _ = r.db.conn.execute_batch("ROLLBACK"); e2s(e) })?;
+    let head_now = still.as_ref().and_then(|(id, _)| id.clone());
+    if head_now != f.head.as_ref().map(|h| h.id.clone()) || still.as_ref().and_then(|(_, s)| s.as_deref()) == Some(sha.as_str()) {
+        let _ = r.db.conn.execute_batch("ROLLBACK");
+        let _ = fs::remove_file(r.lib.root().join(&srel));
+        return match head_now { Some(h) => rev_row(r.db, &h).map_err(e2s), None => Ok(None) };
+    }
+    let res = (|| -> Result<(), String> {
     r.db.conn.execute("UPDATE revisions SET state='archived' WHERE resource_file_id=?1 AND state='current'", [&f.id]).map_err(e2s)?;
     r.db.conn
         .execute(
@@ -620,7 +635,15 @@ fn capture_in_place(r: &Revs, f: &FileRow) -> Result<Option<RevRow>, String> {
         .map_err(e2s)?;
     r.db.conn.execute("UPDATE resource_files SET current_revision_id=?1, seen_size=?2, seen_mtime_ms=?3 WHERE id=?4", params![rev_id, size, mtime, f.id]).map_err(e2s)?;
     note_hash(r.db, &sha, size, &rev_id).map_err(e2s)?;
-    tx.commit().map_err(e2s)?;
+    Ok(())
+    })();
+    match res {
+        Ok(()) => r.db.conn.execute_batch("COMMIT").map_err(e2s)?,
+        Err(e) => {
+            let _ = r.db.conn.execute_batch("ROLLBACK");
+            return Err(e);
+        }
+    }
     let _ = index::add(r.db, r.lib, &f.current_path);
     let _ = r.db.log_activity("revision.in-place", &format!("Recorded an edit made in place: {}", f.current_path), Some(&f.id));
     Ok(rev_row(r.db, &rev_id).map_err(e2s)?)
@@ -631,6 +654,8 @@ fn capture_in_place(r: &Revs, f: &FileRow) -> Result<Option<RevRow>, String> {
 pub enum Provenance {
     Ingest,
     Restore,
+    /// Fetched from the backup because another computer has a newer revision.
+    Refresh,
 }
 
 /// Make `src` (bytes `sha`) the current content of resource file `file_id`.
@@ -641,6 +666,12 @@ pub enum Provenance {
 /// current file; (5) the database records it; (6) the incoming source is released (ingest only);
 /// (7) old revisions are pruned to current + 5.
 pub fn apply(r: &Revs, file_id: &str, src: &Path, sha: &str, prov: Provenance, stamp: bool) -> Result<String, String> {
+    apply_as(r, file_id, src, sha, prov, stamp, None)
+}
+
+/// As `apply`, keeping a revision id chosen elsewhere (a refresh keeps the other computer's id so
+/// both computers' revision chains stay identical).
+pub fn apply_as(r: &Revs, file_id: &str, src: &Path, sha: &str, prov: Provenance, stamp: bool, keep_id: Option<&str>) -> Result<String, String> {
     let f = file_by_id(r.db, file_id).map_err(e2s)?.ok_or("That document is no longer tracked")?;
     let head = capture_in_place(r, &f)?;
     let cur = r.lib.resolve(&f.current_path).map_err(e2s)?;
@@ -663,7 +694,7 @@ pub fn apply(r: &Revs, file_id: &str, src: &Path, sha: &str, prov: Provenance, s
     let mut tmp = cur.as_os_str().to_os_string();
     tmp.push(".butler-tmp");
     let tmp = PathBuf::from(tmp);
-    let rev_id = new_id();
+    let rev_id = keep_id.map(String::from).unwrap_or_else(new_id);
     let mut staged = false;
     if stamp && docprops::stampable(&cur) {
         staged = docprops::write_stamped(src, &tmp, &Stamp { resource_id: Some(f.resource_id.clone()), variant: Some(f.variant_id.clone()), revision: Some(rev_id.clone()) }).is_ok();
@@ -701,7 +732,7 @@ pub fn apply(r: &Revs, file_id: &str, src: &Path, sha: &str, prov: Provenance, s
         .execute(
             "INSERT INTO revisions (id, resource_file_id, parent_revision_id, sha256, size, store_path, device_id, observed_at, doc_modified_at, provenance, pinned, state, file_name, claimed_parent, store_kind)
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,0,'current',?11,?12,'copy')",
-            params![rev_id, f.id, head.as_ref().map(|h| h.id.clone()), new_sha, size, srel, device_id(r.db), now(), modified, match prov { Provenance::Ingest => "ingest", Provenance::Restore => "restore" }, name_of(&f.current_path), claimed],
+            params![rev_id, f.id, head.as_ref().map(|h| h.id.clone()), new_sha, size, srel, device_id(r.db), now(), modified, match prov { Provenance::Ingest => "ingest", Provenance::Restore => "restore", Provenance::Refresh => "refresh" }, name_of(&f.current_path), claimed],
         )
         .map_err(e2s)?;
     r.db.conn.execute("UPDATE resource_files SET current_revision_id=?1, seen_size=?2, seen_mtime_ms=?3 WHERE id=?4", params![rev_id, size, mtime, f.id]).map_err(e2s)?;

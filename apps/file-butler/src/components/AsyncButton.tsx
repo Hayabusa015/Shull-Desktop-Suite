@@ -4,8 +4,10 @@
 import { useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 
 type State = 'idle' | 'busy' | 'done';
-export function AsyncButton({ onRun, children, className = 'btn', disabled, type = 'button', ...rest }: Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'onClick'> & {
+export function AsyncButton({ onRun, children, className = 'btn', disabled, type = 'button', reportErrors = true, ...rest }: Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'onClick'> & {
   onRun: () => Promise<unknown> | unknown; children: ReactNode;
+  /** Show a failure as a toast (default). Off when the caller shows the error itself. */
+  reportErrors?: boolean;
 }) {
   const [state, setState] = useState<State>('idle');
   const running = useRef(false);
@@ -28,7 +30,7 @@ export function AsyncButton({ onRun, children, className = 'btn', disabled, type
   };
   return (
     <button {...rest} type={type} className={`${className} press async`} data-state={state} aria-busy={state === 'busy'}
-      disabled={disabled} onClick={(e) => { e.preventDefault(); run().catch(() => {}); }}>
+      disabled={disabled} onClick={(e) => { e.preventDefault(); run().catch((x) => { if (reportErrors) window.dispatchEvent(new CustomEvent('app-error', { detail: x instanceof Error ? x.message : String(x) })); }); }}>
       <span className="async-label">{children}</span>
       <span className="async-spin" aria-hidden />
       <svg className="async-check" viewBox="0 0 24 24" aria-hidden><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>

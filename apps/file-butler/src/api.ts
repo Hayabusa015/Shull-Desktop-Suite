@@ -6,6 +6,7 @@ import type {
   ProfileKind, ProfileSummary, Properties, Route, Thresholds, UserRule, WatchedFolder, OpResult, SearchHit, FolderSummary, NameInfo,
   ImportSource, ImportPlan, ImportReport, ImportProgress, ScanRoot, ExecuteRequest,
   FileHistory, RecentRevision, SweepStats, Duplicates,
+  BackupView, BackupStatus, NewerInBackup, RebuildStats, OAuthInfo,
 } from '@shull/shared-types';
 
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -86,6 +87,20 @@ export const api = {
   duplicatePutBack: (itemId: string) => call<string>('duplicate_put_back', { itemId }),
   duplicatesRecycle: (itemIds: string[]) => call<number>('duplicates_recycle', { itemIds }),
   duplicatesKeepOne: (sha256: string, keep: string) => call<number>('duplicates_keep_one', { sha256, keep }),
+  // Phase 4: backup
+  backupView: () => call<BackupView>('backup_view'),
+  backupUseFolder: (root: string) => call<BackupStatus>('backup_use_folder', { root }),
+  backupGoogleConnect: () => call<BackupStatus>('backup_google_connect'),
+  backupOff: () => call<void>('backup_off'),
+  backupNow: () => call<void>('backup_now'),
+  backupFileStates: (folder: string) => call<Record<string, string>>('backup_file_states', { folder }),
+  backupVerify: () => call<Record<string, number>>('backup_verify'),
+  backupNewer: () => call<NewerInBackup[]>('backup_newer'),
+  backupRefresh: (fileId: string) => call<string>('backup_refresh', { fileId }),
+  backupRestoreFile: (path: string) => call<void>('backup_restore_file', { path }),
+  backupRecover: () => call<RebuildStats>('backup_recover'),
+  oauthGet: () => call<OAuthInfo>('oauth_client_get'),
+  oauthSet: (clientId: string, clientSecret: string | null) => call<void>('oauth_client_set', { clientId, clientSecret }),
 };
 
 export async function onImportProgress(cb: (p: ImportProgress) => void): Promise<() => void> {

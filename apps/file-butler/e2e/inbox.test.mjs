@@ -129,7 +129,7 @@ test('thresholds refuse an auto level below the suggestion level', async () => {
   const { page } = await open('Settings');
   await page.getByLabel('Auto-file threshold').fill('0.5');
   await page.getByLabel('Suggestion threshold').fill('0.8');
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.getByRole('alert').filter({ hasText: 'at or above' }).waitFor();
   await page.close();
 });

@@ -56,7 +56,7 @@ export function ConfirmDialog({ title, body, confirm, onConfirm, onClose }: {
       {err && <div className="err" role="alert">{err}</div>}
       <div className="row">
         <button type="button" className="btn" onClick={onClose} autoFocus>Cancel</button>
-        <AsyncButton className="btn primary" disabled={busy}
+        <AsyncButton className="btn primary" disabled={busy} reportErrors={false}
           onRun={async () => { setBusy(true); try { await onConfirm(); onClose(); } catch (x) { setErr(String(x)); setBusy(false); throw x; } }}>
           {confirm}
         </AsyncButton>

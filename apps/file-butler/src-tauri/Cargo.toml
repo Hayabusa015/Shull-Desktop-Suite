@@ -1,6 +1,6 @@
 [package]
 name = "file-butler"
-version = "0.3.0"
+version = "0.4.0"
 description = "Shull File Butler"
 edition.workspace = true
 license.workspace = true
@@ -24,6 +24,9 @@ file-registry.workspace = true
 settings.workspace = true
 classify.workspace = true
 ingest.workspace = true
+drive-provider.workspace = true
+drive-api.workspace = true
+ulid.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

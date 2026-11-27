@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Moon, ShieldCheck, Sun, TriangleAlert } from '../lib/icons';
-import type { AppInfo, IntegrityReport, ProfileSummary } from '@shull/shared-types';
+import type { AppInfo, IntegrityReport, OAuthInfo, ProfileSummary } from '@shull/shared-types';
 import { api } from '../api';
 import { ProfileForm } from './ProfileForm';
 import { IntakeSettings } from './IntakeSettings';
@@ -14,6 +14,10 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify }: {
   const [integrity, setIntegrity] = useState<IntegrityReport | null>(null);
   const [checking, setChecking] = useState(false);
   const [stamp, setStamp] = useState<boolean | null>(null);
+  const [oauth, setOauth] = useState<OAuthInfo | null>(null);
+  const [cid, setCid] = useState('');
+  const [csec, setCsec] = useState('');
+  useEffect(() => { api.oauthGet().then((o) => { setOauth(o); setCid(o.builtIn ? '' : o.clientId ?? ''); }).catch(() => {}); }, []);
   useEffect(() => { api.appInfo().then(setInfo).catch(() => {}); api.stamping().then(setStamp).catch(() => {}); }, [active?.id]);
   const gaps = info?.rulePack.courses.filter((c) => c.unmappedCodes.length) ?? [];
   return (
@@ -73,6 +77,23 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify }: {
           <p className="route-note" style={{ marginTop: 6 }}>
             The ID lives in the file's custom properties (File → Info → Properties → Advanced). It lets File Butler recognise a document as the same one after it's renamed, emailed or edited on another computer. PDFs and other files are never changed.
           </p>
+
+          <h2 className="section">Backup: Google sign-in</h2>
+          {oauth?.builtIn ? (
+            <p className="route-note">Google sign-in is built into this copy of File Butler.</p>
+          ) : (
+            <>
+              <p className="route-note" style={{ marginTop: 0 }}>
+                Signing in to Google Drive needs a sign-in client from Google Cloud Console (APIs &amp; Services → Credentials → OAuth client ID → <b>Desktop app</b>, with the Google Drive API enabled).
+                The Drive for Desktop backup doesn't need this.
+              </p>
+              <div className="form-grid">
+                <label>Client ID<input type="text" value={cid} onChange={(e) => setCid(e.target.value)} placeholder="…apps.googleusercontent.com" /></label>
+                <label>Client secret<input type="text" value={csec} onChange={(e) => setCsec(e.target.value)} placeholder={oauth?.hasSecret ? '(saved)' : 'optional for Desktop clients'} autoComplete="off" /></label>
+              </div>
+              <AsyncButton onRun={async () => { await api.oauthSet(cid, csec || null); setCsec(''); setOauth(await api.oauthGet()); notify(cid ? 'Google sign-in client saved' : 'Google sign-in client removed'); }}>Save sign-in client</AsyncButton>
+            </>
+          )}
 
           <h2 className="section">Database</h2>
           <AsyncButton disabled={checking} onRun={async () => { setChecking(true); try { setIntegrity(await api.integrity()); } finally { setChecking(false); } }}>

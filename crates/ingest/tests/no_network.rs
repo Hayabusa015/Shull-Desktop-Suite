@@ -1,11 +1,11 @@
 //! Acceptance test 18 (normal file management uses zero AI tokens), enforced structurally: the crates
 //! that organise files cannot reach an HTTP client at all. Tauri's runtime links one for its own use;
-//! that is outside these crates. Phase 4 adds the Drive provider as the only intended network user,
-//! and that crate is deliberately not in this list.
+//! that is outside these crates. `drive-api` (Phase 4, Google Drive API) is the one intended network
+//! user and is deliberately not in this list; its hosts are pinned by its own tests.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
-const CORE: &[&str] = &["ingest", "classify", "file-registry", "settings"];
+const CORE: &[&str] = &["ingest", "classify", "file-registry", "settings", "drive-provider"];
 const NETWORK: &[&str] = &["reqwest", "hyper", "ureq", "isahc", "surf", "attohttpc", "curl", "h2", "tokio-tungstenite", "async-openai", "anthropic"];
 
 fn lock_graph() -> HashMap<String, Vec<String>> {

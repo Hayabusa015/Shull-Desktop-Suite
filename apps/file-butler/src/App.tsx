@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Undo2 } from './lib/icons';
-import type { ProfileSummary } from '@shull/shared-types';
+import type { BackupStatus, ProfileSummary } from '@shull/shared-types';
+import { backupSummary } from './lib/backup';
 import { api, isTauri, onExternalDrop, onIngest, onProfileChanged } from './api';
 import { MotionConfig, AnimatePresence, motion } from 'motion/react';
 import { DndProvider, useDnd, type DragPayload } from './lib/dnd';
@@ -19,6 +20,7 @@ import { Activity } from './views/Activity';
 import { Placeholder } from './views/Placeholder';
 import { Revisions } from './views/Revisions';
 import { DuplicatesView } from './views/DuplicatesView';
+import { Backup } from './views/Backup';
 import { ProfileForm } from './views/ProfileForm';
 import { ImportWizard } from './views/ImportWizard';
 
@@ -72,6 +74,7 @@ export function App() {
   const [palette, setPalette] = useState(false);
   const [importing, setImporting] = useState(false);
   const [dupes, setDupes] = useState(0);
+  const [backup, setBackup] = useState<BackupStatus | null>(null);
 
   const active = profiles?.find((p) => p.active) ?? null;
   const notify = useCallback((msg: string, undo?: () => void) => setToast({ msg, undo, id: Date.now() }), []);
@@ -94,6 +97,7 @@ export function App() {
     }).catch(() => {});
     api.summary('').then((x) => setFiles(x.files)).catch(() => {});
     api.duplicates().then((d) => setDupes(d.quarantined.length + d.groups.length)).catch(() => {});
+    api.backupView().then((b) => setBackup(b.status)).catch(() => {});
   }, [active?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { refreshStatus(); }, [refreshStatus]);
   useEffect(() => {
@@ -101,10 +105,15 @@ export function App() {
     onIngest((e) => {
       if (!active || e.profileId !== active.id) return;
       invalidate(); refreshStatus();
-      if (['filed', 'review', 'duplicate', 'failed', 'watch-error', 'recovered'].includes(e.kind)) notify(e.summary);
+      if (['filed', 'revised', 'review', 'duplicate', 'failed', 'watch-error', 'recovered', 'backup-stopped'].includes(e.kind)) notify(e.summary);
     }).then((f) => (off = f));
     return () => off();
   }, [active?.id, refreshStatus, notify]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const h = (e: Event) => notify((e as CustomEvent<string>).detail);
+    window.addEventListener('app-error', h);
+    return () => window.removeEventListener('app-error', h);
+  }, [notify]);
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
@@ -165,9 +174,9 @@ export function App() {
     <DndProvider onDrop={onDrop}>
       <div className="app">
         {!isTauri && <div className="preview-banner" role="note">Preview data: running outside the desktop app</div>}
-        <TitleBar view={view} onView={setView} inbox={inbox} backupOn={false} onSearch={() => setPalette(true)} />
+        <TitleBar view={view} onView={setView} inbox={inbox} backupOn={backupSummary(backup).complete} onSearch={() => setPalette(true)} />
         <div className={`body${collapsed ? ' collapsed' : ''}`}>
-          <Sidebar profiles={profiles} active={active} onSwitch={switchProfile} cwd={view === 'files' ? cwd : '\u0000'} go={go} view={view} onView={setView} duplicates={dupes} onImport={() => setImporting(true)} rail={collapsed} onToggleRail={() => setCollapsed((c) => !c)} />
+          <Sidebar profiles={profiles} active={active} onSwitch={switchProfile} cwd={view === 'files' ? cwd : '\u0000'} go={go} view={view} onView={setView} duplicates={dupes} onImport={() => setImporting(true)} rail={collapsed} onToggleRail={() => setCollapsed((c) => !c)} backup={backup} />
           <main className="main" id="main">
             {view === 'files' && <><Files key={active.id} profile={active} cwd={cwd} go={go} notify={notify} onView={setView} filterText="" onImport={() => setImporting(true)} /><ExternalDropLayer enabled cwd={cwd} cwdName={cwdName} notify={notify} /></>}
             {view === 'inbox' && <Page k="inbox"><Inbox key={active.id} profile={active} notify={notify} onView={setView} onCount={setInbox} /></Page>}
@@ -175,11 +184,12 @@ export function App() {
             {view === 'settings' && <Page k="settings"><Settings profiles={profiles} onProfiles={reload} theme={theme} setTheme={chooseTheme} notify={notify} /></Page>}
             {view === 'revisions' && <Page k="revisions"><Revisions go={(p) => { setView('files'); go(p); }} /></Page>}
             {view === 'duplicates' && <Page k="duplicates"><DuplicatesView notify={notify} onCount={setDupes} /></Page>}
-            {!['files', 'inbox', 'activity', 'settings', 'revisions', 'duplicates'].includes(view) && <Page k={view}><Placeholder id={view} /></Page>}
+            {view === 'backup' && <Page k="backup"><Backup notify={notify} onChanged={refreshStatus} /></Page>}
+            {!['files', 'inbox', 'activity', 'settings', 'revisions', 'duplicates', 'backup'].includes(view) && <Page k={view}><Placeholder id={view} /></Page>}
             {view !== 'files' && <ExternalDropLayer enabled={false} cwd={cwd} cwdName={cwdName} notify={notify} />}
           </main>
         </div>
-        <StatusBar ok={health.ok} message={health.msg} profile={active.name} files={files} inbox={inbox} />
+        <StatusBar ok={health.ok} message={health.msg} profile={active.name} files={files} inbox={inbox} backup={backup} />
       </div>
       {importing && <ImportWizard profile={active} onClose={() => { setImporting(false); invalidate(); refreshStatus(); }} onView={setView} go={go} />}
       {palette && <CommandPalette onClose={() => setPalette(false)} go={go} onView={setView} teaching={active.kind === 'teaching'} onImport={() => setImporting(true)}

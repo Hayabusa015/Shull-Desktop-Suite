@@ -152,6 +152,24 @@ function makePlan(roots: { path: string; kind: string }[]): ImportPlan {
 }
 
 let stamping = true;
+/* ---- Phase 4 preview state: backup ---- */
+type BDest = { kind: 'drive-desktop' | 'drive-api'; location: string; label: string; since: number };
+let bdest: BDest | null = null;
+let oauth: { clientId: string | null; hasSecret: boolean } = { clientId: null, hasSecret: false };
+let newerGone = false;
+const allFiles = () => { const out: Entry[] = []; walk(root(), '', out); return out.filter((e) => e.kind !== 'folder'); };
+const bReady = () => !!bdest && Date.now() - bdest.since > 1200;
+function bStatus() {
+  const tracked = allFiles().length;
+  if (!bdest) return { destination: null, tracked, verified: 0, written: 0, queued: 0, retrying: 0, paused: 0, failed: 0, lastBackupAt: null, lastError: null };
+  const ready = bReady();
+  const api = bdest.kind === 'drive-api';
+  return {
+    destination: { id: 'd1', providerId: 'p1', kind: bdest.kind, location: bdest.location, label: bdest.label, claimedAt: new Date(bdest.since).toISOString() },
+    tracked, verified: ready && api ? tracked : 0, written: ready && !api ? tracked : 0, queued: ready ? 0 : tracked, retrying: 0, paused: 0, failed: 0,
+    lastBackupAt: ready ? new Date().toISOString() : null, lastError: null,
+  };
+}
 /* ---- Phase 3 preview state: version history and duplicates ---- */
 const W72 = 'Chemistry/Unit 07 - The Mole & Chemical Quantities/Worksheets/7.2 Practice Set.docx';
 const R7 = 'Chemistry/Unit 07 - The Mole & Chemical Quantities/Unit 7 Reading - The Mole.pdf';
@@ -361,6 +379,40 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
       ],
     };
     case 'intake_status': return { inbox: inbox[kindOf()].length, watched: watched[kindOf()].filter((w) => w.enabled).length, running: watched[kindOf()].some((w) => w.enabled), filedToday: 2 };
+    case 'backup_view': return { status: bStatus(), driveRoots: ['G:\\My Drive'], folderName: `Shull File Butler/${active().name}`, googleAvailable: !!oauth.clientId || true, signedIn: bdest?.kind === 'drive-api' };
+    case 'backup_use_folder': {
+      if (/shull science/i.test(a.root)) throw new Error('Backups never go into "SHULL Science": that\'s WorkWork\'s library.');
+      const loc = `${String(a.root).replace(/[\\/]$/, '')}\\Shull File Butler\\${active().name}`;
+      bdest = { kind: 'drive-desktop', location: loc, label: loc, since: Date.now() };
+      log('backup.destination', `Backup destination set: ${loc}`);
+      return bStatus();
+    }
+    case 'backup_google_connect': {
+      await new Promise((r) => setTimeout(r, 400));
+      const label = `Google Drive › Shull File Butler › ${active().name}`;
+      bdest = { kind: 'drive-api', location: 'folder-1', label, since: Date.now() };
+      log('backup.destination', `Backup destination set: ${label}`);
+      return bStatus();
+    }
+    case 'backup_off': bdest = null; log('backup.destination', 'Backup turned off (nothing in the backup was deleted)'); return null;
+    case 'backup_now': return null;
+    case 'backup_file_states': {
+      const out: Record<string, string> = {};
+      if (!bdest) return out;
+      for (const e of list(a.folder)) if (e.kind !== 'folder') out[e.path] = bReady() ? (bdest.kind === 'drive-api' ? 'verified' : 'written') : 'queued';
+      return out;
+    }
+    case 'backup_verify': { const n = allFiles().length; return bdest?.kind === 'drive-api' ? { verified: n } : { written: n }; }
+    case 'backup_newer': return bdest && !newerGone ? [{ path: W72, fileId: 'file-' + W72, revisionId: 'r9', deviceId: 'HOME-PC', thisDevice: false, observedAt: iso(0, 1), diverged: false }] : [];
+    case 'backup_refresh': newerGone = true; log('backup.refreshed', `Refreshed ${W72} with the newer version from the backup`); return 'r9';
+    case 'backup_restore_file': return null;
+    case 'backup_recover': return { resources: 14, files: 16, revisions: 21, missingLocally: 0 };
+    case 'oauth_client_get': return { clientId: oauth.clientId, hasSecret: oauth.hasSecret, builtIn: false };
+    case 'oauth_client_set': {
+      if (a.clientId && !String(a.clientId).endsWith('.apps.googleusercontent.com')) throw new Error("That doesn't look like a Google OAuth client ID (it ends in .apps.googleusercontent.com).");
+      oauth = { clientId: a.clientId || null, hasSecret: !!a.clientSecret };
+      return null;
+    }
     case 'file_history': return histFor(a.path);
     case 'revision_pin': {
       for (const list of Object.values(histories)) for (const r of list) if (r.id === a.revisionId) r.pinned = a.pinned;

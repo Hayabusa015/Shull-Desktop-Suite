@@ -81,6 +81,11 @@ pub fn watched_add(app: AppHandle, state: S, path: String, kind: String, recursi
             return Err("A course hint needs a teaching profile and a known course".into());
         }
     }
+    if let Ok(Some(d)) = ingest::backup::destination(&s.active()?.db) {
+        if d.kind == "drive-desktop" && file_registry::paths::overlaps(&p, std::path::Path::new(&d.location)) {
+            return Err("Can't watch this folder: it overlaps the backup folder, so File Butler would file its own backups.".into());
+        }
+    }
     s.store.claim_watch(&p, &pid).map_err(|e| e.to_string())?;
     let added = ingest::watched::add(&s.active()?.db, &p.to_string_lossy(), &kind, recursive, course_hint.as_deref(), 3000);
     match added {

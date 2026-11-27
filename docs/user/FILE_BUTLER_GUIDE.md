@@ -1,6 +1,6 @@
-# Shull File Butler: user guide (version 0.3.0)
+# Shull File Butler: user guide (version 0.4.0)
 
-File Butler keeps your teaching and personal files organized on your own computer. Your local files are the real copies. Google Drive backup arrives in a later version and will go to File Butler's own Drive folder, never into `SHULL Science/`.
+File Butler keeps your teaching and personal files organized on your own computer. Your local files are the real copies. The backup goes to File Butler's own Google Drive folder, never into `SHULL Science/`.
 
 ## What 0.1 does
 
@@ -9,6 +9,25 @@ File Butler keeps your teaching and personal files organized on your own compute
 - **Dashboard.** How many files you have, what changed in the last two weeks, and per-course counts.
 - **Activity.** A log of what File Butler did. It never records what's inside your documents.
 - **Tray.** Closing the window keeps File Butler in the system tray. Use the tray menu to reopen it, switch profile or quit.
+
+## Backup to Google Drive (0.4)
+
+Open **Backup** in the top bar and pick one:
+
+- **Google Drive for Desktop.** If Google Drive is installed (a **G:** drive or a **My Drive** folder), choose it and click **Back up to this folder**. File Butler copies your files to `My Drive\Shull File Butler\<profile>` and Drive uploads them. File Butler can see that a file reached the Drive folder, but not that Drive finished uploading it, so it says **In Drive folder**, never "verified".
+- **Google Drive (sign in).** Click **Sign in with Google** and approve in the browser. File Butler uploads to Google itself and checks every file against Google's checksum, so **Backed up** means verified. It asks only for access to the files it creates; it can't see the rest of your Drive. This option needs a Google sign-in client (**Settings → Backup: Google sign-in**).
+
+What you'll see:
+- **Status bar, sidebar and title bar:** *Google Drive: backed up*, *in Drive folder*, *12 waiting*, *sign in needed*, or *not set up*.
+- **Backup column** in the file list, and a pill in the details panel, for each file.
+- **Back up now** and **Check backups** (re-checks every backed-up copy and re-sends any that are missing or wrong).
+- With no internet, backups wait and continue later. Nothing is reported as backed up until it is.
+
+**Another computer.** Back up both computers to the same place. **Check for newer versions** lists documents edited on the other computer; **Refresh** brings one here, keeping this computer's version in its history. If a file was changed on both, File Butler won't choose for you.
+
+**Lost records or a new computer.** Set up backup to the same place, then **Rebuild from backup**. Documents, their kept versions and their links (answer keys, versions, PDF exports) come back, and missing files are restored.
+
+**Stop backing up** deletes nothing in Drive.
 
 ## Versions and duplicates (0.3)
 
@@ -49,7 +68,7 @@ In a **Personal** profile, nothing is classified for you. Choose a folder in the
 
 ## Not yet (and it says so in the app)
 
-Side-by-side compare of two versions (with previews, Phase 5), Google Drive backup (Phase 4), the rules editor, previews of Word/PowerPoint and search (Phase 5).
+Side-by-side compare of two versions (with previews, Phase 5), the rules editor, previews of Word/PowerPoint and search (Phase 5).
 
 ## Safety
 

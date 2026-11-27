@@ -1,4 +1,4 @@
-# File Butler data model (schema v3)
+# File Butler data model (schema v4)
 
 SQLite with `PRAGMA foreign_keys=ON`, `journal_mode=WAL` and `synchronous=FULL` on the journal tables. One database per profile (ADR-0008) plus `app.db`. IDs are ULIDs stored as TEXT. Timestamps are UTC ISO-8601 plus the recording `device_id`.
 
@@ -56,8 +56,16 @@ SQLite with `PRAGMA foreign_keys=ON`, `journal_mode=WAL` and `synchronous=FULL` 
 
 The version store is `<library>/.butler/versions/<resource-id>/<revision-id>.<ext>`. Every kept revision, the current one included, has a stored copy verified by SHA-256.
 
+## Schema v4 (Phase 4): `migrations/0004_backup.sql`
+| Change | Purpose |
+|---|---|
+| `backup_manifests(resource_id, destination_id, remote_id, sha256, written_at)` | Where each resource's manifest lives at the destination; rewritten only when its content changes |
+| `backup_jobs.created_at, finished_at` | Queue order and "last backup" time |
+
+Job states: `queued`, `retry` (with `next_attempt_at` and backoff), `paused` (sign-in needed), `written` (in a Drive for Desktop folder), `verified` (Drive's md5Checksum matched), `failed` (after 8 attempts), `superseded` (a newer revision replaced it). `remote_mappings.verify_state` is `written`, `verified`, `mismatch` or `remote-missing`.
+
 ## Integrity and recovery
 - `PRAGMA integrity_check` and `foreign_key_check` run at startup (quick) and weekly (full). Results go to Activity.
 - A consistency sweep checks that every `resource_files.current_path` exists with the hash of its current revision. Drift such as an external edit or delete is registered as a revision or surfaced for review. It's never silently "fixed".
 - The DB is backed up nightly with the SQLite online backup API into `.butler\db-backups\` (7 kept). It's never copied while live.
-- **DB lost**: rebuild from `.butler/manifest/*.json` in the library root or the backup destination, plus Drive `appProperties`, then re-hash the library. The procedure goes in `docs/user/RECOVERY.md` (Phase 4).
+- **DB lost**: Backup → **Rebuild from backup** reads the manifests at the destination and recreates resources, variants, files and revision chains with their original ids (acceptance test 15), reuses any surviving version-store copies, restores missing files, then sweeps. See `docs/user/FILE_BUTLER_GUIDE.md` §Backup.

@@ -15,6 +15,7 @@ pub struct AppState {
     /// The last Find & Import plan, waiting for the user to confirm it.
     pub import_plan: Option<ingest::import_wizard::ImportPlan>,
     engines: HashMap<String, Engine>,
+    backups: HashMap<String, crate::backup_worker::BackupWorker>,
     notify: Notify,
 }
 
@@ -22,12 +23,13 @@ impl AppState {
     pub fn new(data_dir: PathBuf, notify: Notify) -> Result<Self, String> {
         let store = AppStore::open(&data_dir).map_err(|e| e.to_string())?;
         let pack = RulePack::embedded();
-        let mut s = AppState { store, pack, data_dir, active: None, import_plan: None, engines: HashMap::new(), notify };
+        let mut s = AppState { store, pack, data_dir, active: None, import_plan: None, engines: HashMap::new(), backups: HashMap::new(), notify };
         if let Some(id) = s.store.active_profile_id().map_err(|e| e.to_string())? {
             s.activate(&id)?;
         }
         for id in s.store.profile_ids().map_err(|e| e.to_string())? {
             s.restart_engine(&id);
+            s.restart_backup(&id);
         }
         Ok(s)
     }
@@ -59,6 +61,26 @@ impl AppState {
         let pack = (p.kind == ProfileKind::Teaching).then(|| self.pack.clone());
         let setup = EngineSetup { profile_id: profile_id.to_string(), db: p.db, library: p.library, pack, thresholds, folders };
         self.engines.insert(profile_id.to_string(), ingest::start(setup, self.notify.clone()));
+    }
+
+    /// (Re)start the backup worker for one profile. A profile without a destination has none. The
+    /// worker gets its own database connection and never serves the UI.
+    pub fn restart_backup(&mut self, profile_id: &str) {
+        self.backups.remove(profile_id); // Drop stops and joins the old thread first
+        let Ok(p) = self.store.open_profile(profile_id, &self.pack) else { return };
+        if !matches!(ingest::backup::destination(&p.db), Ok(Some(_))) {
+            return;
+        }
+        let pack = (p.kind == ProfileKind::Teaching).then(|| self.pack.clone());
+        let oauth = crate::backup_worker::oauth_client(&self.store);
+        let w = crate::backup_worker::start(profile_id.to_string(), p.db, p.library, pack, oauth, self.notify.clone());
+        self.backups.insert(profile_id.to_string(), w);
+    }
+
+    pub fn poke_backup(&self, profile_id: &str) {
+        if let Some(w) = self.backups.get(profile_id) {
+            w.poke();
+        }
     }
 
     pub fn watching(&self, profile_id: &str) -> bool {

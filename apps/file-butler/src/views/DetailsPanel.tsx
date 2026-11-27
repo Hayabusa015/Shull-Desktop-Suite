@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CloudOff, ExternalLink, FolderOpen, GitCompare, History, Link, MoreHorizontal, PenLine } from '../lib/icons';
+import { Cloud, CloudOff, ExternalLink, FolderOpen, GitCompare, History, Link, MoreHorizontal, PenLine } from '../lib/icons';
 import { useHistory, versionCount, VersionHistory } from './VersionHistory';
 import type { ActivityEvent, Entry, FolderSummary, NameInfo, ProfileSummary, Properties } from '@shull/shared-types';
 import { api } from '../api';
@@ -15,11 +15,19 @@ const COURSE: Record<string, string> = { chemistry: 'Chemistry', physics: 'Physi
 export function DetailsPanel({ entry, count, profile, summary, onOpen, onReveal, onRename, menuFor, onView, notify, go }: {
   entry: Entry | null; count: number; profile: ProfileSummary; summary: FolderSummary | null;
   onOpen: (e: Entry) => void; onReveal: (e: Entry) => void; onRename: (e: Entry) => void;
-  menuFor: (e: Entry, x: number, y: number) => void; onView: (v: 'revisions') => void;
+  menuFor: (e: Entry, x: number, y: number) => void; onView: (v: 'revisions' | 'backup') => void;
   notify: (m: string, undo?: () => void) => void; go: (p: string) => void;
 }) {
   const [history, reloadHistory] = useHistory(entry);
   const versions = versionCount(history);
+  const [bk, setBk] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    setBk(undefined);
+    if (!entry || entry.kind === 'folder') return;
+    let live = true;
+    api.backupFileStates(entry.path.split('/').slice(0, -1).join('/')).then((m) => live && setBk(m[entry.path])).catch(() => {});
+    return () => { live = false; };
+  }, [entry?.path, entry?.modified, history]);
   const [img, setImg] = useState<string | null>(null);
   const [info, setInfo] = useState<NameInfo | null>(null);
   const [props, setProps] = useState<Properties | null>(null);
@@ -76,7 +84,13 @@ export function DetailsPanel({ entry, count, profile, summary, onOpen, onReveal,
                 <History size={13} /> {history ? (versions > 1 ? `${versions} versions kept` : 'Version history on') : 'Checking…'}
               </button>
             )}
-            <span className="pill" title="Google Drive backup arrives in Phase 4"><CloudOff size={13} /> Not backed up</span>
+{entry.kind !== 'folder' && (
+              <button type="button" className={`pill press${bk === 'verified' || bk === 'written' ? ' ok' : ''}`} onClick={() => onView('backup')}
+                data-tip={bk === 'written' ? 'Copied into your Google Drive folder; Drive for Desktop uploads it' : 'Open Backup'} data-tip-always>
+                {bk === 'verified' || bk === 'written' ? <Cloud size={13} weight="duotone" /> : <CloudOff size={13} />}
+                {bk === 'verified' ? ' Backed up' : bk === 'written' ? ' In Drive folder' : bk === 'queued' ? ' Backing up…' : bk === 'failed' ? ' Backup problem' : ' Not backed up'}
+              </button>
+            )}
           </div>
           <dl className="props">
             {entry.course && (<><dt>Course</dt><dd>{COURSE[entry.course]}</dd></>)}

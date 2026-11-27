@@ -3,7 +3,8 @@
 //! Rule: commands reach profile data only through `AppState::active()` - the one open profile.
 //! Opening a profile (`open_profile`, `open_profile_db`, `Library::new`) happens only in state.rs:
 //! `AppState::activate` (the UI's one profile, closing the previous one first) and
-//! `AppState::restart_engine` (a background watcher's own connection, never handed to the UI).
+//! `AppState::restart_engine` (a background watcher's own connection, never handed to the UI) and
+//! `AppState::restart_backup` (the backup worker's own connection, never handed to the UI).
 //! This test fails if any other source file in the app opens a profile database or library.
 
 use std::fs;
@@ -21,7 +22,7 @@ fn only_activate_opens_a_profile() {
         let name = p.file_name().unwrap().to_string_lossy().to_string();
         for f in FORBIDDEN {
             let count = text.matches(f).count();
-            let allowed = if name == "state.rs" && *f == "open_profile(" { 2 } else { 0 };
+            let allowed = if name == "state.rs" && *f == "open_profile(" { 3 } else { 0 };
             if count > allowed {
                 offenders.push(format!("{name}: {f} x{count}"));
             }
