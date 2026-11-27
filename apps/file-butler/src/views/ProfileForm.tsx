@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { FolderSearch } from 'lucide-react';
+import { FolderSearch } from '../lib/icons';
 import type { ProfileKind } from '@shull/shared-types';
 import { api, isTauri, pickFolder } from '../api';
 

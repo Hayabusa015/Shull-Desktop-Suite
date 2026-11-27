@@ -1,7 +1,7 @@
 /* Find & Import: bring existing documents in from Downloads, a flash drive, Google Drive or any folder.
  * Steps: where → scanning → review → importing → done. Nothing is written until "Import". */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, Check, CircleCheck, Cloud, Copy, Download, FolderOpen, FolderSearch, History, Inbox, Library, Usb, X } from 'lucide-react';
+import { ArrowRight, Check, CircleCheck, Cloud, Copy, Download, FolderOpen, FolderSearch, History, Inbox, Library, Usb, X } from '../lib/icons';
 import type { ImportPlan, ImportReport, ImportSource, PlanItem, ProfileSummary, ScanRoot } from '@shull/shared-types';
 import { api, isTauri, onImportProgress, pickFolder } from '../api';
 import { invalidate } from '../lib/cache';

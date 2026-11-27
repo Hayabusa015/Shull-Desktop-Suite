@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
+import { AsyncButton } from './AsyncButton';
 
 /* Modal dialogs built on React Aria (focus trap, Escape, labelled heading). */
 function Shell({ title, children, onClose }: { title: string; children: React.ReactNode; onClose: () => void }) {
@@ -55,10 +56,10 @@ export function ConfirmDialog({ title, body, confirm, onConfirm, onClose }: {
       {err && <div className="err" role="alert">{err}</div>}
       <div className="row">
         <button type="button" className="btn" onClick={onClose} autoFocus>Cancel</button>
-        <button type="button" className="btn primary" disabled={busy}
-          onClick={async () => { setBusy(true); try { await onConfirm(); onClose(); } catch (x) { setErr(String(x)); setBusy(false); } }}>
+        <AsyncButton className="btn primary" disabled={busy}
+          onRun={async () => { setBusy(true); try { await onConfirm(); onClose(); } catch (x) { setErr(String(x)); setBusy(false); throw x; } }}>
           {confirm}
-        </button>
+        </AsyncButton>
       </div>
     </Shell>
   );

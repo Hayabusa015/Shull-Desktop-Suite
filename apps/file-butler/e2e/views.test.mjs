@@ -200,3 +200,46 @@ test('sidebar collapses with Ctrl+B and both themes render', async () => {
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test('icon rail: the sidebar folds to icons, counts become dots, and hidden labels show as tooltips', async () => {
+  const { page, errors } = await openApp();
+  await page.getByRole('button', { name: /Collapse sidebar/ }).click();
+  await page.waitForFunction(() => Math.round(document.querySelector('.sidebar').getBoundingClientRect().width) <= 80, null, { timeout: 3000 });
+  // Every destination is still reachable by its icon and keeps its accessible name.
+  const recent = page.getByRole('button', { name: 'Recent', exact: true });
+  assert.ok(await recent.isVisible());
+  await recent.hover();
+  await page.waitForSelector('.tip', { timeout: 2000 });
+  assert.equal(await page.locator('.tip').textContent(), 'Recent');
+  // A warm tooltip: the neighbour's tip appears immediately.
+  await page.getByRole('button', { name: 'Favorites', exact: true }).hover();
+  await page.waitForFunction(() => document.querySelector('.tip')?.textContent === 'Favorites', null, { timeout: 200 });
+  await recent.click();
+  await page.waitForFunction(() => document.querySelector('.side-link[aria-label="Recent"] .side-glow'));
+  await page.getByRole('button', { name: /Expand sidebar/ }).click();
+  await page.waitForFunction(() => document.querySelector('.sidebar').getBoundingClientRect().width > 200, null, { timeout: 3000 });
+  // With labels visible, untruncated items show no tooltip.
+  await page.mouse.move(5, 500);
+  await page.getByRole('button', { name: 'Favorites', exact: true }).hover();
+  await page.waitForTimeout(650);
+  assert.equal(await page.locator('.tip').count(), 0);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('the active tab carries one gliding highlight, and an async button ends on a check without changing width', async () => {
+  const { page, errors } = await openApp();
+  assert.equal(await page.locator('.tab-glow').count(), 1);
+  await page.getByRole('button', { name: /^Settings/ }).click();
+  await page.waitForFunction(() => document.querySelector('.tab[aria-current="page"] .tab-glow'));
+  assert.equal(await page.locator('.tab-glow').count(), 1);
+  const btn = page.locator('button.async', { hasText: 'Run integrity check' });
+  const w0 = (await btn.boundingBox()).width;
+  await btn.click();
+  await page.waitForFunction(() => document.querySelector('button.async[data-state="done"]'), null, { timeout: 3000 });
+  assert.equal(Math.round((await btn.boundingBox()).width), Math.round(w0));
+  await page.waitForFunction(() => !document.querySelector('button.async[data-state="done"]'), null, { timeout: 3000 });
+  assert.ok(await page.getByRole('status').filter({ hasText: 'Passed.' }).count());
+  assert.deepEqual(errors, []);
+  await page.close();
+});

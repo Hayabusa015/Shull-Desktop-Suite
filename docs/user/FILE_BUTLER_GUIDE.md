@@ -1,4 +1,4 @@
-# Shull File Butler: user guide (version 0.2.2)
+# Shull File Butler: user guide (version 0.2.3)
 
 File Butler keeps your teaching and personal files organized on your own computer. Your local files are the real copies. Google Drive backup arrives in a later version and will go to File Butler's own Drive folder, never into `SHULL Science/`.
 

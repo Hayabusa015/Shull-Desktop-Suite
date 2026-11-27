@@ -1,4 +1,4 @@
-import { AlertTriangle, Check, CloudOff } from 'lucide-react';
+import { AlertTriangle, Check, CloudOff } from '../lib/icons';
 
 export function StatusBar({ ok, message, profile, files, inbox }: { ok: boolean; message: string; profile: string; files: number | null; inbox: number }) {
   return (

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Undo2 } from 'lucide-react';
+import { Undo2 } from './lib/icons';
 import type { ProfileSummary } from '@shull/shared-types';
 import { api, isTauri, onExternalDrop, onIngest, onProfileChanged } from './api';
+import { MotionConfig, AnimatePresence, motion } from 'motion/react';
 import { DndProvider, useDnd, type DragPayload } from './lib/dnd';
 import { invalidate } from './lib/cache';
 import { useSmoothScroll } from './lib/smooth';
@@ -10,6 +11,7 @@ import { TitleBar, type View } from './components/TitleBar';
 import { Sidebar } from './components/Sidebar';
 import { StatusBar } from './components/StatusBar';
 import { CommandPalette } from './components/CommandPalette';
+import { TipLayer } from './components/TipLayer';
 import { Files } from './views/Files';
 import { Inbox } from './views/Inbox';
 import { Settings } from './views/Settings';
@@ -155,12 +157,13 @@ export function App() {
 
   const cwdName = cwd ? cwd.split('/').pop()! : `the ${active.name} library`;
   return (
+    <MotionConfig reducedMotion="user">
     <DndProvider onDrop={onDrop}>
       <div className="app">
         {!isTauri && <div className="preview-banner" role="note">Preview data: running outside the desktop app</div>}
         <TitleBar view={view} onView={setView} inbox={inbox} backupOn={false} onSearch={() => setPalette(true)} />
         <div className={`body${collapsed ? ' collapsed' : ''}`}>
-          <Sidebar profiles={profiles} active={active} onSwitch={switchProfile} cwd={view === 'files' ? cwd : '\u0000'} go={go} view={view} onView={setView} duplicates={0} onImport={() => setImporting(true)} />
+          <Sidebar profiles={profiles} active={active} onSwitch={switchProfile} cwd={view === 'files' ? cwd : '\u0000'} go={go} view={view} onView={setView} duplicates={0} onImport={() => setImporting(true)} rail={collapsed} onToggleRail={() => setCollapsed((c) => !c)} />
           <main className="main" id="main">
             {view === 'files' && <><Files key={active.id} profile={active} cwd={cwd} go={go} notify={notify} onView={setView} filterText="" onImport={() => setImporting(true)} /><ExternalDropLayer enabled cwd={cwd} cwdName={cwdName} notify={notify} /></>}
             {view === 'inbox' && <Page k="inbox"><Inbox key={active.id} profile={active} notify={notify} onView={setView} onCount={setInbox} /></Page>}
@@ -175,12 +178,19 @@ export function App() {
       {importing && <ImportWizard profile={active} onClose={() => { setImporting(false); invalidate(); refreshStatus(); }} onView={setView} go={go} />}
       {palette && <CommandPalette onClose={() => setPalette(false)} go={go} onView={setView} teaching={active.kind === 'teaching'} onImport={() => setImporting(true)}
         openFile={(p) => { go(parentOf(p)); api.open(p).catch((e) => notify(String(e))); }} />}
-      {toast && (
-        <div className="toast" role="status" key={toast.id}>
-          <span>{toast.msg}</span>
-          {toast.undo && <button className="btn press" onClick={() => { const u = toast.undo!; setToast(null); u(); }}><Undo2 size={15} /> Undo</button>}
-        </div>
-      )}
+      <AnimatePresence>
+        {toast && (
+          <motion.div className="toast" role="status" key={toast.id}
+            initial={{ opacity: 0, y: 16, scale: 0.96, filter: 'blur(4px)' }} animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
+            exit={{ opacity: 0, y: 8, scale: 0.98, filter: 'blur(3px)', transition: { duration: 0.18 } }} transition={{ type: 'spring', stiffness: 420, damping: 32 }}>
+            <span>{toast.msg}</span>
+            {toast.undo && <button className="btn press" onClick={() => { const u = toast.undo!; setToast(null); u(); }}><Undo2 size={15} /> Undo</button>}
+            <span className="toast-timer" style={{ animationDuration: toast.undo ? '7s' : '3.8s' }} aria-hidden />
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <TipLayer />
     </DndProvider>
+    </MotionConfig>
   );
 }

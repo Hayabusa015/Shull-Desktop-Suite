@@ -1,5 +1,5 @@
 /* File-type badges like Office's own icon colours, from tokens; folders in Sand; course icons for courses. */
-import { Atom, File, FileArchive, FileImage, FlaskConical, Folder, FolderOpen, Mountain, ScrollText } from 'lucide-react';
+import { Atom, File, FileArchive, FileImage, FlaskConical, Folder, FolderOpen, Mountain, ScrollText } from '../lib/icons';
 import type { EntryKind } from '@shull/shared-types';
 
 export function CourseIcon({ course, size = 20 }: { course: string | null | undefined; size?: number }) {
@@ -11,7 +11,11 @@ export function CourseIcon({ course, size = 20 }: { course: string | null | unde
 }
 
 export function FileIcon({ kind, open, size = 28 }: { kind: EntryKind; open?: boolean; size?: number }) {
-  if (kind === 'folder') return <span className="ficon folder" aria-hidden>{open ? <FolderOpen size={size - 2} fill="currentColor" fillOpacity={0.25} /> : <Folder size={size - 2} fill="currentColor" fillOpacity={0.35} />}</span>;
+  if (kind === 'folder') {
+    // A tinted body under a crisp outline: Phosphor's own duotone only shades the tab.
+    const F = open ? FolderOpen : Folder;
+    return <span className="ficon folder" aria-hidden><F size={size - 2} weight="fill" className="ff" /><F size={size - 2} className="fo" /></span>;
+  }
   const label: Record<string, string> = { pdf: 'PDF', document: 'W', presentation: 'P', spreadsheet: 'X' };
   if (label[kind]) return <span className={`ficon ${kind}`} style={{ width: size, height: size }} aria-hidden>{label[kind]}</span>;
   const Icon = kind === 'image' ? FileImage : kind === 'text' ? ScrollText : kind === 'archive' ? FileArchive : File;

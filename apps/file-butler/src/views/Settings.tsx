@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Moon, ShieldCheck, Sun, TriangleAlert } from 'lucide-react';
+import { Moon, ShieldCheck, Sun, TriangleAlert } from '../lib/icons';
 import type { AppInfo, IntegrityReport, ProfileSummary } from '@shull/shared-types';
 import { api } from '../api';
 import { ProfileForm } from './ProfileForm';
 import { IntakeSettings } from './IntakeSettings';
+import { AsyncButton } from '../components/AsyncButton';
 
 export function Settings({ profiles, onProfiles, theme, setTheme, notify }: {
   profiles: ProfileSummary[]; onProfiles: () => void; theme: 'dark' | 'light'; setTheme: (t: 'dark' | 'light') => void; notify: (m: string) => void;
@@ -28,7 +29,7 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify }: {
                 <div>{p.name} <small style={{ color: 'var(--text-muted)' }}>· {p.kind}{p.active ? ' · active' : ''}</small></div>
                 <div className="ppath" title={p.rootPath}>{p.rootPath}</div>
               </div>
-              {!p.active && <button className="btn" onClick={async () => { await api.switchProfile(p.id); onProfiles(); }}>Switch</button>}
+              {!p.active && <AsyncButton onRun={async () => { await api.switchProfile(p.id); onProfiles(); }}>Switch</AsyncButton>}
             </div>
           ))}
           <h2 className="section">Add a profile</h2>
@@ -64,9 +65,9 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify }: {
           ) : <p>Loading…</p>}
 
           <h2 className="section">Database</h2>
-          <button className="btn" disabled={checking} onClick={async () => { setChecking(true); try { setIntegrity(await api.integrity()); } finally { setChecking(false); } }}>
-            <ShieldCheck size={16} /> {checking ? 'Checking…' : 'Run integrity check'}
-          </button>
+          <AsyncButton disabled={checking} onRun={async () => { setChecking(true); try { setIntegrity(await api.integrity()); } finally { setChecking(false); } }}>
+            <ShieldCheck size={16} /> Run integrity check
+          </AsyncButton>
           {integrity && (
             <p style={{ fontSize: 13, color: 'var(--text-muted)' }} role="status">
               {integrity.ok ? 'Passed.' : `Problems: ${[...integrity.integrity, ...integrity.foreignKeys].join('; ')}`} Schema v{integrity.schemaVersion}.

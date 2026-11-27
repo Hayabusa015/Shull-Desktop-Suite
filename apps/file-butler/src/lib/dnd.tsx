@@ -10,7 +10,7 @@
  * Files dragged in from Explorer use the same targets (see App's onExternalDrop wiring). */
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { FileStack, FolderInput, Inbox } from 'lucide-react';
+import { FileStack, FolderInput, Inbox } from './icons';
 import { nudgeScroll } from './smooth';
 
 export type DragPayload =

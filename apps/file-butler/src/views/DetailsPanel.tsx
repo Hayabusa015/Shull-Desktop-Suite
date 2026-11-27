@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CloudOff, ExternalLink, FolderOpen, GitCompare, History, MoreHorizontal, PenLine, RotateCcw } from 'lucide-react';
+import { CloudOff, ExternalLink, FolderOpen, GitCompare, History, MoreHorizontal, PenLine, RotateCcw } from '../lib/icons';
 import type { ActivityEvent, Entry, FolderSummary, NameInfo, ProfileSummary, Properties } from '@shull/shared-types';
 import { api } from '../api';
 import { bytes, when, whenIso } from '../lib/format';

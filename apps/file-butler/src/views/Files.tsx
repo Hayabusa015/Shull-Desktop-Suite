@@ -3,7 +3,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import {
   ArrowDown, ArrowUp, BookOpen, Check, ChevronRight, ClipboardCopy, ExternalLink, Filter, FolderOpen, FolderPlus, Home, Info,
   LayoutGrid, List, MoreHorizontal, PenLine, Plus, RefreshCw, Search, Trash2, X,
-} from 'lucide-react';
+} from '../lib/icons';
 import type { Entry, FolderSummary, IntakeStatus, ProfileSummary } from '@shull/shared-types';
 import { api, isTauri, pickFiles } from '../api';
 import { cached, invalidate, load, onInvalidate, prefetch } from '../lib/cache';
@@ -25,6 +25,8 @@ const courseAttr = (c: string | null | undefined) => (c ? { 'data-course': c } :
 
 function Thumb({ entry, root }: { entry: Entry; root: string }) {
   const [src, setSrc] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (entry.kind === 'folder') return;
@@ -33,15 +35,22 @@ function Thumb({ entry, root }: { entry: Entry; root: string }) {
     let live = true;
     // Render previews only when the tile scrolls into view.
     const io = new IntersectionObserver((xs) => {
-      if (xs.some((x) => x.isIntersecting)) { io.disconnect(); previewFor(entry, root, 200).then((u) => live && setSrc(u)); }
+      if (xs.some((x) => x.isIntersecting)) {
+        io.disconnect();
+        // Only show the shimmer if the preview is slow; cached previews appear without one.
+        const t = setTimeout(() => live && setPending(true), 90);
+        previewFor(entry, root, 200).then((u) => { clearTimeout(t); if (live) { setPending(false); setSrc(u); } }).catch(() => { clearTimeout(t); if (live) setPending(false); });
+      }
     }, { rootMargin: '200px' });
     io.observe(el);
     return () => { live = false; io.disconnect(); };
   }, [entry.path, entry.modified, root]);
   const paper = src && (entry.kind === 'pdf' || entry.kind === 'document');
   return (
-    <div ref={ref} className={`thumb${paper ? ' paper' : ''}`}>
-      {src ? <img src={src} alt="" loading="lazy" draggable={false} /> : entry.kind === 'folder' ? <FileIcon kind="folder" size={58} /> : <FileIcon kind={entry.kind} size={44} />}
+    <div ref={ref} className={`thumb${paper ? ' paper' : ''}${pending ? ' shimmer' : ''}${entry.kind === 'folder' ? ' folder-thumb' : ''}`}>
+      {src ? <img src={src} alt="" loading="lazy" draggable={false} className={loaded ? 'in' : 'blurup'} onLoad={() => setLoaded(true)} />
+        : entry.kind === 'folder' ? <span className="folder-stack" aria-hidden><span className="sheet s1" /><span className="sheet s2" /><FileIcon kind="folder" size={58} /></span>
+        : <FileIcon kind={entry.kind} size={44} />}
     </div>
   );
 }
@@ -58,6 +67,9 @@ export function Files({ profile, cwd, go, notify, onView, filterText, onImport }
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const selRef = useRef(selected); selRef.current = selected;
   const anchor = useRef<string | null>(null);
+  // Rows and tiles enter in a short stagger when a folder opens, then never again while scrolling.
+  const [fresh, setFresh] = useState(true);
+  useEffect(() => { setFresh(true); const t = setTimeout(() => setFresh(false), 700); return () => clearTimeout(t); }, [cwd]);
   const pendingCollapse = useRef<string | null>(null);
   const [mode, setMode] = useState<'list' | 'grid'>(() => readPref('libraryMode', 'list'));
   const [sort, setSort] = useState<{ key: SortKey; asc: boolean }>(() => readPref('librarySort', { key: 'name' as SortKey, asc: true }));
@@ -292,7 +304,7 @@ export function Files({ profile, cwd, go, notify, onView, filterText, onImport }
               )}
             </div>
 
-            <div className="scroller" ref={scrollRef} tabIndex={0} onKeyDown={onKey} data-autoscroll data-drop={cwd}
+            <div className={`scroller${fresh ? ' fresh' : ''}`} ref={scrollRef} tabIndex={0} onKeyDown={onKey} data-autoscroll data-drop={cwd}
               role={tab === 'resources' ? (mode === 'list' ? 'grid' : 'listbox') : undefined} aria-multiselectable={tab === 'resources' ? 'true' : undefined}
               aria-label={`Contents of ${title}`}
               onContextMenu={(e) => { if ((e.target as HTMLElement).closest('[data-entry]')) return; e.preventDefault(); setSelected(new Set()); folderMenu(e.clientX, e.clientY); }}
@@ -333,10 +345,10 @@ export function Files({ profile, cwd, go, notify, onView, filterText, onImport }
                           const sel = selected.has(e.path);
                           return (
                             <div key={e.path} role="row" data-entry={e.path} aria-selected={sel} className="trow" {...courseAttr(e.course)} data-drop={e.kind === 'folder' ? e.path : undefined}
-                              style={{ position: 'absolute', top: 0, left: 0, right: 0, transform: `translateY(${v.start}px)` }}
+                              style={{ position: 'absolute', top: 0, left: 0, right: 0, transform: `translateY(${v.start}px)`, ['--i' as string]: v.index }}
                               onPointerDown={(ev) => pointerDown(ev, e)} onClick={(ev) => click(ev, e)} onDoubleClick={() => open(e)} onContextMenu={(ev) => itemMenu(e, ev)}
                               onPointerEnter={e.kind === 'folder' ? () => prefetch(e.path) : undefined}>
-                              <span role="gridcell"><span className={`check${sel ? ' on' : ''}`}>{sel ? <Check size={12} strokeWidth={3} /> : null}</span></span>
+                              <span role="gridcell"><span className={`check${sel ? ' on' : ''}`}>{sel ? <Check size={12} strokeWidth={3} className="draw" /> : null}</span></span>
                               <span className="nm" role="gridcell"><FileIcon kind={e.kind} /><span title={e.name}>{e.name}</span></span>
                               <span className="muted" role="gridcell">{e.kind === 'folder' ? 'Folder' : typeLabel(e.kind, e.extension)}</span>
                               <span className="muted" role="gridcell">{when(e.modified)}</span>
@@ -350,8 +362,8 @@ export function Files({ profile, cwd, go, notify, onView, filterText, onImport }
                     </>
                   ) : (
                     <div className="grid">
-                      {shown.map((e) => (
-                        <div key={e.path} role="option" data-entry={e.path} aria-selected={selected.has(e.path)} className="tile press" {...courseAttr(e.course)} data-drop={e.kind === 'folder' ? e.path : undefined}
+                      {shown.map((e, i) => (
+                        <div key={e.path} role="option" data-entry={e.path} aria-selected={selected.has(e.path)} className={`tile press${e.kind === 'folder' ? ' folder' : ''}`} style={{ ['--i' as string]: i }} {...courseAttr(e.course)} data-drop={e.kind === 'folder' ? e.path : undefined}
                           onPointerDown={(ev) => pointerDown(ev, e)} onClick={(ev) => click(ev, e)} onDoubleClick={() => open(e)} onContextMenu={(ev) => itemMenu(e, ev)} title={e.name}
                           onPointerEnter={e.kind === 'folder' ? () => prefetch(e.path) : undefined}>
                           <Thumb entry={e} root={profile.rootPath} />

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { FolderInput, FolderPlus, Trash2 } from 'lucide-react';
+import { FolderInput, FolderPlus, Trash2 } from '../lib/icons';
 import type { ProfileSummary, Thresholds, UserRule, WatchedFolder } from '@shull/shared-types';
 import { api, isTauri, pickFolder } from '../api';
 

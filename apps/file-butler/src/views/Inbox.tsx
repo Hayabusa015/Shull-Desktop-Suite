@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
-import { ArrowRight, Check, ChevronRight, CircleAlert, EyeOff, FolderOpen, FolderTree, Inbox as InboxIcon, ListChecks } from 'lucide-react';
+import { ArrowRight, Check, ChevronRight, CircleAlert, EyeOff, FolderOpen, FolderTree, Inbox as InboxIcon, ListChecks } from '../lib/icons';
 import type { Catalog, FileTarget, InboxItem, ProfileSummary, Route } from '@shull/shared-types';
 import { api, onIngest } from '../api';
 import { useDnd } from '../lib/dnd';
 import { bytes, whenIso } from '../lib/format';
 import type { View } from '../components/TitleBar';
+import { AsyncButton } from '../components/AsyncButton';
 
 const COURSE_NAME: Record<string, string> = { chemistry: 'Chemistry', physics: 'Physics', geology: 'Geology' };
 
@@ -173,7 +174,7 @@ function FileDialog({ item, teaching, catalog, onClose, onDone }: {
           {err && <div className="err" role="alert">{err}</div>}
           <div className="row">
             <button type="button" className="btn" onClick={onClose}>Cancel</button>
-            <button type="button" className="btn primary" disabled={busy || !target || preview?.outcome !== 'place'} onClick={submit}>File it</button>
+            <AsyncButton className="btn primary" disabled={busy || !target || preview?.outcome !== 'place'} onRun={submit}>File it</AsyncButton>
           </div>
         </Dialog>
       </Modal>

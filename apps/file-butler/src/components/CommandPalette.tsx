@@ -1,6 +1,6 @@
 /* Ctrl+K: jump to a unit, a folder or a file, or another screen. Keyboard first. */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, BookOpen, FileText, Folder } from 'lucide-react';
+import { ArrowRight, BookOpen, FileText, Folder } from '../lib/icons';
 import type { Catalog, SearchHit } from '@shull/shared-types';
 import { api } from '../api';
 import type { View } from './TitleBar';
