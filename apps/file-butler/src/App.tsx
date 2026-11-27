@@ -17,6 +17,8 @@ import { Inbox } from './views/Inbox';
 import { Settings } from './views/Settings';
 import { Activity } from './views/Activity';
 import { Placeholder } from './views/Placeholder';
+import { Revisions } from './views/Revisions';
+import { DuplicatesView } from './views/DuplicatesView';
 import { ProfileForm } from './views/ProfileForm';
 import { ImportWizard } from './views/ImportWizard';
 
@@ -69,6 +71,7 @@ export function App() {
   const [files, setFiles] = useState<number | null>(null);
   const [palette, setPalette] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [dupes, setDupes] = useState(0);
 
   const active = profiles?.find((p) => p.active) ?? null;
   const notify = useCallback((msg: string, undo?: () => void) => setToast({ msg, undo, id: Date.now() }), []);
@@ -90,6 +93,7 @@ export function App() {
         : { ok: false, msg: 'Database check found problems (see Settings)' })).catch(() => {});
     }).catch(() => {});
     api.summary('').then((x) => setFiles(x.files)).catch(() => {});
+    api.duplicates().then((d) => setDupes(d.quarantined.length + d.groups.length)).catch(() => {});
   }, [active?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { refreshStatus(); }, [refreshStatus]);
   useEffect(() => {
@@ -163,13 +167,15 @@ export function App() {
         {!isTauri && <div className="preview-banner" role="note">Preview data: running outside the desktop app</div>}
         <TitleBar view={view} onView={setView} inbox={inbox} backupOn={false} onSearch={() => setPalette(true)} />
         <div className={`body${collapsed ? ' collapsed' : ''}`}>
-          <Sidebar profiles={profiles} active={active} onSwitch={switchProfile} cwd={view === 'files' ? cwd : '\u0000'} go={go} view={view} onView={setView} duplicates={0} onImport={() => setImporting(true)} rail={collapsed} onToggleRail={() => setCollapsed((c) => !c)} />
+          <Sidebar profiles={profiles} active={active} onSwitch={switchProfile} cwd={view === 'files' ? cwd : '\u0000'} go={go} view={view} onView={setView} duplicates={dupes} onImport={() => setImporting(true)} rail={collapsed} onToggleRail={() => setCollapsed((c) => !c)} />
           <main className="main" id="main">
             {view === 'files' && <><Files key={active.id} profile={active} cwd={cwd} go={go} notify={notify} onView={setView} filterText="" onImport={() => setImporting(true)} /><ExternalDropLayer enabled cwd={cwd} cwdName={cwdName} notify={notify} /></>}
             {view === 'inbox' && <Page k="inbox"><Inbox key={active.id} profile={active} notify={notify} onView={setView} onCount={setInbox} /></Page>}
             {view === 'activity' && <Page k="activity"><Activity profile={active} /></Page>}
             {view === 'settings' && <Page k="settings"><Settings profiles={profiles} onProfiles={reload} theme={theme} setTheme={chooseTheme} notify={notify} /></Page>}
-            {!['files', 'inbox', 'activity', 'settings'].includes(view) && <Page k={view}><Placeholder id={view} /></Page>}
+            {view === 'revisions' && <Page k="revisions"><Revisions go={(p) => { setView('files'); go(p); }} /></Page>}
+            {view === 'duplicates' && <Page k="duplicates"><DuplicatesView notify={notify} onCount={setDupes} /></Page>}
+            {!['files', 'inbox', 'activity', 'settings', 'revisions', 'duplicates'].includes(view) && <Page k={view}><Placeholder id={view} /></Page>}
             {view !== 'files' && <ExternalDropLayer enabled={false} cwd={cwd} cwdName={cwdName} notify={notify} />}
           </main>
         </div>

@@ -1,6 +1,6 @@
 # ADR-0004: Resource identity, variants and revision ordering
 
-**Status:** Proposed · 2026-11-26
+**Status:** Accepted · 2026-11-26. Implemented in Phase 3 (File Butler 0.3.0); interpretations recorded in ADR-0016.
 
 ## Model
 - **Resource**: a stable ULID. One teaching document, such as "Physics 1.3 Lab".

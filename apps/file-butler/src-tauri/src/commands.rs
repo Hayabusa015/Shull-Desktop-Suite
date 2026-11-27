@@ -102,6 +102,8 @@ pub fn library_rename(state: S, path: String, new_name: String) -> Cmd<Entry> {
     let s = lock(&state);
     let p = s.active()?;
     let e = p.library.rename(&path, &new_name).map_err(|e| e.to_string())?;
+    // Identity and history follow the file to its new name.
+    ingest::library_ops::reindex_prefix(&p.db, &path, &e.path);
     let _ = p.db.log_activity("library.renamed", &format!("Renamed {path} → {}", e.path), None);
     Ok(e)
 }
@@ -113,6 +115,7 @@ pub fn library_recycle(state: S, paths: Vec<String>) -> Cmd<u32> {
     let mut n = 0;
     for path in &paths {
         p.library.move_to_recycle_bin(path).map_err(|e| format!("{path}: {e}"))?;
+        ingest::resources::on_recycled(&p.db, path);
         let _ = p.db.log_activity("library.recycled", &format!("Moved to Recycle Bin: {path}"), None);
         n += 1;
     }

@@ -5,6 +5,7 @@ import type {
   ActivityEvent, AppInfo, Catalog, DashboardStats, EngineEvent, Entry, FileTarget, InboxItem, IntakeStatus, IntegrityReport, Outcome,
   ProfileKind, ProfileSummary, Properties, Route, Thresholds, UserRule, WatchedFolder, OpResult, SearchHit, FolderSummary, NameInfo,
   ImportSource, ImportPlan, ImportReport, ImportProgress, ScanRoot, ExecuteRequest,
+  FileHistory, RecentRevision, SweepStats, Duplicates,
 } from '@shull/shared-types';
 
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -72,6 +73,19 @@ export const api = {
   importSources: () => call<ImportSource[]>('import_sources'),
   importScan: (roots: ScanRoot[], includeImages: boolean) => call<ImportPlan>('import_scan', { roots, includeImages }),
   importExecute: (request: ExecuteRequest) => call<ImportReport>('import_execute', { request }),
+  // Phase 3: revisions and duplicates
+  history: (path: string) => call<FileHistory | null>('file_history', { path }),
+  restoreRevision: (revisionId: string) => call<string>('revision_restore', { revisionId }),
+  pinRevision: (revisionId: string, pinned: boolean) => call<void>('revision_pin', { revisionId, pinned }),
+  revisionCounts: (folder: string) => call<Record<string, number>>('revision_counts', { folder }),
+  recentRevisions: () => call<RecentRevision[]>('recent_revisions'),
+  sweep: () => call<SweepStats>('library_sweep'),
+  stamping: () => call<boolean>('stamping_get'),
+  setStamping: (on: boolean) => call<void>('stamping_set', { on }),
+  duplicates: () => call<Duplicates>('duplicates_list'),
+  duplicatePutBack: (itemId: string) => call<string>('duplicate_put_back', { itemId }),
+  duplicatesRecycle: (itemIds: string[]) => call<number>('duplicates_recycle', { itemIds }),
+  duplicatesKeepOne: (sha256: string, keep: string) => call<number>('duplicates_keep_one', { sha256, keep }),
 };
 
 export async function onImportProgress(cb: (p: ImportProgress) => void): Promise<() => void> {

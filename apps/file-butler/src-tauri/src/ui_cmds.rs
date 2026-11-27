@@ -31,7 +31,11 @@ pub fn library_import(state: S, paths: Vec<String>, dest: String) -> Cmd<Vec<OpR
     let s = lock(&state);
     let p = s.active()?;
     let sources: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
-    Ok(library_ops::import(&p.db, &p.library, &sources, &dest))
+    let out = library_ops::import(&p.db, &p.library, &sources, &dest);
+    // Start version history for what came in.
+    let pack = (p.kind == ProfileKind::Teaching).then_some(&s.pack);
+    let _ = ingest::resources::sweep(&ingest::resources::Revs { db: &p.db, lib: &p.library, pack, release: &RecycleBin });
+    Ok(out)
 }
 
 #[tauri::command]

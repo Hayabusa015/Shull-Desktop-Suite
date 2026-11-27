@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { CloudOff, ExternalLink, FolderOpen, GitCompare, History, MoreHorizontal, PenLine, RotateCcw } from '../lib/icons';
+import { CloudOff, ExternalLink, FolderOpen, GitCompare, History, Link, MoreHorizontal, PenLine } from '../lib/icons';
+import { useHistory, versionCount, VersionHistory } from './VersionHistory';
 import type { ActivityEvent, Entry, FolderSummary, NameInfo, ProfileSummary, Properties } from '@shull/shared-types';
 import { api } from '../api';
 import { bytes, when, whenIso } from '../lib/format';
@@ -11,11 +12,14 @@ import { useRef } from 'react';
 
 const COURSE: Record<string, string> = { chemistry: 'Chemistry', physics: 'Physics', geology: 'Geology' };
 
-export function DetailsPanel({ entry, count, profile, summary, onOpen, onReveal, onRename, menuFor, onView }: {
+export function DetailsPanel({ entry, count, profile, summary, onOpen, onReveal, onRename, menuFor, onView, notify, go }: {
   entry: Entry | null; count: number; profile: ProfileSummary; summary: FolderSummary | null;
   onOpen: (e: Entry) => void; onReveal: (e: Entry) => void; onRename: (e: Entry) => void;
   menuFor: (e: Entry, x: number, y: number) => void; onView: (v: 'revisions') => void;
+  notify: (m: string, undo?: () => void) => void; go: (p: string) => void;
 }) {
+  const [history, reloadHistory] = useHistory(entry);
+  const versions = versionCount(history);
   const [img, setImg] = useState<string | null>(null);
   const [info, setInfo] = useState<NameInfo | null>(null);
   const [props, setProps] = useState<Properties | null>(null);
@@ -67,13 +71,18 @@ export function DetailsPanel({ entry, count, profile, summary, onOpen, onReveal,
           <div className="d-name selectable">{entry.name}</div>
           <div className="d-sub">{entry.kind === 'folder' ? 'Folder' : `${typeLabel(entry.kind, entry.extension)} · ${bytes(entry.size)}`}</div>
           <div className="pills">
-            <span className="pill" title="Revision history arrives in Phase 3"><History size={13} /> Not versioned yet</span>
+{entry.kind !== 'folder' && (
+              <button type="button" className={`pill press${versions > 1 ? ' ok' : ''}`} onClick={() => setTab('revisions')} data-tip="Open the version history" data-tip-always>
+                <History size={13} /> {history ? (versions > 1 ? `${versions} versions kept` : 'Version history on') : 'Checking…'}
+              </button>
+            )}
             <span className="pill" title="Google Drive backup arrives in Phase 4"><CloudOff size={13} /> Not backed up</span>
           </div>
           <dl className="props">
             {entry.course && (<><dt>Course</dt><dd>{COURSE[entry.course]}</dd></>)}
             {unit && (<><dt>Unit</dt><dd title={unit}>{unit}</dd></>)}
             {info?.docType && (<><dt>Category</dt><dd>{info.docType}{info.version ? ` ${info.version}` : ''}{info.key ? ' · Key' : ''}</dd></>)}
+            {history?.variant && (<><dt>Variant</dt><dd>{history.variant}</dd></>)}
             <dt>Modified</dt><dd>{when(entry.modified)}</dd>
             <dt>Location</dt><dd title={loc} style={{ direction: 'rtl', textAlign: 'left' }}>{loc}</dd>
           </dl>
@@ -92,14 +101,7 @@ export function DetailsPanel({ entry, count, profile, summary, onOpen, onReveal,
       </div>
       <div className="d-body" ref={bodyRef} data-lenis-prevent-touch>
         <div>
-          {tab === 'revisions' && (
-            <>
-              <ul className="timeline">
-                <li><strong>Current file</strong><div className="route-note">Modified {when(entry.modified)}{entry.kind !== 'folder' ? ` · ${bytes(entry.size)}` : ''}</div></li>
-              </ul>
-              <div className="phase-note" style={{ marginTop: 12 }}>Earlier versions start being kept in Phase 3: the current file plus five previous revisions, with compare and restore.</div>
-            </>
-          )}
+          {tab === 'revisions' && <VersionHistory entry={entry} history={history} reload={reloadHistory} notify={notify} />}
           {tab === 'details' && (
             <dl className="kv">
               <dt>Full path</dt><dd className="mono selectable">{props?.absolutePath ?? '…'}</dd>
@@ -109,16 +111,30 @@ export function DetailsPanel({ entry, count, profile, summary, onOpen, onReveal,
               {entry.kind !== 'folder' && (<><dt>SHA-256</dt><dd className="mono selectable">{props?.sha256 ?? <button className="linkish" disabled={hashing} onClick={async () => { setHashing(true); try { setProps(await api.properties(entry.path, true)); } finally { setHashing(false); } }}>{hashing ? 'Hashing…' : 'Compute'}</button>}</dd></>)}
             </dl>
           )}
-          {tab === 'related' && <div className="phase-note">Answer keys, PDF exports and versions of the same resource are linked in Phase 3.</div>}
+          {tab === 'related' && (
+            !history ? <div className="route-note">{entry.kind === 'folder' ? 'Select a file to see what belongs with it.' : 'Checking…'}</div>
+            : history.formats.length + history.siblings.length === 0 ? <div className="route-note">Nothing else belongs to this document yet. Its answer key, a PDF export or a version B would be linked here automatically.</div>
+            : (
+              <ul className="related">
+                {[...history.formats.map((f) => ({ ...f, why: f.formatRole === 'export' ? 'PDF export of this file' : 'Same document, another format' })),
+                  ...history.siblings.map((f) => ({ ...f, why: /key/i.test(f.path.split('/').pop() ?? '') ? 'Answer key' : 'Another variant' }))].map((f) => (
+                  <li key={f.path}>
+                    <button type="button" className="related-row press" onClick={() => go(f.path.split('/').slice(0, -1).join('/'))} data-tip={f.path} data-tip-always>
+                      <Link size={15} /><span className="lbl">{f.path.split('/').pop()}</span><em>{f.why}</em>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )
+          )}
           {tab === 'activity' && (events.length === 0 ? <div className="route-note">No activity mentions this file yet.</div> : (
             <ul className="events">{events.map((e) => <li key={e.id}><time>{whenIso(e.at)}</time><span>{e.summary}</span></li>)}</ul>
           ))}
         </div>
       </div>
       <div className="d-foot">
-        <button className="btn" disabled title="Phase 3"><GitCompare size={16} /> Compare</button>
-        <button className="btn" disabled title="Phase 3"><RotateCcw size={16} /> Restore</button>
-        <button className="btn press" onClick={() => onView('revisions')}>View All</button>
+        <button className="btn" disabled data-tip="Side-by-side compare arrives with document previews (Phase 5)" data-tip-always><GitCompare size={16} /> Compare</button>
+        <button className="btn press" onClick={() => onView('revisions')}>All recent versions</button>
       </div>
     </aside>
   );

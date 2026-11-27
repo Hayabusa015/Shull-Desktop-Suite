@@ -3,4 +3,4 @@
 /**
  * What the user chose in the Inbox.
  */
-export type FileTarget = { "kind": "suggested" } | { "kind": "teaching", course: string, scope: string, unit: number | null, section: string | null, docType: string, version: string | null, key: boolean, descriptor: string | null, } | { "kind": "folder", folder: string, newName: string | null, rememberExtension: boolean, };
+export type FileTarget = { "kind": "suggested" } | { "kind": "teaching", course: string, scope: string, unit: number | null, section: string | null, docType: string, version: string | null, key: boolean, descriptor: string | null, } | { "kind": "newVersion", path: string, } | { "kind": "folder", folder: string, newName: string | null, rememberExtension: boolean, };

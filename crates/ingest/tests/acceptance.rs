@@ -171,16 +171,75 @@ fn a_changed_file_is_not_filed_from_a_stale_inbox_decision() {
 
 #[test]
 fn never_overwrites_a_different_file_with_the_same_name() {
+    // A file File Butler can't identify (put there by hand, not yet tracked) is never replaced.
+    let e = env();
+    let ctx = e.ctx(true);
+    let dst = e.lib.root().join(e.unit1()).join("1.3 Lab - Motion Graphs.pdf");
+    fs::create_dir_all(dst.parent().unwrap()).unwrap();
+    fs::write(&dst, b"placed by hand").unwrap();
+    let second = e.drop_file("1.3 Lab - Motion Graphs.pdf", b"a different document");
+    let o = process(&ctx, &e.folder, &second);
+    assert!(matches!(o, Outcome::Review { ref reason, .. } if reason.contains("never overwrites")), "{o:?}");
+    assert_eq!(fs::read(&dst).unwrap(), b"placed by hand");
+    assert!(second.exists());
+}
+
+/// Phase 3, AT12 end to end: a newer download of a filed document replaces it, and the previous
+/// version is in the version store (restorable) before the replacement happens.
+#[test]
+fn at12_a_newer_download_becomes_the_current_version_and_history_is_kept() {
     let e = env();
     let ctx = e.ctx(true);
     let first = e.drop_file("1.3 Lab - Motion Graphs.pdf", b"version one");
     assert!(matches!(process(&ctx, &e.folder, &first), Outcome::Filed { .. }));
-    let second = e.drop_file("1.3 Lab - Motion Graphs.pdf", b"a different version two");
+    let second = e.drop_file("1.3 Lab - Motion Graphs (1).pdf", b"version two");
     let o = process(&ctx, &e.folder, &second);
-    assert!(matches!(o, Outcome::Review { ref reason, .. } if reason.contains("never overwrites")), "{o:?}");
-    let dst = e.lib.root().join(e.unit1()).join("1.3 Lab - Motion Graphs.pdf");
-    assert_eq!(fs::read(dst).unwrap(), b"version one");
-    assert!(second.exists());
+    assert!(matches!(o, Outcome::Revised { older: false, .. }), "{o:?}");
+    let rel = format!("{}/1.3 Lab - Motion Graphs.pdf", e.unit1());
+    assert_eq!(fs::read(e.lib.root().join(&rel)).unwrap(), b"version two");
+    assert!(!second.exists(), "the download went to the Recycle Bin");
+    let r = ingest::resources::Revs { db: &e.db, lib: &e.lib, pack: Some(&e.pack), release: &e.bin };
+    let h = ingest::resources::history(&r, &rel).unwrap().unwrap();
+    assert_eq!(h.revisions.len(), 2);
+    assert!(h.revisions[1].restorable);
+    ingest::resources::restore(&r, &h.revisions[1].id, true).unwrap();
+    assert_eq!(fs::read(e.lib.root().join(&rel)).unwrap(), b"version one");
+}
+
+/// Phase 3, AT2 at resource level: the same bytes three times is one resource, one revision and two
+/// quarantined copies.
+#[test]
+fn at2_same_bytes_three_times_is_one_resource_one_revision_two_quarantined() {
+    let e = env();
+    let ctx = e.ctx(true);
+    let names = ["1.3 Lab - Motion Graphs.pdf", "1.3 Lab - Motion Graphs (1).pdf", "1.3 Lab - Motion Graphs (2).pdf"];
+    let outs: Vec<Outcome> = names.iter().map(|n| { let p = e.drop_file(n, b"identical"); process(&ctx, &e.folder, &p) }).collect();
+    assert!(matches!(outs[0], Outcome::Filed { .. }));
+    assert!(outs[1..].iter().all(|o| matches!(o, Outcome::Duplicate { .. })), "{outs:?}");
+    let n = |sql: &str| -> i64 { e.db.conn.query_row(sql, [], |r| r.get(0)).unwrap() };
+    assert_eq!(n("SELECT COUNT(*) FROM resources"), 1);
+    assert_eq!(n("SELECT COUNT(*) FROM revisions"), 1);
+    assert_eq!(n("SELECT COUNT(*) FROM ingest_items WHERE status='duplicate'"), 2);
+}
+
+/// A name-only identity never replaces a file by itself; the Inbox offers "new version".
+#[test]
+fn personal_name_collision_asks_and_can_be_saved_as_a_new_version() {
+    let e = env();
+    let ctx = e.ctx(false);
+    fs::create_dir_all(e.lib.root().join("Receipts")).unwrap();
+    let a = e.drop_file("scan.pdf", b"first scan");
+    let Outcome::Review { item_id, .. } = process(&ctx, &e.folder, &a) else { panic!() };
+    file_item(&ctx, &item_id, &FileTarget::Folder { folder: "Receipts".into(), new_name: None, remember_extension: true }).unwrap();
+    let b = e.drop_file("scan.pdf", b"second scan");
+    let Outcome::Review { item_id, reason } = process(&ctx, &e.folder, &b) else { panic!() };
+    assert!(reason.contains("new version"), "{reason}");
+    let item = inbox(&e.db).unwrap().into_iter().find(|i| i.id == item_id).unwrap();
+    assert_eq!(item.proposal.unwrap().revision_of.as_deref(), Some("Receipts/scan.pdf"));
+    assert_eq!(fs::read(e.lib.root().join("Receipts/scan.pdf")).unwrap(), b"first scan");
+    let o = file_item(&ctx, &item_id, &FileTarget::NewVersion { path: "Receipts/scan.pdf".into() }).unwrap();
+    assert!(matches!(o, Outcome::Revised { .. }));
+    assert_eq!(fs::read(e.lib.root().join("Receipts/scan.pdf")).unwrap(), b"second scan");
 }
 
 #[test]
@@ -245,4 +304,31 @@ fn office_properties_can_name_the_course() {
         _ => items[0].proposal.as_ref().unwrap().classification.as_ref().unwrap().evidence.iter().find(|x| x.signal == "document properties").map(|_| "geology".to_string()).unwrap_or_default(),
     };
     assert_eq!(course, "geology", "{o:?}");
+}
+
+#[test]
+fn duplicates_view_lists_quarantine_and_library_copies_and_acts_recoverably() {
+    let e = env();
+    let ctx = e.ctx(true);
+    let a = e.drop_file("1.3 Lab - Motion Graphs.pdf", b"same");
+    process(&ctx, &e.folder, &a);
+    let b = e.drop_file("1.3 Lab - Motion Graphs (1).pdf", b"same");
+    process(&ctx, &e.folder, &b);
+    fs::create_dir_all(e.lib.root().join("Spare")).unwrap();
+    fs::write(e.lib.root().join("Spare/x.txt"), b"twin").unwrap();
+    fs::write(e.lib.root().join("Spare/y.txt"), b"twin").unwrap();
+    ingest::index::refresh(&e.db, &e.lib).unwrap();
+    let d = ingest::duplicates::list(&e.db, &e.lib).unwrap();
+    assert_eq!(d.quarantined.len(), 1);
+    assert!(d.quarantined[0].copy_of.as_deref().unwrap().ends_with("1.3 Lab - Motion Graphs.pdf"));
+    assert_eq!(d.groups.len(), 1);
+    assert_eq!(d.groups[0].paths, vec!["Spare/x.txt".to_string(), "Spare/y.txt".to_string()]);
+    let back = ingest::duplicates::put_back(&e.db, &e.lib, &d.quarantined[0].item_id, &e.bin).unwrap();
+    assert!(Path::new(&back).exists());
+    assert_eq!(ingest::duplicates::keep_one(&e.db, &e.lib, &d.groups[0].sha256, "Spare/y.txt", &e.bin).unwrap(), 1);
+    assert!(!e.lib.root().join("Spare/x.txt").exists() && e.lib.root().join("Spare/y.txt").exists());
+    let d = ingest::duplicates::list(&e.db, &e.lib).unwrap();
+    assert!(d.quarantined.is_empty() && d.groups.is_empty());
+    // A put-back copy isn't quarantined again by the watcher.
+    assert!(matches!(process(&ctx, &e.folder, Path::new(&back)), Outcome::AlreadyHandled));
 }

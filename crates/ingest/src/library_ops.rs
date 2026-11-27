@@ -66,7 +66,8 @@ fn move_dir(db: &ProfileDb, src: &Path, dst: &Path) -> Result<(), String> {
     r
 }
 
-fn reindex_prefix(db: &ProfileDb, old: &str, new: &str) {
+pub fn reindex_prefix(db: &ProfileDb, old: &str, new: &str) {
+    crate::resources::on_moved(db, old, new);
     let _ = db.conn.execute(
         "UPDATE library_files SET path = ?2 || substr(path, length(?1) + 1) WHERE path = ?1 OR path LIKE ?1 || '/%'",
         params![old, new],

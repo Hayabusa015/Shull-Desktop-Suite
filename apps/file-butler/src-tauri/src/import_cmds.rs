@@ -147,6 +147,8 @@ pub async fn import_execute(app: AppHandle, request: ExecuteRequest) -> Result<I
         let plan = s.import_plan.take().ok_or("The scan expired. Scan again.")?;
         let p = s.active()?;
         let rep = import_wizard::execute(&p.db, &p.library, &plan, &request, &RecycleBin, &|d, t| emit(&app2, "import", d, t, ""));
+        let pack = (p.kind == settings::ProfileKind::Teaching).then_some(&s.pack);
+        let _ = ingest::resources::sweep(&ingest::resources::Revs { db: &p.db, lib: &p.library, pack, release: &RecycleBin });
         Ok(rep)
     })
     .await

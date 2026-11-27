@@ -6,6 +6,7 @@
 
 use crate::docprops;
 use crate::index;
+use crate::resources::{self, Incoming, Known, Match, Order, Provenance, Revs};
 use crate::rules::{self, RuleMatch};
 use crate::txn::{self, Options, Release, TxnError};
 use classify::{classify, Classification, Evidence, FileFacts, RulePack, Status, Thresholds};
@@ -50,6 +51,10 @@ pub struct Proposal {
     pub route: Option<Route>,
     pub rule: Option<String>,
     pub reason: String,
+    /// When this could be a new version of a library file, that file's path. The Inbox offers
+    /// "Save as a new version" for it.
+    #[serde(default)]
+    pub revision_of: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -59,6 +64,8 @@ pub enum Outcome {
     Ignored,
     AlreadyHandled,
     Filed { item_id: String, dest: String },
+    /// A new version of a file already in the library (`older`: kept in history, current unchanged).
+    Revised { item_id: String, dest: String, older: bool },
     Duplicate { item_id: String, of: String },
     Review { item_id: String, reason: String },
     Failed { error: String },
@@ -116,9 +123,9 @@ fn process_inner(ctx: &Ctx, folder: &WatchedFolder, path: &Path) -> Result<Outco
         )
         .map_err(|e| e.to_string())?;
 
-    // Stage 5: exact duplicate of something already in the library.
-    if let Some(of) = index::find_by_hash(ctx.db, &sha).map_err(|e| e.to_string())? {
-        return quarantine(ctx, &item_id, path, &sha, &of);
+    // Stage 5: exact duplicate of something already in the library (or of an earlier version).
+    if let Some(k) = resources::lookup_hash(ctx.db, &sha).map_err(|e| e.to_string())? {
+        return quarantine(ctx, &item_id, path, &sha, &describe(&k));
     }
 
     // Stages 6-8: user rule, else WorkWork classification and routing.
@@ -137,10 +144,10 @@ fn process_inner(ctx: &Ctx, folder: &WatchedFolder, path: &Path) -> Result<Outco
 fn propose(ctx: &Ctx, folder: &WatchedFolder, path: &Path, name: &str) -> (Proposal, Option<Placement>) {
     if let Ok(Some(rule)) = rules::first_match(ctx.db, name, &folder.id) {
         let p = Placement { folder: rule.folder.clone(), file_name: name.to_string(), create: vec![], layout: None, layout_step: None, rule: format!("Your rule \"{}\"", rule.name) };
-        return (Proposal { classification: None, route: Some(Route::Place(p.clone())), rule: Some(rule.id), reason: format!("Matched your rule \"{}\"", rule.name) }, Some(p));
+        return (Proposal { classification: None, route: Some(Route::Place(p.clone())), rule: Some(rule.id), reason: format!("Matched your rule \"{}\"", rule.name), revision_of: None }, Some(p));
     }
     let Some(pack) = ctx.pack else {
-        return (Proposal { classification: None, route: None, rule: None, reason: "No rule matches this file yet. Choose a folder (and optionally make it a rule).".into() }, None);
+        return (Proposal { classification: None, route: None, rule: None, reason: "No rule matches this file yet. Choose a folder (and optionally make it a rule).".into(), revision_of: None }, None);
     };
     let props = docprops::read(path).unwrap_or_default();
     let facts = FileFacts { file_name: name.to_string(), folder_course_hint: folder.course_hint.clone(), title: props.title, subject: props.subject, keywords: props.keywords };
@@ -156,7 +163,18 @@ fn propose(ctx: &Ctx, folder: &WatchedFolder, path: &Path, name: &str) -> (Propo
         (Status::Auto, Some(Route::Place(p))) => Some(p.clone()),
         _ => None,
     };
-    (Proposal { classification: Some(c), route: r, rule: None, reason }, placement)
+    (Proposal { classification: Some(c), route: r, rule: None, reason, revision_of: None }, placement)
+}
+
+fn describe(k: &Known) -> String {
+    match k {
+        Known::InLibrary(p) => p.clone(),
+        Known::OlderRevision { path, .. } => format!("an earlier version of {path}"),
+    }
+}
+
+fn revs<'a>(ctx: &'a Ctx<'a>) -> Revs<'a> {
+    Revs { db: ctx.db, lib: ctx.lib, pack: ctx.pack, release: ctx.release }
 }
 
 fn set_review(db: &ProfileDb, item_id: &str, p: &Proposal) -> Result<(), String> {
@@ -191,21 +209,71 @@ fn unique_path(dir: &Path, name: &str) -> PathBuf {
     (2..).map(|n| dir.join(format!("{stem} ({n}){ext}"))).find(|p| !p.exists()).unwrap()
 }
 
-/// Stage 9-12: verified move to the placement, index, decision record, activity.
+/// Stage 9-12: identity (ADR-0004 ladder), then either a new revision of an existing file or a
+/// verified move to the placement; then the resource record, decision record and activity.
 fn file_to(ctx: &Ctx, item_id: &str, src: &Path, sha: &str, p: &Placement, proposal: &Proposal, decided_by: &str) -> Result<Outcome, String> {
     let folder_abs = ctx.lib.resolve(&p.folder).map_err(|e| e.to_string())?;
     let dst = folder_abs.join(&p.file_name);
     let rel = index::rel_path(ctx.lib, &dst);
+    let r = revs(ctx);
+    let course = proposal.classification.as_ref().and_then(|c| c.course.clone()).or_else(|| resources::course_of_path(ctx.pack, &rel));
+    let id = resources::identity(ctx.pack, &rel, course.as_deref());
+    let stamp = resources::stamping_enabled(ctx.db);
+    let review = |reason: String, revision_of: Option<String>| -> Result<Outcome, String> {
+        let mut pr = proposal.clone();
+        pr.reason = reason.clone();
+        pr.revision_of = revision_of;
+        set_review(ctx.db, item_id, &pr)?;
+        log(ctx.db, "ingest.review", &format!("Waiting in the Inbox: {}. {reason}", file_name(src)), Some(item_id));
+        Ok(Outcome::Review { item_id: item_id.into(), reason })
+    };
+    let mut attach: Option<String> = None;
+    match resources::match_incoming(&r, &Incoming { path: src, sha, identity: &id })? {
+        Match::Duplicate(k) => return quarantine(ctx, item_id, src, sha, &describe(&k)),
+        Match::Ambiguous { reason } => return review(reason, None),
+        Match::Revision { file_id, why } => {
+            let f = resources::file_by_id(ctx.db, &file_id).map_err(|e| e.to_string())?.ok_or("tracked file vanished")?;
+            // A name-only identity (personal files, unclassified names) never replaces a file on
+            // its own: "Scan.pdf" twice is as likely two documents as two versions. Ask.
+            if id.ident_key.starts_with("p|") && decided_by != "user" {
+                return review(format!("A different file named like this is already at {}. Is this a new version of it?", f.current_path), Some(f.current_path));
+            }
+            let claimed = crate::docprops::read_stamp(src).and_then(|s| s.revision);
+            let modified = crate::docprops::read(src).and_then(|p| p.modified);
+            let ord = f.head.as_ref().map(|h| resources::order(ctx.db, h, claimed.as_deref(), modified.as_deref())).unwrap_or(Order::Newer);
+            let older = match ord {
+                Order::Unclear => return review(format!("It looks like a version of {} but File Butler can't tell which is newer", f.current_path), Some(f.current_path)),
+                Order::Newer => {
+                    resources::apply(&r, &file_id, src, sha, Provenance::Ingest, stamp)?;
+                    false
+                }
+                Order::Older => {
+                    resources::keep_as_history(&r, &file_id, src, sha)?;
+                    true
+                }
+            };
+            ctx.db
+                .conn
+                .execute("UPDATE ingest_items SET status='filed', stage='done', dest_path=?1, proposal_json=?2, updated_at=?3 WHERE id=?4", params![f.current_path, serde_json::to_string(proposal).unwrap(), now(), item_id])
+                .map_err(|e| e.to_string())?;
+            record_decision(ctx, sha, p, proposal, decided_by);
+            let msg = if older {
+                format!("{} is an older copy of {}; kept in its history, current file unchanged", file_name(src), f.current_path)
+            } else {
+                format!("New version of {} from {} ({why}); the previous version is kept", f.current_path, file_name(src))
+            };
+            log(ctx.db, "revision.new", &msg, Some(item_id));
+            return Ok(Outcome::Revised { item_id: item_id.into(), dest: f.current_path, older });
+        }
+        Match::Attach { resource_id } => attach = Some(resource_id),
+        Match::NewResource => {}
+    }
     if dst.exists() {
         if sha256_file(&dst).map(|h| h == sha).unwrap_or(false) {
             return quarantine(ctx, item_id, src, sha, &rel);
         }
-        let reason = format!("A different file is already at {rel}. File Butler never overwrites; revisions arrive in Phase 3.");
-        let mut pr = proposal.clone();
-        pr.reason = reason.clone();
-        set_review(ctx.db, item_id, &pr)?;
-        log(ctx.db, "ingest.review", &format!("Waiting in the Inbox: {}. {reason}", file_name(src)), Some(item_id));
-        return Ok(Outcome::Review { item_id: item_id.into(), reason });
+        let tracked = resources::file_by_path(ctx.db, &rel).ok().flatten().map(|_| rel.clone());
+        return review(format!("A different document is already at {rel}. File Butler never overwrites a file it can't identify as an earlier version."), tracked);
     }
     match txn::move_file(ctx.db, src, &dst, sha, Some(item_id), ctx.release, ctx.opts) {
         Ok(_) => {}
@@ -217,6 +285,17 @@ fn file_to(ctx: &Ctx, item_id: &str, src: &Path, sha: &str, p: &Placement, propo
         .conn
         .execute("UPDATE ingest_items SET status='filed', stage='done', dest_path=?1, proposal_json=?2, updated_at=?3 WHERE id=?4", params![rel, serde_json::to_string(proposal).unwrap(), now(), item_id])
         .map_err(|e| e.to_string())?;
+    if let Err(e) = resources::register(&r, &rel, sha, &id, attach.as_deref(), stamp, false) {
+        log(ctx.db, "resource.warning", &format!("Filed {rel}, but couldn't start its version history: {e}"), Some(item_id));
+    }
+    record_decision(ctx, sha, p, proposal, decided_by);
+    let orig = file_name(src);
+    let renamed = if orig != p.file_name { format!(" as {}", p.file_name) } else { String::new() };
+    log(ctx.db, "ingest.filed", &format!("Filed {orig}{renamed} → {}", p.folder), Some(item_id));
+    Ok(Outcome::Filed { item_id: item_id.into(), dest: rel })
+}
+
+fn record_decision(ctx: &Ctx, sha: &str, p: &Placement, proposal: &Proposal, decided_by: &str) {
     let (by, conf, evidence) = match (&proposal.classification, decided_by) {
         (_, "user") => ("user", 1.0, serde_json::to_string(&proposal.classification.as_ref().map(|c| &c.evidence)).unwrap()),
         (Some(c), _) if proposal.rule.is_none() => ("rule", c.confidence as f64, serde_json::to_string(&c.evidence).unwrap()),
@@ -226,10 +305,6 @@ fn file_to(ctx: &Ctx, item_id: &str, src: &Path, sha: &str, p: &Placement, propo
         "INSERT INTO classification_decisions (id, sha256, resource_id, rule_id, decided_by, confidence, evidence_json, decided_at) VALUES (?1,?2,NULL,?3,?4,?5,?6,?7)",
         params![ulid::Ulid::new().to_string(), sha, proposal.rule, by, conf, evidence, now()],
     );
-    let orig = file_name(src);
-    let renamed = if orig != p.file_name { format!(" as {}", p.file_name) } else { String::new() };
-    log(ctx.db, "ingest.filed", &format!("Filed {orig}{renamed} → {}", p.folder), Some(item_id));
-    Ok(Outcome::Filed { item_id: item_id.into(), dest: rel })
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -283,6 +358,10 @@ pub enum FileTarget {
     /// A teaching document identified by hand. Course facts are still checked against the rule pack.
     #[serde(rename_all = "camelCase")]
     Teaching { course: String, scope: String, unit: Option<u32>, section: Option<String>, doc_type: String, version: Option<String>, key: bool, descriptor: Option<String> },
+    /// Save it as a new version of this library file (its name and place stay; the current content
+    /// moves to the file's history first).
+    #[serde(rename_all = "camelCase")]
+    NewVersion { path: String },
     /// Any library folder; keeps the file's name unless a new one is given.
     #[serde(rename_all = "camelCase")]
     Folder { folder: String, new_name: Option<String>, remember_extension: bool },
@@ -355,14 +434,18 @@ fn target_route(ctx: &Ctx, name: &str, proposal: Option<&Proposal>, t: &FileTarg
             let c = p.classification.as_ref().filter(|c| c.course.is_some() && c.proposed_name.is_some()).ok_or("The suggestion is incomplete. Choose the course and section.")?;
             let pack = ctx.pack.ok_or("No rule pack")?;
             let r = route(ctx.lib, pack, c, c.proposed_name.as_ref().unwrap());
-            Ok((r.clone(), Proposal { classification: Some(c.clone()), route: Some(r), rule: None, reason: "You accepted the suggestion".into() }))
+            Ok((r.clone(), Proposal { classification: Some(c.clone()), route: Some(r), rule: None, reason: "You accepted the suggestion".into(), revision_of: None }))
         }
         FileTarget::Teaching { .. } => {
             let pack = ctx.pack.ok_or("This profile has no WorkWork rules")?;
             let ext = name.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
             let c = manual_classification(pack, t, ext)?;
             let r = route(ctx.lib, pack, &c, c.proposed_name.as_ref().unwrap());
-            Ok((r.clone(), Proposal { classification: Some(c), route: Some(r), rule: None, reason: "You identified it".into() }))
+            Ok((r.clone(), Proposal { classification: Some(c), route: Some(r), rule: None, reason: "You identified it".into(), revision_of: None }))
+        }
+        FileTarget::NewVersion { path } => {
+            let p = Placement { folder: path.rsplit_once('/').map(|(a, _)| a.to_string()).unwrap_or_default(), file_name: path.rsplit('/').next().unwrap_or(path).to_string(), create: vec![], layout: None, layout_step: None, rule: "New version".into() };
+            Ok((Route::Place(p.clone()), Proposal { classification: None, route: Some(Route::Place(p)), rule: None, reason: "A new version of this file".into(), revision_of: Some(path.clone()) }))
         }
         FileTarget::Folder { folder, new_name, .. } => {
             let abs = ctx.lib.resolve(folder).map_err(|e| e.to_string())?;
@@ -372,7 +455,7 @@ fn target_route(ctx: &Ctx, name: &str, proposal: Option<&Proposal>, t: &FileTarg
             let fname = new_name.clone().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| name.to_string());
             file_registry::library::validate_name(&fname).map_err(|e| e.to_string())?;
             let p = Placement { folder: folder.clone(), file_name: fname, create: vec![], layout: None, layout_step: None, rule: "You chose the folder".into() };
-            Ok((Route::Place(p.clone()), Proposal { classification: None, route: Some(Route::Place(p)), rule: None, reason: "You chose the folder".into() }))
+            Ok((Route::Place(p.clone()), Proposal { classification: None, route: Some(Route::Place(p)), rule: None, reason: "You chose the folder".into(), revision_of: None }))
         }
     }
 }
@@ -386,6 +469,17 @@ pub fn file_item(ctx: &Ctx, item_id: &str, t: &FileTarget) -> Result<Outcome, St
     }
     if sha256_file(&src).map_err(|e| e.to_string())? != sha {
         return Err(format!("{name} changed since it arrived. File Butler will look at it again."));
+    }
+    if let FileTarget::NewVersion { path } = t {
+        let f = resources::file_by_path(ctx.db, path).map_err(|e| e.to_string())?.ok_or(format!("{path} isn't a tracked library file"))?;
+        let r = revs(ctx);
+        resources::apply(&r, &f.id, &src, &sha, Provenance::Ingest, resources::stamping_enabled(ctx.db))?;
+        ctx.db
+            .conn
+            .execute("UPDATE ingest_items SET status='filed', stage='done', dest_path=?1, updated_at=?2 WHERE id=?3", params![f.current_path, now(), item_id])
+            .map_err(|e| e.to_string())?;
+        log(ctx.db, "revision.new", &format!("You saved {name} as a new version of {}; the previous version is kept", f.current_path), Some(item_id));
+        return Ok(Outcome::Revised { item_id: item_id.into(), dest: f.current_path, older: false });
     }
     let (r, mut prop) = target_route(ctx, &name, proposal.as_ref(), t)?;
     let Route::Place(p) = r else {

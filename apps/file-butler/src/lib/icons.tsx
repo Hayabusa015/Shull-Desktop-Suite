@@ -94,3 +94,6 @@ export const LayoutGrid = mk(P.SquaresFour, 'LayoutGrid');
 export const List = mk(P.ListBullets, 'List');
 export const Plus = mk(P.Plus, 'Plus');
 export const RefreshCw = mk(P.ArrowsClockwise, 'RefreshCw');
+export const Pin = mk(P.PushPin, 'Pin');
+export const Stack = mk(P.Stack, 'Stack');
+export const Link = mk(P.LinkSimple, 'Link');

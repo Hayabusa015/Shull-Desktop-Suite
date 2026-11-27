@@ -249,7 +249,7 @@ pub fn plan(db: &ProfileDb, lib: &Library, pack: Option<&RulePack>, thresholds: 
             (_, Some(Route::Stop { reason })) => item.reason = reason.clone(),
             _ => item.reason = c.reason.clone().unwrap_or_else(|| "Not recognised".into()),
         }
-        item.proposal = Some(Proposal { classification: Some(c), route: r, rule: None, reason: item.reason.clone() });
+        item.proposal = Some(Proposal { classification: Some(c), route: r, rule: None, reason: item.reason.clone(), revision_of: None });
         items.push(item);
     }
     items.sort_by_key(|i| (i.bucket as u8, i.file_name.to_lowercase()));
@@ -332,7 +332,7 @@ pub fn execute(db: &ProfileDb, lib: &Library, plan: &ImportPlan, req: &ExecuteRe
             } else {
                 let rel = copy_in(db, lib, &src, &it.sha, &format!("{TO_SORT}/{day}"), &it.file_name)?;
                 // The copy waits in the Inbox, where it can be identified and filed like any download.
-                let mut p = it.proposal.clone().unwrap_or(Proposal { classification: None, route: None, rule: None, reason: it.reason.clone() });
+                let mut p = it.proposal.clone().unwrap_or(Proposal { classification: None, route: None, rule: None, reason: it.reason.clone(), revision_of: None });
                 p.reason = format!("Imported from {}. {}", src.parent().map(|x| x.display().to_string()).unwrap_or_default(), it.reason);
                 let abs = lib.root().join(&rel);
                 db.conn

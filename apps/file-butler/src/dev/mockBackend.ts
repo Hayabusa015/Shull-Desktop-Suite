@@ -1,6 +1,6 @@
 /* PREVIEW BACKEND, used only outside Tauri (browser development and UI tests). It holds invented
  * sample entries in memory and never touches the filesystem. The UI labels this mode "Preview data". */
-import type { ImportPlan, ImportProgress, PlanItem, ActivityEvent, EngineEvent, Entry, EntryKind, FileTarget, InboxItem, ProfileSummary, Route, UserRule, WatchedFolder } from '@shull/shared-types';
+import type { Duplicates, FileHistory, RecentRevision, RevisionInfo, ImportPlan, ImportProgress, PlanItem, ActivityEvent, EngineEvent, Entry, EntryKind, FileTarget, InboxItem, ProfileSummary, Route, UserRule, WatchedFolder } from '@shull/shared-types';
 
 const DAY = 86_400_000;
 const now = Date.now();
@@ -92,18 +92,20 @@ function inboxSeed(): Record<string, InboxItem[]> {
       { id: 'i1', srcPath: `${DL}\\2.3 Lab.pdf`, fileName: '2.3 Lab.pdf', size: 182_000, arrivedAt: new Date(now - 3_600_000).toISOString(), watchedFolderId: 'w-dl', present: true,
         proposal: { classification: { status: 'suggest', confidence: 0.55, course: null, unit: null, section: '2.3', scope: 'section', docType: 'Lab', version: null, key: false, proposedName: null,
           evidence: [ev('filename', 'WorkWork name, type Lab'), ev('course decisions', 'Chemistry, Geology, Physics all have this code')], reason: 'Could be Chemistry or Geology or Physics. Nothing in the file says which course.' },
-          route: null, rule: null, reason: 'Could be Chemistry or Geology or Physics. Nothing in the file says which course.' } },
+          route: null, rule: null, reason: 'Could be Chemistry or Geology or Physics. Nothing in the file says which course.', revisionOf: null } },
       { id: 'i2', srcPath: `${DL}\\SHULL_GEO_U02_S2.3_Activity.docx`, fileName: 'SHULL_GEO_U02_S2.3_Activity.docx', size: 96_000, arrivedAt: new Date(now - 7_200_000).toISOString(), watchedFolderId: 'w-dl', present: true,
         proposal: { classification: { status: 'suggest', confidence: 0.85, course: 'geology', unit: 2, section: '2.3', scope: 'section', docType: 'Activity', version: null, key: false, proposedName: '2.3 Activity.docx',
           evidence: [ev('filename', 'legacy SHULL name, type Activity'), ev('legacy prefix', 'name starts with the GEO prefix')], reason: 'Legacy SHULL name: check the suggestion before filing.' },
           route: { outcome: 'place', folder: 'Geology/Unit 02 - Geologic Time/Worksheets', fileName: '2.3 Activity.docx', create: ['Geology/Unit 02 - Geologic Time/Worksheets'], layout: 'new', layoutStep: 6, rule: 'New-layout unit: Activity → Worksheets' },
-          rule: null, reason: 'Legacy SHULL name: check the suggestion before filing.' } },
+          rule: null, reason: 'Legacy SHULL name: check the suggestion before filing.', revisionOf: null } },
       { id: 'i3', srcPath: `${DL}\\scan0001.pdf`, fileName: 'scan0001.pdf', size: 1_400_000, arrivedAt: new Date(now - 9_000_000).toISOString(), watchedFolderId: 'w-dl', present: true,
-        proposal: { classification: null, route: null, rule: null, reason: "The name doesn't say what this is. Choose where it goes." } },
+        proposal: { classification: null, route: null, rule: null, reason: "The name doesn't say what this is. Choose where it goes.", revisionOf: null } },
     ],
     personal: [
       { id: 'i9', srcPath: `${DL}\\benchy.gcode`, fileName: 'benchy.gcode', size: 2_100_000, arrivedAt: new Date(now - 600_000).toISOString(), watchedFolderId: null, present: true,
-        proposal: { classification: null, route: null, rule: null, reason: 'No rule matches this file yet. Choose a folder (and optionally make it a rule).' } },
+        proposal: { classification: null, route: null, rule: null, reason: 'No rule matches this file yet. Choose a folder (and optionally make it a rule).', revisionOf: null } },
+      { id: 'i10', srcPath: `${DL}\\Practice plan.docx`, fileName: 'Practice plan.docx', size: 64_000, arrivedAt: new Date(now - 300_000).toISOString(), watchedFolderId: null, present: true,
+        proposal: { classification: null, route: null, rule: null, reason: 'A different file named like this is already at Coaching/Practice plan.docx. Is this a new version of it?', revisionOf: 'Coaching/Practice plan.docx' } },
     ],
   };
 }
@@ -114,6 +116,10 @@ function mockRoute(item: InboxItem, t: FileTarget): Route {
     const r = item.proposal?.route;
     if (!r) throw new Error('There\'s no suggestion for this file. Choose where it goes.');
     return r;
+  }
+  if (t.kind === 'newVersion') {
+    const i = t.path.lastIndexOf('/');
+    return { outcome: 'place', folder: t.path.slice(0, i), fileName: t.path.slice(i + 1), create: [], layout: null, layoutStep: null, rule: 'New version' };
   }
   if (t.kind === 'folder') return { outcome: 'place', folder: t.folder, fileName: t.newName || item.fileName, create: [], layout: null, layoutStep: null, rule: 'You chose the folder' };
   const course = t.course[0].toUpperCase() + t.course.slice(1);
@@ -144,6 +150,43 @@ function makePlan(roots: { path: string; kind: string }[]): ImportPlan {
   add('Reference - Polyatomic Ions.pdf', 'in-library', { reason: 'Already in your library', keptAs: 'Chemistry/Reference/Reference - Polyatomic Ions.pdf' });
   return { roots, items, scanned: items.length, truncated: false, hasDownloads: roots.some((r) => r.kind === 'downloads') };
 }
+
+let stamping = true;
+/* ---- Phase 3 preview state: version history and duplicates ---- */
+const W72 = 'Chemistry/Unit 07 - The Mole & Chemical Quantities/Worksheets/7.2 Practice Set.docx';
+const R7 = 'Chemistry/Unit 07 - The Mole & Chemical Quantities/Unit 7 Reading - The Mole.pdf';
+const iso = (daysAgo: number, h = 0) => new Date(now - daysAgo * DAY - h * 3_600_000).toISOString();
+const rev = (id: string, daysAgo: number, provenance: string, state: string, size: number, extra: Partial<RevisionInfo> = {}): RevisionInfo => ({
+  id, observedAt: iso(daysAgo, 2), docModifiedAt: iso(daysAgo, 3), size, provenance, state, pinned: false, fileName: null, restorable: state === 'archived', thisDevice: true, ...extra,
+});
+const histories: Record<string, RevisionInfo[]> = {
+  [W72]: [
+    rev('r4', 0, 'ingest', 'current', 1_100_000, { fileName: '7.2 Practice Set (3).docx' }),
+    rev('r3', 2, 'in-place', 'archived', 1_080_000),
+    rev('r2', 6, 'ingest', 'archived', 1_020_000, { fileName: '7.2 Practice Set (1).docx', pinned: true }),
+    rev('r1', 9, 'ingest', 'archived', 990_000),
+  ],
+  [R7]: [rev('q2', 0, 'ingest', 'current', 2_800_000), rev('q1', 3, 'ingest', 'archived', 2_750_000)],
+};
+const histFor = (path: string): FileHistory | null => {
+  const n = (() => { try { return find(path); } catch { return null; } })();
+  if (!n || n.dir) return null;
+  const revisions = histories[path] ?? [rev(`c-${path}`, 1, 'manual', 'current', n.size)];
+  const isW = path === W72;
+  return {
+    resourceId: 'res-' + path, fileId: 'file-' + path, title: n.name.replace(/\.[^.]+$/, ''),
+    variant: /Key\b/.test(n.name) ? 'Answer key' : '',
+    formats: [], siblings: isW ? [{ path: path.replace('Practice Set.docx', 'Practice Set Key.docx'), formatRole: 'source', extension: 'docx' }] : [],
+    revisions, keep: 5,
+  };
+};
+let dupes: Duplicates = {
+  quarantined: [
+    { itemId: 'dq1', fileName: '7.2 Practice Set (4).docx', cameFrom: 'C:\\Users\\Preview\\Downloads', copyOf: W72, at: iso(0, 1), size: 1_100_000 },
+    { itemId: 'dq2', fileName: '1.3 Lab - Motion Graphs (2).pdf', cameFrom: 'C:\\Users\\Preview\\Downloads', copyOf: 'Physics/Unit 01 - Motion/1.3 Lab - Motion Graphs.pdf', at: iso(1), size: 640_000 },
+  ],
+  groups: [{ sha256: 'aa11', size: 2_800_000, paths: ['Chemistry/Unit 07 - The Mole & Chemical Quantities/Unit 7 Reading - The Mole.pdf', 'Physics/Unit 04 - Work & Energy/Unit 4 Reading - Work & Energy.pdf'] }],
+};
 
 export async function mockCall(cmd: string, a: Record<string, any> = {}): Promise<unknown> {
   await new Promise((r) => setTimeout(r, 30));
@@ -294,6 +337,11 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
         const ext = it.fileName.split('.').pop()!.toLowerCase();
         rules[kindOf()] = [...rules[kindOf()], { id: `r-${Date.now()}`, name: `.${ext} files → ${a.target.folder}`, enabled: true, matcher: { extension: ext, nameContains: null, watchedFolderId: it.watchedFolderId }, folder: a.target.folder }];
       }
+      if (a.target.kind === 'newVersion') {
+        const m = `You saved ${it.fileName} as a new version of ${a.target.path}; the previous version is kept`;
+        log('revision.new', m); emit('revised', m);
+        return { outcome: 'revised', item_id: it.id, dest: a.target.path, older: false };
+      }
       const msg = `Filed ${it.fileName}${r.fileName !== it.fileName ? ` as ${r.fileName}` : ''} → ${r.folder}`;
       log('ingest.filed', msg); emit('filed', msg);
       return { outcome: 'filed', item_id: it.id, dest: `${r.folder}/${r.fileName}` };
@@ -313,6 +361,59 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
       ],
     };
     case 'intake_status': return { inbox: inbox[kindOf()].length, watched: watched[kindOf()].filter((w) => w.enabled).length, running: watched[kindOf()].some((w) => w.enabled), filedToday: 2 };
+    case 'file_history': return histFor(a.path);
+    case 'revision_pin': {
+      for (const list of Object.values(histories)) for (const r of list) if (r.id === a.revisionId) r.pinned = a.pinned;
+      return null;
+    }
+    case 'revision_restore': {
+      for (const [path, list] of Object.entries(histories)) {
+        const r = list.find((x) => x.id === a.revisionId);
+        if (!r) continue;
+        if (r.state === 'current') throw new Error('That version is already the current one');
+        list.forEach((x) => { if (x.state === 'current') { x.state = 'archived'; x.restorable = true; } });
+        const id = `r-${Date.now()}`;
+        list.unshift({ ...r, id, state: 'current', provenance: 'restore', observedAt: new Date().toISOString(), restorable: false, pinned: false });
+        const n = find(path); n.size = r.size; n.modified = Date.now();
+        log('revision.restored', `Restored an earlier version of ${path}`);
+        return id;
+      }
+      throw new Error("That version doesn't exist");
+    }
+    case 'revision_counts': {
+      const out: Record<string, number> = {};
+      for (const e of list(a.folder)) if (e.kind !== 'folder') out[e.path] = (histories[e.path] ?? [1]).filter((r: any) => r === 1 || r.state !== 'pruned').length;
+      return out;
+    }
+    case 'recent_revisions': {
+      const out: RecentRevision[] = [];
+      for (const [path, list] of Object.entries(histories)) for (const r of list) if (r.provenance !== 'manual' && list.indexOf(r) < list.length - 1)
+        out.push({ path, title: path.split('/').pop()!.replace(/\.[^.]+$/, ''), revisionId: r.id, observedAt: r.observedAt, provenance: r.provenance, versions: list.length });
+      return out.sort((x, y) => y.observedAt.localeCompare(x.observedAt));
+    }
+    case 'library_sweep': return { adopted: 0, inPlace: 0, moved: 0, missing: 0 };
+    case 'stamping_get': return stamping;
+    case 'stamping_set': stamping = !!a.on; return null;
+    case 'duplicates_list': return dupes;
+    case 'duplicate_put_back': {
+      const q = dupes.quarantined.find((x) => x.itemId === a.itemId);
+      if (!q) throw new Error('That copy is no longer in quarantine');
+      dupes = { ...dupes, quarantined: dupes.quarantined.filter((x) => x !== q) };
+      log('duplicate.restored', `Put a quarantined copy back: ${q.fileName}`);
+      return `${q.cameFrom}\\${q.fileName}`;
+    }
+    case 'duplicates_recycle': {
+      const ids = new Set(a.itemIds as string[]);
+      const n = dupes.quarantined.filter((x) => ids.has(x.itemId)).length;
+      dupes = { ...dupes, quarantined: dupes.quarantined.filter((x) => !ids.has(x.itemId)) };
+      return n;
+    }
+    case 'duplicates_keep_one': {
+      const g = dupes.groups.find((x) => x.sha256 === a.sha256);
+      if (!g || !g.paths.includes(a.keep)) throw new Error("The file to keep isn't one of these copies");
+      dupes = { ...dupes, groups: dupes.groups.filter((x) => x !== g) };
+      return g.paths.length - 1;
+    }
     default: throw new Error(`preview backend: unknown command ${cmd}`);
   }
 }

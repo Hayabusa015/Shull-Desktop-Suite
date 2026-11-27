@@ -1,4 +1,4 @@
-# File Butler data model (schema v2)
+# File Butler data model (schema v3)
 
 SQLite with `PRAGMA foreign_keys=ON`, `journal_mode=WAL` and `synchronous=FULL` on the journal tables. One database per profile (ADR-0008) plus `app.db`. IDs are ULIDs stored as TEXT. Timestamps are UTC ISO-8601 plus the recording `device_id`.
 
@@ -45,6 +45,16 @@ SQLite with `PRAGMA foreign_keys=ON`, `journal_mode=WAL` and `synchronous=FULL` 
 | `ingest_items.original_name, size, mtime_ms, proposal_json, dest_path, created_at` | The Inbox: what arrived, what File Butler proposes and why, where it went |
 | `library_files(path, size, mtime_ms, sha256)` | Incremental content index for exact-duplicate detection; Phase 3 builds resources on it |
 | app.db `watch_claims(path, profile_id)` | A folder is watched by one profile only (ADR-0008) |
+
+## Schema v3 (Phase 3): `migrations/0003_resources.sql`
+| Change | Purpose |
+|---|---|
+| `resources.ident_key` (indexed) | How a resource is recognised again: `t|course|scope|code|type` for WorkWork names, `p|folder/stem` otherwise. A hint for the candidate match, never proof on its own |
+| `revisions.file_name, claimed_parent, store_kind` | The name the version had; the parent an incoming copy's stamp claimed (lineage audit); `copy` or `link` (adopted files) |
+| `resource_files.seen_size, seen_mtime_ms` | The sweep re-hashes a current file only when these change |
+| `profile_settings` `device_id`, `stamp_identity` | This computer's id on revisions; whether Office files get the identity stamp (default on) |
+
+The version store is `<library>/.butler/versions/<resource-id>/<revision-id>.<ext>`. Every kept revision, the current one included, has a stored copy verified by SHA-256.
 
 ## Integrity and recovery
 - `PRAGMA integrity_check` and `foreign_key_check` run at startup (quick) and weekly (full). Results go to Activity.

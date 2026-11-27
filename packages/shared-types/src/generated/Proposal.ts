@@ -2,4 +2,9 @@
 import type { Classification } from "./Classification";
 import type { Route } from "./Route";
 
-export type Proposal = { classification: Classification | null, route: Route | null, rule: string | null, reason: string, };
+export type Proposal = { classification: Classification | null, route: Route | null, rule: string | null, reason: string, 
+/**
+ * When this could be a new version of a library file, that file's path. The Inbox offers
+ * "Save as a new version" for it.
+ */
+revisionOf: string | null, };

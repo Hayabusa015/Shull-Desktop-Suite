@@ -114,8 +114,16 @@ pub fn start(setup: EngineSetup, notify_ui: Notify) -> Engine {
                     emit("recovered", msg);
                 }
             }
-            // 2. Know what the library already holds (duplicate detection).
-            let _ = index::refresh(&db, &library);
+            // 2. Know what the library holds: content index, identities, edits made in place.
+            let sweep = |db: &file_registry::ProfileDb| {
+                let r = crate::resources::Revs { db, lib: &library, pack: pack.as_ref(), release: &release };
+                if let Ok(s) = crate::resources::sweep(&r) {
+                    if s.in_place + s.adopted > 0 {
+                        emit("swept", format!("{} edited in place, {} newly tracked", s.in_place, s.adopted));
+                    }
+                }
+            };
+            sweep(&db);
             let ctx = Ctx { db: &db, lib: &library, pack: pack.as_ref(), thresholds, release: &release, opts: Options::default() };
 
             // 3. Watch. A folder that can't be watched is reported, never silently skipped.
@@ -215,6 +223,8 @@ pub fn start(setup: EngineSetup, notify_ui: Notify) -> Engine {
                             let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
                             match outcome {
                                 Outcome::Filed { dest, .. } => emit("filed", format!("Filed {name} → {dest}")),
+                                Outcome::Revised { dest, older: false, .. } => emit("revised", format!("New version of {dest} (previous kept)")),
+                                Outcome::Revised { dest, older: true, .. } => emit("revised", format!("{name} is older than {dest}; kept in its history")),
                                 Outcome::Review { reason, .. } => emit("review", format!("{name} needs a decision: {reason}")),
                                 Outcome::Duplicate { of, .. } => emit("duplicate", format!("{name} is a copy of {of} (quarantined)")),
                                 Outcome::Failed { error } => emit("failed", format!("{name}: {error}")),
@@ -231,7 +241,7 @@ pub fn start(setup: EngineSetup, notify_ui: Notify) -> Engine {
                     last_reconcile = Instant::now();
                 }
                 if last_index.elapsed() >= REINDEX_EVERY {
-                    let _ = index::refresh(&db, &library);
+                    sweep(&db);
                     last_index = Instant::now();
                 }
             }

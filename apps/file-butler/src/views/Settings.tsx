@@ -13,7 +13,8 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify }: {
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [integrity, setIntegrity] = useState<IntegrityReport | null>(null);
   const [checking, setChecking] = useState(false);
-  useEffect(() => { api.appInfo().then(setInfo).catch(() => {}); }, []);
+  const [stamp, setStamp] = useState<boolean | null>(null);
+  useEffect(() => { api.appInfo().then(setInfo).catch(() => {}); api.stamping().then(setStamp).catch(() => {}); }, [active?.id]);
   const gaps = info?.rulePack.courses.filter((c) => c.unmappedCodes.length) ?? [];
   return (
     <div>
@@ -63,6 +64,15 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify }: {
               )}
             </>
           ) : <p>Loading…</p>}
+
+          <h2 className="section">Versions</h2>
+          <label className="switch">
+            <input type="checkbox" checked={!!stamp} disabled={stamp === null} onChange={async (e) => { const on = e.target.checked; setStamp(on); try { await api.setStamping(on); } catch (x) { setStamp(!on); notify(String(x)); } }} />
+            <span className="track" aria-hidden /> Tag Word, PowerPoint and Excel files File Butler files with a hidden document ID
+          </label>
+          <p className="route-note" style={{ marginTop: 6 }}>
+            The ID lives in the file's custom properties (File → Info → Properties → Advanced). It lets File Butler recognise a document as the same one after it's renamed, emailed or edited on another computer. PDFs and other files are never changed.
+          </p>
 
           <h2 className="section">Database</h2>
           <AsyncButton disabled={checking} onRun={async () => { setChecking(true); try { setIntegrity(await api.integrity()); } finally { setChecking(false); } }}>

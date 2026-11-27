@@ -1,4 +1,4 @@
-# Shull File Butler: user guide (version 0.2.3)
+# Shull File Butler: user guide (version 0.3.0)
 
 File Butler keeps your teaching and personal files organized on your own computer. Your local files are the real copies. Google Drive backup arrives in a later version and will go to File Butler's own Drive folder, never into `SHULL Science/`.
 
@@ -9,6 +9,17 @@ File Butler keeps your teaching and personal files organized on your own compute
 - **Dashboard.** How many files you have, what changed in the last two weeks, and per-course counts.
 - **Activity.** A log of what File Butler did. It never records what's inside your documents.
 - **Tray.** Closing the window keeps File Butler in the system tray. Use the tray menu to reopen it, switch profile or quit.
+
+## Versions and duplicates (0.3)
+
+- **Every document keeps its last versions.** When a newer copy of a filed document arrives (for example a fresh Claude download of `1.3 Lab - Motion Graphs.pdf`), it becomes the current file and the previous one is kept. Saving over a file in Word is noticed too. File Butler keeps the current file plus the **5 earlier versions**. Older ones go to the Recycle Bin, never deleted.
+- **See and restore them.** Select a file: the details panel shows *N versions kept*, and the **Revisions** tab lists them with **Restore**. Restoring keeps the current file in the history first, so you can always go back (the toast offers **Undo**). **Pin** a version to keep it beyond the five.
+- The **Rev** column in the list shows how many versions each file has (`v3`).
+- **Answer keys, version B and modified copies are never mixed up** with the main document. They are separate *variants*, linked under **Related**. A Word file and its PDF export are two formats of the same document.
+- **When it isn't sure, it asks.** A file that looks like a new version but can't be confirmed (same name inside a personal folder, a different author inside, or two possible matches) waits in the **Inbox** with **Save as new version**.
+- **Revisions** (top bar) lists the newest versions across the library.
+- **Duplicates** (sidebar) lists repeat downloads that were set aside (**Put back** or **Recycle Bin**), and identical files sitting in two folders (choose which one to keep).
+- **Hidden document ID.** Word, PowerPoint and Excel files File Butler files get a small ID in their custom properties, so they're recognised after being renamed, emailed or edited at home. PDFs are never changed. Switch it off in **Settings → Versions**.
 
 ## Bringing in your existing files (0.2.2)
 
@@ -32,13 +43,13 @@ For an old flash drive you'd rather bring in exactly as it is, choose **Keep my 
    - puts it in the **Inbox** with the reason, leaving the file where it is.
 3. In the Inbox: **File as suggested**, **Choose…** (pick the course, unit, section and type, and see the exact name and folder before filing), or **Leave it**.
 
-It never guesses between courses, never files a code that isn't in the course decisions, never overwrites a file, and exact repeat downloads go to a hidden quarantine (recoverable) instead of becoming a second copy.
+It never guesses between courses, never files a code that isn't in the course decisions, never overwrites a file it can't identify as an earlier version (and keeps that version first), and exact repeat downloads go to a hidden quarantine (recoverable) instead of becoming a second copy.
 
 In a **Personal** profile, nothing is classified for you. Choose a folder in the Inbox and tick *Always file .xyz files from this folder here* to make a rule.
 
 ## Not yet (and it says so in the app)
 
-Duplicates view and version history (Phase 3), Google Drive backup (Phase 4), the rules editor, previews of Word/PowerPoint and search (Phase 5).
+Side-by-side compare of two versions (with previews, Phase 5), Google Drive backup (Phase 4), the rules editor, previews of Word/PowerPoint and search (Phase 5).
 
 ## Safety
 

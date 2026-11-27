@@ -1,6 +1,7 @@
 mod commands;
 mod import_cmds;
 mod ingest_cmds;
+mod revision_cmds;
 mod ui_cmds;
 mod state;
 mod tray;
@@ -72,6 +73,18 @@ pub fn run() {
             ingest_cmds::thresholds_set,
             ingest_cmds::course_catalog,
             ingest_cmds::intake_status,
+            revision_cmds::file_history,
+            revision_cmds::revision_restore,
+            revision_cmds::revision_pin,
+            revision_cmds::revision_counts,
+            revision_cmds::recent_revisions,
+            revision_cmds::library_sweep,
+            revision_cmds::stamping_get,
+            revision_cmds::stamping_set,
+            revision_cmds::duplicates_list,
+            revision_cmds::duplicate_put_back,
+            revision_cmds::duplicates_recycle,
+            revision_cmds::duplicates_keep_one,
             ui_cmds::library_move,
             ui_cmds::library_import,
             ui_cmds::library_search,

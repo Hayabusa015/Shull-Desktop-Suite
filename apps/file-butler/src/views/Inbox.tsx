@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
-import { ArrowRight, Check, ChevronRight, CircleAlert, EyeOff, FolderOpen, FolderTree, Inbox as InboxIcon, ListChecks } from '../lib/icons';
+import { ArrowRight, Check, ChevronRight, CircleAlert, EyeOff, FolderOpen, FolderTree, History, Inbox as InboxIcon, ListChecks } from '../lib/icons';
 import type { Catalog, FileTarget, InboxItem, ProfileSummary, Route } from '@shull/shared-types';
 import { api, onIngest } from '../api';
 import { useDnd } from '../lib/dnd';
@@ -238,7 +238,12 @@ export function Inbox({ profile, notify, onView, onCount }: { profile: ProfileSu
                   </>
                 )}
                 <div className="pactions">
-                  {canAccept(i) && <button className="btn primary" onClick={() => act(() => api.inboxFile(i.id, { kind: 'suggested' }), `Filed ${i.fileName}`)}><Check size={16} /> File as suggested</button>}
+                  {i.present && i.proposal?.revisionOf && (
+                    <button className="btn primary" onClick={() => act(() => api.inboxFile(i.id, { kind: 'newVersion', path: i.proposal!.revisionOf! }), `Saved as a new version of ${i.proposal!.revisionOf!.split('/').pop()}; the previous version is kept`)}>
+                      <History size={16} /> Save as new version
+                    </button>
+                  )}
+                  {canAccept(i) && <button className={`btn${i.proposal?.revisionOf ? '' : ' primary'}`} onClick={() => act(() => api.inboxFile(i.id, { kind: 'suggested' }), `Filed ${i.fileName}`)}><Check size={16} /> File as suggested</button>}
                   {i.present && <button className="btn" onClick={() => setChoosing(i)}>{teaching ? <ListChecks size={16} /> : <FolderTree size={16} />} Choose…</button>}
                   <button className="btn" onClick={() => act(() => api.inboxIgnore(i.id), 'Left in place')}><EyeOff size={16} /> {i.present ? 'Leave it' : 'Dismiss'}</button>
                 </div>

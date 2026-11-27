@@ -87,15 +87,21 @@ test('personal profile: file to a folder and remember it as a rule', async () =>
   const { page } = await open('Files');
   await page.getByLabel('Profile').selectOption({ label: 'Personal' });
   await page.locator('.topnav .tab', { hasText: 'Inbox' }).click();
-  await expectNames(page, ['benchy.gcode']);
-  await page.getByRole('button', { name: /Choose/ }).click();
+  await expectNames(page, ['benchy.gcode', 'Practice plan.docx']);
+  await page.locator('li', { hasText: 'benchy.gcode' }).getByRole('button', { name: /Choose/ }).click();
   const d = page.getByRole('dialog');
   assert.equal(await d.getByRole('button', { name: 'Teaching document' }).count(), 0, 'no WorkWork filing in a personal profile');
   await d.getByRole('button', { name: /Gaming/ }).click();
   await d.getByLabel(/Always file \.gcode/).check();
   await d.getByRole('button', { name: 'File it' }).click();
   await d.waitFor({ state: 'detached' });
+  await expectNames(page, ['Practice plan.docx']);
+  // A same-named file can be saved as a new version of the library file (Phase 3).
+  const item = page.locator('li', { hasText: 'Practice plan.docx' });
+  assert.match(await item.textContent(), /new version/);
+  await item.getByRole('button', { name: 'Save as new version' }).click();
   await expectNames(page, []);
+  await page.getByRole('status').filter({ hasText: 'previous version is kept' }).waitFor();
   await page.locator('.topnav .tab', { hasText: 'Settings' }).click();
   await page.locator('.watch-row', { hasText: '.gcode files → Gaming' }).waitFor();
   await page.close();

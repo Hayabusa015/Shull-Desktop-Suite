@@ -1,0 +1,141 @@
+/* Phase 3 UI acceptance, against the labelled preview backend:
+ *   version history in the details panel (current + earlier, restore with Undo, pin),
+ *   the Rev column, related files (answer key), the Revisions view, and the Duplicates view. */
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+const cwd = fileURLToPath(new URL('..', import.meta.url));
+const PORT = 1424;
+const URL_ = `http://localhost:${PORT}/`;
+let server, browser;
+
+before(async () => {
+  server = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort'], { cwd, stdio: 'ignore' });
+  const end = Date.now() + 20000;
+  for (;;) {
+    try { if ((await fetch(URL_)).ok) break; } catch {}
+    if (Date.now() > end) throw new Error('preview server did not start');
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  browser = await chromium.launch();
+});
+after(async () => { await browser?.close(); server?.kill(); });
+
+async function openApp() {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await page.goto(URL_);
+  await page.waitForSelector('.trow');
+  return { page, errors };
+}
+async function enter(page, text) {
+  await page.locator('.trow', { hasText: text }).first().dblclick();
+  await page.waitForFunction((t) => [...document.querySelectorAll('.crumbs button')].pop()?.textContent.includes(t), text);
+}
+async function toWorksheets(page) {
+  await enter(page, 'Chemistry');
+  await enter(page, 'Unit 07');
+  await enter(page, 'Worksheets');
+}
+const versions = (page) => page.getByTestId('version');
+
+test('version history: the Rev column, earlier versions, restore with Undo, and pin', async () => {
+  const { page, errors } = await openApp();
+  await toWorksheets(page);
+  const row = page.locator('.trow', { hasText: '7.2 Practice Set.docx' });
+  assert.equal(await row.locator('.rev').textContent(), 'v4');
+  assert.equal(await page.locator('.trow', { hasText: '7.2 Practice Set Key.docx' }).locator('.rev').textContent(), 'v1');
+  await row.click();
+  const panel = page.getByRole('complementary', { name: 'Details' });
+  await panel.getByRole('button', { name: '4 versions kept' }).waitFor();
+  await versions(page).first().waitFor();
+  assert.equal(await versions(page).count(), 4);
+  assert.match(await versions(page).first().textContent(), /^Current/);
+  assert.match(await versions(page).nth(2).textContent(), /Pinned/);
+
+  // Restore the oldest version: it becomes current, and everything before it stays in history.
+  await panel.getByRole('button', { name: /Restore the version from/ }).last().click();
+  const toast = page.getByRole('status').filter({ hasText: 'Restored the version from' });
+  await toast.waitFor();
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid="version"]').length === 5);
+  assert.match(await versions(page).first().textContent(), /Current[\s\S]*Restored/);
+  // Undo puts the previous current version back (as another restore; nothing is lost).
+  await toast.getByRole('button', { name: 'Undo' }).click();
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid="version"]').length === 6);
+
+  // Pin toggles and says so.
+  const pin = panel.getByRole('button', { name: 'Pin this version' }).first();
+  await pin.click();
+  await panel.getByRole('button', { name: 'Unpin this version' }).first().waitFor();
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('related: the answer key is linked from its worksheet', async () => {
+  const { page, errors } = await openApp();
+  await toWorksheets(page);
+  await page.locator('.trow', { hasText: '7.2 Practice Set.docx' }).click();
+  const panel = page.getByRole('complementary', { name: 'Details' });
+  await panel.getByRole('tab', { name: 'Related' }).click();
+  const link = panel.locator('.related-row', { hasText: '7.2 Practice Set Key.docx' });
+  await link.waitFor();
+  assert.match(await link.textContent(), /Answer key/);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('Revisions view lists new versions and opens their folder', async () => {
+  const { page, errors } = await openApp();
+  await page.locator('.topnav .tab', { hasText: 'Revisions' }).click();
+  await page.locator('.rev-row').first().waitFor();
+  const names = await page.locator('.rev-row .rev-main b').allTextContents();
+  assert.ok(names.includes('7.2 Practice Set.docx') && names.includes('Unit 7 Reading - The Mole.pdf'), names.join());
+  await page.locator('.rev-row', { hasText: 'Unit 7 Reading - The Mole.pdf' }).first().click();
+  await page.waitForFunction(() => [...document.querySelectorAll('.crumbs button')].pop()?.textContent.includes('Unit 07'));
+  assert.equal(await page.locator('.tab[aria-current="page"]').textContent(), 'Files');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('Duplicates view: put back, recycle, keep one copy; the sidebar count follows', async () => {
+  const { page, errors } = await openApp();
+  const link = page.getByRole('button', { name: 'Duplicates', exact: true });
+  await link.locator('.count').waitFor();
+  assert.equal(await link.locator('.count').textContent(), '3');
+  await link.click();
+  await page.locator('.dup-row').first().waitFor();
+  assert.equal(await page.locator('.dup-row').count(), 2);
+  await page.getByRole('button', { name: 'Put 7.2 Practice Set (4).docx back' }).click();
+  await page.getByRole('status').filter({ hasText: 'Put back' }).waitFor();
+  await page.waitForFunction(() => document.querySelectorAll('.dup-row').length === 1);
+  await page.getByRole('button', { name: /Move 1\.3 Lab - Motion Graphs \(2\)\.pdf to the Recycle Bin/ }).click();
+  await page.waitForFunction(() => document.querySelectorAll('.dup-row').length === 0);
+  // Identical files in two folders: choose which to keep.
+  const group = page.locator('.dup-group');
+  await group.locator('label', { hasText: 'Physics/' }).click();
+  assert.ok(await group.locator('label', { hasText: 'Physics/' }).locator('input').isChecked());
+  await group.getByRole('button', { name: 'Keep the selected copy' }).click();
+  await page.getByRole('status').filter({ hasText: 'Kept Unit 4 Reading' }).waitFor();
+  await page.locator('.empty', { hasText: 'No duplicates' }).waitFor();
+  await page.waitForFunction(() => !document.querySelector('.side-link[aria-label="Duplicates"] .count'));
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('Settings: the document ID tag can be switched off', async () => {
+  const { page, errors } = await openApp();
+  await page.locator('.topnav .tab', { hasText: 'Settings' }).click();
+  const sw = page.getByLabel(/hidden document ID/);
+  await page.waitForFunction(() => [...document.querySelectorAll('.switch input')].some((i) => i.checked && !i.disabled));
+  assert.ok(await sw.isChecked());
+  await sw.uncheck({ force: true });
+  assert.ok(!(await sw.isChecked()));
+  assert.deepEqual(errors, []);
+  await page.close();
+});

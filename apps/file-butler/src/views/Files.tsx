@@ -67,6 +67,9 @@ export function Files({ profile, cwd, go, notify, onView, filterText, onImport }
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const selRef = useRef(selected); selRef.current = selected;
   const anchor = useRef<string | null>(null);
+  // Kept versions per file in this folder (the Rev column).
+  const [revs, setRevs] = useState<Record<string, number>>({});
+  useEffect(() => { let live = true; api.revisionCounts(cwd).then((r) => live && setRevs(r)).catch(() => live && setRevs({})); return () => { live = false; }; }, [cwd, entries]);
   // Rows and tiles enter in a short stagger when a folder opens, then never again while scrolling.
   const [fresh, setFresh] = useState(true);
   useEffect(() => { setFresh(true); const t = setTimeout(() => setFresh(false), 700); return () => clearTimeout(t); }, [cwd]);
@@ -353,7 +356,9 @@ export function Files({ profile, cwd, go, notify, onView, filterText, onImport }
                               <span className="muted" role="gridcell">{e.kind === 'folder' ? 'Folder' : typeLabel(e.kind, e.extension)}</span>
                               <span className="muted" role="gridcell">{when(e.modified)}</span>
                               <span className="muted num" role="gridcell">{e.kind === 'folder' ? '' : bytes(e.size)}</span>
-                              <span role="gridcell"><span className="rev" title="Revisions arrive in Phase 3">—</span></span>
+                              <span role="gridcell">{e.kind === 'folder' ? null : revs[e.path] ? (
+                                <span className={`rev${revs[e.path] > 1 ? ' many' : ''}`} aria-label={`${revs[e.path]} version${revs[e.path] === 1 ? '' : 's'} kept`}>v{revs[e.path]}</span>
+                              ) : <span className="rev" aria-label="not tracked yet">—</span>}</span>
                               <span role="gridcell"><span className="bk off" title="Backup arrives in Phase 4" aria-label="not backed up" /></span>
                             </div>
                           );
@@ -380,7 +385,7 @@ export function Files({ profile, cwd, go, notify, onView, filterText, onImport }
 
         {showDetails && (
           <DetailsPanel entry={one} count={selected.size} profile={profile} summary={summary} onOpen={open} onReveal={reveal}
-            onRename={(e) => setDialog({ type: 'rename', entry: e })} menuFor={(e, x, y) => setMenu({ x, y, items: itemMenuItems(e) })} onView={onView} />
+            onRename={(e) => setDialog({ type: 'rename', entry: e })} menuFor={(e, x, y) => setMenu({ x, y, items: itemMenuItems(e) })} onView={onView} notify={notify} go={go} />
         )}
       </div>
 
