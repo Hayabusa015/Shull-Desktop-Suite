@@ -1,0 +1,108 @@
+/* Phase 5 UI acceptance (the phase is done when rules can be authored, tested and enabled without
+ *   editing code): write a rule, test it on real and typed names, see which rule wins, save it off,
+ *   turn it on, reorder, edit as a new version, delete. */
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+const cwd = fileURLToPath(new URL('..', import.meta.url));
+const PORT = 1426;
+const URL_ = `http://localhost:${PORT}/`;
+let server, browser;
+
+before(async () => {
+  server = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort'], { cwd, stdio: 'ignore' });
+  const end = Date.now() + 20000;
+  for (;;) {
+    try { if ((await fetch(URL_)).ok) break; } catch {}
+    if (Date.now() > end) throw new Error('preview server did not start');
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  browser = await chromium.launch();
+});
+after(async () => { await browser?.close(); server?.kill(); });
+
+async function openApp() {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await page.goto(URL_);
+  await page.waitForSelector('.trow');
+  return { page, errors };
+}
+const tab = (page, name) => page.locator('.topnav .tab', { hasText: name }).click();
+
+test('author, test, enable, reorder, version and delete a rule without code', async () => {
+  const { page, errors } = await openApp();
+  await page.getByLabel('Profile').selectOption({ label: 'Personal' });
+  await tab(page, 'Rules');
+  await page.locator('.empty', { hasText: 'No rules yet' }).waitFor();
+  await page.getByRole('button', { name: 'New rule' }).click();
+  const d = page.getByRole('dialog');
+  await d.getByLabel('Name', { exact: true }).fill('Receipts');
+  await d.getByLabel('has the extension', { exact: true }).fill('pdf');
+  await d.getByLabel('has a name containing').fill('receipt');
+  // Live test against real names (Inbox and recent arrivals) and a typed one.
+  await d.getByTestId('sample').first().waitFor();
+  await page.waitForFunction(() => [...document.querySelectorAll('[data-testid="sample"].hit')].some((e) => e.textContent.includes('Costco receipt.pdf')));
+  assert.match(await d.getByTestId('sample').filter({ hasText: 'benchy.gcode' }).textContent(), /Not a \.pdf file/);
+  await d.getByLabel('Try a file name').fill('Target receipt draft.pdf');
+  await d.getByRole('button', { name: 'Try' }).click();
+  await d.getByLabel('but not containing').fill('draft');
+  await page.waitForFunction(() => [...document.querySelectorAll('[data-testid="sample"].miss')].some((e) => e.textContent.includes('Target receipt draft.pdf') && e.textContent.includes('skips')));
+  // A folder is required; then save it switched off.
+  await d.getByRole('button', { name: 'Save rule' }).click();
+  await d.getByRole('alert').filter({ hasText: 'Choose a folder' }).waitFor();
+  await d.locator('.chooser-list button', { hasText: 'Coaching' }).click();
+  await d.getByRole('button', { name: 'Save rule' }).click();
+  await d.waitFor({ state: 'detached' });
+  await page.getByRole('status').filter({ hasText: 'off until you turn it on' }).waitFor();
+  const row = page.locator('.rule-row', { hasText: 'Receipts' });
+  assert.match(await row.textContent(), /\.pdf files containing “receipt” but not “draft” → Coaching · suggests it/);
+  assert.equal(await row.getByLabel('Receipts on').isChecked(), false);
+  await row.getByLabel('Receipts on').check({ force: true });
+  await page.waitForFunction(() => document.querySelector('.rule-row:not(.off)'));
+
+  // A second, broader rule: tested, it reports that "Receipts" catches the receipt first.
+  await page.getByRole('button', { name: 'New rule' }).click();
+  await d.getByLabel('Name', { exact: true }).fill('All PDFs');
+  await d.getByLabel('has the extension', { exact: true }).fill('pdf');
+  await page.waitForFunction(() => [...document.querySelectorAll('[data-testid="sample"].shadow')].some((e) => e.textContent.includes('“Receipts” catches it first')));
+  await d.locator('.chooser-list button', { hasText: 'Gaming' }).click();
+  await d.getByLabel('File it straight away').check();
+  await d.getByLabel('Turn it on').check({ force: true });
+  await d.getByRole('button', { name: 'Save rule' }).click();
+  await d.waitFor({ state: 'detached' });
+  assert.deepEqual(await page.locator('.rule-row .rule-main b').allTextContents(), ['Receipts', 'All PDFs']);
+  await page.getByRole('button', { name: 'Move All PDFs up' }).click();
+  await page.waitForFunction(() => document.querySelector('.rule-row .rule-main b')?.textContent === 'All PDFs');
+
+  // Editing writes a new version.
+  await page.getByRole('button', { name: 'Edit Receipts' }).click();
+  await d.getByLabel('has a name containing').fill('invoice');
+  await d.getByRole('button', { name: 'Save as new version' }).click();
+  await d.waitFor({ state: 'detached' });
+  assert.equal(await page.locator('.rule-row', { hasText: 'Receipts' }).locator('.vh-tag').textContent(), 'v2');
+
+  await page.getByRole('button', { name: 'Delete All PDFs' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete rule' }).click();
+  await page.waitForFunction(() => document.querySelectorAll('.rule-row').length === 1);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('teaching profile: the WorkWork rules are shown read-only under yours', async () => {
+  const { page, errors } = await openApp();
+  await tab(page, 'Rules');
+  const card = page.locator('.wk-card');
+  await card.waitFor();
+  assert.match(await card.textContent(), /Chemistry \(12 units, 66 sections\)/);
+  assert.match(await card.textContent(), /changed in WorkWork, not here/);
+  assert.equal(await card.locator('input, button').count(), 0);
+  assert.deepEqual(errors, []);
+  await page.close();
+});

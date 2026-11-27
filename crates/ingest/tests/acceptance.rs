@@ -332,3 +332,24 @@ fn duplicates_view_lists_quarantine_and_library_copies_and_acts_recoverably() {
     // A put-back copy isn't quarantined again by the watcher.
     assert!(matches!(process(&ctx, &e.folder, Path::new(&back)), Outcome::AlreadyHandled));
 }
+
+/// Phase 5: a rule written in the editor can suggest instead of filing; the Inbox then offers it.
+#[test]
+fn a_suggest_rule_waits_in_the_inbox_with_its_folder_offered() {
+    let e = env();
+    let ctx = e.ctx(false);
+    fs::create_dir_all(e.lib.root().join("Finance/Receipts")).unwrap();
+    let m = ingest::rules::RuleMatch { extension: Some("pdf".into()), name_pattern: Some("*receipt*".into()), ..Default::default() };
+    ingest::rules::save(&e.db, None, "Receipts", &m, "Finance/Receipts", "suggest", true).unwrap();
+    let p = e.drop_file("Costco receipt.pdf", b"r");
+    let Outcome::Review { item_id, reason } = process(&ctx, &e.folder, &p) else { panic!() };
+    assert!(reason.contains("suggests Finance/Receipts"), "{reason}");
+    assert!(p.exists(), "nothing moved until you accept");
+    let o = file_item(&ctx, &item_id, &FileTarget::Suggested).unwrap();
+    assert!(matches!(o, Outcome::Filed { ref dest, .. } if dest == "Finance/Receipts/Costco receipt.pdf"), "{o:?}");
+    // Switched to "file": the next one is filed straight away.
+    let id = ingest::rules::list(&e.db).unwrap()[0].id.clone();
+    ingest::rules::save(&e.db, Some(&id), "Receipts", &m, "Finance/Receipts", "file", true).unwrap();
+    let q = e.drop_file("Target receipt.pdf", b"t");
+    assert!(matches!(process(&ctx, &e.folder, &q), Outcome::Filed { .. }));
+}

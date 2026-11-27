@@ -170,6 +170,44 @@ pub fn rule_set_enabled(state: S, id: String, enabled: bool) -> Cmd<()> {
     Ok(())
 }
 
+/// Create or edit a rule (an edit writes a new version). The folder must exist in the library.
+#[tauri::command]
+pub fn rule_save(state: S, id: Option<String>, name: String, matcher: ingest::rules::RuleMatch, folder: String, mode: String, enabled: bool) -> Cmd<UserRule> {
+    let mut s = lock(&state);
+    let rid = {
+        let p = s.active()?;
+        let abs = p.library.resolve(&folder).map_err(|e| e.to_string())?;
+        if folder.trim().is_empty() || !abs.is_dir() {
+            return Err("Choose a folder in your library for this rule".into());
+        }
+        ingest::rules::save(&p.db, id.as_deref(), &name, &matcher, &folder, &mode, enabled)?
+    };
+    let pid = s.active()?.id.clone();
+    s.restart_engine(&pid);
+    ingest::rules::get(&s.active()?.db, &rid).map_err(|e| e.to_string())?.ok_or_else(|| "rule vanished".into())
+}
+
+#[tauri::command]
+pub fn rule_reorder(state: S, id: String, up: bool) -> Cmd<()> {
+    let mut s = lock(&state);
+    ingest::rules::reorder(&s.active()?.db, &id, up)?;
+    let pid = s.active()?.id.clone();
+    s.restart_engine(&pid);
+    Ok(())
+}
+
+/// Try a draft rule against sample names without saving or enabling it.
+#[tauri::command]
+pub fn rule_test(state: S, matcher: ingest::rules::RuleMatch, editing: Option<String>, samples: Vec<ingest::rules::Sample>) -> Cmd<Vec<ingest::rules::SampleResult>> {
+    ingest::rules::test(&lock(&state).active()?.db, &matcher, editing.as_deref(), &samples).map_err(|e| e.to_string())
+}
+
+/// Real file names to test with: the Inbox first, then recent arrivals.
+#[tauri::command]
+pub fn rule_samples(state: S) -> Cmd<Vec<ingest::rules::Sample>> {
+    ingest::rules::samples(&lock(&state).active()?.db, 30).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub fn rule_remove(state: S, id: String) -> Cmd<()> {
     let mut s = lock(&state);

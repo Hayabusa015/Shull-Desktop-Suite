@@ -51,6 +51,8 @@ export type { Route } from './generated/Route';
 export type { RuleMatch } from './generated/RuleMatch';
 export type { RulePackInfo } from './generated/RulePackInfo';
 export type { RunStats } from './generated/RunStats';
+export type { Sample } from './generated/Sample';
+export type { SampleResult } from './generated/SampleResult';
 export type { ScanRoot } from './generated/ScanRoot';
 export type { SearchHit } from './generated/SearchHit';
 export type { SectionCount } from './generated/SectionCount';

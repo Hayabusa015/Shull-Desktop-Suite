@@ -1,6 +1,6 @@
 /* PREVIEW BACKEND, used only outside Tauri (browser development and UI tests). It holds invented
  * sample entries in memory and never touches the filesystem. The UI labels this mode "Preview data". */
-import type { Duplicates, FileHistory, RecentRevision, RevisionInfo, ImportPlan, ImportProgress, PlanItem, ActivityEvent, EngineEvent, Entry, EntryKind, FileTarget, InboxItem, ProfileSummary, Route, UserRule, WatchedFolder } from '@shull/shared-types';
+import type { RuleMatch, Duplicates, FileHistory, RecentRevision, RevisionInfo, ImportPlan, ImportProgress, PlanItem, ActivityEvent, EngineEvent, Entry, EntryKind, FileTarget, InboxItem, ProfileSummary, Route, UserRule, WatchedFolder } from '@shull/shared-types';
 
 const DAY = 86_400_000;
 const now = Date.now();
@@ -206,6 +206,25 @@ let dupes: Duplicates = {
   groups: [{ sha256: 'aa11', size: 2_800_000, paths: ['Chemistry/Unit 07 - The Mole & Chemical Quantities/Unit 7 Reading - The Mole.pdf', 'Physics/Unit 04 - Work & Energy/Unit 4 Reading - Work & Energy.pdf'] }],
 };
 
+function glob(p: string, t: string): boolean {
+  const re = new RegExp('^' + p.toLowerCase().replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$');
+  return re.test(t.toLowerCase());
+}
+function explain(m: RuleMatch, name: string, wf: string): string | null {
+  const l = name.toLowerCase();
+  const n = (x: string | null | undefined) => (x ?? '').trim().toLowerCase();
+  if (!n(m.extension) && !n(m.nameContains) && !n(m.namePattern)) return 'The rule needs an extension, a name pattern or text the name contains';
+  if (n(m.extension)) {
+    const exts = n(m.extension).split(/[,;\s]+/).map((e) => e.replace(/^\./, '')).filter(Boolean);
+    if (!exts.includes(l.split('.').pop() ?? '')) return `Not a .${exts.join(' / .')} file`;
+  }
+  if (n(m.nameContains) && !l.includes(n(m.nameContains))) return `The name doesn't contain "${n(m.nameContains)}"`;
+  if (n(m.nameExcludes) && l.includes(n(m.nameExcludes))) return `The name contains "${n(m.nameExcludes)}", which this rule skips`;
+  if (n(m.namePattern) && !glob(n(m.namePattern), name)) return `The name doesn't fit the pattern "${n(m.namePattern)}"`;
+  if (m.watchedFolderId && m.watchedFolderId !== wf) return 'It arrives in a different watched folder';
+  return null;
+}
+
 export async function mockCall(cmd: string, a: Record<string, any> = {}): Promise<unknown> {
   await new Promise((r) => setTimeout(r, 30));
   switch (cmd) {
@@ -353,7 +372,7 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
       inbox[kindOf()] = inbox[kindOf()].filter((i) => i.id !== a.id);
       if (a.target.kind === 'folder' && a.target.rememberExtension) {
         const ext = it.fileName.split('.').pop()!.toLowerCase();
-        rules[kindOf()] = [...rules[kindOf()], { id: `r-${Date.now()}`, name: `.${ext} files → ${a.target.folder}`, enabled: true, matcher: { extension: ext, nameContains: null, watchedFolderId: it.watchedFolderId }, folder: a.target.folder }];
+        rules[kindOf()] = [...rules[kindOf()], { id: `r-${Date.now()}`, name: `.${ext} files → ${a.target.folder}`, enabled: true, matcher: { extension: ext, nameContains: null, namePattern: null, nameExcludes: null, watchedFolderId: it.watchedFolderId }, folder: a.target.folder, mode: 'file', priority: (rules[kindOf()].length + 1) * 10, version: 1 }];
       }
       if (a.target.kind === 'newVersion') {
         const m = `You saved ${it.fileName} as a new version of ${a.target.path}; the previous version is kept`;
@@ -368,6 +387,41 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
     case 'rules_list': return rules[kindOf()];
     case 'rule_set_enabled': rules[kindOf()] = rules[kindOf()].map((r) => (r.id === a.id ? { ...r, enabled: a.enabled } : r)); return null;
     case 'rule_remove': rules[kindOf()] = rules[kindOf()].filter((r) => r.id !== a.id); return null;
+    case 'rule_save': {
+      const m = a.matcher as RuleMatch;
+      if (!String(a.name).trim()) throw new Error('Give the rule a name');
+      if (!(m.extension?.trim() || m.nameContains?.trim() || m.namePattern?.trim())) throw new Error("A rule needs an extension, a name pattern or text the name contains, so it can't catch everything");
+      if (!a.folder) throw new Error('Choose a folder in your library for this rule');
+      const list = rules[kindOf()];
+      const old = list.find((r) => r.id === a.id);
+      const r: UserRule = { id: old?.id ?? `r-${Date.now()}`, name: String(a.name).trim(), enabled: !!a.enabled, matcher: m, folder: a.folder, mode: a.mode, priority: old?.priority ?? (list.length + 1) * 10, version: (old?.version ?? 0) + 1 };
+      rules[kindOf()] = old ? list.map((x) => (x.id === r.id ? r : x)) : [...list, r];
+      return r;
+    }
+    case 'rule_reorder': {
+      const list = [...rules[kindOf()]];
+      const i = list.findIndex((r) => r.id === a.id);
+      const j = a.up ? i - 1 : i + 1;
+      if (i >= 0 && j >= 0 && j < list.length) [list[i], list[j]] = [list[j], list[i]];
+      rules[kindOf()] = list.map((r, n) => ({ ...r, priority: (n + 1) * 10 }));
+      return null;
+    }
+    case 'rule_samples': return [
+      ...inbox[kindOf()].map((i) => ({ name: i.fileName, watchedFolderId: i.watchedFolderId, source: 'inbox' })),
+      { name: 'Costco receipt.pdf', watchedFolderId: 'w-dl', source: 'recent' },
+      { name: 'scan0002.pdf', watchedFolderId: 'w-dl', source: 'recent' },
+      { name: 'IMG_2041.jpg', watchedFolderId: 'w-dl', source: 'recent' },
+    ];
+    case 'rule_test': {
+      const list = rules[kindOf()];
+      const idx = a.editing ? list.findIndex((r) => r.id === a.editing) : list.length;
+      const ahead = list.slice(0, idx < 0 ? list.length : idx).filter((r) => r.enabled);
+      return (a.samples as { name: string; watchedFolderId: string | null; source: string }[]).map((smp) => {
+        const why = explain(a.matcher, smp.name, smp.watchedFolderId ?? '');
+        const sh = why ? null : ahead.find((r) => !explain(r.matcher, smp.name, smp.watchedFolderId ?? ''))?.name ?? null;
+        return { name: smp.name, source: smp.source, matches: !why, whyNot: why, shadowedBy: sh };
+      });
+    }
     case 'thresholds_get': return thresholds;
     case 'thresholds_set': if (a.suggest > a.auto || a.auto < 0.5) throw new Error('Auto-file must be between 0.50 and 1.00, and at or above the suggestion level.'); thresholds = { auto: a.auto, suggest: a.suggest }; return null;
     case 'course_catalog': return {

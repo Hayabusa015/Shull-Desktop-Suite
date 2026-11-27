@@ -83,7 +83,7 @@ export function IntakeSettings({ profile, notify }: { profile: ProfileSummary; n
       )}
 
       <h2 className="section">Your rules</h2>
-      {rules.length === 0 ? <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>None yet. Tick "Always file … here" when filing from the Inbox to make one. The full rules editor arrives in Phase 5.</p> : rules.map((r) => (
+      {rules.length === 0 ? <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>None yet. Tick "Always file … here" when filing from the Inbox to make one. Write and test rules in the Rules tab.</p> : rules.map((r) => (
         <div key={r.id} className="watch-row">
           <div className="wpath">{r.name}</div>
           <button className="icon-btn" aria-label={`Delete rule ${r.name}`} onClick={() => act(() => api.ruleRemove(r.id), 'Rule deleted')}><Trash2 size={16} /></button>

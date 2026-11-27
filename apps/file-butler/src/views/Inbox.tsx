@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
-import { ArrowRight, Check, ChevronRight, CircleAlert, EyeOff, FolderOpen, FolderTree, History, Inbox as InboxIcon, ListChecks } from '../lib/icons';
+import { ArrowRight, Check, CircleAlert, EyeOff, FolderTree, History, Inbox as InboxIcon, ListChecks } from '../lib/icons';
 import type { Catalog, FileTarget, InboxItem, ProfileSummary, Route } from '@shull/shared-types';
 import { api, onIngest } from '../api';
+import { FolderChooser } from '../components/FolderChooser';
 import { useDnd } from '../lib/dnd';
 import { bytes, whenIso } from '../lib/format';
 import type { View } from '../components/TitleBar';
@@ -23,28 +24,6 @@ function RouteLine({ route, name }: { route: Route | null | undefined; name?: st
 }
 
 /* ---------- choose a library folder ---------- */
-function FolderChooser({ value, onChange }: { value: string; onChange: (p: string) => void }) {
-  const [dirs, setDirs] = useState<{ name: string; path: string }[]>([]);
-  useEffect(() => { api.tree(value).then((t) => setDirs(t.map((e) => ({ name: e.name, path: e.path })))).catch(() => setDirs([])); }, [value]);
-  const crumbs = [{ name: 'Library', path: '' }, ...value.split('/').filter(Boolean).map((n, i, a) => ({ name: n, path: a.slice(0, i + 1).join('/') }))];
-  return (
-    <div className="chooser">
-      <div className="crumbs" style={{ padding: '0 0 6px' }}>
-        {crumbs.map((c, i) => (
-          <span key={c.path} style={{ display: 'contents' }}>
-            {i > 0 && <ChevronRight size={13} aria-hidden />}
-            <button type="button" onClick={() => onChange(c.path)} aria-current={i === crumbs.length - 1 ? 'page' : undefined}>{c.name}</button>
-          </span>
-        ))}
-      </div>
-      <ul className="chooser-list" aria-label="Subfolders">
-        {dirs.length === 0 && <li className="route-note">No subfolders</li>}
-        {dirs.map((d) => <li key={d.path}><button type="button" onClick={() => onChange(d.path)}><FolderOpen size={15} aria-hidden /> {d.name}</button></li>)}
-      </ul>
-    </div>
-  );
-}
-
 /* ---------- file dialog ---------- */
 function FileDialog({ item, teaching, catalog, onClose, onDone }: {
   item: InboxItem; teaching: boolean; catalog: Catalog | null; onClose: () => void; onDone: (msg: string) => void;
