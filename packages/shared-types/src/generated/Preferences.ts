@@ -8,4 +8,8 @@ launchAtStartup: boolean,
 /**
  * When started by Windows, stay in the tray instead of opening the window.
  */
-startHidden: boolean, notifyReview: boolean, notifyFiled: boolean, notifyBackup: boolean, };
+startHidden: boolean, notifyReview: boolean, notifyFiled: boolean, notifyBackup: boolean, 
+/**
+ * The first-run setup assistant has been completed (or skipped).
+ */
+setupDone: boolean, };

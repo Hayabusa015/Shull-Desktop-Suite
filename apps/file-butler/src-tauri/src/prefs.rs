@@ -20,11 +20,13 @@ pub struct Preferences {
     pub notify_review: bool,
     pub notify_filed: bool,
     pub notify_backup: bool,
+    /// The first-run setup assistant has been completed (or skipped).
+    pub setup_done: bool,
 }
 
 impl Default for Preferences {
     fn default() -> Self {
-        Preferences { launch_at_startup: false, start_hidden: true, notify_review: true, notify_filed: false, notify_backup: true }
+        Preferences { launch_at_startup: false, start_hidden: true, notify_review: true, notify_filed: false, notify_backup: true, setup_done: false }
     }
 }
 

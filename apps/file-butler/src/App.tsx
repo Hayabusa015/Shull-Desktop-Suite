@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Undo2 } from './lib/icons';
-import type { BackupStatus, ProfileSummary } from '@shull/shared-types';
+import type { BackupStatus, Preferences, ProfileSummary } from '@shull/shared-types';
 import { backupSummary } from './lib/backup';
 import { api, isTauri, onExternalDrop, onIngest, onProfileChanged } from './api';
 import { MotionConfig, AnimatePresence, motion } from 'motion/react';
@@ -22,7 +22,7 @@ import { Revisions } from './views/Revisions';
 import { DuplicatesView } from './views/DuplicatesView';
 import { Backup } from './views/Backup';
 import { Rules } from './views/Rules';
-import { ProfileForm } from './views/ProfileForm';
+import { SetupAssistant } from './views/SetupAssistant';
 import { ImportWizard } from './views/ImportWizard';
 
 type Theme = 'dark' | 'light';
@@ -76,6 +76,7 @@ export function App() {
   const [importing, setImporting] = useState(false);
   const [dupes, setDupes] = useState(0);
   const [backup, setBackup] = useState<BackupStatus | null>(null);
+  const [prefs, setPrefs] = useState<Preferences | null>(null);
 
   const active = profiles?.find((p) => p.active) ?? null;
   const notify = useCallback((msg: string, undo?: () => void) => setToast({ msg, undo, id: Date.now() }), []);
@@ -101,6 +102,12 @@ export function App() {
     api.backupView().then((b) => setBackup(b.status)).catch(() => {});
   }, [active?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { refreshStatus(); }, [refreshStatus]);
+  useEffect(() => { if (active) api.prefs().then(setPrefs).catch(() => {}); }, [active?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const finishSetup = (importNow: boolean) => {
+    setPrefs((p) => (p ? { ...p, setupDone: true } : p));
+    refreshStatus();
+    if (importNow) setImporting(true);
+  };
   useEffect(() => {
     let off = () => {};
     onIngest((e) => {
@@ -158,13 +165,8 @@ export function App() {
     return (
       <div className="app" style={{ gridTemplateRows: '64px 1fr' }}>
         <TitleBar view="files" onView={() => {}} inbox={0} backupOn={false} onSearch={() => {}} />
-        <main className="page">
-          <div className="setup card enter">
-            <h1 className="page-title" style={{ marginTop: 0 }}>Set up File Butler</h1>
-            <p className="page-sub">Start with your teaching profile. It uses the WorkWork course structure and naming rules. You can add a personal profile afterwards in Settings; the two never share folders, rules or backups.</p>
-            <ProfileForm defaultKind="teaching" defaultName="Teaching" onCreated={reload} submitLabel="Create teaching profile" />
-          </div>
-        </main>
+        <main className="page" />
+        <SetupAssistant active={null} onProfilesChanged={reload} onDone={finishSetup} />
       </div>
     );
   }
@@ -193,6 +195,7 @@ export function App() {
         </div>
         <StatusBar ok={health.ok} message={health.msg} profile={active.name} files={files} inbox={inbox} backup={backup} />
       </div>
+      {prefs && !prefs.setupDone && !importing && <SetupAssistant active={active} onProfilesChanged={reload} onDone={finishSetup} />}
       {importing && <ImportWizard profile={active} onClose={() => { setImporting(false); invalidate(); refreshStatus(); }} onView={setView} go={go} />}
       {palette && <CommandPalette onClose={() => setPalette(false)} go={go} onView={setView} teaching={active.kind === 'teaching'} onImport={() => setImporting(true)}
         openFile={(p) => { go(parentOf(p)); api.open(p).catch((e) => notify(String(e))); }} />}

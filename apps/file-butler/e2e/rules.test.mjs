@@ -151,3 +151,27 @@ test('bulk rename: preview WorkWork names and find-and-replace, apply, then Undo
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test('first run: the setup assistant creates the library, watches Downloads, sets up backup and opens Find & Import', async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await page.goto(URL_ + '?fresh');
+  const w = page.getByRole('dialog', { name: 'Set up File Butler' });
+  await w.getByRole('heading', { name: 'Your teaching library' }).waitFor();
+  await w.getByRole('button', { name: 'Create my library' }).click();
+  await w.getByRole('heading', { name: 'Organise downloads as they arrive' }).waitFor();
+  await w.getByRole('button', { name: 'Next' }).click();
+  await w.getByRole('heading', { name: 'Back up to Google Drive' }).waitFor();
+  assert.ok(await w.getByRole('radio', { name: 'G:\\My Drive' }).isChecked(), 'the detected Drive folder is preselected');
+  await w.getByRole('button', { name: 'Back up here' }).click();
+  await w.getByRole('heading', { name: 'Bring in the files you already have' }).waitFor();
+  await w.getByRole('button', { name: 'Next' }).click();
+  await w.getByRole('heading', { name: 'Keep it running' }).waitFor();
+  await w.getByRole('button', { name: 'Finish' }).click();
+  await w.waitFor({ state: 'detached' });
+  await page.getByRole('dialog', { name: 'Find and import documents' }).waitFor();
+  await page.locator('.statusbar', { hasText: 'Google Drive:' }).waitFor();
+  assert.deepEqual(errors, []);
+  await page.close();
+});

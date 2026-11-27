@@ -29,7 +29,9 @@ const trees: Record<string, Node> = {
   personal: d('', [d('Coaching', [f('Practice plan.docx', 3)]), d('Gaming', [f('build notes.txt', 8, 900)])]),
 };
 
-let profiles: ProfileSummary[] = [
+/** `?fresh` in the URL: a first run with no profile yet (for the setup assistant). */
+const FRESH = typeof location !== 'undefined' && location.search.includes('fresh');
+let profiles: ProfileSummary[] = FRESH ? [] : [
   { id: 'p-teaching', name: 'Teaching', kind: 'teaching', rootPath: 'C:\\Users\\Preview\\Documents\\Shull File Butler\\Teaching', active: true },
   { id: 'p-personal', name: 'Personal', kind: 'personal', rootPath: 'C:\\Users\\Preview\\Documents\\Shull File Butler\\Personal', active: false },
 ];
@@ -153,7 +155,7 @@ function makePlan(roots: { path: string; kind: string }[]): ImportPlan {
 
 let stamping = true;
 let lastFolderFiling: { name: string; folder: string } | null = null;
-let prefs = { launchAtStartup: false, startHidden: true, notifyReview: true, notifyFiled: false, notifyBackup: true };
+let prefs = { launchAtStartup: false, startHidden: true, notifyReview: true, notifyFiled: false, notifyBackup: true, setupDone: !FRESH };
 /* ---- Phase 4 preview state: backup ---- */
 type BDest = { kind: 'drive-desktop' | 'drive-api'; location: string; label: string; since: number };
 let bdest: BDest | null = null;
@@ -247,7 +249,7 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
     case 'switch_profile': profiles = profiles.map((p) => ({ ...p, active: p.id === a.id })); return profiles;
     case 'create_profile': {
       if (profiles.some((p) => p.name.toLowerCase() === String(a.name).toLowerCase())) throw new Error(`a profile named "${a.name}" already exists`);
-      const p: ProfileSummary = { id: `p-${Date.now()}`, name: a.name, kind: a.kind, rootPath: a.root, active: false };
+      const p: ProfileSummary = { id: `p-${Date.now()}`, name: a.name, kind: a.kind, rootPath: a.root, active: !profiles.some((x) => x.active) };
       profiles = [...profiles, p];
       return p;
     }
