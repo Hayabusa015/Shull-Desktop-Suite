@@ -1,0 +1,118 @@
+import { useEffect, useState } from 'react';
+import { Moon, ShieldCheck, Sun, TriangleAlert } from '../lib/icons';
+import type { AppInfo, IntegrityReport, OAuthInfo, ProfileSummary } from '@shull/shared-types';
+import { api } from '../api';
+import { ProfileForm } from './ProfileForm';
+import { IntakeSettings } from './IntakeSettings';
+import { AsyncButton } from '../components/AsyncButton';
+
+export function Settings({ profiles, onProfiles, theme, setTheme, notify }: {
+  profiles: ProfileSummary[]; onProfiles: () => void; theme: 'dark' | 'light'; setTheme: (t: 'dark' | 'light') => void; notify: (m: string) => void;
+}) {
+  const active = profiles.find((p) => p.active);
+  const [info, setInfo] = useState<AppInfo | null>(null);
+  const [integrity, setIntegrity] = useState<IntegrityReport | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [stamp, setStamp] = useState<boolean | null>(null);
+  const [oauth, setOauth] = useState<OAuthInfo | null>(null);
+  const [cid, setCid] = useState('');
+  const [csec, setCsec] = useState('');
+  useEffect(() => { api.oauthGet().then((o) => { setOauth(o); setCid(o.builtIn ? '' : o.clientId ?? ''); }).catch(() => {}); }, []);
+  useEffect(() => { api.appInfo().then(setInfo).catch(() => {}); api.stamping().then(setStamp).catch(() => {}); }, [active?.id]);
+  const gaps = info?.rulePack.courses.filter((c) => c.unmappedCodes.length) ?? [];
+  return (
+    <div>
+      <h1 className="page-title">Settings</h1>
+      <div className="settings-grid">
+        {active && <IntakeSettings key={active.id} profile={active} notify={notify} />}
+        <section className="card" aria-labelledby="s-profiles">
+          <h2 className="section" id="s-profiles" style={{ marginTop: 0 }}>Profiles</h2>
+          {profiles.map((p) => (
+            <div key={p.id} className="profile-row">
+              <span className={`kind-dot ${p.kind}`} aria-hidden />
+              <div className="pmeta">
+                <div>{p.name} <small style={{ color: 'var(--text-muted)' }}>· {p.kind}{p.active ? ' · active' : ''}</small></div>
+                <div className="ppath" title={p.rootPath}>{p.rootPath}</div>
+              </div>
+              {!p.active && <AsyncButton onRun={async () => { await api.switchProfile(p.id); onProfiles(); }}>Switch</AsyncButton>}
+            </div>
+          ))}
+          <h2 className="section">Add a profile</h2>
+          <ProfileForm defaultKind={profiles.some((p) => p.kind === 'personal') ? 'teaching' : 'personal'}
+            defaultName={profiles.some((p) => p.kind === 'personal') ? '' : 'Personal'} onCreated={onProfiles} />
+        </section>
+
+        <section className="card" aria-labelledby="s-look">
+          <h2 className="section" id="s-look" style={{ marginTop: 0 }}>Appearance</h2>
+          <div className="radio-row">
+            <label><input type="radio" name="theme" checked={theme === 'dark'} onChange={() => setTheme('dark')} /> <Moon size={16} aria-hidden /> Dark</label>
+            <label><input type="radio" name="theme" checked={theme === 'light'} onChange={() => setTheme('light')} /> <Sun size={16} aria-hidden /> Light</label>
+          </div>
+
+          <h2 className="section">Rules from WorkWork</h2>
+          {info ? (
+            <>
+              <dl className="kv">
+                <dt>Source</dt><dd>{info.rulePack.source}</dd>
+                <dt>Commit</dt><dd className="mono">{info.rulePack.commit.slice(0, 12)}</dd>
+                <dt>Committed</dt><dd>{new Date(info.rulePack.committedAt).toLocaleString()}</dd>
+                <dt>Courses</dt><dd>{info.rulePack.courses.map((c) => `${c.name} ${c.units} units / ${c.sections} sections`).join(' · ')}</dd>
+                <dt>Document types</dt><dd>{info.rulePack.types.map((t) => t.replace('_', ' ')).join(', ')}</dd>
+              </dl>
+              {gaps.length > 0 && (
+                <div className="notice" style={{ marginTop: 12 }}>
+                  <TriangleAlert size={18} aria-hidden />
+                  <span><strong>Some section codes aren't mapped to a unit.</strong> WorkWork's curriculum parser didn't place them, so File Butler won't
+                    auto-file them: {gaps.map((c) => `${c.name} ${c.unmappedCodes.join(', ')}`).join('; ')}. This needs fixing in WorkWork, not here.</span>
+                </div>
+              )}
+            </>
+          ) : <p>Loading…</p>}
+
+          <h2 className="section">Versions</h2>
+          <label className="switch">
+            <input type="checkbox" checked={!!stamp} disabled={stamp === null} onChange={async (e) => { const on = e.target.checked; setStamp(on); try { await api.setStamping(on); } catch (x) { setStamp(!on); notify(String(x)); } }} />
+            <span className="track" aria-hidden /> Tag Word, PowerPoint and Excel files File Butler files with a hidden document ID
+          </label>
+          <p className="route-note" style={{ marginTop: 6 }}>
+            The ID lives in the file's custom properties (File → Info → Properties → Advanced). It lets File Butler recognise a document as the same one after it's renamed, emailed or edited on another computer. PDFs and other files are never changed.
+          </p>
+
+          <h2 className="section">Backup: Google sign-in</h2>
+          {oauth?.builtIn ? (
+            <p className="route-note">Google sign-in is built into this copy of File Butler.</p>
+          ) : (
+            <>
+              <p className="route-note" style={{ marginTop: 0 }}>
+                Signing in to Google Drive needs a sign-in client from Google Cloud Console (APIs &amp; Services → Credentials → OAuth client ID → <b>Desktop app</b>, with the Google Drive API enabled).
+                The Drive for Desktop backup doesn't need this.
+              </p>
+              <div className="form-grid">
+                <label>Client ID<input type="text" value={cid} onChange={(e) => setCid(e.target.value)} placeholder="…apps.googleusercontent.com" /></label>
+                <label>Client secret<input type="text" value={csec} onChange={(e) => setCsec(e.target.value)} placeholder={oauth?.hasSecret ? '(saved)' : 'optional for Desktop clients'} autoComplete="off" /></label>
+              </div>
+              <AsyncButton onRun={async () => { await api.oauthSet(cid, csec || null); setCsec(''); setOauth(await api.oauthGet()); notify(cid ? 'Google sign-in client saved' : 'Google sign-in client removed'); }}>Save sign-in client</AsyncButton>
+            </>
+          )}
+
+          <h2 className="section">Database</h2>
+          <AsyncButton disabled={checking} onRun={async () => { setChecking(true); try { setIntegrity(await api.integrity()); } finally { setChecking(false); } }}>
+            <ShieldCheck size={16} /> Run integrity check
+          </AsyncButton>
+          {integrity && (
+            <p style={{ fontSize: 13, color: 'var(--text-muted)' }} role="status">
+              {integrity.ok ? 'Passed.' : `Problems: ${[...integrity.integrity, ...integrity.foreignKeys].join('; ')}`} Schema v{integrity.schemaVersion}.
+            </p>
+          )}
+          {info && (
+            <dl className="kv" style={{ marginTop: 12 }}>
+              <dt>Version</dt><dd>{info.version}</dd>
+              <dt>This computer</dt><dd className="mono">{info.deviceId}</dd>
+              <dt>Data folder</dt><dd className="mono">{info.dataDir}</dd>
+            </dl>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}

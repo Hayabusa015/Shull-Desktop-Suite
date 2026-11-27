@@ -1,0 +1,38 @@
+# Security and privacy
+
+Status for **0.1.0 (Phase 1)**. Decisions: ADR-0007 (privacy, security, logging), ADR-0008 (profile isolation), ADR-0005 (backups, Phase 4).
+
+## What File Butler can touch
+
+| Area | Behaviour (0.4.0) | Enforced by |
+|---|---|---|
+| Files | Only inside the active profile's library folder. Paths with `..`, absolute paths, and symlinks/junctions that resolve outside the root are refused. | `crates/file-registry/src/library.rs` (`resolve`), tests `refuses_to_leave_the_root` |
+| Other profiles | Unreachable from commands: only one profile is open, and only `AppState::activate` opens one | `apps/file-butler/src-tauri/tests/isolation.rs`, `crates/settings` tests |
+| Deletion | Recycle Bin only. No permanent delete exists in the code. | `Library::move_to_recycle_bin` |
+| WebView | No general filesystem, shell or opener permission. Only File Butler's typed commands and the folder picker. Open/reveal go through Rust and are confined to the library. | `src-tauri/capabilities/default.json` |
+| Images in the UI | Asset protocol scope starts empty and is widened only to the active profile root | `commands::allow_assets`, `tauri.conf.json` |
+| Network | Only when Google Drive (sign in) backup is turned on, and only to Google: `accounts.google.com`, `oauth2.googleapis.com`, `www.googleapis.com`. All network code is in one crate, `drive-api`. Filing, versions, duplicates and the Drive for Desktop backup make no network requests. | `crates/ingest/tests/no_network.rs` (no core crate, including `drive-provider`, can reach an HTTP client); `crates/drive-api/tests/drive.rs` `only_google_hosts_are_contacted` |
+| Google Drive access | The `drive.file` scope only: File Butler sees only the files it created. It can't list, read or change the rest of your Drive, `SHULL Science/` included. Backups go to its own `Shull File Butler/<profile>` folder; a destination named `SHULL Science` is refused. | `drive_api::SCOPE`; `drive_provider::check_destination_name` and tests |
+| Sign-in | OAuth 2.0 for installed apps with PKCE and a `127.0.0.1` loopback redirect. The refresh token is stored in Windows Credential Manager (entry "Shull File Butler"), never in files, the database, logs or the WebView. Access tokens live in memory only. Turning backup off removes the stored token. | `drive_api::sign_in`, `CredentialStore` |
+| Sign-in client | A Google Cloud "Desktop app" OAuth client, entered in Settings or built in at compile time. Google documents that a desktop client's secret isn't confidential; it is still never logged. | `backup_cmds::oauth_client_set` |
+| Backups | Local files stay authoritative. Nothing is pulled from the backup unless you choose Refresh, Restore or Rebuild. Turning backup off deletes nothing remote. | `ingest::backup` |
+| AI | None. No AI code path exists. Normal operation uses zero tokens (acceptance test 18). | — |
+
+## Logging
+
+The activity log records action, time and path only. It never records document content, credentials or tokens.
+
+## School devices
+
+- The installer is per-user, needs no administrator rights, and installs no service or driver.
+- Unsigned builds trigger SmartScreen on first run. Code signing is planned for Phase 7.
+- If school policy blocks something, File Butler reports it and doesn't work around it.
+
+## Planned (later phases)
+
+- Student-record patterns excluded from any AI and from non-allow-listed backup destinations.
+- Signed updates.
+
+## Reporting a problem
+
+Open an issue on this repository marked **security**. Don't paste file contents or credentials.

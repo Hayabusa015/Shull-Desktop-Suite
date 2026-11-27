@@ -1,0 +1,401 @@
+//! Manual library operations on a profile's root folder (Phase 1).
+//!
+//! Every path the UI sends is *relative to the profile root* and is resolved here. Anything that
+//! would leave the root (absolute paths, `..`, a symlink pointing outside) is refused, so a profile
+//! cannot browse or change files outside its own library (ADR-0007, ADR-0008).
+//! Removal is Recycle Bin only. Nothing here deletes permanently (ADR-0006 rule 7).
+
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+use std::fs;
+use std::io::Read;
+use std::path::{Component, Path, PathBuf};
+use std::time::UNIX_EPOCH;
+use ts_rs::TS;
+
+/// Butler's own management folder inside a library root. Never listed.
+pub const BUTLER_DIR: &str = ".butler";
+
+#[derive(Debug, thiserror::Error)]
+pub enum LibraryError {
+    #[error("the path leaves the library: {0}")]
+    OutsideRoot(String),
+    #[error("not found: {0}")]
+    NotFound(String),
+    #[error("invalid name \"{name}\": {reason}")]
+    InvalidName { name: String, reason: String },
+    #[error("already exists: {0}")]
+    Exists(String),
+    #[error("{0}")]
+    Io(String),
+}
+
+impl From<std::io::Error> for LibraryError {
+    fn from(e: std::io::Error) -> Self {
+        LibraryError::Io(e.to_string())
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, TS, PartialEq, Eq)]
+#[ts(export)]
+#[serde(rename_all = "lowercase")]
+pub enum EntryKind {
+    Folder,
+    Document,
+    Presentation,
+    Spreadsheet,
+    Pdf,
+    Image,
+    Text,
+    Archive,
+    Other,
+}
+
+pub fn kind_for(ext: &str) -> EntryKind {
+    match ext.to_ascii_lowercase().as_str() {
+        "doc" | "docx" | "odt" | "rtf" | "pages" => EntryKind::Document,
+        "ppt" | "pptx" | "odp" | "key" => EntryKind::Presentation,
+        "xls" | "xlsx" | "ods" | "csv" | "numbers" => EntryKind::Spreadsheet,
+        "pdf" => EntryKind::Pdf,
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "svg" | "heic" | "tif" | "tiff" => EntryKind::Image,
+        "txt" | "md" | "json" | "html" | "css" | "js" | "ts" | "py" => EntryKind::Text,
+        "zip" | "7z" | "rar" | "tar" | "gz" => EntryKind::Archive,
+        _ => EntryKind::Other,
+    }
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct Entry {
+    pub name: String,
+    /// Path relative to the library root, `/`-separated.
+    pub path: String,
+    pub kind: EntryKind,
+    pub extension: String,
+    #[ts(type = "number")]
+    pub size: u64,
+    /// Unix milliseconds.
+    #[ts(type = "number | null")]
+    pub modified: Option<i64>,
+    /// Course slug when the entry sits under a course folder of a teaching library.
+    pub course: Option<String>,
+    pub has_children: bool,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct Properties {
+    pub entry: Entry,
+    pub absolute_path: String,
+    #[ts(type = "number | null")]
+    pub created: Option<i64>,
+    pub read_only: bool,
+    /// Only for files, computed on request.
+    pub sha256: Option<String>,
+    #[ts(type = "number")]
+    pub item_count: u64,
+}
+
+pub struct Library {
+    root: PathBuf,
+    /// Lower-cased course folder name -> course slug (teaching profiles only).
+    courses: Vec<(String, String)>,
+}
+
+impl Library {
+    pub fn new(root: impl Into<PathBuf>) -> Result<Self, LibraryError> {
+        let root = root.into();
+        fs::create_dir_all(&root)?;
+        let root = crate::paths::canonical(&root)?;
+        Ok(Library { root, courses: Vec::new() })
+    }
+
+    /// Recognise `Chemistry/`, `Physics/`, `Geology/` (the WorkWork Drive tree's course level) as courses.
+    pub fn with_courses(mut self, courses: impl IntoIterator<Item = (String, String)>) -> Self {
+        self.courses = courses.into_iter().map(|(name, slug)| (name.to_lowercase(), slug)).collect();
+        self
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// Resolve a root-relative path, refusing anything that escapes the root.
+    pub fn resolve(&self, rel: &str) -> Result<PathBuf, LibraryError> {
+        let rel = rel.replace('\\', "/");
+        let p = Path::new(rel.trim_start_matches('/'));
+        let mut out = self.root.clone();
+        for c in p.components() {
+            match c {
+                Component::Normal(s) => out.push(s),
+                Component::CurDir => {}
+                _ => return Err(LibraryError::OutsideRoot(rel.clone())),
+            }
+        }
+        // Symlinks / junctions: whatever exists must canonicalise inside the root.
+        let mut probe = out.clone();
+        while !probe.exists() {
+            if !probe.pop() {
+                break;
+            }
+        }
+        if probe.exists() && !crate::paths::canonical(&probe)?.starts_with(&self.root) {
+            return Err(LibraryError::OutsideRoot(rel));
+        }
+        Ok(out)
+    }
+
+    fn rel_of(&self, abs: &Path) -> String {
+        abs.strip_prefix(&self.root).unwrap_or(abs).components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/")
+    }
+
+    fn course_of(&self, rel: &str) -> Option<String> {
+        let first = rel.split('/').next()?.to_lowercase();
+        self.courses.iter().find(|(n, _)| *n == first).map(|(_, s)| s.clone())
+    }
+
+    fn entry(&self, abs: &Path) -> Result<Entry, LibraryError> {
+        let md = fs::metadata(abs)?;
+        let name = abs.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let rel = self.rel_of(abs);
+        let is_dir = md.is_dir();
+        let extension = if is_dir { String::new() } else { abs.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default() };
+        let has_children = is_dir
+            && fs::read_dir(abs).map(|mut d| d.any(|e| e.map(|e| e.path().is_dir() && !hidden(&e.file_name().to_string_lossy())).unwrap_or(false))).unwrap_or(false);
+        Ok(Entry {
+            kind: if is_dir { EntryKind::Folder } else { kind_for(&extension) },
+            course: self.course_of(&rel),
+            name,
+            path: rel,
+            extension,
+            size: if is_dir { 0 } else { md.len() },
+            modified: md.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64),
+            has_children,
+        })
+    }
+
+    /// Direct children of a folder: folders first, then files, each by name.
+    pub fn list_dir(&self, rel: &str) -> Result<Vec<Entry>, LibraryError> {
+        let abs = self.resolve(rel)?;
+        if !abs.is_dir() {
+            return Err(LibraryError::NotFound(rel.into()));
+        }
+        let mut out = Vec::new();
+        for e in fs::read_dir(&abs)? {
+            let e = e?;
+            let name = e.file_name().to_string_lossy().to_string();
+            if hidden(&name) || ignored_system_file(&name) {
+                continue;
+            }
+            // A child symlink pointing outside the root is skipped, not followed.
+            if let Ok(c) = crate::paths::canonical(&e.path()) {
+                if !c.starts_with(&self.root) {
+                    continue;
+                }
+            }
+            if let Ok(en) = self.entry(&e.path()) {
+                out.push(en);
+            }
+        }
+        out.sort_by(|a, b| {
+            (a.kind != EntryKind::Folder).cmp(&(b.kind != EntryKind::Folder)).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+        });
+        Ok(out)
+    }
+
+    /// Folders only, for the tree.
+    pub fn tree_children(&self, rel: &str) -> Result<Vec<Entry>, LibraryError> {
+        Ok(self.list_dir(rel)?.into_iter().filter(|e| e.kind == EntryKind::Folder).collect())
+    }
+
+    pub fn properties(&self, rel: &str, with_hash: bool) -> Result<Properties, LibraryError> {
+        let abs = self.resolve(rel)?;
+        if !abs.exists() {
+            return Err(LibraryError::NotFound(rel.into()));
+        }
+        let md = fs::metadata(&abs)?;
+        let entry = self.entry(&abs)?;
+        let sha256 = if with_hash && md.is_file() { Some(sha256_file(&abs)?) } else { None };
+        // Count exactly what the list shows (hidden, lock and system files excluded).
+        let item_count = if md.is_dir() { self.list_dir(rel)?.len() as u64 } else { 0 };
+        Ok(Properties {
+            entry,
+            absolute_path: abs.to_string_lossy().to_string(),
+            created: md.created().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64),
+            read_only: md.permissions().readonly(),
+            sha256,
+            item_count,
+        })
+    }
+
+    pub fn create_folder(&self, parent_rel: &str, name: &str) -> Result<Entry, LibraryError> {
+        validate_name(name)?;
+        let parent = self.resolve(parent_rel)?;
+        if !parent.is_dir() {
+            return Err(LibraryError::NotFound(parent_rel.into()));
+        }
+        let target = parent.join(name);
+        if exists_case_insensitive(&parent, name)? {
+            return Err(LibraryError::Exists(self.rel_of(&target)));
+        }
+        fs::create_dir(&target)?;
+        self.entry(&target)
+    }
+
+    /// Rename in place (same folder). Refuses to overwrite, including a case-only clash on Windows.
+    pub fn rename(&self, rel: &str, new_name: &str) -> Result<Entry, LibraryError> {
+        validate_name(new_name)?;
+        let src = self.resolve(rel)?;
+        if !src.exists() || src == self.root {
+            return Err(LibraryError::NotFound(rel.into()));
+        }
+        let parent = src.parent().ok_or_else(|| LibraryError::NotFound(rel.into()))?.to_path_buf();
+        let dst = parent.join(new_name);
+        let same_name_ignoring_case = src.file_name().map(|n| n.to_string_lossy().eq_ignore_ascii_case(new_name)).unwrap_or(false);
+        if !same_name_ignoring_case && exists_case_insensitive(&parent, new_name)? {
+            return Err(LibraryError::Exists(self.rel_of(&dst)));
+        }
+        fs::rename(&src, &dst)?;
+        self.entry(&dst)
+    }
+
+    /// Send to the Recycle Bin (recoverable). Never a permanent delete.
+    pub fn move_to_recycle_bin(&self, rel: &str) -> Result<(), LibraryError> {
+        let p = self.resolve(rel)?;
+        if !p.exists() || p == self.root {
+            return Err(LibraryError::NotFound(rel.into()));
+        }
+        trash::delete(&p).map_err(|e| LibraryError::Io(format!("could not move to the Recycle Bin: {e}")))
+    }
+}
+
+fn hidden(name: &str) -> bool {
+    name.starts_with('.') || name == BUTLER_DIR
+}
+
+/// Office lock files and OS clutter are never shown (the same list the Phase 2 stability stage ignores).
+pub fn ignored_system_file(name: &str) -> bool {
+    let l = name.to_lowercase();
+    l.starts_with("~$") || l == "desktop.ini" || l == "thumbs.db" || l.ends_with(".crdownload") || l.ends_with(".part") || l.ends_with(".tmp") || l.ends_with(".butler-tmp")
+}
+
+fn exists_case_insensitive(dir: &Path, name: &str) -> Result<bool, LibraryError> {
+    let want = name.to_lowercase();
+    for e in fs::read_dir(dir)? {
+        if e?.file_name().to_string_lossy().to_lowercase() == want {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Windows-safe names. The illegal character list is WorkWork standards/NAMING.md §2.
+pub fn validate_name(name: &str) -> Result<(), LibraryError> {
+    let bad = |reason: &str| Err(LibraryError::InvalidName { name: name.into(), reason: reason.into() });
+    if name.trim().is_empty() {
+        return bad("a name cannot be empty");
+    }
+    if let Some(c) = name.chars().find(|c| matches!(c, ':' | '/' | '\\' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control()) {
+        return bad(&format!("\"{c}\" is not allowed in Windows or synced-folder names"));
+    }
+    if name.ends_with('.') || name.ends_with(' ') || name.starts_with(' ') {
+        return bad("a name cannot start with a space or end with a space or dot");
+    }
+    let stem = name.split('.').next().unwrap_or("").to_ascii_uppercase();
+    const RESERVED: &[&str] = &["CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"];
+    if RESERVED.contains(&stem.as_str()) {
+        return bad("that name is reserved by Windows");
+    }
+    if name == BUTLER_DIR {
+        return bad("that name is reserved by File Butler");
+    }
+    if name.chars().count() > 200 {
+        return bad("the name is too long");
+    }
+    Ok(())
+}
+
+pub fn sha256_file(p: &Path) -> Result<String, LibraryError> {
+    let mut f = fs::File::open(p)?;
+    let mut h = Sha256::new();
+    let mut buf = vec![0u8; 1 << 16];
+    loop {
+        let n = f.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+    }
+    Ok(hex::encode(h.finalize()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lib() -> (tempfile::TempDir, Library) {
+        let d = tempfile::tempdir().unwrap();
+        let l = Library::new(d.path().join("Library")).unwrap().with_courses([("Chemistry".into(), "chemistry".into())]);
+        fs::create_dir_all(l.root().join("Chemistry/Unit 01 - Matter")).unwrap();
+        fs::write(l.root().join("Chemistry/Unit 01 - Matter/1.1 Slides.pptx"), b"x").unwrap();
+        fs::write(l.root().join("Chemistry/~$1.1 Slides.pptx"), b"lock").unwrap();
+        fs::create_dir_all(l.root().join(BUTLER_DIR)).unwrap();
+        fs::write(l.root().join("notes.txt"), b"hello").unwrap();
+        (d, l)
+    }
+
+    #[test]
+    fn lists_folders_first_and_hides_butler_and_lock_files() {
+        let (_d, l) = lib();
+        let root = l.list_dir("").unwrap();
+        assert_eq!(root.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["Chemistry", "notes.txt"]);
+        assert!(root[0].has_children);
+        let chem = l.list_dir("Chemistry").unwrap();
+        assert_eq!(chem.len(), 1, "lock file must be hidden: {chem:?}");
+        let unit = l.list_dir("Chemistry/Unit 01 - Matter").unwrap();
+        assert_eq!(unit[0].kind, EntryKind::Presentation);
+        assert_eq!(unit[0].course.as_deref(), Some("chemistry"));
+        assert_eq!(unit[0].path, "Chemistry/Unit 01 - Matter/1.1 Slides.pptx");
+    }
+
+    #[test]
+    fn refuses_to_leave_the_root() {
+        let (d, l) = lib();
+        fs::write(d.path().join("secret.txt"), b"no").unwrap();
+        assert!(matches!(l.resolve("../secret.txt"), Err(LibraryError::OutsideRoot(_))));
+        assert!(matches!(l.list_dir("Chemistry/../../"), Err(LibraryError::OutsideRoot(_))));
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(d.path(), l.root().join("escape")).unwrap();
+            assert!(matches!(l.resolve("escape/secret.txt"), Err(LibraryError::OutsideRoot(_))));
+            assert!(l.list_dir("").unwrap().iter().all(|e| e.name != "escape"));
+        }
+    }
+
+    #[test]
+    fn create_rename_and_refuse_clobber() {
+        let (_d, l) = lib();
+        l.create_folder("Chemistry", "Unit 02 - Electrons").unwrap();
+        assert!(matches!(l.create_folder("Chemistry", "unit 02 - electrons"), Err(LibraryError::Exists(_))));
+        assert!(matches!(l.create_folder("", "Bad:Name"), Err(LibraryError::InvalidName { .. })));
+        assert!(matches!(l.create_folder("", "CON"), Err(LibraryError::InvalidName { .. })));
+        fs::write(l.root().join("a.txt"), b"a").unwrap();
+        assert!(matches!(l.rename("a.txt", "notes.txt"), Err(LibraryError::Exists(_))));
+        assert_eq!(fs::read(l.root().join("notes.txt")).unwrap(), b"hello", "existing file untouched");
+        let e = l.rename("a.txt", "b.txt").unwrap();
+        assert_eq!(e.path, "b.txt");
+        l.rename("b.txt", "B.txt").unwrap(); // case-only rename of itself is allowed
+    }
+
+    #[test]
+    fn properties_and_hash() {
+        let (_d, l) = lib();
+        let p = l.properties("notes.txt", true).unwrap();
+        assert_eq!(p.sha256.as_deref(), Some("2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"));
+        assert_eq!(p.entry.size, 5);
+        let f = l.properties("Chemistry", false).unwrap();
+        assert_eq!(f.item_count, 1);
+    }
+}

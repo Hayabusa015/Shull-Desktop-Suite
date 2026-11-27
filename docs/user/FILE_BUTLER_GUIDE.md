@@ -1,0 +1,104 @@
+# Shull File Butler: user guide (version 0.4.0)
+
+File Butler keeps your teaching and personal files organized on your own computer. Your local files are the real copies. The backup goes to File Butler's own Google Drive folder, never into `SHULL Science/`.
+
+## What 0.1 does
+
+- **Profiles.** A *Teaching* profile uses the WorkWork course structure (Chemistry, Physics, Geology) and naming rules. A *Personal* profile has your own categories (Family, Coaching, Software Projects, Gaming, Images, Miscellaneous). Each has its own folder and its own database. Nothing from one shows in the other.
+- **Library.** Browse your library folder with a folder tree and breadcrumbs, in a list or as thumbnails. Sort, filter by name or kind, select several items (Ctrl-click, Shift-click, Ctrl+A), rename, make folders, and send items to the Recycle Bin. Double-click opens a file in its usual program (Word, PowerPoint, Acrobat). **Show in Explorer** opens the folder with the file selected.
+- **Dashboard.** How many files you have, what changed in the last two weeks, and per-course counts.
+- **Activity.** A log of what File Butler did. It never records what's inside your documents.
+- **Tray.** Closing the window keeps File Butler in the system tray. Use the tray menu to reopen it, switch profile or quit.
+
+## Backup to Google Drive (0.4)
+
+Open **Backup** in the top bar and pick one:
+
+- **Google Drive for Desktop.** If Google Drive is installed (a **G:** drive or a **My Drive** folder), choose it and click **Back up to this folder**. File Butler copies your files to `My Drive\Shull File Butler\<profile>` and Drive uploads them. File Butler can see that a file reached the Drive folder, but not that Drive finished uploading it, so it says **In Drive folder**, never "verified".
+- **Google Drive (sign in).** Click **Sign in with Google** and approve in the browser. File Butler uploads to Google itself and checks every file against Google's checksum, so **Backed up** means verified. It asks only for access to the files it creates; it can't see the rest of your Drive. This option needs a Google sign-in client (**Settings → Backup: Google sign-in**).
+
+What you'll see:
+- **Status bar, sidebar and title bar:** *Google Drive: backed up*, *in Drive folder*, *12 waiting*, *sign in needed*, or *not set up*.
+- **Backup column** in the file list, and a pill in the details panel, for each file.
+- **Back up now** and **Check backups** (re-checks every backed-up copy and re-sends any that are missing or wrong).
+- With no internet, backups wait and continue later. Nothing is reported as backed up until it is.
+
+**Another computer.** Back up both computers to the same place. **Check for newer versions** lists documents edited on the other computer; **Refresh** brings one here, keeping this computer's version in its history. If a file was changed on both, File Butler won't choose for you.
+
+**Lost records or a new computer.** Set up backup to the same place, then **Rebuild from backup**. Documents, their kept versions and their links (answer keys, versions, PDF exports) come back, and missing files are restored.
+
+**Stop backing up** deletes nothing in Drive.
+
+## Versions and duplicates (0.3)
+
+- **Every document keeps its last versions.** When a newer copy of a filed document arrives (for example a fresh Claude download of `1.3 Lab - Motion Graphs.pdf`), it becomes the current file and the previous one is kept. Saving over a file in Word is noticed too. File Butler keeps the current file plus the **5 earlier versions**. Older ones go to the Recycle Bin, never deleted.
+- **See and restore them.** Select a file: the details panel shows *N versions kept*, and the **Revisions** tab lists them with **Restore**. Restoring keeps the current file in the history first, so you can always go back (the toast offers **Undo**). **Pin** a version to keep it beyond the five.
+- The **Rev** column in the list shows how many versions each file has (`v3`).
+- **Answer keys, version B and modified copies are never mixed up** with the main document. They are separate *variants*, linked under **Related**. A Word file and its PDF export are two formats of the same document.
+- **When it isn't sure, it asks.** A file that looks like a new version but can't be confirmed (same name inside a personal folder, a different author inside, or two possible matches) waits in the **Inbox** with **Save as new version**.
+- **Revisions** (top bar) lists the newest versions across the library.
+- **Duplicates** (sidebar) lists repeat downloads that were set aside (**Put back** or **Recycle Bin**), and identical files sitting in two folders (choose which one to keep).
+- **Hidden document ID.** Word, PowerPoint and Excel files File Butler files get a small ID in their custom properties, so they're recognised after being renamed, emailed or edited at home. PDFs are never changed. Switch it off in **Settings → Versions**.
+
+## Bringing in your existing files (0.2.2)
+
+Click **Find & import files…** at the top of the sidebar.
+
+1. Tick the places to look: **Downloads**, your **flash drive** (plug it in first), **Google Drive** (needs Google Drive for Desktop), or **Choose another folder…**.
+2. Review what it found:
+   - **Ready to file:** recognised; you see the new name and folder.
+   - **Needs you:** copied into the library and put in the **Inbox** to identify.
+   - **Exact copies / Older versions:** the repeated downloads. Only one copy (the newest) comes in.
+   - **Already in library:** skipped.
+3. Click **Import**. Leave *move the leftover Downloads copies to the Recycle Bin* ticked to tidy Downloads. You can restore anything from the Recycle Bin.
+
+For an old flash drive you'd rather bring in exactly as it is, choose **Keep my folders as they are** and name the library folder to copy into.
+
+## Automatic intake (0.2)
+
+1. **Settings → Watched folders → Watch Downloads** (or add an AI output folder). For a folder where files are usually for one course, set *Files here are usually for*.
+2. Download as normal. When a file has finished downloading, File Butler:
+   - files it straight into the library with its WorkWork name if it's sure, or
+   - puts it in the **Inbox** with the reason, leaving the file where it is.
+3. In the Inbox: **File as suggested**, **Choose…** (pick the course, unit, section and type, and see the exact name and folder before filing), or **Leave it**.
+
+It never guesses between courses, never files a code that isn't in the course decisions, never overwrites a file it can't identify as an earlier version (and keeps that version first), and exact repeat downloads go to a hidden quarantine (recoverable) instead of becoming a second copy.
+
+In a **Personal** profile, nothing is classified for you. Choose a folder in the Inbox and tick *Always file .xyz files from this folder here* to make a rule.
+
+## Not yet (and it says so in the app)
+
+Side-by-side compare of two versions (with previews, Phase 5), the rules editor, previews of Word/PowerPoint and search (Phase 5).
+
+## Safety
+
+- File Butler never deletes anything permanently. Removing goes to the Windows Recycle Bin, where you can restore it.
+- A rename that would overwrite another file is refused, including names that differ only by capital letters.
+- Names Windows can't store (`: / \ * ? " < > |`, reserved names such as `CON`) are refused.
+- File Butler only looks inside your profile's library folder.
+
+## Drag and drop (0.2.1)
+
+- **Move:** drag files or folders onto a folder in the list, the grid, the sidebar tree or the breadcrumb. The toast offers **Undo**. Hold the item over a closed sidebar folder to open it. Press **Esc** to cancel a drag.
+- **Copy in from Explorer:** drag files or folders from Explorer onto a folder (or anywhere in the open folder). The originals stay where they were.
+- **File from the Inbox:** drag an Inbox card onto a sidebar folder.
+- Nothing is ever overwritten. A name that's taken becomes "name (2)".
+
+## Keyboard
+
+| Key | Action |
+|---|---|
+| Ctrl+K | Search units, folders and files |
+| Ctrl+B | Collapse or expand the sidebar |
+| ↑ ↓ (← → in thumbnails) | Move selection |
+| Enter | Open |
+| Backspace | Up one folder |
+| F2 | Rename |
+| Delete | Move to Recycle Bin (asks first) |
+| Ctrl+A / Esc | Select all / clear selection |
+
+## Where things are stored
+
+- Settings and profile databases: `%APPDATA%\org.shull.filebutler\` (`app.db`, `profiles\profile-*.db`).
+- Your library: the folder you chose for each profile. The default is `Documents\Shull File Butler\Teaching` (or `\Personal`).
+- Don't copy the databases between computers. Moving work between home and school is handled by backup and restore in a later version (ADR-0005).

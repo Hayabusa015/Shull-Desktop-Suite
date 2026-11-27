@@ -1,0 +1,13 @@
+[package]
+name = "classify"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Deterministic classification: WorkWork naming grammar and rule pack (ADR-0002, ADR-0003)"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+ts-rs.workspace = true
+regex.workspace = true

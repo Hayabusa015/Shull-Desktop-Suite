@@ -1,0 +1,26 @@
+[package]
+name = "drive-api"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Provider B (ADR-0005): Google Drive API v3 backups with the drive.file scope. The only crate in the workspace that makes HTTP requests."
+
+[dependencies]
+drive-provider.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+sha2.workspace = true
+hex.workspace = true
+ureq = { version = "=2.12.1", default-features = false, features = ["tls", "json"] }
+base64 = "=0.22.1"
+getrandom = "=0.2.17"
+percent-encoding = "=2.3.2"
+
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "=3.6.3", features = ["windows-native"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+md-5.workspace = true
+regex.workspace = true

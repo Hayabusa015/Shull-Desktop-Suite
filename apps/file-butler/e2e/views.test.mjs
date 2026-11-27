@@ -1,0 +1,245 @@
+/* UI acceptance tests for the redesigned shell, against the labelled preview backend.
+ *   Acceptance 16 - list and thumbnail views operate correctly.
+ *   Acceptance 14 (UI half) - switching profile hides the other profile entirely.
+ *   Interaction: immediate selection, multi-select, keyboard, drag-and-drop move with Undo, Ctrl+K. */
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+const cwd = fileURLToPath(new URL('..', import.meta.url));
+const PORT = 1421;
+const URL_ = `http://localhost:${PORT}/`;
+let server, browser;
+
+before(async () => {
+  server = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort'], { cwd, stdio: 'ignore' });
+  const end = Date.now() + 20000;
+  for (;;) {
+    try { if ((await fetch(URL_)).ok) break; } catch {}
+    if (Date.now() > end) throw new Error('preview server did not start');
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  browser = await chromium.launch();
+});
+after(async () => { await browser?.close(); server?.kill(); });
+
+async function openApp(scheme = 'dark') {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, colorScheme: scheme });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await page.goto(URL_);
+  await page.waitForSelector('.trow');
+  return { page, errors };
+}
+async function expectRows(page, names, sel = '.trow .nm span[title]') {
+  await page.waitForFunction(([s, w]) => JSON.stringify([...document.querySelectorAll(s)].map((e) => e.textContent)) === JSON.stringify(w), [sel, names], { timeout: 5000 }).catch(() => {});
+  assert.deepEqual(await page.locator(sel).allTextContents(), names);
+}
+async function enter(page, text) {
+  await page.locator('.trow', { hasText: text }).first().dblclick();
+  await page.waitForFunction((t) => [...document.querySelectorAll('.crumbs button')].pop()?.textContent.includes(t), text);
+}
+async function toUnit7(page) {
+  await enter(page, 'Chemistry');
+  await enter(page, 'Unit 07');
+}
+const UNIT7 = ['Presentations + Guided Notes', 'Quiz', 'Section 07.4 - Section 7.4', 'Worksheets', 'chem_u07_s7.1_avogadro.png', 'Unit 7 Reading - The Mole.pdf'];
+
+test('list view: folders first, breadcrumbs, sort toggles, unit header from the summary', async () => {
+  const { page, errors } = await openApp();
+  await expectRows(page, ['Chemistry', 'Geology', 'Physics']);
+  await toUnit7(page);
+  assert.deepEqual(await page.locator('.crumbs button').allTextContents(), ['', 'Teaching', 'Chemistry', 'Unit 07 - The Mole & Chemical Quantities']);
+  await expectRows(page, UNIT7);
+  assert.match(await page.locator('.hero-meta').textContent(), /Chemistry\s+·\s+9 resources\s+·\s+4 of 5 sections have files/);
+  assert.equal(await page.getByRole('progressbar').getAttribute('aria-valuenow'), '80');
+  await page.locator('.thead button', { hasText: 'Name' }).click();
+  await expectRows(page, [...UNIT7.slice(0, 4).reverse(), ...UNIT7.slice(4).reverse()]);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('the sidebar tree navigates and keeps ancestors open', async () => {
+  const { page } = await openApp();
+  await page.locator('.tree-row', { hasText: 'Chemistry' }).first().click();
+  await page.locator('.tree-row', { hasText: 'Unit 07' }).click();
+  await expectRows(page, UNIT7);
+  assert.equal(await page.locator('.tree-row[aria-current="true"] .tname').textContent(), 'Unit 07 - The Mole & Chemical Quantities');
+  await page.locator('.tree-row', { hasText: 'Worksheets' }).click();
+  await expectRows(page, ['7.2 Practice Set Key.docx', '7.2 Practice Set.docx']);
+  await page.close();
+});
+
+test('thumbnail view shows the same items and keeps the selection', async () => {
+  const { page } = await openApp();
+  await toUnit7(page);
+  await page.locator('.trow', { hasText: 'Unit 7 Reading' }).click();
+  await page.getByRole('button', { name: 'Thumbnail view' }).click();
+  await expectRows(page, UNIT7, '.tile .tname');
+  assert.equal(await page.locator('.tile[aria-selected="true"] .tname').textContent(), 'Unit 7 Reading - The Mole.pdf');
+  await page.reload();
+  await page.waitForSelector('.tile');
+  await page.getByRole('button', { name: 'List view' }).click();
+  await page.close();
+});
+
+test('selection is immediate; shift, ctrl, keyboard and the details panel follow it', async () => {
+  const { page } = await openApp();
+  await toUnit7(page);
+  const rows = page.locator('.trow');
+  await rows.nth(0).click();
+  await rows.nth(2).click({ modifiers: ['Shift'] });
+  assert.equal(await page.locator('.trow[aria-selected="true"]').count(), 3);
+  await rows.nth(1).click({ modifiers: ['Control'] });
+  assert.equal(await page.locator('.trow[aria-selected="true"]').count(), 2);
+  await page.locator('.details .empty', { hasText: '2 items selected' }).waitFor();
+  await page.keyboard.press('Escape');
+  await rows.nth(4).click();
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await page.locator('.trow[aria-selected="true"] .nm span[title]').textContent(), 'Unit 7 Reading - The Mole.pdf');
+  await page.locator('.details .d-name', { hasText: 'Unit 7 Reading - The Mole.pdf' }).waitFor();
+  await page.locator('.details .props', { hasText: 'Reading' }).filter({ hasText: 'Category' }).waitFor();
+  await page.close();
+});
+
+test('drag a file onto a folder row moves it, and Undo puts it back', async () => {
+  const { page } = await openApp();
+  await toUnit7(page);
+  const src = await page.locator('.trow', { hasText: 'avogadro' }).boundingBox();
+  const dst = await page.locator('.trow', { hasText: 'Worksheets' }).boundingBox();
+  await page.mouse.move(src.x + 120, src.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(src.x + 130, src.y + 26, { steps: 3 });
+  await page.locator('.drag-ghost').waitFor();
+  await page.mouse.move(dst.x + 120, dst.y + 22, { steps: 10 });
+  assert.match(await page.locator('.drag-ghost').textContent(), /Move into Worksheets/);
+  await page.mouse.up();
+  await expectRows(page, UNIT7.filter((n) => !n.includes('avogadro')));
+  await page.getByRole('status').filter({ hasText: 'Moved chem_u07_s7.1_avogadro.png to Worksheets' }).getByRole('button', { name: 'Undo' }).click();
+  await expectRows(page, UNIT7);
+  await page.close();
+});
+
+test('a drag can be cancelled with Escape and never moves onto its own folder', async () => {
+  const { page } = await openApp();
+  await toUnit7(page);
+  const src = await page.locator('.trow', { hasText: 'Unit 7 Reading' }).boundingBox();
+  await page.mouse.move(src.x + 120, src.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(src.x + 140, src.y + 60, { steps: 6 });
+  await page.locator('.drag-ghost').waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('.drag-ghost').waitFor({ state: 'detached' });
+  await page.mouse.up();
+  await expectRows(page, UNIT7);
+  await page.close();
+});
+
+test('Ctrl+K finds a file or folder and jumps there', async () => {
+  const { page } = await openApp();
+  await page.keyboard.press('Control+k');
+  await page.getByRole('combobox', { name: 'Search files, resources, or units' }).fill('mole');
+  await page.getByRole('option', { name: /^Unit 07 - The Mole/ }).waitFor();
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => [...document.querySelectorAll('.crumbs button')].pop()?.textContent.includes('Unit 07'));
+  await expectRows(page, UNIT7);
+  await page.close();
+});
+
+test('unit overview lists every section and filters to it', async () => {
+  const { page } = await openApp();
+  await toUnit7(page);
+  await page.getByRole('tab', { name: 'Unit Overview' }).click();
+  assert.equal(await page.locator('.sec .code').count(), 6);
+  assert.match(await page.locator('.sec', { hasText: '7.5' }).textContent(), /nothing yet/);
+  await page.locator('.sec', { hasText: '7.4' }).click();
+  await expectRows(page, ['Section 07.4 - Section 7.4']);
+  assert.equal(await page.getByLabel('Filter this folder').inputValue(), '7.4 ');
+  await page.close();
+});
+
+test('profile isolation in the UI: switching hides the other profile entirely', async () => {
+  const { page } = await openApp();
+  await page.getByLabel('Profile').selectOption({ label: 'Personal' });
+  await expectRows(page, ['Coaching', 'Gaming']);
+  assert.equal(await page.locator('.tree-row', { hasText: 'Chemistry' }).count(), 0);
+  await page.getByLabel('Profile').selectOption({ label: 'Teaching' });
+  await expectRows(page, ['Chemistry', 'Geology', 'Physics']);
+  await page.close();
+});
+
+test('rename refuses Windows-illegal names; recycle confirms first', async () => {
+  const { page } = await openApp();
+  await toUnit7(page);
+  await page.locator('.trow', { hasText: 'Unit 7 Reading' }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Rename…' }).click();
+  const input = page.getByLabel('New name');
+  await input.fill('Bad?.pdf');
+  await page.getByRole('dialog').getByRole('button', { name: 'Rename', exact: true }).click();
+  await page.getByRole('alert').waitFor();
+  await input.fill('Unit 7 Reading - Print.pdf');
+  await page.getByRole('dialog').getByRole('button', { name: 'Rename', exact: true }).click();
+  await page.locator('.trow', { hasText: 'Print' }).waitFor();
+  await page.locator('.trow', { hasText: 'Print' }).click();
+  await page.keyboard.press('Delete');
+  await page.getByRole('button', { name: 'Move to Recycle Bin', exact: true }).click();
+  await page.locator('.trow', { hasText: 'Print' }).waitFor({ state: 'detached' });
+  await page.close();
+});
+
+test('sidebar collapses with Ctrl+B and both themes render', async () => {
+  const { page, errors } = await openApp('light');
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light');
+  await page.keyboard.press('Control+b');
+  await page.waitForFunction(() => document.querySelector('.body')?.classList.contains('collapsed'));
+  await page.keyboard.press('Control+b');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('icon rail: the sidebar folds to icons, counts become dots, and hidden labels show as tooltips', async () => {
+  const { page, errors } = await openApp();
+  await page.getByRole('button', { name: /Collapse sidebar/ }).click();
+  await page.waitForFunction(() => Math.round(document.querySelector('.sidebar').getBoundingClientRect().width) <= 80, null, { timeout: 3000 });
+  // Every destination is still reachable by its icon and keeps its accessible name.
+  const recent = page.getByRole('button', { name: 'Recent', exact: true });
+  assert.ok(await recent.isVisible());
+  await recent.hover();
+  await page.waitForSelector('.tip', { timeout: 2000 });
+  assert.equal(await page.locator('.tip').textContent(), 'Recent');
+  // A warm tooltip: the neighbour's tip appears immediately.
+  await page.getByRole('button', { name: 'Favorites', exact: true }).hover();
+  await page.waitForFunction(() => document.querySelector('.tip')?.textContent === 'Favorites', null, { timeout: 200 });
+  await recent.click();
+  await page.waitForFunction(() => document.querySelector('.side-link[aria-label="Recent"] .side-glow'));
+  await page.getByRole('button', { name: /Expand sidebar/ }).click();
+  await page.waitForFunction(() => document.querySelector('.sidebar').getBoundingClientRect().width > 200, null, { timeout: 3000 });
+  // With labels visible, untruncated items show no tooltip.
+  await page.mouse.move(5, 500);
+  await page.getByRole('button', { name: 'Favorites', exact: true }).hover();
+  await page.waitForTimeout(650);
+  assert.equal(await page.locator('.tip').count(), 0);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('the active tab carries one gliding highlight, and an async button ends on a check without changing width', async () => {
+  const { page, errors } = await openApp();
+  assert.equal(await page.locator('.tab-glow').count(), 1);
+  await page.getByRole('button', { name: /^Settings/ }).click();
+  await page.waitForFunction(() => document.querySelector('.tab[aria-current="page"] .tab-glow'));
+  assert.equal(await page.locator('.tab-glow').count(), 1);
+  const btn = page.locator('button.async', { hasText: 'Run integrity check' });
+  const w0 = (await btn.boundingBox()).width;
+  await btn.click();
+  await page.waitForFunction(() => document.querySelector('button.async[data-state="done"]'), null, { timeout: 3000 });
+  assert.equal(Math.round((await btn.boundingBox()).width), Math.round(w0));
+  await page.waitForFunction(() => !document.querySelector('button.async[data-state="done"]'), null, { timeout: 3000 });
+  assert.ok(await page.getByRole('status').filter({ hasText: 'Passed.' }).count());
+  assert.deepEqual(errors, []);
+  await page.close();
+});

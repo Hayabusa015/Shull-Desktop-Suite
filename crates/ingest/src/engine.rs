@@ -1,0 +1,252 @@
+//! The background watcher for one profile (ADR-0001: keeps running with the window closed).
+//!
+//! Event-driven: the OS notifies changes (ReadDirectoryChangesW on Windows, via `notify`); there is no
+//! continuous scanning. A light reconciliation pass over the watched folders runs at start and every
+//! few minutes to catch anything a notification missed. A file is processed only once it is stable:
+//! same size and modified time across one full stability interval, and openable without a writer.
+
+use crate::pipeline::{process, Ctx, Outcome, WatchedFolder};
+use crate::txn::{self, Options, RecycleBin};
+use crate::{filters, index};
+use classify::{RulePack, Thresholds};
+use file_registry::{Library, ProfileDb};
+use notify::{EventKind, RecursiveMode, Watcher};
+use serde::Serialize;
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
+use std::sync::Arc;
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+use ts_rs::TS;
+
+const RECONCILE_EVERY: Duration = Duration::from_secs(300);
+const REINDEX_EVERY: Duration = Duration::from_secs(1800);
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineEvent {
+    pub profile_id: String,
+    /// "filed" | "review" | "duplicate" | "failed" | "started" | "recovered" | "watch-error"
+    pub kind: String,
+    pub summary: String,
+}
+
+pub type Notify = Arc<dyn Fn(EngineEvent) + Send + Sync>;
+
+pub struct Engine {
+    stop: Arc<AtomicBool>,
+    wake: Sender<PathBuf>,
+    handle: Option<JoinHandle<()>>,
+}
+
+impl Engine {
+    /// Ask the engine to look at a path now (e.g. after an Inbox decision changed the rules).
+    pub fn poke(&self, p: PathBuf) {
+        let _ = self.wake.send(p);
+    }
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        let _ = self.wake.send(PathBuf::new());
+        if let Some(h) = self.handle.take() {
+            let _ = h.join();
+        }
+    }
+}
+
+pub struct EngineSetup {
+    pub profile_id: String,
+    pub db: ProfileDb,
+    pub library: Library,
+    pub pack: Option<RulePack>,
+    pub thresholds: Thresholds,
+    pub folders: Vec<WatchedFolder>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Snap {
+    size: u64,
+    mtime: i64,
+}
+
+fn snap(p: &Path) -> Option<Snap> {
+    let md = fs::metadata(p).ok()?;
+    md.is_file().then(|| Snap { size: md.len(), mtime: index::mtime_ms(p) })
+}
+
+/// True when no other process holds the file open for writing.
+fn can_open(p: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // share_mode(FILE_SHARE_READ): fails while a writer (browser, Office) still has it open.
+        fs::OpenOptions::new().read(true).share_mode(0x1).open(p).is_ok()
+    }
+    #[cfg(not(windows))]
+    {
+        fs::File::open(p).is_ok()
+    }
+}
+
+pub fn start(setup: EngineSetup, notify_ui: Notify) -> Engine {
+    let stop = Arc::new(AtomicBool::new(false));
+    let (tx, rx) = channel::<PathBuf>();
+    let wake = tx.clone();
+    let stop2 = stop.clone();
+    let handle = std::thread::Builder::new()
+        .name(format!("ingest-{}", setup.profile_id))
+        .spawn(move || {
+            let EngineSetup { profile_id, db, library, pack, thresholds, folders } = setup;
+            let emit = |kind: &str, summary: String| notify_ui(EngineEvent { profile_id: profile_id.clone(), kind: kind.into(), summary });
+            let release = RecycleBin;
+            // 1. Finish or undo anything interrupted last time.
+            if let Ok(r) = txn::recover(&db, &release) {
+                if r.completed + r.rolled_back > 0 || !r.needs_attention.is_empty() {
+                    let msg = format!("Recovered {} interrupted move(s), rolled back {}{}", r.completed, r.rolled_back,
+                        if r.needs_attention.is_empty() { String::new() } else { format!("; needs attention: {}", r.needs_attention.join("; ")) });
+                    let _ = db.log_activity("ingest.recovered", &msg, None);
+                    emit("recovered", msg);
+                }
+            }
+            // 2. Know what the library holds: content index, identities, edits made in place.
+            let sweep = |db: &file_registry::ProfileDb| {
+                let r = crate::resources::Revs { db, lib: &library, pack: pack.as_ref(), release: &release };
+                if let Ok(s) = crate::resources::sweep(&r) {
+                    if s.in_place + s.adopted > 0 {
+                        emit("swept", format!("{} edited in place, {} newly tracked", s.in_place, s.adopted));
+                    }
+                }
+            };
+            sweep(&db);
+            let ctx = Ctx { db: &db, lib: &library, pack: pack.as_ref(), thresholds, release: &release, opts: Options::default() };
+
+            // 3. Watch. A folder that can't be watched is reported, never silently skipped.
+            let tx_w = tx.clone();
+            let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+                if let Ok(ev) = res {
+                    if matches!(ev.kind, EventKind::Create(_) | EventKind::Modify(_)) {
+                        for p in ev.paths {
+                            let _ = tx_w.send(p);
+                        }
+                    }
+                }
+            });
+            let mut watcher = match watcher {
+                Ok(w) => Some(w),
+                Err(e) => {
+                    emit("watch-error", format!("File watching is unavailable: {e}. Folders are checked every few minutes instead."));
+                    None
+                }
+            };
+            let active: Vec<&WatchedFolder> = folders.iter().filter(|f| f.enabled).collect();
+            for f in &active {
+                if let Some(w) = watcher.as_mut() {
+                    let mode = if f.recursive { RecursiveMode::Recursive } else { RecursiveMode::NonRecursive };
+                    if let Err(e) = w.watch(Path::new(&f.path), mode) {
+                        emit("watch-error", format!("Can't watch {}: {e}", f.path));
+                    }
+                }
+            }
+            emit("started", format!("Watching {} folder(s)", active.len()));
+
+            let owner = |p: &Path| -> Option<&WatchedFolder> {
+                active.iter().copied().filter(|f| {
+                    let root = Path::new(&f.path);
+                    p.parent() == Some(root) || (f.recursive && p.starts_with(root))
+                }).max_by_key(|f| f.path.len())
+            };
+            let mut pending: HashMap<PathBuf, (Option<Snap>, Instant)> = HashMap::new();
+            let mut queue = |p: PathBuf, pending: &mut HashMap<PathBuf, (Option<Snap>, Instant)>| {
+                let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                if name.is_empty() || filters::is_ignored(&name) || p.starts_with(library.root()) {
+                    return;
+                }
+                if let Some(f) = owner(&p) {
+                    pending.insert(p, (None, Instant::now() + Duration::from_millis(f.stability_ms)));
+                }
+            };
+            let reconcile = |pending: &mut HashMap<PathBuf, (Option<Snap>, Instant)>, queue: &mut dyn FnMut(PathBuf, &mut HashMap<PathBuf, (Option<Snap>, Instant)>)| {
+                for f in &active {
+                    let mut stack = vec![PathBuf::from(&f.path)];
+                    while let Some(d) = stack.pop() {
+                        let Ok(rd) = fs::read_dir(&d) else { continue };
+                        for e in rd.flatten() {
+                            let p = e.path();
+                            match e.file_type() {
+                                Ok(t) if t.is_dir() && f.recursive && !t.is_symlink() => stack.push(p),
+                                Ok(t) if t.is_file() => {
+                                    if !pending.contains_key(&p) {
+                                        queue(p, pending)
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+            };
+            reconcile(&mut pending, &mut queue);
+            let (mut last_reconcile, mut last_index) = (Instant::now(), Instant::now());
+
+            while !stop2.load(Ordering::SeqCst) {
+                match rx.recv_timeout(Duration::from_millis(250)) {
+                    Ok(p) if !p.as_os_str().is_empty() => queue(p, &mut pending),
+                    Ok(_) => {}
+                    Err(RecvTimeoutError::Disconnected) => break,
+                    Err(RecvTimeoutError::Timeout) => {}
+                }
+                if stop2.load(Ordering::SeqCst) {
+                    break;
+                }
+                let now = Instant::now();
+                let due: Vec<PathBuf> = pending.iter().filter(|(_, (_, at))| *at <= now).map(|(p, _)| p.clone()).collect();
+                for p in due {
+                    let Some(f) = owner(&p) else {
+                        pending.remove(&p);
+                        continue;
+                    };
+                    let cur = snap(&p);
+                    let (prev, _) = pending[&p];
+                    match cur {
+                        None => {
+                            pending.remove(&p); // gone (moved away, or a temp that was renamed)
+                        }
+                        Some(s) if Some(s) == prev && s.size > 0 && can_open(&p) => {
+                            pending.remove(&p);
+                            let outcome = process(&ctx, f, &p);
+                            let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                            match outcome {
+                                Outcome::Filed { dest, .. } => emit("filed", format!("Filed {name} → {dest}")),
+                                Outcome::Revised { dest, older: false, .. } => emit("revised", format!("New version of {dest} (previous kept)")),
+                                Outcome::Revised { dest, older: true, .. } => emit("revised", format!("{name} is older than {dest}; kept in its history")),
+                                Outcome::Review { reason, .. } => emit("review", format!("{name} needs a decision: {reason}")),
+                                Outcome::Duplicate { of, .. } => emit("duplicate", format!("{name} is a copy of {of} (quarantined)")),
+                                Outcome::Failed { error } => emit("failed", format!("{name}: {error}")),
+                                Outcome::Ignored | Outcome::AlreadyHandled => {}
+                            }
+                        }
+                        Some(s) => {
+                            pending.insert(p, (Some(s), now + Duration::from_millis(f.stability_ms)));
+                        }
+                    }
+                }
+                if last_reconcile.elapsed() >= RECONCILE_EVERY {
+                    reconcile(&mut pending, &mut queue);
+                    last_reconcile = Instant::now();
+                }
+                if last_index.elapsed() >= REINDEX_EVERY {
+                    sweep(&db);
+                    last_index = Instant::now();
+                }
+            }
+            drop(watcher);
+        })
+        .expect("spawn ingest thread");
+    Engine { stop, wake, handle: Some(handle) }
+}

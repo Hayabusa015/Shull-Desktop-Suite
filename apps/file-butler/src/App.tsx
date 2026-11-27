@@ -1,0 +1,212 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Undo2 } from './lib/icons';
+import type { BackupStatus, ProfileSummary } from '@shull/shared-types';
+import { backupSummary } from './lib/backup';
+import { api, isTauri, onExternalDrop, onIngest, onProfileChanged } from './api';
+import { MotionConfig, AnimatePresence, motion } from 'motion/react';
+import { DndProvider, useDnd, type DragPayload } from './lib/dnd';
+import { invalidate } from './lib/cache';
+import { useSmoothScroll } from './lib/smooth';
+import { readPref, writePref } from './lib/prefs';
+import { TitleBar, type View } from './components/TitleBar';
+import { Sidebar } from './components/Sidebar';
+import { StatusBar } from './components/StatusBar';
+import { CommandPalette } from './components/CommandPalette';
+import { TipLayer } from './components/TipLayer';
+import { Files } from './views/Files';
+import { Inbox } from './views/Inbox';
+import { Settings } from './views/Settings';
+import { Activity } from './views/Activity';
+import { Placeholder } from './views/Placeholder';
+import { Revisions } from './views/Revisions';
+import { DuplicatesView } from './views/DuplicatesView';
+import { Backup } from './views/Backup';
+import { ProfileForm } from './views/ProfileForm';
+import { ImportWizard } from './views/ImportWizard';
+
+type Theme = 'dark' | 'light';
+type Toast = { msg: string; undo?: () => void; id: number };
+const systemTheme = (): Theme => (window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+const parentOf = (p: string) => p.split('/').slice(0, -1).join('/');
+
+function Page({ children, k }: { children: React.ReactNode; k: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useSmoothScroll(ref, [k]);
+  return <div className="page" ref={ref} data-autoscroll><div className="enter" key={k}>{children}</div></div>;
+}
+
+/** Explorer drops: highlight the folder under the pointer, copy into it (or the open folder). */
+function ExternalDropLayer({ enabled, cwd, cwdName, notify }: { enabled: boolean; cwd: string; cwdName: string; notify: (m: string) => void }) {
+  const dnd = useDnd();
+  const [over, setOver] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (!enabled) return;
+    let off = () => {};
+    onExternalDrop(async (e) => {
+      if (e.type === 'over') setOver(dnd.setExternalOver(e.x, e.y));
+      else if (e.type === 'leave') { dnd.clearExternal(); setOver(undefined); }
+      else {
+        const target = dnd.setExternalOver(e.x, e.y) ?? cwd;
+        dnd.clearExternal(); setOver(undefined);
+        const r = await api.importPaths(e.paths, target).catch((x) => [{ source: '', dest: null, error: String(x), renamed: false }]);
+        invalidate();
+        const ok = r.filter((x) => x.dest).length, bad = r.filter((x) => x.error);
+        notify(`${ok} item${ok === 1 ? '' : 's'} copied into ${target ? target.split('/').pop() : 'the library'}${bad.length ? ` · ${bad.length} skipped (${bad[0].error})` : ''}`);
+      }
+    }).then((f) => (off = f));
+    return () => off();
+  }, [enabled, cwd, dnd, notify]);
+  if (over === undefined || over !== null) return null; // a specific folder is highlighted instead
+  return <div className="external-drop" aria-hidden>Drop to copy into {cwdName}</div>;
+}
+
+export function App() {
+  const [profiles, setProfiles] = useState<ProfileSummary[] | null>(null);
+  const [view, setView] = useState<View>(() => readPref('view2', 'files'));
+  const [cwd, setCwd] = useState('');
+  const [collapsed, setCollapsed] = useState(() => readPref('sidebarCollapsed', false));
+  const [theme, setTheme] = useState<Theme>(() => readPref<Theme | null>('theme', null) ?? systemTheme());
+  const [toast, setToast] = useState<Toast | null>(null);
+  const [loadErr, setLoadErr] = useState<string | null>(null);
+  const [inbox, setInbox] = useState(0);
+  const [health, setHealth] = useState<{ ok: boolean; msg: string }>({ ok: true, msg: 'Checking…' });
+  const [files, setFiles] = useState<number | null>(null);
+  const [palette, setPalette] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [dupes, setDupes] = useState(0);
+  const [backup, setBackup] = useState<BackupStatus | null>(null);
+
+  const active = profiles?.find((p) => p.active) ?? null;
+  const notify = useCallback((msg: string, undo?: () => void) => setToast({ msg, undo, id: Date.now() }), []);
+  const reload = useCallback(() => api.listProfiles().then(setProfiles).catch((e) => setLoadErr(String(e))), []);
+  useEffect(() => { reload(); }, [reload]);
+  useEffect(() => { let off = () => {}; onProfileChanged(() => { invalidate(); reload(); }).then((f) => (off = f)); return () => off(); }, [reload]);
+  useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
+  useEffect(() => writePref('view2', view), [view]);
+  useEffect(() => writePref('sidebarCollapsed', collapsed), [collapsed]);
+  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), toast.undo ? 7000 : 3800); return () => clearTimeout(t); }, [toast]);
+  useEffect(() => { setCwd(''); invalidate(); }, [active?.id]);
+
+  const refreshStatus = useCallback(() => {
+    if (!active) return;
+    api.intake().then((s) => {
+      setInbox(s.inbox);
+      api.integrity().then((r) => setHealth(r.ok
+        ? { ok: true, msg: s.watched ? (s.running ? `All systems operational · watching ${s.watched} folder${s.watched === 1 ? '' : 's'}` : 'Watching paused') : 'All systems operational · no folders watched' }
+        : { ok: false, msg: 'Database check found problems (see Settings)' })).catch(() => {});
+    }).catch(() => {});
+    api.summary('').then((x) => setFiles(x.files)).catch(() => {});
+    api.duplicates().then((d) => setDupes(d.quarantined.length + d.groups.length)).catch(() => {});
+    api.backupView().then((b) => setBackup(b.status)).catch(() => {});
+  }, [active?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { refreshStatus(); }, [refreshStatus]);
+  useEffect(() => {
+    let off = () => {};
+    onIngest((e) => {
+      if (!active || e.profileId !== active.id) return;
+      invalidate(); refreshStatus();
+      if (['filed', 'revised', 'review', 'duplicate', 'failed', 'watch-error', 'recovered', 'backup-stopped'].includes(e.kind)) notify(e.summary);
+    }).then((f) => (off = f));
+    return () => off();
+  }, [active?.id, refreshStatus, notify]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const h = (e: Event) => notify((e as CustomEvent<string>).detail);
+    window.addEventListener('app-error', h);
+    return () => window.removeEventListener('app-error', h);
+  }, [notify]);
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); setPalette(true); }
+      else if (mod && e.key.toLowerCase() === 'b') { e.preventDefault(); setCollapsed((c) => !c); }
+    };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, []);
+
+  const go = useCallback((p: string) => { setCwd(p); setView('files'); }, []);
+  const chooseTheme = (t: Theme) => { setTheme(t); writePref('theme', t); };
+  const switchProfile = async (id: string) => { setProfiles(await api.switchProfile(id)); };
+
+  const onDrop = useCallback(async (p: DragPayload, target: string) => {
+    if (p.kind === 'inbox') {
+      try {
+        const o = await api.inboxFile(p.id, { kind: 'folder', folder: target, newName: null, rememberExtension: false });
+        invalidate(); refreshStatus();
+        notify(o.outcome === 'filed' ? `Filed ${p.label} → ${o.dest}` : o.outcome === 'duplicate' ? `${p.label} is a copy of ${o.of}; quarantined` : 'Done');
+      } catch (e) { notify(String(e)); }
+      return;
+    }
+    const r = await api.move(p.paths, target).catch((e) => [{ source: '', dest: null, error: String(e), renamed: false }]);
+    invalidate();
+    const moved = r.filter((x) => x.dest);
+    const bad = r.filter((x) => x.error);
+    const where = target ? target.split('/').pop() : 'Library';
+    if (!moved.length) return notify(bad[0]?.error ?? 'Nothing moved');
+    notify(`Moved ${moved.length === 1 ? moved[0].source.split('/').pop() : `${moved.length} items`} to ${where}${moved.some((m) => m.renamed) ? ' (kept both: renamed)' : ''}${bad.length ? ` · ${bad.length} not moved` : ''}`,
+      async () => {
+        for (const m of moved) await api.move([m.dest!], parentOf(m.source)).catch(() => {});
+        invalidate(); notify('Move undone');
+      });
+  }, [notify, refreshStatus]);
+
+  if (loadErr) return <div className="app"><div className="err" role="alert" style={{ margin: 20 }}>{loadErr}</div></div>;
+  if (!profiles) return <div className="app" />;
+
+  if (!active) {
+    return (
+      <div className="app" style={{ gridTemplateRows: '64px 1fr' }}>
+        <TitleBar view="files" onView={() => {}} inbox={0} backupOn={false} onSearch={() => {}} />
+        <main className="page">
+          <div className="setup card enter">
+            <h1 className="page-title" style={{ marginTop: 0 }}>Set up File Butler</h1>
+            <p className="page-sub">Start with your teaching profile. It uses the WorkWork course structure and naming rules. You can add a personal profile afterwards in Settings; the two never share folders, rules or backups.</p>
+            <ProfileForm defaultKind="teaching" defaultName="Teaching" onCreated={reload} submitLabel="Create teaching profile" />
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  const cwdName = cwd ? cwd.split('/').pop()! : `the ${active.name} library`;
+  return (
+    <MotionConfig reducedMotion="user">
+    <DndProvider onDrop={onDrop}>
+      <div className="app">
+        {!isTauri && <div className="preview-banner" role="note">Preview data: running outside the desktop app</div>}
+        <TitleBar view={view} onView={setView} inbox={inbox} backupOn={backupSummary(backup).complete} onSearch={() => setPalette(true)} />
+        <div className={`body${collapsed ? ' collapsed' : ''}`}>
+          <Sidebar profiles={profiles} active={active} onSwitch={switchProfile} cwd={view === 'files' ? cwd : '\u0000'} go={go} view={view} onView={setView} duplicates={dupes} onImport={() => setImporting(true)} rail={collapsed} onToggleRail={() => setCollapsed((c) => !c)} backup={backup} />
+          <main className="main" id="main">
+            {view === 'files' && <><Files key={active.id} profile={active} cwd={cwd} go={go} notify={notify} onView={setView} filterText="" onImport={() => setImporting(true)} /><ExternalDropLayer enabled cwd={cwd} cwdName={cwdName} notify={notify} /></>}
+            {view === 'inbox' && <Page k="inbox"><Inbox key={active.id} profile={active} notify={notify} onView={setView} onCount={setInbox} /></Page>}
+            {view === 'activity' && <Page k="activity"><Activity profile={active} /></Page>}
+            {view === 'settings' && <Page k="settings"><Settings profiles={profiles} onProfiles={reload} theme={theme} setTheme={chooseTheme} notify={notify} /></Page>}
+            {view === 'revisions' && <Page k="revisions"><Revisions go={(p) => { setView('files'); go(p); }} /></Page>}
+            {view === 'duplicates' && <Page k="duplicates"><DuplicatesView notify={notify} onCount={setDupes} /></Page>}
+            {view === 'backup' && <Page k="backup"><Backup notify={notify} onChanged={refreshStatus} /></Page>}
+            {!['files', 'inbox', 'activity', 'settings', 'revisions', 'duplicates', 'backup'].includes(view) && <Page k={view}><Placeholder id={view} /></Page>}
+            {view !== 'files' && <ExternalDropLayer enabled={false} cwd={cwd} cwdName={cwdName} notify={notify} />}
+          </main>
+        </div>
+        <StatusBar ok={health.ok} message={health.msg} profile={active.name} files={files} inbox={inbox} backup={backup} />
+      </div>
+      {importing && <ImportWizard profile={active} onClose={() => { setImporting(false); invalidate(); refreshStatus(); }} onView={setView} go={go} />}
+      {palette && <CommandPalette onClose={() => setPalette(false)} go={go} onView={setView} teaching={active.kind === 'teaching'} onImport={() => setImporting(true)}
+        openFile={(p) => { go(parentOf(p)); api.open(p).catch((e) => notify(String(e))); }} />}
+      <AnimatePresence>
+        {toast && (
+          <motion.div className="toast" role="status" key={toast.id}
+            initial={{ opacity: 0, y: 16, scale: 0.96, filter: 'blur(4px)' }} animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
+            exit={{ opacity: 0, y: 8, scale: 0.98, filter: 'blur(3px)', transition: { duration: 0.18 } }} transition={{ type: 'spring', stiffness: 420, damping: 32 }}>
+            <span>{toast.msg}</span>
+            {toast.undo && <button className="btn press" onClick={() => { const u = toast.undo!; setToast(null); u(); }}><Undo2 size={15} /> Undo</button>}
+            <span className="toast-timer" style={{ animationDuration: toast.undo ? '7s' : '3.8s' }} aria-hidden />
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <TipLayer />
+    </DndProvider>
+    </MotionConfig>
+  );
+}

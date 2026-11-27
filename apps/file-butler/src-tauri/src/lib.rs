@@ -1,0 +1,116 @@
+mod backup_cmds;
+mod backup_worker;
+mod commands;
+mod import_cmds;
+mod ingest_cmds;
+mod revision_cmds;
+mod ui_cmds;
+mod state;
+mod tray;
+
+use state::AppState;
+use std::sync::Mutex;
+use tauri::{Manager, WindowEvent};
+
+pub fn run() {
+    tauri::Builder::default()
+        // A second launch focuses the running instance instead of starting another core.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| tray::show_main(app)))
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let data_dir = app.path().app_data_dir()?;
+            // Background ingest events go to the UI as "ingest" events (the UI filters by profile).
+            let handle = app.handle().clone();
+            let notify: ingest::Notify = std::sync::Arc::new(move |ev: ingest::EngineEvent| {
+                use tauri::Emitter;
+                let _ = handle.emit("ingest", ev);
+            });
+            let state = AppState::new(data_dir, notify).map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
+            commands::allow_assets(app.handle(), &state);
+            app.manage(Mutex::new(state));
+            tray::install(app.handle())?;
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Closing the window hides it; the core keeps running in the tray.
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main" {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::app_info,
+            commands::list_profiles,
+            commands::create_profile,
+            commands::switch_profile,
+            commands::library_list,
+            commands::library_tree,
+            commands::library_properties,
+            commands::library_create_folder,
+            commands::library_rename,
+            commands::library_recycle,
+            commands::open_entry,
+            commands::reveal_entry,
+            commands::absolute_path,
+            commands::integrity_check,
+            commands::dashboard_stats,
+            commands::recent_activity,
+            commands::default_library_root,
+            ingest_cmds::watched_list,
+            ingest_cmds::default_downloads,
+            ingest_cmds::watched_add,
+            ingest_cmds::watched_update,
+            ingest_cmds::watched_remove,
+            ingest_cmds::inbox_list,
+            ingest_cmds::inbox_preview,
+            ingest_cmds::inbox_file,
+            ingest_cmds::inbox_ignore,
+            ingest_cmds::rules_list,
+            ingest_cmds::rule_set_enabled,
+            ingest_cmds::rule_remove,
+            ingest_cmds::thresholds_get,
+            ingest_cmds::thresholds_set,
+            ingest_cmds::course_catalog,
+            ingest_cmds::intake_status,
+            backup_cmds::backup_view,
+            backup_cmds::backup_use_folder,
+            backup_cmds::backup_google_connect,
+            backup_cmds::backup_off,
+            backup_cmds::backup_now,
+            backup_cmds::backup_file_states,
+            backup_cmds::backup_verify,
+            backup_cmds::backup_newer,
+            backup_cmds::backup_refresh,
+            backup_cmds::backup_restore_file,
+            backup_cmds::backup_recover,
+            backup_cmds::oauth_client_get,
+            backup_cmds::oauth_client_set,
+            revision_cmds::file_history,
+            revision_cmds::revision_restore,
+            revision_cmds::revision_pin,
+            revision_cmds::revision_counts,
+            revision_cmds::recent_revisions,
+            revision_cmds::library_sweep,
+            revision_cmds::stamping_get,
+            revision_cmds::stamping_set,
+            revision_cmds::duplicates_list,
+            revision_cmds::duplicate_put_back,
+            revision_cmds::duplicates_recycle,
+            revision_cmds::duplicates_keep_one,
+            ui_cmds::library_move,
+            ui_cmds::library_import,
+            ui_cmds::library_search,
+            ui_cmds::thumbnail,
+            ui_cmds::folder_summary,
+            ui_cmds::open_recycle_bin,
+            ui_cmds::describe_name,
+            import_cmds::import_sources,
+            import_cmds::import_scan,
+            import_cmds::import_execute,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Shull File Butler");
+}

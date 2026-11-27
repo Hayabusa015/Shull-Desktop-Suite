@@ -1,0 +1,9 @@
+{
+  "name": "@shull/shared-types",
+  "version": "0.1.0",
+  "private": true,
+  "description": "TypeScript types generated from the Rust crates by ts-rs (cargo test). Never hand-written.",
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts"
+}
