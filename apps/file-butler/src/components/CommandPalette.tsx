@@ -5,7 +5,12 @@ import type { Catalog, SearchHit } from '@shull/shared-types';
 import { api } from '../api';
 import type { View } from './TitleBar';
 
-type Item = { key: string; group: string; label: string; sub?: string; icon: JSX.Element; run: () => void };
+type Item = { key: string; group: string; label: string; sub?: string; snippet?: string | null; icon: JSX.Element; run: () => void };
+
+/** «match» markers from the search index, as highlighted text. */
+function Snippet({ text }: { text: string }) {
+  return <span className="snip">{text.split(/(«[^»]*»)/).map((p, i) => (p.startsWith('«') ? <mark key={i}>{p.slice(1, -1)}</mark> : <span key={i}>{p}</span>))}</span>;
+}
 
 export function CommandPalette({ onClose, go, openFile, onView, teaching, onImport }: {
   onClose: () => void; go: (p: string) => void; openFile: (p: string) => void; onView: (v: View) => void; teaching: boolean; onImport: () => void;
@@ -38,7 +43,7 @@ export function CommandPalette({ onClose, go, openFile, onView, teaching, onImpo
         }
       }
     }
-    for (const h of hits) out.push({ key: `h-${h.path}`, group: h.isFolder ? 'Folders' : 'Files', label: h.name, sub: h.path.split('/').slice(0, -1).join(' / '), icon: h.isFolder ? <Folder size={16} /> : <FileText size={16} />, run: () => (h.isFolder ? go(h.path) : openFile(h.path)) });
+    for (const h of hits) out.push({ key: `h-${h.path}`, group: h.isFolder ? 'Folders' : h.inText ? 'Inside documents' : 'Files', label: h.name, sub: h.path.split('/').slice(0, -1).join(' / '), snippet: h.snippet, icon: h.isFolder ? <Folder size={16} /> : <FileText size={16} />, run: () => (h.isFolder ? go(h.path) : openFile(h.path)) });
     return out.slice(0, 60);
   }, [q, hits, catalog, go, openFile, onView, onImport]);
 
@@ -65,7 +70,7 @@ export function CommandPalette({ onClose, go, openFile, onView, teaching, onImpo
             return (
               <li key={it.key}>{head}
                 <button id={it.key} type="button" role="option" aria-selected={i === sel} onMouseEnter={() => setSel(i)} onClick={() => pick(it)}>
-                  {it.icon}<span>{it.label}</span>{it.sub && <span className="sub">{it.sub}</span>}
+                  {it.icon}<span className="pl-main"><span>{it.label}</span>{it.snippet && <Snippet text={it.snippet} />}</span>{it.sub && <span className="sub">{it.sub}</span>}
                 </button>
               </li>
             );

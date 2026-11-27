@@ -63,14 +63,12 @@ impl AppState {
         self.engines.insert(profile_id.to_string(), ingest::start(setup, self.notify.clone()));
     }
 
-    /// (Re)start the backup worker for one profile. A profile without a destination has none. The
-    /// worker gets its own database connection and never serves the UI.
+    /// (Re)start the library worker for one profile: it keeps the registry and the search index up
+    /// to date, and runs backups when a destination is set. It gets its own database connection and
+    /// never serves the UI.
     pub fn restart_backup(&mut self, profile_id: &str) {
         self.backups.remove(profile_id); // Drop stops and joins the old thread first
         let Ok(p) = self.store.open_profile(profile_id, &self.pack) else { return };
-        if !matches!(ingest::backup::destination(&p.db), Ok(Some(_))) {
-            return;
-        }
         let pack = (p.kind == ProfileKind::Teaching).then(|| self.pack.clone());
         let oauth = crate::backup_worker::oauth_client(&self.store);
         let w = crate::backup_worker::start(profile_id.to_string(), p.db, p.library, pack, oauth, self.notify.clone());

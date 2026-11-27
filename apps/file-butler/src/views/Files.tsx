@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
   ArrowDown, ArrowUp, BookOpen, Check, ChevronRight, ClipboardCopy, ExternalLink, Filter, FolderOpen, FolderPlus, Home, Info,
-  LayoutGrid, List, MoreHorizontal, PenLine, Plus, RefreshCw, Search, Trash2, X,
+  LayoutGrid, List, ListChecks, MoreHorizontal, PenLine, Plus, RefreshCw, Search, Trash2, X,
 } from '../lib/icons';
 import type { Entry, FolderSummary, IntakeStatus, ProfileSummary } from '@shull/shared-types';
 import { api, isTauri, pickFiles } from '../api';
@@ -17,9 +17,10 @@ import { ConfirmDialog, NameDialog } from '../components/Dialogs';
 import { CourseIcon, FileIcon, typeLabel } from '../components/FileIcon';
 import { DetailsPanel } from './DetailsPanel';
 import type { View } from '../components/TitleBar';
+import { BulkRename } from '../components/BulkRename';
 
 type SortKey = 'name' | 'kind' | 'modified' | 'size';
-type Dialog = { type: 'rename'; entry: Entry } | { type: 'newFolder' } | { type: 'recycle'; paths: string[] } | null;
+type Dialog = { type: 'rename'; entry: Entry } | { type: 'bulkRename'; paths: string[] } | { type: 'newFolder' } | { type: 'recycle'; paths: string[] } | null;
 const COURSE: Record<string, string> = { chemistry: 'Chemistry', physics: 'Physics', geology: 'Geology' };
 const courseAttr = (c: string | null | undefined) => (c ? { 'data-course': c } : {});
 
@@ -184,7 +185,10 @@ export function Files({ profile, cwd, go, notify, onView, filterText, onImport }
       { label: e.kind === 'folder' ? 'Open folder' : 'Open', icon: <ExternalLink size={16} />, onSelect: () => open(e), disabled: many },
       { label: 'Show in Explorer', icon: <FolderOpen size={16} />, onSelect: () => reveal(e), disabled: many },
       'separator',
-      { label: 'Rename…', icon: <PenLine size={16} />, onSelect: () => setDialog({ type: 'rename', entry: e }), disabled: many },
+      many
+        ? { label: `Rename ${paths.length} files…`, icon: <PenLine size={16} />, onSelect: () => setDialog({ type: 'bulkRename', paths }) }
+        : { label: 'Rename…', icon: <PenLine size={16} />, onSelect: () => setDialog({ type: 'rename', entry: e }) },
+      ...(profile.kind === 'teaching' && e.kind !== 'folder' ? [{ label: many ? 'Give WorkWork names…' : 'Give it its WorkWork name…', icon: <ListChecks size={16} />, onSelect: () => setDialog({ type: 'bulkRename', paths }) } as MenuItem] : []),
       { label: 'Copy path', icon: <ClipboardCopy size={16} />, onSelect: () => copyPath(e), disabled: many },
       { label: 'Details', icon: <Info size={16} />, onSelect: () => setShowDetails(true), disabled: many },
       'separator',
@@ -407,6 +411,10 @@ export function Files({ profile, cwd, go, notify, onView, filterText, onImport }
         <NameDialog title="Rename" label="New name" initial={dialog.entry.name} confirm="Rename"
           hint="Renaming can break links elsewhere (Classroom posts, bookmarks). File Butler refuses names Windows can't store."
           onClose={() => setDialog(null)} onSubmit={async (v) => { await api.rename(dialog.entry.path, v); invalidate(); notify('Renamed'); }} />
+      )}
+      {dialog?.type === 'bulkRename' && (
+        <BulkRename paths={dialog.paths} teaching={profile.kind === 'teaching'} onClose={() => setDialog(null)}
+          onDone={(m, undo) => { setDialog(null); invalidate(); notify(m, undo ? () => { undo(); setTimeout(invalidate, 300); } : undefined); }} />
       )}
       {dialog?.type === 'newFolder' && (
         <NameDialog title="New folder" label="Folder name" initial="" confirm="Create" onClose={() => setDialog(null)} onSubmit={async (v) => { await api.createFolder(cwd, v); invalidate(); }} />

@@ -73,7 +73,16 @@ export function DetailsPanel({ entry, count, profile, summary, onOpen, onReveal,
     <aside className="panel details enter" key={entry.path} aria-label="Details" data-course={entry.course ?? undefined}>
       <div className="details-top">
         <div className={`preview${paper ? ' paper' : ''}`}>
-          {img ? <img src={img} alt={`Preview of ${entry.name}`} draggable={false} /> : entry.kind === 'folder' ? <CourseIcon course={entry.course} size={54} /> : <FileIcon kind={entry.kind} size={64} />}
+          {img ? <img src={img} alt={`Preview of ${entry.name}`} draggable={false} /> : entry.kind === 'folder' ? <CourseIcon course={entry.course} size={54} /> : (
+            <div className="no-preview">
+              <FileIcon kind={entry.kind} size={64} />
+              {['document', 'presentation', 'spreadsheet', 'pdf'].includes(entry.kind) && (
+                <button type="button" className="linkish" onClick={() => onOpen(entry)}>
+                  Open in {entry.kind === 'document' ? 'Word' : entry.kind === 'presentation' ? 'PowerPoint' : entry.kind === 'spreadsheet' ? 'Excel' : 'your PDF reader'}
+                </button>
+              )}
+            </div>
+          )}
         </div>
         <div style={{ minWidth: 0, flex: 1 }}>
           <div className="d-name selectable">{entry.name}</div>

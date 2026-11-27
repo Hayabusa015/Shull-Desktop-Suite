@@ -4,7 +4,7 @@ Status for **0.1.0 (Phase 1)**. Decisions: ADR-0007 (privacy, security, logging)
 
 ## What File Butler can touch
 
-| Area | Behaviour (0.4.0) | Enforced by |
+| Area | Behaviour (0.5.0) | Enforced by |
 |---|---|---|
 | Files | Only inside the active profile's library folder. Paths with `..`, absolute paths, and symlinks/junctions that resolve outside the root are refused. | `crates/file-registry/src/library.rs` (`resolve`), tests `refuses_to_leave_the_root` |
 | Other profiles | Unreachable from commands: only one profile is open, and only `AppState::activate` opens one | `apps/file-butler/src-tauri/tests/isolation.rs`, `crates/settings` tests |
@@ -16,6 +16,9 @@ Status for **0.1.0 (Phase 1)**. Decisions: ADR-0007 (privacy, security, logging)
 | Sign-in | OAuth 2.0 for installed apps with PKCE and a `127.0.0.1` loopback redirect. The refresh token is stored in Windows Credential Manager (entry "Shull File Butler"), never in files, the database, logs or the WebView. Access tokens live in memory only. Turning backup off removes the stored token. | `drive_api::sign_in`, `CredentialStore` |
 | Sign-in client | A Google Cloud "Desktop app" OAuth client, entered in Settings or built in at compile time. Google documents that a desktop client's secret isn't confidential; it is still never logged. | `backup_cmds::oauth_client_set` |
 | Backups | Local files stay authoritative. Nothing is pulled from the backup unless you choose Refresh, Restore or Rebuild. Turning backup off deletes nothing remote. | `ingest::backup` |
+| Search index | Built locally from the library. The teaching profile stores document text (for highlighted results); the personal profile's index is contentless: words are findable but no document text is stored. Nothing is sent anywhere. | `crates/ingest/src/search.rs` tests (`the_private_index_finds_words_but_keeps_no_text` scans the database file) |
+| Notifications | Windows notifications show event summaries (file names), never document content. Each kind can be turned off. | `src-tauri/src/prefs.rs` |
+| Previews | Office previews come from the file's own thumbnail, Windows' thumbnail handlers, or a local LibreOffice conversion of a copy, cached inside the library's hidden `.butler` folder. | `crates/ingest/src/preview.rs`, `crates/shell-preview` |
 | AI | None. No AI code path exists. Normal operation uses zero tokens (acceptance test 18). | — |
 
 ## Logging

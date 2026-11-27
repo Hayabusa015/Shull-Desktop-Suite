@@ -57,10 +57,21 @@ jobs:
           if (-not $exe) { throw "installed executable not found under LOCALAPPDATA (per-user install expected)" }
           "Installed: $($exe.FullName)"
           $p = Start-Process $exe.FullName -PassThru
-          Start-Sleep -Seconds 15
-          if ($p.HasExited) { throw "File Butler exited during startup (code $($p.ExitCode))" }
           $db = Join-Path $env:APPDATA "org.shull.filebutler\app.db"
-          if (-not (Test-Path $db)) { throw "app.db was not created at $db" }
+          # Up to 45 s: the first start on a fresh runner also initialises WebView2.
+          for ($i = 0; $i -lt 45 -and -not (Test-Path $db) -and -not $p.HasExited; $i++) { Start-Sleep -Seconds 1 }
+          $diag = {
+            "--- start-up trace ---"
+            Get-Content (Join-Path $env:TEMP "shull-file-butler-startup.log") -ErrorAction SilentlyContinue
+            "--- recent application errors ---"
+            Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 2; StartTime = (Get-Date).AddMinutes(-5) } -ErrorAction SilentlyContinue |
+              Select-Object -First 5 | ForEach-Object { "$($_.ProviderName): $($_.Message)" }
+            "--- WebView2 ---"
+            Get-ItemProperty "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty pv
+          }
+          if ($p.HasExited) { & $diag; throw "File Butler exited during startup (code $($p.ExitCode))" }
+          if (-not (Test-Path $db)) { & $diag; throw "app.db was not created at $db" }
+          & $diag
           "Running; app.db created at $db"
           Stop-Process -Id $p.Id -Force
           $un = Get-ChildItem $exe.DirectoryName -Filter "uninstall*.exe" | Select-Object -First 1

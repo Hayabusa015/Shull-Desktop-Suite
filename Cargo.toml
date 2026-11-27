@@ -7,6 +7,7 @@ members = [
   "crates/ingest",
   "crates/drive-provider",
   "crates/drive-api",
+  "crates/shell-preview",
   "crates/github-provider",
   "apps/file-butler/src-tauri",
 ]
@@ -38,4 +39,5 @@ settings = { path = "crates/settings" }
 classify = { path = "crates/classify" }
 drive-provider = { path = "crates/drive-provider" }
 drive-api = { path = "crates/drive-api" }
+shell-preview = { path = "crates/shell-preview" }
 github-provider = { path = "crates/github-provider" }

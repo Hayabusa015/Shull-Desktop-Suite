@@ -59,7 +59,7 @@ test('Drive for Desktop: files are copied, and the app says "in Drive folder", n
   await page.getByRole('button', { name: 'Back up to this folder' }).click();
   await page.locator('.bk-where', { hasText: 'Shull File Butler\\Teaching' }).waitFor();
   await page.locator('.bstat', { hasText: 'In the Drive folder' }).waitFor();
-  await page.waitForFunction(() => document.querySelector('.bstat.ok b')?.textContent === '16', null, { timeout: 8000 });
+  await page.waitForFunction(() => document.querySelector('.bstat.ok b')?.textContent === '18', null, { timeout: 8000 });
   assert.match(await page.locator('.bk-head').textContent(), /Drive for Desktop uploads it/);
   assert.equal(await page.locator('.bstat', { hasText: 'Verified' }).count(), 0, 'a sync folder never claims verified');
   await page.locator('.statusbar', { hasText: 'Google Drive: in Drive folder' }).waitFor({ timeout: 8000 });
@@ -100,7 +100,7 @@ test('Google sign-in: verified backups and a Rebuild from backup action', async 
   await tab(page, 'Backup');
   await page.getByRole('button', { name: 'Sign in with Google' }).click();
   await page.locator('.bk-where', { hasText: 'Google Drive › Shull File Butler › Teaching' }).waitFor();
-  await page.waitForFunction(() => document.querySelector('.bstat.ok b')?.textContent === '16', null, { timeout: 8000 });
+  await page.waitForFunction(() => document.querySelector('.bstat.ok b')?.textContent === '18', null, { timeout: 8000 });
   assert.match(await page.locator('.bstat.ok').textContent(), /Verified in Google Drive/);
   await page.locator('.statusbar', { hasText: 'Google Drive: backed up' }).waitFor({ timeout: 8000 });
   await page.locator('.tab[aria-current] .status-dot.ok, .tab .status-dot.ok').first().waitFor();

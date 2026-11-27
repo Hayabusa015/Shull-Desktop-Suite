@@ -32,6 +32,7 @@ pub const PROFILE_MIGRATIONS: &[Migration] = &[
     Migration { version: 2, name: "0002_ingest", sql: include_str!("../migrations/0002_ingest.sql") },
     Migration { version: 3, name: "0003_resources", sql: include_str!("../migrations/0003_resources.sql") },
     Migration { version: 4, name: "0004_backup", sql: include_str!("../migrations/0004_backup.sql") },
+    Migration { version: 5, name: "0005_search", sql: include_str!("../migrations/0005_search.sql") },
 ];
 
 fn checksum(sql: &str) -> String {
@@ -121,14 +122,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("p.db");
         let db = open_profile_db(&p).unwrap();
-        assert_eq!(db.schema_version().unwrap(), 4);
+        assert_eq!(db.schema_version().unwrap(), 5);
         let fk: i64 = db.conn.query_row("PRAGMA foreign_keys", [], |r| r.get(0)).unwrap();
         assert_eq!(fk, 1);
         drop(db);
         let db = open_profile_db(&p).unwrap();
-        assert_eq!(db.schema_version().unwrap(), 4);
+        assert_eq!(db.schema_version().unwrap(), 5);
         let n: i64 = db.conn.query_row("SELECT COUNT(*) FROM schema_migrations", [], |r| r.get(0)).unwrap();
-        assert_eq!(n, 4);
+        assert_eq!(n, 5);
     }
 
     #[test]
@@ -136,7 +137,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("p.db");
         drop(open_profile_db(&p).unwrap());
-        let edited = [Migration { version: 1, name: "0001_profile_schema", sql: "CREATE TABLE x(y);" }, PROFILE_MIGRATIONS[1].clone_static(), PROFILE_MIGRATIONS[2].clone_static(), PROFILE_MIGRATIONS[3].clone_static()];
+        let edited = [Migration { version: 1, name: "0001_profile_schema", sql: "CREATE TABLE x(y);" }, PROFILE_MIGRATIONS[1].clone_static(), PROFILE_MIGRATIONS[2].clone_static(), PROFILE_MIGRATIONS[3].clone_static(), PROFILE_MIGRATIONS[4].clone_static()];
         let err = open_with_migrations(&p, &edited).unwrap_err();
         assert!(matches!(err, RegistryError::MigrationEdited { version: 1, .. }), "{err}");
     }
@@ -157,5 +158,16 @@ mod tests {
         let db = open_profile_db(&dir.path().join("p.db")).unwrap();
         let r = db.conn.execute("INSERT INTO units (id, course_id, number, title) VALUES ('u','missing',1,'x')", []);
         assert!(r.is_err());
+    }
+}
+
+#[cfg(test)]
+mod fts_probe {
+    #[test]
+    fn fts5_with_contentless_delete_is_available() {
+        let c = rusqlite::Connection::open_in_memory().unwrap();
+        c.execute_batch("CREATE VIRTUAL TABLE t USING fts5(a, content='', contentless_delete=1); INSERT INTO t(rowid,a) VALUES (1,'hello world'); DELETE FROM t WHERE rowid=1;").unwrap();
+        let v: String = c.query_row("select sqlite_version()", [], |r| r.get(0)).unwrap();
+        eprintln!("sqlite {v}");
     }
 }

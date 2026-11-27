@@ -198,6 +198,12 @@ pub struct SearchHit {
     pub path: String,
     pub name: String,
     pub is_folder: bool,
+    /// Matching words from inside the file (teaching profile), with « » around each match.
+    #[serde(default)]
+    pub snippet: Option<String>,
+    /// Found by the words inside the file, not its name.
+    #[serde(default)]
+    pub in_text: bool,
 }
 
 /// Name search over the library (fresh walk, case-insensitive, all words must match).
@@ -226,7 +232,7 @@ pub fn search(lib: &Library, query: &str, limit: usize) -> Vec<SearchHit> {
             }
             let l = name.to_lowercase();
             if words.iter().all(|w| l.contains(w)) {
-                hits.push(SearchHit { path: index::rel_path(lib, &e.path()), name: name.clone(), is_folder: ft.is_dir() });
+                hits.push(SearchHit { path: index::rel_path(lib, &e.path()), name: name.clone(), is_folder: ft.is_dir(), snippet: None, in_text: false });
             }
             if ft.is_dir() {
                 stack.push(e.path());
@@ -234,6 +240,26 @@ pub fn search(lib: &Library, query: &str, limit: usize) -> Vec<SearchHit> {
         }
     }
     hits.sort_by(|a, b| b.is_folder.cmp(&a.is_folder).then(a.path.len().cmp(&b.path.len())));
+    hits
+}
+
+/// Names first (folders, then files), then files found by the words inside them.
+pub fn search_all(db: &ProfileDb, lib: &Library, private: bool, query: &str, limit: usize) -> Vec<SearchHit> {
+    let mut hits = search(lib, query, limit);
+    let have: std::collections::HashSet<String> = hits.iter().map(|h| h.path.clone()).collect();
+    if let Ok(content) = crate::search::query(db, private, query, limit) {
+        for c in content {
+            if let Some(h) = hits.iter_mut().find(|h| h.path == c.path) {
+                if h.snippet.is_none() {
+                    h.snippet = c.snippet.clone();
+                }
+                continue;
+            }
+            if !have.contains(&c.path) && c.in_text && hits.len() < limit * 2 {
+                hits.push(SearchHit { path: c.path, name: c.name, is_folder: false, snippet: c.snippet, in_text: true });
+            }
+        }
+    }
     hits
 }
 

@@ -1,5 +1,5 @@
-/* Previews: images through the scoped asset protocol, the first page of PDFs through pdf.js, and the
- * thumbnail Office embeds in many .pptx/.docx files. Results are cached per path. */
+/* Previews: images through the scoped asset protocol, the first page of PDFs through pdf.js, and for
+ * Office files the embedded thumbnail, the Windows Shell thumbnail, or a LibreOffice PDF. Cached per path. */
 import type { Entry } from '@shull/shared-types';
 import { api, imageUrl, isTauri } from '../api';
 import { joinPath } from './format';
@@ -41,7 +41,13 @@ export function previewFor(entry: Entry, root: string, width = 200): Promise<str
       try {
         if (entry.kind === 'image') return await imageUrl(abs);
         if (entry.kind === 'pdf') { const u = await imageUrl(abs); return u ? await pdfFirstPage(u, width) : null; }
-        if (entry.kind === 'presentation' || entry.kind === 'document' || entry.kind === 'spreadsheet') return await api.thumbnail(entry.path);
+        if (entry.kind === 'presentation' || entry.kind === 'document' || entry.kind === 'spreadsheet') {
+          // Office's own thumbnail, else Windows Explorer's, else a LibreOffice PDF (if installed).
+          const pv = await api.officePreview(entry.path, width > 240 ? 512 : 256);
+          if (pv.kind === 'image') return pv.url;
+          if (pv.kind === 'pdf') { const u = await imageUrl(joinPath(root, pv.path)); return u ? await pdfFirstPage(u, width) : null; }
+          return null;
+        }
       } catch { /* a broken or locked file simply has no preview */ }
       return null;
     })();

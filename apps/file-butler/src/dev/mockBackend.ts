@@ -1,6 +1,6 @@
 /* PREVIEW BACKEND, used only outside Tauri (browser development and UI tests). It holds invented
  * sample entries in memory and never touches the filesystem. The UI labels this mode "Preview data". */
-import type { Duplicates, FileHistory, RecentRevision, RevisionInfo, ImportPlan, ImportProgress, PlanItem, ActivityEvent, EngineEvent, Entry, EntryKind, FileTarget, InboxItem, ProfileSummary, Route, UserRule, WatchedFolder } from '@shull/shared-types';
+import type { RuleMatch, Duplicates, FileHistory, RecentRevision, RevisionInfo, ImportPlan, ImportProgress, PlanItem, ActivityEvent, EngineEvent, Entry, EntryKind, FileTarget, InboxItem, ProfileSummary, Route, UserRule, WatchedFolder } from '@shull/shared-types';
 
 const DAY = 86_400_000;
 const now = Date.now();
@@ -24,7 +24,7 @@ const trees: Record<string, Node> = {
       d('Reference', [f('Reference - Polyatomic Ions.pdf', 40)]),
     ]),
     d('Physics', [d('Unit 04 - Work & Energy', [f('Unit 4 Reading - Work & Energy.pdf', 0), f('Unit 4 Reading Key - Work & Energy.pdf', 0)])]),
-    d('Geology', [d('Unit 02 - Geologic Time', [f('2.3 Activity.docx', 9)])]),
+    d('Geology', [d('Unit 02 - Geologic Time', [f('2.3 Activity.docx', 9), f('2.4 Activity (2).docx', 1), f('2.3 Activity - Copy.docx', 2)])]),
   ]),
   personal: d('', [d('Coaching', [f('Practice plan.docx', 3)]), d('Gaming', [f('build notes.txt', 8, 900)])]),
 };
@@ -152,6 +152,7 @@ function makePlan(roots: { path: string; kind: string }[]): ImportPlan {
 }
 
 let stamping = true;
+let prefs = { launchAtStartup: false, startHidden: true, notifyReview: true, notifyFiled: false, notifyBackup: true };
 /* ---- Phase 4 preview state: backup ---- */
 type BDest = { kind: 'drive-desktop' | 'drive-api'; location: string; label: string; since: number };
 let bdest: BDest | null = null;
@@ -205,6 +206,25 @@ let dupes: Duplicates = {
   ],
   groups: [{ sha256: 'aa11', size: 2_800_000, paths: ['Chemistry/Unit 07 - The Mole & Chemical Quantities/Unit 7 Reading - The Mole.pdf', 'Physics/Unit 04 - Work & Energy/Unit 4 Reading - Work & Energy.pdf'] }],
 };
+
+function glob(p: string, t: string): boolean {
+  const re = new RegExp('^' + p.toLowerCase().replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$');
+  return re.test(t.toLowerCase());
+}
+function explain(m: RuleMatch, name: string, wf: string): string | null {
+  const l = name.toLowerCase();
+  const n = (x: string | null | undefined) => (x ?? '').trim().toLowerCase();
+  if (!n(m.extension) && !n(m.nameContains) && !n(m.namePattern)) return 'The rule needs an extension, a name pattern or text the name contains';
+  if (n(m.extension)) {
+    const exts = n(m.extension).split(/[,;\s]+/).map((e) => e.replace(/^\./, '')).filter(Boolean);
+    if (!exts.includes(l.split('.').pop() ?? '')) return `Not a .${exts.join(' / .')} file`;
+  }
+  if (n(m.nameContains) && !l.includes(n(m.nameContains))) return `The name doesn't contain "${n(m.nameContains)}"`;
+  if (n(m.nameExcludes) && l.includes(n(m.nameExcludes))) return `The name contains "${n(m.nameExcludes)}", which this rule skips`;
+  if (n(m.namePattern) && !glob(n(m.namePattern), name)) return `The name doesn't fit the pattern "${n(m.namePattern)}"`;
+  if (m.watchedFolderId && m.watchedFolderId !== wf) return 'It arrives in a different watched folder';
+  return null;
+}
 
 export async function mockCall(cmd: string, a: Record<string, any> = {}): Promise<unknown> {
   await new Promise((r) => setTimeout(r, 30));
@@ -310,9 +330,53 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
     case 'library_search': {
       const all: Entry[] = []; walk(root(), '', all);
       const words = String(a.query).toLowerCase().split(/\s+/).filter(Boolean);
-      return all.filter((e) => words.every((w) => e.name.toLowerCase().includes(w))).slice(0, 40).map((e) => ({ path: e.path, name: e.name, isFolder: e.kind === 'folder' }));
+      const hits = all.filter((e) => words.every((w) => e.name.toLowerCase().includes(w))).slice(0, 40).map((e) => ({ path: e.path, name: e.name, isFolder: e.kind === 'folder', snippet: null as string | null, inText: false }));
+      // Preview "document text" for a few files, so the palette's content results can be seen.
+      const text: Record<string, string> = {
+        'Chemistry/Unit 07 - The Mole & Chemical Quantities/Presentations + Guided Notes/7.1 Slides.pptx': "Avogadro's number: 6.022 × 10²³ particles in one mole of any substance",
+        'Chemistry/Unit 07 - The Mole & Chemical Quantities/Worksheets/7.2 Practice Set.docx': 'Convert grams to moles using the molar mass from the periodic table',
+      };
+      for (const [path, body] of Object.entries(text)) {
+        const l = body.toLowerCase();
+        if (!words.every((w) => l.includes(w)) || active().kind !== 'teaching') continue;
+        const snippet = body.replace(new RegExp(`(${words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'gi'), '«$1»');
+        const h = hits.find((x) => x.path === path);
+        if (h) h.snippet = snippet; else hits.push({ path, name: path.split('/').pop()!, isFolder: false, snippet, inText: true });
+      }
+      return hits;
+    }
+    case 'rename_plan': {
+      const rows = (a.paths as string[]).filter((p) => { try { return !find(p).dir; } catch { return false; } }).map((p) => {
+        const from = p.split('/').pop()!;
+        let to = from; let reason: string | null = null;
+        if (a.mode.kind === 'workwork') {
+          const m = from.match(/^(.*?)(?: \(\d+\)| - Copy)+(\.[^.]+)$/);
+          if (m) to = m[1] + m[2]; else if (/^(\d+\.\d+|Unit \d+) [A-Z]/.test(from)) to = from; else reason = "File Butler can't tell what this is from its name";
+        } else {
+          const i = from.lastIndexOf('.'); const stem = i > 0 ? from.slice(0, i) : from; const ext = i > 0 ? from.slice(i) : '';
+          to = (a.mode.find ? stem.split(a.mode.matchCase ? a.mode.find : new RegExp(a.mode.find.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i')).join(a.mode.replace) : stem).trim() + ext;
+        }
+        const dir = p.split('/').slice(0, -1).join('/');
+        const taken = to.toLowerCase() !== from.toLowerCase() && list(dir).some((e) => e.name.toLowerCase() === to.toLowerCase());
+        const status = to === from ? (reason ? 'unknown' : 'same') : /[:\/*?"<>|]/.test(to) ? 'invalid' : taken ? 'conflict' : 'rename';
+        return { path: p, from, to, status, reason: taken ? `${to} is already taken in this folder` : reason };
+      });
+      return rows;
+    }
+    case 'rename_apply': {
+      const undo: { path: string; to: string }[] = [];
+      for (const it of a.items as { path: string; to: string }[]) {
+        const dir = it.path.split('/').slice(0, -1).join('/');
+        const n = find(it.path); const from = n.name; n.name = it.to;
+        undo.push({ path: dir ? `${dir}/${it.to}` : it.to, to: from });
+      }
+      log('library.renamed', `Renamed ${undo.length} files`);
+      return { renamed: undo.length, failed: [], undo };
     }
     case 'thumbnail': return null;
+    case 'office_preview': return { kind: 'none' };
+    case 'prefs_get': return prefs;
+    case 'prefs_set': prefs = { ...a.value }; return prefs;
     case 'open_recycle_bin': return null;
     case 'describe_name': {
       const m = /^(?:(\d{1,2}\.\d)|Unit (\d+))\s+(Slides|Guided Notes|Practice Set|Quiz|Test|Lab|Reading|Activity|Reference)(?:\s+([A-D]))?(\s+Key)?/i.exec(a.name);
@@ -353,7 +417,7 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
       inbox[kindOf()] = inbox[kindOf()].filter((i) => i.id !== a.id);
       if (a.target.kind === 'folder' && a.target.rememberExtension) {
         const ext = it.fileName.split('.').pop()!.toLowerCase();
-        rules[kindOf()] = [...rules[kindOf()], { id: `r-${Date.now()}`, name: `.${ext} files → ${a.target.folder}`, enabled: true, matcher: { extension: ext, nameContains: null, watchedFolderId: it.watchedFolderId }, folder: a.target.folder }];
+        rules[kindOf()] = [...rules[kindOf()], { id: `r-${Date.now()}`, name: `.${ext} files → ${a.target.folder}`, enabled: true, matcher: { extension: ext, nameContains: null, namePattern: null, nameExcludes: null, watchedFolderId: it.watchedFolderId }, folder: a.target.folder, mode: 'file', priority: (rules[kindOf()].length + 1) * 10, version: 1 }];
       }
       if (a.target.kind === 'newVersion') {
         const m = `You saved ${it.fileName} as a new version of ${a.target.path}; the previous version is kept`;
@@ -368,6 +432,41 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
     case 'rules_list': return rules[kindOf()];
     case 'rule_set_enabled': rules[kindOf()] = rules[kindOf()].map((r) => (r.id === a.id ? { ...r, enabled: a.enabled } : r)); return null;
     case 'rule_remove': rules[kindOf()] = rules[kindOf()].filter((r) => r.id !== a.id); return null;
+    case 'rule_save': {
+      const m = a.matcher as RuleMatch;
+      if (!String(a.name).trim()) throw new Error('Give the rule a name');
+      if (!(m.extension?.trim() || m.nameContains?.trim() || m.namePattern?.trim())) throw new Error("A rule needs an extension, a name pattern or text the name contains, so it can't catch everything");
+      if (!a.folder) throw new Error('Choose a folder in your library for this rule');
+      const list = rules[kindOf()];
+      const old = list.find((r) => r.id === a.id);
+      const r: UserRule = { id: old?.id ?? `r-${Date.now()}`, name: String(a.name).trim(), enabled: !!a.enabled, matcher: m, folder: a.folder, mode: a.mode, priority: old?.priority ?? (list.length + 1) * 10, version: (old?.version ?? 0) + 1 };
+      rules[kindOf()] = old ? list.map((x) => (x.id === r.id ? r : x)) : [...list, r];
+      return r;
+    }
+    case 'rule_reorder': {
+      const list = [...rules[kindOf()]];
+      const i = list.findIndex((r) => r.id === a.id);
+      const j = a.up ? i - 1 : i + 1;
+      if (i >= 0 && j >= 0 && j < list.length) [list[i], list[j]] = [list[j], list[i]];
+      rules[kindOf()] = list.map((r, n) => ({ ...r, priority: (n + 1) * 10 }));
+      return null;
+    }
+    case 'rule_samples': return [
+      ...inbox[kindOf()].map((i) => ({ name: i.fileName, watchedFolderId: i.watchedFolderId, source: 'inbox' })),
+      { name: 'Costco receipt.pdf', watchedFolderId: 'w-dl', source: 'recent' },
+      { name: 'scan0002.pdf', watchedFolderId: 'w-dl', source: 'recent' },
+      { name: 'IMG_2041.jpg', watchedFolderId: 'w-dl', source: 'recent' },
+    ];
+    case 'rule_test': {
+      const list = rules[kindOf()];
+      const idx = a.editing ? list.findIndex((r) => r.id === a.editing) : list.length;
+      const ahead = list.slice(0, idx < 0 ? list.length : idx).filter((r) => r.enabled);
+      return (a.samples as { name: string; watchedFolderId: string | null; source: string }[]).map((smp) => {
+        const why = explain(a.matcher, smp.name, smp.watchedFolderId ?? '');
+        const sh = why ? null : ahead.find((r) => !explain(r.matcher, smp.name, smp.watchedFolderId ?? ''))?.name ?? null;
+        return { name: smp.name, source: smp.source, matches: !why, whyNot: why, shadowedBy: sh };
+      });
+    }
     case 'thresholds_get': return thresholds;
     case 'thresholds_set': if (a.suggest > a.auto || a.auto < 0.5) throw new Error('Auto-file must be between 0.50 and 1.00, and at or above the suggestion level.'); thresholds = { auto: a.auto, suggest: a.suggest }; return null;
     case 'course_catalog': return {

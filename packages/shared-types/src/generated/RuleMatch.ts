@@ -2,13 +2,21 @@
 
 export type RuleMatch = { 
 /**
- * Lower-case extension without the dot, e.g. "gcode".
+ * Extensions without the dot, comma-separated: "pdf" or "pdf, docx".
  */
 extension: string | null, 
 /**
- * Case-insensitive substring of the file name.
+ * Case-insensitive text the file name must contain.
  */
 nameContains: string | null, 
+/**
+ * Case-insensitive pattern for the whole name: `*` any text, `?` one character ("scan*.pdf").
+ */
+namePattern: string | null, 
+/**
+ * Case-insensitive text the file name must NOT contain.
+ */
+nameExcludes: string | null, 
 /**
  * Only files arriving in this watched folder.
  */

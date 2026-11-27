@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Shull File Butler",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "identifier": "org.shull.filebutler",
   "build": {
     "beforeDevCommand": "pnpm --filter @shull/file-butler dev",
@@ -13,6 +13,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "Shull File Butler",
         "width": 1440,
         "height": 900,

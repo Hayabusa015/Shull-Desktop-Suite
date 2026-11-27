@@ -6,7 +6,8 @@ import type {
   ProfileKind, ProfileSummary, Properties, Route, Thresholds, UserRule, WatchedFolder, OpResult, SearchHit, FolderSummary, NameInfo,
   ImportSource, ImportPlan, ImportReport, ImportProgress, ScanRoot, ExecuteRequest,
   FileHistory, RecentRevision, SweepStats, Duplicates,
-  BackupView, BackupStatus, NewerInBackup, RebuildStats, OAuthInfo,
+  BackupView, BackupStatus, NewerInBackup, RebuildStats, OAuthInfo, RuleMatch, Sample, SampleResult,
+  RenameMode, RenameRow, RenameItem, RenameResult, Preview, Preferences,
 } from '@shull/shared-types';
 
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -58,6 +59,10 @@ export const api = {
   rules: () => call<UserRule[]>('rules_list'),
   ruleSetEnabled: (id: string, enabled: boolean) => call<void>('rule_set_enabled', { id, enabled }),
   ruleRemove: (id: string) => call<void>('rule_remove', { id }),
+  ruleSave: (id: string | null, name: string, matcher: RuleMatch, folder: string, mode: string, enabled: boolean) => call<UserRule>('rule_save', { id, name, matcher, folder, mode, enabled }),
+  ruleReorder: (id: string, up: boolean) => call<void>('rule_reorder', { id, up }),
+  ruleTest: (matcher: RuleMatch, editing: string | null, samples: Sample[]) => call<SampleResult[]>('rule_test', { matcher, editing, samples }),
+  ruleSamples: () => call<Sample[]>('rule_samples'),
   thresholds: () => call<Thresholds>('thresholds_get'),
   setThresholds: (auto: number, suggest: number) => call<void>('thresholds_set', { auto, suggest }),
   catalog: () => call<Catalog>('course_catalog'),
@@ -66,7 +71,12 @@ export const api = {
   move: (paths: string[], dest: string) => call<OpResult[]>('library_move', { paths, dest }),
   importPaths: (paths: string[], dest: string) => call<OpResult[]>('library_import', { paths, dest }),
   search: (query: string) => call<SearchHit[]>('library_search', { query }),
+  renamePlan: (paths: string[], mode: RenameMode) => call<RenameRow[]>('rename_plan', { paths, mode }),
+  renameApply: (items: RenameItem[]) => call<RenameResult>('rename_apply', { items }),
   thumbnail: (path: string) => call<string | null>('thumbnail', { path }),
+  officePreview: (path: string, size: number) => call<Preview>('office_preview', { path, size }),
+  prefs: () => call<Preferences>('prefs_get'),
+  setPrefs: (value: Preferences) => call<Preferences>('prefs_set', { value }),
   summary: (path: string) => call<FolderSummary>('folder_summary', { path }),
   openRecycleBin: () => call<void>('open_recycle_bin'),
   describe: (name: string) => call<NameInfo>('describe_name', { name }),

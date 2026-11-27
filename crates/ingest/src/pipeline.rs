@@ -144,7 +144,9 @@ fn process_inner(ctx: &Ctx, folder: &WatchedFolder, path: &Path) -> Result<Outco
 fn propose(ctx: &Ctx, folder: &WatchedFolder, path: &Path, name: &str) -> (Proposal, Option<Placement>) {
     if let Ok(Some(rule)) = rules::first_match(ctx.db, name, &folder.id) {
         let p = Placement { folder: rule.folder.clone(), file_name: name.to_string(), create: vec![], layout: None, layout_step: None, rule: format!("Your rule \"{}\"", rule.name) };
-        return (Proposal { classification: None, route: Some(Route::Place(p.clone())), rule: Some(rule.id), reason: format!("Matched your rule \"{}\"", rule.name), revision_of: None }, Some(p));
+        let suggest = rule.mode == "suggest";
+        let reason = if suggest { format!("Your rule \"{}\" suggests {}", rule.name, rule.folder) } else { format!("Matched your rule \"{}\"", rule.name) };
+        return (Proposal { classification: None, route: Some(Route::Place(p.clone())), rule: Some(rule.id), reason, revision_of: None }, (!suggest).then_some(p));
     }
     let Some(pack) = ctx.pack else {
         return (Proposal { classification: None, route: None, rule: None, reason: "No rule matches this file yet. Choose a folder (and optionally make it a rule).".into(), revision_of: None }, None);
@@ -431,6 +433,14 @@ fn target_route(ctx: &Ctx, name: &str, proposal: Option<&Proposal>, t: &FileTarg
     match t {
         FileTarget::Suggested => {
             let p = proposal.ok_or("There's no suggestion for this file. Choose where it goes.")?;
+            // A suggestion from one of your rules: its folder, if it still exists.
+            if let (Some(rid), Some(Route::Place(pl))) = (&p.rule, &p.route) {
+                let abs = ctx.lib.resolve(&pl.folder).map_err(|e| e.to_string())?;
+                if !abs.is_dir() {
+                    return Err(format!("The suggested folder {} no longer exists. Choose where it goes.", pl.folder));
+                }
+                return Ok((Route::Place(pl.clone()), Proposal { classification: None, route: Some(Route::Place(pl.clone())), rule: Some(rid.clone()), reason: "You accepted your rule's suggestion".into(), revision_of: None }));
+            }
             let c = p.classification.as_ref().filter(|c| c.course.is_some() && c.proposed_name.is_some()).ok_or("The suggestion is incomplete. Choose the course and section.")?;
             let pack = ctx.pack.ok_or("No rule pack")?;
             let r = route(ctx.lib, pack, c, c.proposed_name.as_ref().unwrap());
@@ -488,7 +498,7 @@ pub fn file_item(ctx: &Ctx, item_id: &str, t: &FileTarget) -> Result<Outcome, St
     };
     if let FileTarget::Folder { folder, remember_extension: true, .. } = t {
         if let Some((_, ext)) = name.rsplit_once('.') {
-            let m = RuleMatch { extension: Some(ext.to_lowercase()), name_contains: None, watched_folder_id: (!folder_id.is_empty()).then_some(folder_id) };
+            let m = RuleMatch { extension: Some(ext.to_lowercase()), watched_folder_id: (!folder_id.is_empty()).then_some(folder_id), ..Default::default() };
             let rid = rules::add(ctx.db, &format!(".{} files → {folder}", ext.to_lowercase()), &m, folder).map_err(|e| e.to_string())?;
             prop.rule = Some(rid);
         }

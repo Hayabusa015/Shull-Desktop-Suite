@@ -5,4 +5,8 @@ export type UserRule = { id: string, name: string, enabled: boolean, matcher: Ru
 /**
  * Library-relative destination folder.
  */
-folder: string, };
+folder: string, 
+/**
+ * "file": file it straight away; "suggest": put it in the Inbox with this folder suggested.
+ */
+mode: string, priority: number, version: number, };

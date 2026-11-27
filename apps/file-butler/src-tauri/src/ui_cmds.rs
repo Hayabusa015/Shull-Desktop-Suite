@@ -41,7 +41,25 @@ pub fn library_import(state: S, paths: Vec<String>, dest: String) -> Cmd<Vec<OpR
 #[tauri::command]
 pub fn library_search(state: S, query: String) -> Cmd<Vec<SearchHit>> {
     let s = lock(&state);
-    Ok(library_ops::search(&s.active()?.library, &query, 40))
+    let p = s.active()?;
+    Ok(library_ops::search_all(&p.db, &p.library, p.kind == ProfileKind::Personal, &query, 30))
+}
+
+/// What the selected files would be renamed to (WorkWork names, or find and replace). Nothing changes.
+#[tauri::command]
+pub fn rename_plan(state: S, paths: Vec<String>, mode: ingest::rename::RenameMode) -> Cmd<Vec<ingest::rename::RenameRow>> {
+    let s = lock(&state);
+    let p = s.active()?;
+    let pack = (p.kind == ProfileKind::Teaching).then_some(&s.pack);
+    Ok(ingest::rename::plan(&p.library, pack, &paths, &mode))
+}
+
+/// Rename the given files (never overwriting). Returns the reverse plan for Undo.
+#[tauri::command]
+pub fn rename_apply(state: S, items: Vec<ingest::rename::RenameItem>) -> Cmd<ingest::rename::RenameResult> {
+    let s = lock(&state);
+    let p = s.active()?;
+    Ok(ingest::rename::apply(&p.db, &p.library, &items))
 }
 
 /// Office's embedded preview image, when the file has one.
@@ -50,6 +68,22 @@ pub fn thumbnail(state: S, path: String) -> Cmd<Option<String>> {
     let s = lock(&state);
     let abs = s.active()?.library.resolve(&path).map_err(|e| e.to_string())?;
     Ok(ingest::docprops::thumbnail_data_url(&abs))
+}
+
+/// The best preview of an Office file: embedded thumbnail, the Windows Shell thumbnail, or a PDF
+/// made by LibreOffice when it's installed. Runs off the UI thread (a conversion takes seconds).
+#[tauri::command]
+pub async fn office_preview(app: tauri::AppHandle, path: String, size: u32) -> Cmd<ingest::preview::Preview> {
+    use tauri::Manager;
+    let (root, abs) = {
+        let st = app.state::<Mutex<AppState>>();
+        let s = lock(&st);
+        let lib = &s.active()?.library;
+        (lib.root().to_path_buf(), lib.resolve(&path).map_err(|e| e.to_string())?)
+    };
+    tauri::async_runtime::spawn_blocking(move || Ok(ingest::preview::office_at(&root, &abs, size)))
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

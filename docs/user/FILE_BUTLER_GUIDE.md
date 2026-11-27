@@ -1,4 +1,4 @@
-# Shull File Butler: user guide (version 0.4.0)
+# Shull File Butler: user guide (version 0.5.0)
 
 File Butler keeps your teaching and personal files organized on your own computer. Your local files are the real copies. The backup goes to File Butler's own Google Drive folder, never into `SHULL Science/`.
 
@@ -9,6 +9,22 @@ File Butler keeps your teaching and personal files organized on your own compute
 - **Dashboard.** How many files you have, what changed in the last two weeks, and per-course counts.
 - **Activity.** A log of what File Butler did. It never records what's inside your documents.
 - **Tray.** Closing the window keeps File Butler in the system tray. Use the tray menu to reopen it, switch profile or quit.
+
+## Everyday tools (0.5)
+
+**Rules** (top bar). Make your own filing rules without code:
+- *When a file…* has an extension (`pdf, docx`), a name like `scan*.pdf`, contains `receipt`, doesn't contain `draft`, arrives in a watched folder.
+- *…then* suggest it in the Inbox, or file it straight away, into a folder you pick.
+- **Test it** on real file names (what's in the Inbox and what arrived recently) or names you type: each shows whether it would match and why not, and warns if an earlier rule would catch it first.
+- New rules are saved off until you turn them on. The first rule that matches wins; use the arrows to change the order. Editing saves a new version.
+
+**Search inside documents.** Ctrl+K finds words inside Word, PowerPoint, Excel, PDF and text files, not just names, with the matching words highlighted (teaching profile). The personal profile finds words without keeping copies of your text. Scanned PDFs (pictures of pages) have no words to find.
+
+**Rename several files at once.** Select files, right-click → **Give WorkWork names…** or **Rename N files…** (find and replace). Every new name is shown first; names already taken, or that Windows can't store, are skipped; **Undo** puts them back.
+
+**Previews of Word and PowerPoint files** now use the same thumbnails Windows Explorer shows. If there's none, the details panel offers **Open in Word**.
+
+**Settings → Preferences:** start File Butler when you sign in to Windows (it waits in the tray), and choose which Windows notifications you get.
 
 ## Backup to Google Drive (0.4)
 

@@ -21,6 +21,7 @@ import { Placeholder } from './views/Placeholder';
 import { Revisions } from './views/Revisions';
 import { DuplicatesView } from './views/DuplicatesView';
 import { Backup } from './views/Backup';
+import { Rules } from './views/Rules';
 import { ProfileForm } from './views/ProfileForm';
 import { ImportWizard } from './views/ImportWizard';
 
@@ -185,7 +186,8 @@ export function App() {
             {view === 'revisions' && <Page k="revisions"><Revisions go={(p) => { setView('files'); go(p); }} /></Page>}
             {view === 'duplicates' && <Page k="duplicates"><DuplicatesView notify={notify} onCount={setDupes} /></Page>}
             {view === 'backup' && <Page k="backup"><Backup notify={notify} onChanged={refreshStatus} /></Page>}
-            {!['files', 'inbox', 'activity', 'settings', 'revisions', 'duplicates', 'backup'].includes(view) && <Page k={view}><Placeholder id={view} /></Page>}
+            {view === 'rules' && <Page k="rules"><Rules profile={active} notify={notify} /></Page>}
+            {!['files', 'inbox', 'activity', 'settings', 'revisions', 'duplicates', 'backup', 'rules'].includes(view) && <Page k={view}><Placeholder id={view} /></Page>}
             {view !== 'files' && <ExternalDropLayer enabled={false} cwd={cwd} cwdName={cwdName} notify={notify} />}
           </main>
         </div>
