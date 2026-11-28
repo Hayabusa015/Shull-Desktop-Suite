@@ -74,7 +74,6 @@ jobs:
         shell: pwsh
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           if (-not $env:TAURI_SIGNING_PRIVATE_KEY) { "No updater key configured: update not signed."; "signed=false" >> $env:GITHUB_OUTPUT; exit 0 }
           $ver = (Get-Content apps/file-butler/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version

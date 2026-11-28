@@ -11,7 +11,7 @@ File Butler checks for and installs its own updates. It uses the Tauri updater (
 - **When:** 90 seconds after start, then about once a day, while *Settings › Updates › Check for updates once a day* is on (the default). There's also a **Check for updates** button.
 - **Nothing installs on its own.** A found update is announced once: a Windows notification, a status-bar chip and the Settings card with its release notes. It downloads only on **Update now**. The NSIS installer then runs in passive mode (a progress window, no questions, per-user, no administrator rights) and File Butler restarts. If a file operation is interrupted, its journal finishes it on the next start, as after any shutdown.
 - **Trust:**
-  - The installer must carry a minisign signature from the File Butler update key. The public half is in `tauri.conf.json`; the private half exists only as a repository secret and in Matt's password manager.
+  - The installer must carry a minisign signature from the File Butler update key. The public half is in `tauri.conf.json`; the private half exists only as a repository secret and in Matt's own copy.
   - `requireSignedVersion` is on, so the signature must be bound to the exact version `latest.json` announces. A tampered manifest can't pair a new version number with an old installer.
   - HTTPS only. Downgrades are refused.
   - Tests in `src-tauri/src/updates.rs` run the real updater against a local server with a test-only key: valid, tampered, mismatched version, older version, nothing published.
@@ -22,7 +22,7 @@ File Butler checks for and installs its own updates. It uses the Tauri updater (
 
   The tag must match the app version.
 - **Secrets** on Shull-Desktop-Suite:
-  - `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, the update key
+  - `TAURI_SIGNING_PRIVATE_KEY`, the update key. It has no password (Matt's choice, 2026-11-28): the copy outside GitHub sits behind his Windows sign-in, and the secret is what protects updates.
   - `RELEASES_TOKEN`, a fine-grained token with *Contents: read and write* on the releases repository only
 
   Without them, builds and tags still work; the update simply isn't signed or published. A workflow warning says so.
@@ -33,5 +33,5 @@ File Butler checks for and installs its own updates. It uses the Tauri updater (
   - `drive-api` still talks only to Google.
   - The app shell may now make exactly one other request, to the URL above (`updates_come_only_from_the_signed_releases_repository`).
   - Turning the setting off stops the daily check.
-- **If the update key is lost,** installed copies can't be updated automatically. A new key means one manual reinstall. Keep the key and its password in a password manager.
+- **If the update key is lost,** installed copies can't be updated automatically. A new key means one manual reinstall. Keep a copy of the key file somewhere safe.
 - The release token expires (one year recommended). When it does, tag builds warn and don't publish, and installed copies keep working.

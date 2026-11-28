@@ -59,7 +59,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IENGOTBFMDBFREZBMTc0MjgKUldRb2RLSGZEdUNRenlnSDZsQjlZSWQrQnA1QWxtejRUOUEweUd2dGdZL1Nya1ROZ1RzR1RrOE8K",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEYxQzZDRDBBMkVFNURCNjQKUldSazIrVXVDczNHOFV1c2xlMWhNRjN6eFdMejdBbkNvWEFtbmlrQjBjYytGd2xmbkFDUndidkoK",
       "endpoints": [
         "https://github.com/Hayabusa015/shull-file-butler-releases/releases/latest/download/latest.json"
       ],

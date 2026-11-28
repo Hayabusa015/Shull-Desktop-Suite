@@ -2,7 +2,7 @@
 
 This is a one-time setup on github.com. Afterwards, every release Claude tags reaches the File Butler on your PC by itself. You'll see "Update available", click **Update now**, and that's it. Background: ADR-0020.
 
-You'll need two things Claude sent you in chat: `file-butler-updater.key` and `password.txt`. **First, save both in your password manager** (e.g. a secure note called "File Butler update key"). If they're lost, installed copies can't update themselves any more, and you'd have to reinstall by hand once.
+You'll need the file Claude sent you in chat: `file-butler-updater.key`. Keep a copy somewhere safe (your desktop, behind your Windows sign-in, is fine). If it's lost, installed copies can't update themselves any more, and you'd have to reinstall by hand once.
 
 ## 1. Create the public releases repository
 1. github.com → **+** (top right) → **New repository**.
@@ -19,13 +19,12 @@ It will only ever hold installers. Your code stays in the private repository.
 4. Permissions → Repository permissions → **Contents: Read and write**. Leave everything else at No access.
 5. **Generate token** and copy it. You'll paste it in the next step; GitHub won't show it again.
 
-## 3. Add three secrets to Shull-Desktop-Suite
-github.com/Hayabusa015/Shull-Desktop-Suite → **Settings** → **Secrets and variables** → **Actions** → **New repository secret**, three times:
+## 3. Add two secrets to Shull-Desktop-Suite
+github.com/Hayabusa015/Shull-Desktop-Suite → **Settings** → **Secrets and variables** → **Actions** → **New repository secret**, twice:
 
 | Name (exactly) | Value |
 |---|---|
 | `TAURI_SIGNING_PRIVATE_KEY` | The whole contents of `file-butler-updater.key` (open it in Notepad, select all, copy). |
-| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | The contents of `password.txt`. |
 | `RELEASES_TOKEN` | The token from step 2. |
 
 ## 4. Tell Claude
