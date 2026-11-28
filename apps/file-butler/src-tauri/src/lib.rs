@@ -9,6 +9,7 @@ mod revision_cmds;
 mod state;
 mod tray;
 mod ui_cmds;
+mod updates;
 
 use state::AppState;
 use std::sync::Mutex;
@@ -68,6 +69,8 @@ pub fn run() {
             Some(vec!["--minimized"]),
         ))
         .plugin(mark("autostart ready"))
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(mark("updater ready"))
         .setup(|app| {
             trace("setup");
             let data_dir = app.path().app_data_dir()?;
@@ -94,6 +97,8 @@ pub fn run() {
             commands::allow_assets(app.handle(), &state);
             app.manage(Mutex::new(state));
             tray::install(app.handle())?;
+            app.manage(updates::Updates::default());
+            updates::start_background(app.handle().clone());
             trace("setup done");
             // The window is built last, so filing and backups are already running while WebView2
             // starts (that can take many seconds on a cold machine). When Windows starts File Butler
@@ -127,6 +132,9 @@ pub fn run() {
             commands::app_info,
             diagnostics_cmds::diagnostics_save,
             diagnostics_cmds::diagnostics_reveal,
+            updates::update_status,
+            updates::update_check,
+            updates::update_install,
             prefs::prefs_get,
             prefs::prefs_set,
             commands::list_profiles,

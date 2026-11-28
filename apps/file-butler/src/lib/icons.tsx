@@ -44,6 +44,7 @@ export const CloudOff = mk(P.CloudSlash, 'CloudOff');
 export const CloudUpload = mk(P.CloudArrowUp, 'CloudUpload');
 export const Copy = mk(P.Copy, 'Copy');
 export const Download = mk(P.DownloadSimple, 'Download');
+export const UpdateIcon = mk(P.ArrowCircleUp, 'UpdateIcon');
 export const ExternalLink = mk(P.ArrowSquareOut, 'ExternalLink');
 export const EyeOff = mk(P.EyeSlash, 'EyeOff');
 export const File = mk(P.File, 'File');

@@ -149,3 +149,35 @@ test('Settings: a diagnostics report can be saved and shown', async () => {
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test('Updates: up to date, and checking is a choice', async () => {
+  const { page, errors } = await openApp();
+  await page.locator('.topnav .tab', { hasText: 'Settings' }).click();
+  await page.getByRole('heading', { name: 'Updates' }).waitFor();
+  assert.ok(await page.getByLabel(/Check for updates once a day/).isChecked());
+  await page.getByRole('button', { name: /Check for updates/ }).click();
+  await page.getByRole('status').filter({ hasText: 'File Butler is up to date.' }).waitFor();
+  assert.equal(await page.locator('.update-chip').count(), 0);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('Updates: a new version is announced, and installs only on "Update now"', async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await page.goto(URL_ + '?update');
+  await page.waitForSelector('.trow');
+  const chip = page.locator('.update-chip', { hasText: 'Update 0.6.1 available' });
+  await chip.waitFor();
+  await chip.click();
+  const card = page.getByRole('region', { name: 'Update available' });
+  await card.waitFor();
+  assert.match(await card.textContent(), /File Butler 0\.6\.1 is available/);
+  assert.match(await card.textContent(), /Faster search/);
+  assert.equal(await card.locator('.update-progress').count(), 0, 'nothing downloads before the click');
+  await card.getByRole('button', { name: 'Update now' }).click();
+  await card.getByRole('status').filter({ hasText: /Downloading .* of 6\.1 MB/ }).waitFor();
+  assert.deepEqual(errors, []);
+  await page.close();
+});

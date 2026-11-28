@@ -19,6 +19,8 @@ Each step can be skipped and changed later.
 
 **Online-only Drive files** are skipped by Find & Import (and counted), so it never downloads your whole Drive.
 
+**Updates.** Once a day File Butler checks for a new version. When there is one, you get a notification and an **Update available** chip in the status bar. Click it (or open Settings › Updates), read what's new, and choose **Update now**. File Butler closes, installs the update in a small window (no administrator prompt) and opens again, with your files and settings untouched. Only updates signed by File Butler install. You can turn the daily check off and use **Check for updates** instead.
+
 **If something isn't working:** Settings › Help › **Save diagnostics report** saves a text file on your Desktop. It lists file names, counts and errors only: never what's inside your documents, and never passwords. **Show in folder** opens it.
 
 ## What 0.1 does

@@ -848,3 +848,14 @@ button.sync-row.as-link:hover { background: var(--hover); }
 .setup-wizard .wiz-head { flex-wrap: wrap; row-gap: 14px; }
 .setup-wizard .wiz-titles { flex: 1 1 360px; min-width: 0; }
 .setup-wizard .wiz-steps { flex: 1 1 100%; justify-content: flex-start; }
+
+/* Updates (Settings › Updates, status bar) */
+.update-card { border: 1px solid var(--sds-sand); border-radius: 12px; padding: 14px 16px; margin: 10px 0 12px; display: flex; flex-direction: column; gap: 10px; }
+.update-head { display: flex; align-items: center; gap: 10px; }
+.update-head > svg { color: var(--sds-sand); }
+.update-notes { margin: 0; white-space: pre-wrap; font: inherit; font-size: 13px; color: var(--text-muted); max-height: 160px; overflow: auto; }
+.update-progress { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--text-muted); }
+.update-progress .bar { height: 6px; border-radius: 999px; background: var(--hairline-strong); overflow: hidden; }
+.update-progress .bar > span { display: block; height: 100%; background: var(--sds-sand); transition: width .2s ease; }
+.update-chip { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; color: var(--sds-sand); font-weight: 650; }
+.update-chip:focus-visible { outline: 2px solid var(--sds-sand); outline-offset: 3px; border-radius: 4px; }

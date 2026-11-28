@@ -8,6 +8,7 @@ import type {
   FileHistory, RecentRevision, SweepStats, Duplicates,
   BackupView, BackupStatus, NewerInBackup, RebuildStats, OAuthInfo, RuleMatch, Sample, SampleResult,
   RenameMode, RenameRow, RenameItem, RenameResult, Preview, Preferences, RuleSuggestion,
+  UpdateStatus, AvailableUpdate, UpdateProgress,
 } from '@shull/shared-types';
 
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -30,6 +31,9 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
 
 export const api = {
   appInfo: () => call<AppInfo>('app_info'),
+  updateStatus: () => call<UpdateStatus>('update_status'),
+  updateCheck: () => call<UpdateStatus>('update_check'),
+  updateInstall: () => call<null>('update_install'),
   diagnosticsSave: () => call<string>('diagnostics_save'),
   diagnosticsReveal: (path: string) => call<null>('diagnostics_reveal', { path }),
   listProfiles: () => call<ProfileSummary[]>('list_profiles'),
@@ -185,4 +189,21 @@ export async function onProfileChanged(cb: () => void): Promise<() => void> {
   if (!isTauri) return () => {};
   const { listen } = await import('@tauri-apps/api/event');
   return listen('profile-changed', cb);
+}
+
+/** A newer version was found by the daily check (announced once per version). */
+export async function onUpdateAvailable(cb: (u: AvailableUpdate) => void): Promise<() => void> {
+  if (!isTauri) return () => {};
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen<AvailableUpdate>('update-available', (e) => cb(e.payload));
+}
+
+/** Download progress while "Update now" runs. */
+export async function onUpdateProgress(cb: (p: UpdateProgress) => void): Promise<() => void> {
+  if (!isTauri) {
+    const { onMockUpdateProgress } = await import('./dev/mockBackend');
+    return onMockUpdateProgress(cb);
+  }
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen<UpdateProgress>('update-progress', (e) => cb(e.payload));
 }

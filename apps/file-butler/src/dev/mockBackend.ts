@@ -155,7 +155,12 @@ function makePlan(roots: { path: string; kind: string }[]): ImportPlan {
 
 let stamping = true;
 let lastFolderFiling: { name: string; folder: string } | null = null;
-let prefs = { launchAtStartup: false, startHidden: true, notifyReview: true, notifyFiled: false, notifyBackup: true, setupDone: !FRESH };
+let prefs = { launchAtStartup: false, startHidden: true, notifyReview: true, notifyFiled: false, notifyBackup: true, setupDone: !FRESH, checkUpdates: true };
+// Preview: ?update shows a newer version waiting.
+const UPDATE = typeof location !== 'undefined' && new URLSearchParams(location.search).has('update');
+let updateState: { current: string; available: { version: string; notes: string | null; date: string | null } | null; checkedAt: string | null; error: string | null } = { current: '0.6.0', available: UPDATE ? { version: '0.6.1', notes: 'Faster search.\nFixes a rare backup retry.', date: '2026-12-01' } : null, checkedAt: UPDATE ? new Date().toISOString() : null, error: null };
+const progressSubs = new Set<(p: { downloaded: number; total: number | null }) => void>();
+export function onMockUpdateProgress(cb: (p: { downloaded: number; total: number | null }) => void) { progressSubs.add(cb); return () => progressSubs.delete(cb); }
 /* ---- Phase 4 preview state: backup ---- */
 type BDest = { kind: 'drive-desktop' | 'drive-api'; location: string; label: string; since: number };
 let bdest: BDest | null = null;
@@ -380,6 +385,13 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
     }
     case 'thumbnail': return null;
     case 'office_preview': return { kind: 'none' };
+    case 'update_status': return updateState;
+    case 'update_check':
+      updateState = { ...updateState, checkedAt: new Date().toISOString(), available: UPDATE ? { version: '0.6.1', notes: 'Faster search.\nFixes a rare backup retry.', date: '2026-12-01' } : null };
+      return updateState;
+    case 'update_install':
+      for (let i = 1; i <= 4; i++) { await new Promise((r) => setTimeout(r, 60)); progressSubs.forEach((cb) => cb({ downloaded: i * 1600000, total: 6400000 })); }
+      return null;
     case 'prefs_get': return prefs;
     case 'prefs_set': prefs = { ...a.value }; return prefs;
     case 'open_recycle_bin': return null;

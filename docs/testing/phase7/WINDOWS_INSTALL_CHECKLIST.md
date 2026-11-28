@@ -53,6 +53,7 @@ If school policy blocks the installer outright, File Butler won't try to get aro
 | Press **Ctrl+K** and type a word that appears *inside* a document. | The document is found, with the word highlighted. |
 | Open a filed Word document, change it, save and close it. Open its **History**. | The earlier version is listed and can be restored. |
 | Look at the **Backup** tab. | Files move from queued to verified. In File Explorer, `My Drive\Shull File Butler\Teaching` fills up. |
+| Settings › Updates › **Check for updates**. | "File Butler is up to date", or "No update has been published yet" until updates are set up. If it says it couldn't reach the server, school filtering may block github.com: note it in the table. |
 | Close the window with the X. | File Butler keeps running in the system tray (by the clock). |
 | Restart the PC and sign in. | File Butler starts in the tray on its own (if start-up registration was allowed). |
 
@@ -71,6 +72,7 @@ Settings › Help › **Save diagnostics report**. It saves a text file to the D
 | Files imported / skipped as cloud-only | |
 | Download filed automatically? | |
 | Backup verified in Drive? | |
+| Update check reached the server? | |
 | Anything unexpected | |
 
 ## If something goes wrong

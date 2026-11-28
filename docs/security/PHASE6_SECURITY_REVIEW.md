@@ -31,6 +31,8 @@ Date: 2026-11-27. Scope: everything in the 0.6.0 tree. That covers the Tauri com
 | 13 | Start-up log | `%TEMP%\shull-file-butler-startup.log` records start-up stages, errors and panics. Panic messages can name a file path but never contain document text. | Accepted | — |
 | 14 | Dependencies | `cargo audit` found 8 vulnerabilities: SQLite (bundled), `lopdf` (PDF parser) and six in `zip`. | High (SQLite, lopdf) | **Fixed** by upgrading. See below. |
 
+| 15 | In-app updates (added after the review, ADR-0020) | New network destination: one public `latest.json`. | — | Signed updates (minisign), `requireSignedVersion`, HTTPS only, no downgrades, install only on user action. Tested against a local server with a test-only key (valid, tampered, version mismatch, older, nothing published). The private key lives only in repository secrets and Matt's password manager. |
+
 ## Dependency audit
 
 Run on 2026-11-27 with `cargo audit` (612 crates) and `pnpm audit --prod`.

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Undo2 } from './lib/icons';
 import type { BackupStatus, Preferences, ProfileSummary } from '@shull/shared-types';
 import { backupSummary } from './lib/backup';
-import { api, isTauri, onExternalDrop, onIngest, onProfileChanged } from './api';
+import { api, isTauri, onExternalDrop, onIngest, onProfileChanged, onUpdateAvailable } from './api';
 import { MotionConfig, AnimatePresence, motion } from 'motion/react';
 import { DndProvider, useDnd, type DragPayload } from './lib/dnd';
 import { invalidate } from './lib/cache';
@@ -117,6 +117,14 @@ export function App() {
     }).then((f) => (off = f));
     return () => off();
   }, [active?.id, refreshStatus, notify]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A newer version found by the daily check (or an earlier check this session).
+  const [updateVersion, setUpdateVersion] = useState<string | null>(null);
+  useEffect(() => {
+    api.updateStatus().then((s) => setUpdateVersion(s.available?.version ?? null)).catch(() => {});
+    let off = () => {};
+    onUpdateAvailable((u) => { setUpdateVersion(u.version); notify(`File Butler ${u.version} is ready to install (Settings › Updates).`); }).then((f) => (off = f));
+    return () => off();
+  }, [notify]);
   useEffect(() => {
     const h = (e: Event) => notify((e as CustomEvent<string>).detail);
     window.addEventListener('app-error', h);
@@ -193,7 +201,7 @@ export function App() {
             {view !== 'files' && <ExternalDropLayer enabled={false} cwd={cwd} cwdName={cwdName} notify={notify} />}
           </main>
         </div>
-        <StatusBar ok={health.ok} message={health.msg} profile={active.name} files={files} inbox={inbox} backup={backup} />
+        <StatusBar ok={health.ok} message={health.msg} profile={active.name} files={files} inbox={inbox} backup={backup} update={updateVersion} onUpdate={() => setView('settings')} />
       </div>
       {prefs && !prefs.setupDone && !importing && <SetupAssistant active={active} onProfilesChanged={reload} onDone={finishSetup} />}
       {importing && <ImportWizard profile={active} onClose={() => { setImporting(false); invalidate(); refreshStatus(); }} onView={setView} go={go} />}

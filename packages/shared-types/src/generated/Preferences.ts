@@ -12,4 +12,9 @@ startHidden: boolean, notifyReview: boolean, notifyFiled: boolean, notifyBackup:
 /**
  * The first-run setup assistant has been completed (or skipped).
  */
-setupDone: boolean, };
+setupDone: boolean, 
+/**
+ * Check for a new version once a day (and say so when there is one). Installing always waits
+ * for "Update now".
+ */
+checkUpdates: boolean, };

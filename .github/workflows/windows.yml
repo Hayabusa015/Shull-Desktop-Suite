@@ -67,6 +67,27 @@ jobs:
           (Get-FileHash $i.FullName -Algorithm SHA256).Hash | Set-Content "$($i.FullName).sha256"
           "SHA-256: $((Get-Content "$($i.FullName).sha256"))"
 
+      # Update signature (ADR-0020): only when the updater key is configured. The signature is
+      # bound to this exact version, which the app requires (requireSignedVersion).
+      - name: Sign the update
+        id: upd
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if (-not $env:TAURI_SIGNING_PRIVATE_KEY) { "No updater key configured: update not signed."; "signed=false" >> $env:GITHUB_OUTPUT; exit 0 }
+          $ver = (Get-Content apps/file-butler/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $exe = "${{ steps.inst.outputs.path }}"
+          pnpm --filter @shull/file-butler tauri signer sign --app-version $ver "$exe"
+          if ($LASTEXITCODE -ne 0) { throw "signing the update failed" }
+          $sig = Get-Content "$exe.sig" -Raw
+          $comment = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($sig.Trim()))
+          if ($comment -notmatch "version:$([regex]::Escape($ver))(\s|$)") { throw "the update signature is not bound to version $ver" }
+          "Update signed for version $ver."
+          "signed=true" >> $env:GITHUB_OUTPUT
+          "version=$ver" >> $env:GITHUB_OUTPUT
+
       # Acceptance test 17 (partial, automated): silent per-user install, launch, first-run database,
       # then uninstall. The full check on a clean VM is recorded manually in Phase 7.
       - name: Smoke-test silent per-user install
@@ -118,3 +139,45 @@ jobs:
           $notes = "docs/releases/file-butler-$ver.md"
           if (-not (Test-Path $notes)) { throw "release notes $notes are missing" }
           gh release create $tag "${{ steps.inst.outputs.path }}" "${{ steps.inst.outputs.path }}.sha256" --draft --title "Shull File Butler $ver" --notes-file $notes
+
+      # Publishes the installer, its update signature and latest.json to the public releases
+      # repository the app checks (ADR-0020). Needs RELEASES_TOKEN (write access to that repository
+      # only) and a signed update; otherwise the tag still gets its private draft release above.
+      - name: Publish the update
+        if: startsWith(github.ref, 'refs/tags/file-butler-v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          if (-not $env:GH_TOKEN) { "::warning::RELEASES_TOKEN is not set: the update was not published."; exit 0 }
+          if ("${{ steps.upd.outputs.signed }}" -ne "true") { "::warning::The updater key is not set: the update was not published."; exit 0 }
+          $repo = "Hayabusa015/shull-file-butler-releases"
+          $tag = "${{ github.ref_name }}"
+          $ver = "${{ steps.upd.outputs.version }}"
+          if ($tag -ne "file-butler-v$ver") { throw "tag $tag doesn't match the app version $ver" }
+          $src = "${{ steps.inst.outputs.path }}"
+          $name = "Shull-File-Butler_${ver}_x64-setup.exe"
+          $dir = Join-Path $env:RUNNER_TEMP "publish"; New-Item -ItemType Directory -Force $dir | Out-Null
+          Copy-Item $src (Join-Path $dir $name)
+          Copy-Item "$src.sig" (Join-Path $dir "$name.sig")
+          Copy-Item "$src.sha256" (Join-Path $dir "$name.sha256")
+          $notesFile = "docs/releases/file-butler-$ver.md"
+          $manifest = [ordered]@{
+            version = $ver
+            notes = (Get-Content $notesFile -Raw)
+            pub_date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+            platforms = [ordered]@{
+              "windows-x86_64" = [ordered]@{
+                signature = (Get-Content "$src.sig" -Raw).Trim()
+                url = "https://github.com/$repo/releases/download/$tag/$name"
+              }
+            }
+          }
+          $manifest | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $dir "latest.json") -Encoding utf8NoBOM
+          gh release create $tag (Join-Path $dir $name) (Join-Path $dir "$name.sig") (Join-Path $dir "$name.sha256") (Join-Path $dir "latest.json") --repo $repo --title "Shull File Butler $ver" --notes-file $notesFile --latest
+          if ($LASTEXITCODE -ne 0) { throw "publishing to $repo failed" }
+          # Check what the app will see.
+          Start-Sleep -Seconds 5
+          $live = Invoke-RestMethod "https://github.com/$repo/releases/latest/download/latest.json"
+          if ($live.version -ne $ver) { throw "latest.json reports $($live.version), expected $ver" }
+          "Published $ver to https://github.com/$repo/releases/tag/$tag"

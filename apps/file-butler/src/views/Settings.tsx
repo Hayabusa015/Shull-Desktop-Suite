@@ -5,6 +5,7 @@ import { api } from '../api';
 import { ProfileForm } from './ProfileForm';
 import { IntakeSettings } from './IntakeSettings';
 import { AsyncButton } from '../components/AsyncButton';
+import { UpdatesCard } from '../components/UpdatesCard';
 
 export function Settings({ profiles, onProfiles, theme, setTheme, notify }: {
   profiles: ProfileSummary[]; onProfiles: () => void; theme: 'dark' | 'light'; setTheme: (t: 'dark' | 'light') => void; notify: (m: string) => void;
@@ -125,6 +126,8 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify }: {
               {integrity.ok ? 'Passed.' : `Problems: ${[...integrity.integrity, ...integrity.foreignKeys].join('; ')}`} Schema v{integrity.schemaVersion}.
             </p>
           )}
+          <UpdatesCard prefs={prefs} setPref={setPref} notify={notify} />
+
           <h2 className="section">Help</h2>
           <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>If something isn’t working, save a report and send it along. It lists file names, counts and error messages: never what’s inside your documents, and never passwords or sign-in tokens.</p>
           <div className="row" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>

@@ -4,6 +4,7 @@
 - **Files with meaningless names get identified.** If a download's name doesn't say what it is (`document (3).docx`), File Butler reads its opening lines: the WorkWork heading, the `U1 / S1.3` code chip, the course named in the text. It then suggests where it belongs. **Rename to WorkWork names** uses the same evidence.
 - **Rules from your own choices.** After you file two similar files into the same folder by hand, the Inbox offers to make it a rule. Nothing changes unless you click **Make it a rule**.
 - **Setup assistant.** The first start walks through your library, Downloads, Google Drive backup, bringing in existing files, and start-with-Windows, in about two minutes.
+- **Updates itself.** File Butler checks once a day for a new version and tells you when there is one. **Update now** (Settings › Updates, or the status-bar chip) installs it in a minute, without administrator rights, and reopens. Updates are signed, and anything that isn't signed by File Butler is refused. The daily check can be turned off.
 - **Diagnostics report:** Settings › Help › **Save diagnostics report**. It's a text file on your Desktop to send if something's wrong. It has file names and errors, never document contents or passwords.
 
 ## Better
@@ -23,4 +24,4 @@ Install over 0.5.0. Your library, settings and history are kept. The setup assis
 
 ## Known
 - The installer is still unsigned, so Windows SmartScreen asks once: **More info → Run anyway**.
-- No automatic updates yet: install the new version over the old one.
+- Updates start arriving once the release page is set up (`docs/setup/UPDATES_SETUP.md`). Until then, install new versions over the old one.
