@@ -75,4 +75,21 @@ fn a_real_copier_scan_is_suggested_by_its_printed_heading() {
         "{c:?}"
     );
     assert_eq!(c.course.as_deref(), Some("physics"));
+
+    // A scan inside the library (a '/'-joined path) is read for search, every page.
+    let unit = lib.root().join("Physics/Unit 01 - Motion");
+    fs::create_dir_all(&unit).unwrap();
+    fs::copy(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../ocr/tests/fixtures/scan-lab.pdf"),
+        unit.join("1.3 Lab - Motion Graphs.pdf"),
+    )
+    .unwrap();
+    ingest::index::refresh(&db, &lib).unwrap();
+    ingest::search::update(&db, &lib, false, std::time::Duration::from_secs(120)).unwrap();
+    let hits = ingest::search::query(&db, false, "velocity", 10).unwrap();
+    assert!(
+        hits.iter()
+            .any(|h| h.in_text && h.path.ends_with("1.3 Lab - Motion Graphs.pdf")),
+        "{hits:?}"
+    );
 }

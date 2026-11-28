@@ -66,6 +66,12 @@ pub fn available() -> bool {
     enabled() && with_limit(Duration::from_secs(10), || imp::engine_ready().map(|_| ())).is_ok()
 }
 
+/// A path in the form the Windows storage API accepts: backslashes only, no `\\?\` prefix.
+pub fn windows_path(path: &Path) -> String {
+    let s = dunce::simplified(path).to_string_lossy().replace('/', "\\");
+    s.strip_prefix(r"\\?\").map(str::to_string).unwrap_or(s)
+}
+
 fn with_limit<T: Send + 'static>(
     limit: Duration,
     f: impl FnOnce() -> Result<T, String> + Send + 'static,
@@ -194,7 +200,10 @@ mod imp {
     }
 
     fn file(path: &Path) -> Result<StorageFile, String> {
-        StorageFile::GetFileFromPathAsync(&HSTRING::from(path.as_os_str()))
+        // The storage API refuses a path that mixes `/` and `\` (with a misleading "path too
+        // long" error), and library paths are joined from '/'-separated relative paths.
+        let p = super::windows_path(path);
+        StorageFile::GetFileFromPathAsync(&HSTRING::from(p.as_str()))
             .map_err(e)?
             .get()
             .map_err(e)
@@ -322,6 +331,19 @@ mod tests {
         std::fs::write(&d, b"%PDF-1.4 not really").unwrap();
         assert!(pdf_pages(&d, 1, Duration::from_secs(30)).is_err());
         let _ = std::fs::remove_file(d);
+    }
+
+    #[test]
+    fn paths_use_backslashes_for_windows() {
+        let p = Path::new(r"D:\a\repo\crates\ocr").join("tests/fixtures/scan-lab.pdf");
+        assert_eq!(
+            windows_path(&p),
+            r"D:\a\repo\crates\ocr\tests\fixtures\scan-lab.pdf"
+        );
+        assert_eq!(
+            windows_path(Path::new(r"\\?\C:\Lib\Physics/Unit 01/x.pdf")),
+            r"C:\Lib\Physics\Unit 01\x.pdf"
+        );
     }
 
     #[test]
