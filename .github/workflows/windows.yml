@@ -14,12 +14,17 @@ on:
         description: "Create the draft release for the app's current version (same as pushing a file-butler-v* tag)"
         type: boolean
         default: false
+      copy_installer_from_run:
+        description: "Instead of building: copy this windows run's installer onto the branch file-butler-installer"
+        required: false
+        default: ""
 
 permissions:
   contents: write
 
 jobs:
   build:
+    if: ${{ !inputs.copy_installer_from_run }}
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -208,3 +213,36 @@ jobs:
           $live = Invoke-RestMethod "https://github.com/$repo/releases/latest/download/latest.json"
           if ($live.version -ne $ver) { throw "latest.json reports $($live.version), expected $ver" }
           "Published $ver to https://github.com/$repo/releases/tag/$tag"
+
+  # Copies a finished build's installer (SHA-256 checked, byte for byte) onto the branch
+  # file-butler-installer so it can be fetched with plain git. One commit, replaced each time.
+  copy-installer:
+    if: ${{ inputs.copy_installer_from_run }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: file-butler-windows-installer
+          run-id: ${{ inputs.copy_installer_from_run }}
+          github-token: ${{ github.token }}
+          path: out
+      - name: Check the installer against its SHA-256
+        run: |
+          cd out
+          exe=$(ls *.exe)
+          want=$(tr -d '\r\n ' < "$exe.sha256" | tr 'A-F' 'a-f')
+          got=$(sha256sum "$exe" | cut -d' ' -f1)
+          echo "$exe  $got"
+          [ "$want" = "$got" ] || { echo "SHA-256 mismatch"; exit 1; }
+      - name: Put it on the file-butler-installer branch
+        run: |
+          cd out
+          git init -q -b file-butler-installer
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          printf 'Installer copied from windows run %s (%s).\n' "${{ inputs.copy_installer_from_run }}" "$(date -u +%FT%TZ)" > README.txt
+          git add -A && git commit -qm "Installer from windows run ${{ inputs.copy_installer_from_run }}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" file-butler-installer
