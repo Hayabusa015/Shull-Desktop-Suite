@@ -1,0 +1,44 @@
+name: installer-copy
+
+# Copies a finished build's installer (and its .sha256) onto the branch `file-butler-installer`, so
+# it can be fetched with plain git (e.g. by a Claude session that can't sign in to the release page).
+# The installer is the build's own artifact, byte for byte; nothing is rebuilt. The branch holds only
+# the latest installer (one commit, force-replaced each time).
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "The windows workflow run whose installer to copy"
+        required: true
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: file-butler-windows-installer
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          path: out
+      - name: Check the installer against its SHA-256
+        run: |
+          cd out
+          exe=$(ls *.exe)
+          want=$(tr -d '\r\n ' < "$exe.sha256" | tr 'A-F' 'a-f')
+          got=$(sha256sum "$exe" | cut -d' ' -f1)
+          echo "$exe  $got"
+          [ "$want" = "$got" ] || { echo "SHA-256 mismatch"; exit 1; }
+      - name: Put it on the file-butler-installer branch
+        run: |
+          cd out
+          git init -q -b file-butler-installer
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          printf 'Installer copied from windows run %s (%s).\n' "${{ inputs.run_id }}" "$(date -u +%FT%TZ)" > README.txt
+          git add -A && git commit -qm "Installer from windows run ${{ inputs.run_id }}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" file-butler-installer
