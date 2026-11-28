@@ -9,6 +9,11 @@ on:
     tags: ["file-butler-v*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      release:
+        description: "Create the draft release for the app's current version (same as pushing a file-butler-v* tag)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -142,23 +147,32 @@ jobs:
             ${{ steps.inst.outputs.path }}.sha256
           if-no-files-found: error
 
+      # A version tag, or a manual run with "release" ticked, makes a draft release of the app's
+      # current version with the installer and its SHA-256. GitHub creates the tag on Publish.
       - name: Draft release for a version tag
-        if: startsWith(github.ref, 'refs/tags/file-butler-v')
+        id: rel
+        if: startsWith(github.ref, 'refs/tags/file-butler-v') || inputs.release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = "${{ github.ref_name }}"
-          $ver = $tag -replace '^file-butler-v', ''
+          $ver = (Get-Content apps/file-butler/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $tag = "file-butler-v$ver"
+          if ("${{ github.ref }}".StartsWith("refs/tags/") -and "${{ github.ref_name }}" -ne $tag) { throw "tag ${{ github.ref_name }} doesn't match the app version $ver" }
           $notes = "docs/releases/file-butler-$ver.md"
           if (-not (Test-Path $notes)) { throw "release notes $notes are missing" }
-          gh release create $tag "${{ steps.inst.outputs.path }}" "${{ steps.inst.outputs.path }}.sha256" --draft --title "Shull File Butler $ver" --notes-file $notes
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) { throw "a release for $tag already exists" }
+          gh release create $tag "${{ steps.inst.outputs.path }}" "${{ steps.inst.outputs.path }}.sha256" --draft --target "${{ github.sha }}" --title "Shull File Butler $ver" --notes-file $notes
+          if ($LASTEXITCODE -ne 0) { throw "creating the release failed" }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "Draft release $tag created: https://github.com/${{ github.repository }}/releases"
 
       # Publishes the installer, its update signature and latest.json to the public releases
       # repository the app checks (ADR-0020). Needs RELEASES_TOKEN (write access to that repository
       # only) and a signed update; otherwise the tag still gets its private draft release above.
       - name: Publish the update
-        if: startsWith(github.ref, 'refs/tags/file-butler-v')
+        if: startsWith(github.ref, 'refs/tags/file-butler-v') || inputs.release
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
@@ -166,9 +180,8 @@ jobs:
           if (-not $env:GH_TOKEN) { "::warning::RELEASES_TOKEN is not set: the update was not published."; exit 0 }
           if ("${{ steps.upd.outputs.signed }}" -ne "true") { "::warning::The updater key is not set: the update was not published."; exit 0 }
           $repo = "Hayabusa015/shull-file-butler-releases"
-          $tag = "${{ github.ref_name }}"
           $ver = "${{ steps.upd.outputs.version }}"
-          if ($tag -ne "file-butler-v$ver") { throw "tag $tag doesn't match the app version $ver" }
+          $tag = "file-butler-v$ver"
           $src = "${{ steps.inst.outputs.path }}"
           $name = "Shull-File-Butler_${ver}_x64-setup.exe"
           $dir = Join-Path $env:RUNNER_TEMP "publish"; New-Item -ItemType Directory -Force $dir | Out-Null
