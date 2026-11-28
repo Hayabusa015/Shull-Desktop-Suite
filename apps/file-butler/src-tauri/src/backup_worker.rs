@@ -103,6 +103,9 @@ pub fn start(
             let emit = |kind: &str, summary: String| notify(EngineEvent { profile_id: profile_id.clone(), kind: kind.into(), summary });
             let release = RecycleBin;
             let mut last_stop: Option<String> = None;
+            // Scans and photos indexed before they could be read (or while reading was off) are
+            // read again now (ADR-0021). Does nothing where text recognition isn't available.
+            let _ = ingest::search::forget_unread_scans(&db, pack.is_none());
             while !stop2.load(Ordering::SeqCst) {
                 let revs = Revs { db: &db, lib: &library, pack: pack.as_ref(), release: &release };
                 let _ = resources::sweep(&revs);

@@ -84,6 +84,8 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify }: {
             <div className="pref-list">
               <label className="switch"><input type="checkbox" checked={prefs.launchAtStartup} onChange={(e) => setPref('launchAtStartup', e.target.checked)} /><span className="track" aria-hidden /> Start File Butler when I sign in to Windows</label>
               <label className="switch"><input type="checkbox" checked={prefs.startHidden} disabled={!prefs.launchAtStartup} onChange={(e) => setPref('startHidden', e.target.checked)} /><span className="track" aria-hidden /> …and keep it in the tray until I open it</label>
+              <label className="switch"><input type="checkbox" checked={prefs.readScans} onChange={(e) => setPref('readScans', e.target.checked)} /><span className="track" aria-hidden /> Read scanned PDFs and photos, so they can be filed and found</label>
+              <p className="route-note">Uses Windows’ built-in text recognition, on this computer only. Anything read from a scan is suggested in the Inbox, never filed on its own. Scanned student work is read for filing only; its text isn’t kept for search.</p>
               <p className="route-note">Show a Windows notification, while File Butler isn't in front, when:</p>
               <label className="switch"><input type="checkbox" checked={prefs.notifyReview} onChange={(e) => setPref('notifyReview', e.target.checked)} /><span className="track" aria-hidden /> a file needs a decision</label>
               <label className="switch"><input type="checkbox" checked={prefs.notifyFiled} onChange={(e) => setPref('notifyFiled', e.target.checked)} /><span className="track" aria-hidden /> a file was filed, or a new version kept</label>

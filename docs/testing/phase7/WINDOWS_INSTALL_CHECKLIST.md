@@ -49,6 +49,7 @@ If school policy blocks the installer outright, File Butler won't try to get aro
 |---|---|
 | Download any teaching file whose name has a code, e.g. `2.3 Practice Set.docx`. | Within a few seconds it moves into the right unit folder with its WorkWork name, and the **Activity** tab lists it. (Filed-file notifications are off by default; you can turn them on in Settings.) |
 | Download a file with a meaningless name, e.g. `document (3).docx`, that has a WorkWork heading inside. | It's identified from its heading. Because the evidence is weaker, it waits in the **Inbox** with a suggestion, and Windows shows "A file needs a decision" if File Butler's window isn't in front. |
+| Scan a handout on the copier to email or a folder, and save the PDF into Downloads. | It waits in the **Inbox** with a suggestion from its printed heading ("Read from a scan: check the suggestion before filing"). |
 | In the Inbox, accept a suggestion. Then file a file it couldn't identify by **choosing a folder yourself**, and do the same for a second, similar file (same type, similar name). | Each is filed. After the second, File Butler offers to make a rule for files like these. |
 | Press **Ctrl+K** and type a word that appears *inside* a document. | The document is found, with the word highlighted. |
 | Open a filed Word document, change it, save and close it. Open its **History**. | The earlier version is listed and can be restored. |
@@ -73,6 +74,7 @@ Settings › Help › **Save diagnostics report**. It saves a text file to the D
 | Download filed automatically? | |
 | Backup verified in Drive? | |
 | Update check reached the server? | |
+| Copier scan suggested correctly? | |
 | Anything unexpected | |
 
 ## If something goes wrong

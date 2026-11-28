@@ -155,7 +155,7 @@ function makePlan(roots: { path: string; kind: string }[]): ImportPlan {
 
 let stamping = true;
 let lastFolderFiling: { name: string; folder: string } | null = null;
-let prefs = { launchAtStartup: false, startHidden: true, notifyReview: true, notifyFiled: false, notifyBackup: true, setupDone: !FRESH, checkUpdates: true };
+let prefs = { launchAtStartup: false, startHidden: true, notifyReview: true, notifyFiled: false, notifyBackup: true, setupDone: !FRESH, checkUpdates: true, readScans: true };
 // Preview: ?update shows a newer version waiting.
 const UPDATE = typeof location !== 'undefined' && new URLSearchParams(location.search).has('update');
 let updateState: { current: string; available: { version: string; notes: string | null; date: string | null } | null; checkedAt: string | null; error: string | null } = { current: '0.6.0', available: UPDATE ? { version: '0.6.1', notes: 'Faster search.\nFixes a rare backup retry.', date: '2026-12-01' } : null, checkedAt: UPDATE ? new Date().toISOString() : null, error: null };

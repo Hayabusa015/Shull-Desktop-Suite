@@ -17,4 +17,9 @@ setupDone: boolean,
  * Check for a new version once a day (and say so when there is one). Installing always waits
  * for "Update now".
  */
-checkUpdates: boolean, };
+checkUpdates: boolean, 
+/**
+ * Read scanned PDFs and photos with Windows text recognition (on this computer), to file them
+ * by their printed heading and find them by search. Student work is read for filing only.
+ */
+readScans: boolean, };

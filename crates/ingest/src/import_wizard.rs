@@ -337,12 +337,14 @@ pub fn plan(
             subject: props.subject,
             keywords: props.keywords,
             content_head: None,
+            content_from_scan: false,
         };
         let mut c = classify(&facts, pack, thresholds);
         // Only read inside the document when the name alone isn't enough (keeps big scans quick).
         if c.status != classify::Status::Auto {
-            facts.content_head = crate::search::head(&f.path);
-            if facts.content_head.is_some() {
+            if let Some((h, src)) = crate::search::head_with_source(&f.path) {
+                facts.content_head = Some(h);
+                facts.content_from_scan = src == crate::search::Source::Scan;
                 c = classify(&facts, pack, thresholds);
             }
         }

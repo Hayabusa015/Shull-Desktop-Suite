@@ -33,19 +33,155 @@ fn table(private: bool) -> &'static str {
 // ------------------------------------------------------------------------------------------------
 // Text extraction
 
-/// The words in a file, or why there are none. Never panics: a damaged file yields `Err`.
+/// The words in a file, or why there are none. Never panics: a damaged file yields `Err`. Scans
+/// and photos are read with Windows text recognition when it's available.
 pub fn extract(path: &Path) -> Result<String, String> {
-    extract_lines(path).map(|t| {
-        let mut t = normalise(&t);
-        if t.len() > MAX_CHARS {
-            let mut cut = MAX_CHARS;
-            while !t.is_char_boundary(cut) {
-                cut -= 1;
-            }
-            t.truncate(cut);
+    read(path, OCR_PAGES).map(|(t, _)| squeeze(t))
+}
+
+fn squeeze(t: String) -> String {
+    let mut t = normalise(&t);
+    if t.len() > MAX_CHARS {
+        let mut cut = MAX_CHARS;
+        while !t.is_char_boundary(cut) {
+            cut -= 1;
         }
-        t
-    })
+        t.truncate(cut);
+    }
+    t
+}
+
+/// Where a file's text came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    /// The file's own text layer.
+    Text,
+    /// Read from a scan or photo by text recognition.
+    Scan,
+}
+
+/// Pages of a scan read for search (the first is read straight away for filing).
+const OCR_PAGES: u32 = 30;
+const NO_TEXT_LAYER: &str = "a scanned PDF with no text layer";
+
+/// A file's text (paragraph breaks kept), reading scans and photos when recognition is available.
+/// `pages` limits how much of a scan is read.
+pub fn read(path: &Path, pages: u32) -> Result<(String, Source), String> {
+    let ext = path
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    let size = std::fs::metadata(path)
+        .map(|m| m.len())
+        .map_err(|e| e.to_string())?;
+    if ocr::is_image(&ext) {
+        if size > MAX_FILE {
+            return Err("too large to read".into());
+        }
+        let limit = Duration::from_secs(if pages <= 1 { 30 } else { 60 });
+        return match ocr::image_text(path, limit) {
+            Ok(t) if !t.trim().is_empty() => Ok((t, Source::Scan)),
+            Ok(_) => Err("a picture with no readable text".into()),
+            Err(_) if !ocr::enabled() => Err("no text to read".into()),
+            Err(why) => Err(format!("a picture File Butler couldn't read ({why})")),
+        };
+    }
+    match extract_lines(path) {
+        Err(why) if why == NO_TEXT_LAYER && ocr::enabled() => {
+            let limit = Duration::from_secs(if pages <= 1 { 30 } else { 120 });
+            match ocr::pdf_pages(path, pages, limit) {
+                Ok(p) if p.iter().any(|t| !t.trim().is_empty()) => {
+                    Ok((p.join("\n\n"), Source::Scan))
+                }
+                Ok(_) => Err("a scan with no readable text".into()),
+                // Recognition not installed or blocked: say what it was, as before.
+                Err(_) if !ocr::available() => Err(why),
+                Err(e) => Err(format!("a scan File Butler couldn't read ({e})")),
+            }
+        }
+        other => other.map(|t| (t, Source::Text)),
+    }
+}
+
+/// Signs that a scan is a student's work: a folder named for it, or a filled-in name line (a blank
+/// "Name: ____" on a handout doesn't count). Such scans are read for filing only; their text is not
+/// kept in the search index (student privacy, ADR-0021).
+pub fn looks_like_student_work(rel_path: &str, text: &str) -> bool {
+    let p = rel_path.to_lowercase().replace(['_', '-'], " ");
+    const FOLDERS: [&str; 9] = [
+        "student work",
+        "students",
+        "student papers",
+        "graded",
+        "submissions",
+        "submitted",
+        "turned in",
+        "returned work",
+        "student samples",
+    ];
+    let in_folder = p
+        .split('/')
+        .rev()
+        .skip(1)
+        .any(|seg| FOLDERS.iter().any(|f| seg.contains(f)));
+    if in_folder {
+        return true;
+    }
+    // A name written on the same line as "Name:" ("Name: Jordan Riley"), not the next field of a
+    // blank form ("Name ____ Period ___", "Name / Date / Class").
+    const FIELDS: [&str; 10] = [
+        "period", "date", "class", "hour", "block", "teacher", "score", "section", "grade",
+        "course",
+    ];
+    crate_re(r"(?im)^[ \t]*(?:student[ \t]+)?name[ \t]*[:\-]?[ \t]+([A-Za-z][A-Za-z'’\-]+)")
+        .captures_iter(text)
+        .any(|c| !FIELDS.contains(&c[1].to_lowercase().as_str()))
+}
+
+fn crate_re(p: &str) -> regex::Regex {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    static C: OnceLock<Mutex<HashMap<String, regex::Regex>>> = OnceLock::new();
+    let mut m = C
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
+    m.entry(p.to_string())
+        .or_insert_with(|| regex::Regex::new(p).expect("valid pattern"))
+        .clone()
+}
+
+/// Forget index entries that a scan-reading pass could now improve (scans and pictures indexed
+/// while recognition was off or not yet built), so the background index reads them again. Only
+/// when recognition is available, so it doesn't repeat on a computer without it.
+pub fn forget_unread_scans(db: &ProfileDb, private: bool) -> rusqlite::Result<usize> {
+    if !ocr::available() {
+        return Ok(0);
+    }
+    let t = table(private);
+    let rows: Vec<(i64, String)> = {
+        let mut q = db
+            .conn
+            .prepare("SELECT id, path FROM fts_state WHERE note=?1 OR note='no text to read'")?;
+        let v = q
+            .query_map([NO_TEXT_LAYER], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<Vec<_>, _>>()?;
+        v
+    };
+    let mut n = 0;
+    for (id, path) in rows {
+        let ext = path
+            .rsplit_once('.')
+            .map(|(_, e)| e.to_lowercase())
+            .unwrap_or_default();
+        if ext == "pdf" || ocr::is_image(&ext) {
+            db.conn
+                .execute(&format!("DELETE FROM {t} WHERE rowid=?1"), [id])?;
+            db.conn.execute("DELETE FROM fts_state WHERE id=?1", [id])?;
+            n += 1;
+        }
+    }
+    Ok(n)
 }
 
 /// As `extract`, keeping paragraph breaks as newlines (a heading stays on its own line).
@@ -218,7 +354,7 @@ fn pdf(path: &Path) -> Result<String, String> {
         })
         .map_err(|e| e.to_string())?;
     match rx.recv_timeout(PDF_TIMEOUT) {
-        Ok(Ok(Ok(t))) if t.trim().is_empty() => Err("a scanned PDF with no text layer".into()),
+        Ok(Ok(Ok(t))) if t.trim().is_empty() => Err(NO_TEXT_LAYER.into()),
         Ok(Ok(Ok(t))) => Ok(t),
         Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
             Err("this PDF took too long to read".into())
@@ -228,13 +364,18 @@ fn pdf(path: &Path) -> Result<String, String> {
 }
 
 /// The opening of a document's text (heading, code chip, first lines), for classification. Small
-/// files only, so filing a download never waits on a long PDF.
+/// files only, so filing a download never waits on a long PDF. A scan is read on its first page only.
 pub fn head(path: &Path) -> Option<String> {
+    head_with_source(path).map(|(t, _)| t)
+}
+
+/// As `head`, saying whether the text was read from a scan (which makes it a suggestion only).
+pub fn head_with_source(path: &Path) -> Option<(String, Source)> {
     let size = std::fs::metadata(path).ok()?.len();
     if size > 25 * 1024 * 1024 {
         return None;
     }
-    let raw = extract_lines(path).ok()?;
+    let (raw, src) = read(path, 1).ok()?;
     // Collapse spaces inside lines but keep the line breaks, then drop empty lines.
     let t: String = raw
         .lines()
@@ -246,7 +387,7 @@ pub fn head(path: &Path) -> Option<String> {
     while !t.is_char_boundary(cut) {
         cut -= 1;
     }
-    Some(t[..cut].to_string())
+    Some((t[..cut].to_string(), src))
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -310,8 +451,12 @@ pub fn update(
             .map(|(a, _)| a)
             .unwrap_or(&name)
             .to_string();
-        let (body, note) = match extract(&abs) {
-            Ok(b) => (b, None),
+        let (body, note) = match read(&abs, OCR_PAGES) {
+            Ok((b, Source::Scan)) if looks_like_student_work(path, &b) => (
+                String::new(),
+                Some("a scan that looks like student work: read for filing only, not kept for search".to_string()),
+            ),
+            Ok((b, _)) => (squeeze(b), None),
             Err(why) => (String::new(), Some(why)),
         };
         let tx = db.conn.unchecked_transaction()?;

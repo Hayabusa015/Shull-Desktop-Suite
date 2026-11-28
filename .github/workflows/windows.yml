@@ -29,7 +29,22 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - run: pnpm install --frozen-lockfile
+      # Windows' own text recognition (ADR-0021) needs an OCR language. Install English on the
+      # runner so the real engine is tested; the OCR tests are mandatory when it's there.
+      - name: Windows text recognition (English)
+        id: ocrcap
+        shell: pwsh
+        run: |
+          $cap = Get-WindowsCapability -Online | Where-Object Name -like 'Language.OCR~~~en-US*' | Select-Object -First 1
+          if (-not $cap) { "::warning::No English OCR capability offered on this runner; OCR tests will not be enforced."; exit 0 }
+          if ($cap.State -ne 'Installed') { Add-WindowsCapability -Online -Name $cap.Name | Out-Null }
+          $state = (Get-WindowsCapability -Online -Name $cap.Name).State
+          "$($cap.Name): $state"
+          if ($state -eq 'Installed') { "required=1" >> $env:GITHUB_OUTPUT } else { "::warning::English OCR could not be installed ($state)." }
+
       - name: Rust tests on Windows
+        env:
+          REQUIRE_OCR: ${{ steps.ocrcap.outputs.required }}
         run: cargo test --workspace --locked
 
       # Signed only when a certificate is configured (secrets WINDOWS_CERT_PFX, WINDOWS_CERT_PASSWORD;

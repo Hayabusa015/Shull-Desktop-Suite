@@ -96,14 +96,18 @@ pub fn plan(
                     ),
                     Some(pack) => {
                         let course = resources::course_of_path(Some(pack), p);
+                        let head = lib
+                            .resolve(p)
+                            .ok()
+                            .and_then(|a| crate::search::head_with_source(&a));
                         let c = classify(
                             &FileFacts {
                                 file_name: from.clone(),
                                 folder_course_hint: course,
-                                content_head: lib
-                                    .resolve(p)
-                                    .ok()
-                                    .and_then(|a| crate::search::head(&a)),
+                                content_head: head.as_ref().map(|h| h.0.clone()),
+                                content_from_scan: head
+                                    .as_ref()
+                                    .is_some_and(|h| h.1 == crate::search::Source::Scan),
                                 ..Default::default()
                             },
                             pack,

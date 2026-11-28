@@ -25,6 +25,9 @@ pub struct Preferences {
     /// Check for a new version once a day (and say so when there is one). Installing always waits
     /// for "Update now".
     pub check_updates: bool,
+    /// Read scanned PDFs and photos with Windows text recognition (on this computer), to file them
+    /// by their printed heading and find them by search. Student work is read for filing only.
+    pub read_scans: bool,
 }
 
 impl Default for Preferences {
@@ -37,6 +40,7 @@ impl Default for Preferences {
             notify_backup: true,
             setup_done: false,
             check_updates: true,
+            read_scans: true,
         }
     }
 }
@@ -125,11 +129,19 @@ pub fn prefs_set(
             ));
         }
     }
+    let was_reading = prefs.0.read().map(|p| p.read_scans).unwrap_or(true);
     {
-        let s = state.lock().unwrap_or_else(|p| p.into_inner());
+        let mut s = state.lock().unwrap_or_else(|p| p.into_inner());
         s.store
             .set("preferences", &serde_json::to_value(&value).unwrap())
             .map_err(|e| e.to_string())?;
+        ocr::set_enabled(value.read_scans);
+        // Turned back on: the library worker re-reads scans it couldn't read before.
+        if value.read_scans && !was_reading {
+            if let Some(pid) = s.active().ok().map(|p| p.id.clone()) {
+                s.restart_backup(&pid);
+            }
+        }
     }
     *prefs.0.write().map_err(|e| e.to_string())? = value.clone();
     Ok(value)

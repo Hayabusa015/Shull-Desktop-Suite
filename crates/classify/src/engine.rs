@@ -41,6 +41,10 @@ pub struct FileFacts {
     /// The first part of the document's text (its heading, chip and first lines), when it has text.
     /// Used only as evidence; never stored by the classifier.
     pub content_head: Option<String>,
+    /// `content_head` was read from a scan or photo by text recognition. A misread digit could
+    /// point at the wrong section, so a file identified this way is always suggested, never filed
+    /// on its own.
+    pub content_from_scan: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -484,6 +488,9 @@ pub fn classify(facts: &FileFacts, pack: &RulePack, t: Thresholds) -> Classifica
             None
         }
     };
+    if !base_from_name && facts.content_from_scan && reason.is_none() {
+        reason = Some("Read from a scan: check the suggestion before filing.".into());
+    }
     if !base_from_name && reason.is_none() && confidence < t.auto {
         reason = Some(
             "Identified from the document's own heading: check the suggestion before filing."
@@ -722,5 +729,41 @@ mod tests {
         let r = c("SHULL_GEO_U02_S2.3_Activity.docx");
         assert_eq!(r.course.as_deref(), Some("geology"));
         assert_eq!(r.status, Status::Suggest, "{r:?}");
+    }
+
+    #[test]
+    fn a_heading_read_from_a_scan_is_only_ever_suggested() {
+        let pack = RulePack::embedded();
+        let head = "Physics · Unit 1: Motion\n1.3 Lab - Motion Graphs\nU1 / S1.3\nName: ______";
+        let text = classify(
+            &FileFacts {
+                file_name: "lab (3).pdf".into(),
+                content_head: Some(head.into()),
+                ..Default::default()
+            },
+            &pack,
+            Thresholds::default(),
+        );
+        let scan = classify(
+            &FileFacts {
+                file_name: "Scan_20261201_0832.pdf".into(),
+                content_head: Some(head.into()),
+                content_from_scan: true,
+                ..Default::default()
+            },
+            &pack,
+            Thresholds::default(),
+        );
+        assert_eq!(
+            scan.proposed_name.as_deref(),
+            Some("1.3 Lab - Motion Graphs.pdf"),
+            "{scan:?}"
+        );
+        assert_eq!(scan.status, Status::Suggest, "{scan:?}");
+        assert_eq!(
+            scan.reason.as_deref(),
+            Some("Read from a scan: check the suggestion before filing.")
+        );
+        assert_eq!(text.proposed_name, scan.proposed_name);
     }
 }

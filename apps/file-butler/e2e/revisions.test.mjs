@@ -181,3 +181,16 @@ test('Updates: a new version is announced, and installs only on "Update now"', a
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test('Settings: reading scanned PDFs is on, and can be switched off', async () => {
+  const { page, errors } = await openApp();
+  await page.locator('.topnav .tab', { hasText: 'Settings' }).click();
+  const sw = page.getByLabel(/Read scanned PDFs and photos/);
+  await page.waitForFunction(() => [...document.querySelectorAll('.switch input')].some((i) => i.checked && !i.disabled));
+  assert.ok(await sw.isChecked());
+  assert.match(await page.locator('.pref-list').textContent(), /student work is read for filing only/);
+  await sw.uncheck({ force: true });
+  assert.ok(!(await sw.isChecked()));
+  assert.deepEqual(errors, []);
+  await page.close();
+});

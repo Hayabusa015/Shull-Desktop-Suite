@@ -81,15 +81,19 @@ pub fn run() {
                 prefs::notify_event(&handle, &ev.kind, &ev.summary);
                 let _ = handle.emit("ingest", ev);
             });
+            // The scan-reading switch applies before any background work starts.
+            if let Ok(store) = settings::AppStore::open(&data_dir) {
+                ocr::set_enabled(prefs::load(&store).read_scans);
+            }
             let state =
                 AppState::new(data_dir, notify).map_err(|e| -> Box<dyn std::error::Error> {
                     trace(&format!("state error: {e}"));
                     e.into()
                 })?;
             trace("state ready");
-            app.manage(prefs::Prefs(std::sync::RwLock::new(prefs::load(
-                &state.store,
-            ))));
+            let loaded = prefs::load(&state.store);
+            ocr::set_enabled(loaded.read_scans);
+            app.manage(prefs::Prefs(std::sync::RwLock::new(loaded)));
             // Started by Windows at sign-in: stay in the tray if that's the preference.
             let by_windows = std::env::args().any(|a| a == "--minimized");
             let hidden = by_windows && prefs::load(&state.store).start_hidden;
