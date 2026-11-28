@@ -41,6 +41,7 @@ pub fn pdf_pages(path: &Path, max_pages: u32, limit: Duration) -> Result<Vec<Str
     }
     let p = dunce::simplified(path).to_path_buf();
     with_limit(limit, move || imp::pdf_pages(&p, max_pages))
+        .map(|v| v.iter().map(|t| tidy_codes(t)).collect())
 }
 
 /// The text in a picture of a document (a phone photo, a scanner app's JPEG). Respects the photo's
@@ -54,7 +55,7 @@ pub fn image_text(path: &Path, limit: Duration) -> Result<String, String> {
         return f(path, 1).map(|v| v.join("\n"));
     }
     let p = dunce::simplified(path).to_path_buf();
-    with_limit(limit, move || imp::image_text(&p))
+    with_limit(limit, move || imp::image_text(&p)).map(|t| tidy_codes(&t))
 }
 
 /// Whether text recognition can run here (an OCR language is installed and it isn't switched off).
@@ -64,6 +65,54 @@ pub fn available() -> bool {
         return enabled();
     }
     enabled() && with_limit(Duration::from_secs(10), || imp::engine_ready().map(|_| ())).is_ok()
+}
+
+/// Text recognition confuses look-alike characters ("Ul / Sl.3" for "U1 / S1.3"). Inside things
+/// shaped like WorkWork codes only, read l, I, | as 1 and O, o as 0. Ordinary words are untouched.
+pub fn tidy_codes(text: &str) -> String {
+    use std::sync::OnceLock;
+    static CHIP: OnceLock<regex::Regex> = OnceLock::new();
+    static CODE: OnceLock<regex::Regex> = OnceLock::new();
+    let d = r"[0-9lI|Oo]";
+    let chip = CHIP.get_or_init(|| {
+        regex::Regex::new(&format!(
+            r"\b([Uu])({d}{{1,2}})(\s*/\s*)([Ss])({d}{{1,2}})\.({d}{{1,2}})\b"
+        ))
+        .unwrap()
+    });
+    // A section code opening a line ("l.3 Lab - ...", "4.O Notes"): needs at least one real digit.
+    let code = CODE.get_or_init(|| {
+        regex::Regex::new(&format!(r"(?m)^(\s*)({d}{{1,2}})\.({d}{{1,2}})(\s)")).unwrap()
+    });
+    let fix = |s: &str| {
+        s.chars()
+            .map(|c| match c {
+                'l' | 'I' | '|' => '1',
+                'O' | 'o' => '0',
+                c => c,
+            })
+            .collect::<String>()
+    };
+    let t = chip.replace_all(text, |c: &regex::Captures| {
+        format!(
+            "{}{}{}{}{}.{}",
+            c[1].to_uppercase(),
+            fix(&c[2]),
+            &c[3],
+            c[4].to_uppercase(),
+            fix(&c[5]),
+            fix(&c[6])
+        )
+    });
+    code.replace_all(&t, |c: &regex::Captures| {
+        let (a, b) = (&c[2], &c[3]);
+        if (a.to_string() + b).chars().any(|ch| ch.is_ascii_digit()) {
+            format!("{}{}.{}{}", &c[1], fix(a), fix(b), &c[4])
+        } else {
+            c[0].to_string()
+        }
+    })
+    .into_owned()
 }
 
 /// A path in the form the Windows storage API accepts: backslashes only, no `\\?\` prefix.
@@ -344,6 +393,26 @@ mod tests {
             windows_path(Path::new(r"\\?\C:\Lib\Physics/Unit 01/x.pdf")),
             r"C:\Lib\Physics\Unit 01\x.pdf"
         );
+    }
+
+    #[test]
+    fn look_alike_characters_in_codes_are_read_as_digits() {
+        assert_eq!(
+            tidy_codes("Physics • Unit 1\n1.3 Lab - Motion Graphs\nUl / Sl.3\nName: Period:"),
+            "Physics • Unit 1\n1.3 Lab - Motion Graphs\nU1 / S1.3\nName: Period:"
+        );
+        assert_eq!(tidy_codes("uIO/sIO.2"), "U10/S10.2");
+        assert_eq!(
+            tidy_codes("l.3 Lab - Motion Graphs"),
+            "1.3 Lab - Motion Graphs"
+        );
+        assert_eq!(tidy_codes("4.O Notes - Rocks"), "4.0 Notes - Rocks");
+        // Words are left alone, and a code needs at least one real digit.
+        assert_eq!(
+            tidy_codes("Il.lo Hello, I lost it"),
+            "Il.lo Hello, I lost it"
+        );
+        assert_eq!(tidy_codes("Sold 10 lb. Oil"), "Sold 10 lb. Oil");
     }
 
     #[test]

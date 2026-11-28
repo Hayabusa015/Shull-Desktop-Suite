@@ -11,6 +11,7 @@ testing = []
 
 [dependencies]
 dunce.workspace = true
+regex.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "=0.58.0", features = [

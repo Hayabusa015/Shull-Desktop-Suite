@@ -18,6 +18,7 @@ Both run on the computer. There's no network, no AI service and nothing to insta
   - its text has a filled-in name on the same line as "Name:". A blank "Name: ____", or "Name / Date / Period" headers, don't count.
 
   These scans get the note "a scan that looks like student work: read for filing only, not kept for search". They're still findable by file name. Handwriting is mostly not recognized anyway; the rule exists for printed or typed names.
+- **Look-alike characters:** OCR reads "U1 / S1.3" as "Ul / Sl.3" (seen on the Windows runner). Inside code-shaped text only (a `U# / S#.#` chip, or a `#.#` code opening a line, with at least one real digit), l, I and | are read as 1 and O as 0 (`ocr::tidy_codes`). Ordinary words are untouched.
 - **Photos** are turned the right way up using their orientation tag before reading.
 - **Your files are never changed.** No text layer is added to your PDFs.
 - **Switch:** *Settings › Preferences › Read scanned PDFs and photos* (on by default), stored as `read_scans`. It applies before any background work starts. When it's off, or recognition isn't available (no OCR language, blocked by policy, not Windows), everything behaves as before 0.6.0.
