@@ -1,10 +1,10 @@
 # Shull Content Factory: plan
 
-Status: **draft for Matt's review**, 2026-11-29. Built from the interview answers below and from inspecting WorkWork (`app/curriculum.mjs`, `templates/`, `app/public/previews/`, `.claude/agents`, `.claude/skills`, `standards/NAMING.md`). ClassOS hasn't been inspected yet (it isn't attached to this session). Phase 0 does that.
+Status: **draft 2 for Matt's review**, 2026-11-29. Built from two interview rounds and from inspecting WorkWork (`app/curriculum.mjs`, `templates/`, `app/public/previews/`, `.claude/agents`, `.claude/skills`, `standards/NAMING.md`). ClassOS is out of scope (Matt: redundant).
 
 ## 1. What it is
 
-A visual front end for making Shull Science resources. The flow:
+A visual workspace for Shull Science preparation, with four parts built in this order: **the generator** (version 1), **the lesson planner**, **the curriculum editor**, then **whole-unit generation**. The generator works like this. The flow:
 
 1. Pick a template.
 2. Pick a unit.
@@ -32,7 +32,14 @@ Content Factory never invents curriculum, never stores its own copy of a rule, a
 | Progress data | **Synced with your Claude account** (the app's own database), so home and work show the same thing. Filing, versions and backups stay in File Butler on each PC. |
 | Look | **The File Butler suite shell:** same title bar, top tabs, course-tree sidebar and status bar, adapted for a generator (§9). |
 | Templates | **Real page previews** from WorkWork's template previews, in each course's accent. |
-| Whole-unit generation | **Version 2.** Version 1 does single and multi-section jobs really well. |
+| Whole-unit generation | **Last of the four parts.** Version 1 does single and multi-section jobs really well. |
+| Build order | **1)** File Butler tickets plus the generator, **2)** lesson planner, **3)** curriculum editor, **4)** whole-unit generation. |
+| Filing | **A File button per document** (§6a). One click files it on the PC **and** in Google Drive `SHULL Science/`, with an animation, a checkmark, and a lasting **Filed** badge. Until then a generated document waits safely in its job folder. |
+| SHULL Science | **Yes, filed there too** (reverses the Phase 0 rule "backups never go into SHULL Science"; recorded as a new decision). File Butler's own versioned backup continues separately. |
+| Lesson plans | **Common Curriculum style:** a daily card per class with customizable fields, filled in by voice, exported as a PDF, rolled over each year (§10). |
+| Curriculum editing | **Drag-and-drop in the app**, applied to `DECISIONS.md` through WorkWork's approval process (§11). |
+| Pacing | **Already in each course's `DECISIONS.md`.** Read from there. |
+| ClassOS | **Not used.** |
 | WorkWork on the PCs | **Not cloned yet.** Setup clones it on each computer and keeps it current. |
 | Installed already | The Claude desktop app, Claude Code and Google Drive for Desktop, on both PCs. |
 
@@ -47,7 +54,8 @@ Content Factory never invents curriculum, never stores its own copy of a rule, a
 | Rule version used | `git rev-parse HEAD` of the clone | Recorded on every job ticket. |
 | Filing, versions, backups | File Butler | Told exactly what each file is by the ticket (§6). |
 | Progress, jobs, review status | Content Factory's synced database | The only thing Content Factory owns. |
-| Curriculum edits | WorkWork governance | "Edit curriculum" drafts a change proposal for the Secretary. It never edits `DECISIONS.md` and never keeps its own unit list. |
+| Curriculum edits | WorkWork governance | The curriculum editor (§11) turns your drag-and-drop changes into a recorded WorkWork change. It never keeps its own unit list. |
+| Lesson plans, school calendar | Content Factory's synced database | Plans belong to a school year; units and sections in them are references to `DECISIONS.md`, not copies. |
 
 ## 4. One-time setup (a guided first run, like File Butler's)
 
@@ -96,23 +104,57 @@ The ticket keeps the **same resource ID** for a revision, and gives companions a
 
 **Claude Code saves the outputs into the same job folder.** The prompt says so explicitly.
 
-**File Butler (version 0.7) adds the ticket-reading side.** It:
+**File Butler (version 0.7) adds the ticket-reading side.** It works in two steps.
+
+*When the outputs arrive* (automatic), it:
 - watches the outbox
 - checks the ticket against its schema
 - matches each output to its line on the ticket, by name and role
+- checks that the expected files are all there, including any key that was asked for
+- marks a job that matches as **Ready to file**
+- sends anything unexpected, missing or mismatched to the **Inbox** with the reason. Nothing is filed on a guess.
+- writes a first **receipt** (`receipt.json`) back into the job folder, saying what it found
+
+Content Factory reads the receipt and moves the job to **Generated → Needs review**.
+
+*When you press File* (§6a), it:
 - files new resources into the right unit and section folder, stamped with a new resource ID
 - adds revisions as a new version of the same resource. Nothing is overwritten until the new version is stored, and History keeps the current version plus 5.
 - creates companions and variants with their own IDs, linked to the parent
-- sends anything unexpected, missing or mismatched to the **Inbox** with the reason, and never files on a guess
+- copies each document into `SHULL Science/`
 - records each version's origin: "Content Factory job …, WorkWork commit …"
+- updates the receipt with where each file went, its resource and revision IDs, and the result of the fingerprint check on both copies
 
-**Receipt (`receipt.json`).** File Butler writes it back into the job folder. For each file it records where it went, its resource and revision IDs, and what was refused and why. Content Factory reads it. A job only shows **Generated → Needs review** once File Butler confirms it's filed.
+The receipt drives the checkmark and the Filed badge.
 
 **Library index.** File Butler keeps a small `library-index.json` in the shared folder, listing each resource's ID, course, unit, section, type, variant, current path and revision. Content Factory uses it to show what exists and to pick resources for revision. It's read-only, so Content Factory never touches File Butler's database.
 
-**Nothing is lost.** If File Butler isn't running, the job folder simply waits and is processed when File Butler next starts. Content Factory shows "waiting for File Butler".
+**Nothing is lost.** If File Butler isn't running, the job folder simply waits and is processed when File Butler next starts. Content Factory shows "waiting for File Butler", and the File button says File Butler needs to be open.
 
-**Google Drive:** only File Butler backs up. Content Factory never uploads.
+**Google Drive:** only File Butler writes to Drive, in two places:
+- `SHULL Science/`, the live copy you asked for (§6a)
+- its own versioned backup folder
+
+Content Factory never uploads.
+
+## 6a. The File button
+
+On each generated document, in Review, the unit map and the Library:
+
+1. **Press File.** The button runs a short animation while File Butler works: the document card lifts and travels into its unit and section folder.
+2. **File Butler files the document:**
+   - into the library on the PC, in the right unit and section, under its WorkWork name
+   - into Google Drive `SHULL Science/`, in WorkWork's own folder layout (`config/drive.json`, `standards/DRIVE.md`), through Drive for Desktop
+3. **File Butler checks both copies** against the document's fingerprint, then answers.
+4. **A checkmark** appears, and the document keeps a **Filed badge** showing:
+   - "On PC ✓"
+   - "SHULL Science ✓"
+   - the time
+
+   The same badge shows in File Butler's details panel. Clicking it opens the file or its folder.
+5. **Honesty about the cloud.** "SHULL Science ✓" means the file is safely in your Google Drive folder. Drive for Desktop then uploads it on its own. When File Butler can confirm the upload, the badge adds "Uploaded"; until then it says "Drive is uploading".
+6. **If something goes wrong** (Drive for Desktop not running, a name already taken, the disk full), there's no checkmark. The badge says exactly what's missing, with **Try again**. The document is never lost: it stays in the job folder and on the PC.
+7. **Revisions.** Filing a revision replaces the `SHULL Science/` copy with the new version only after the new version is safely stored. The old version stays in File Butler's history (current plus 5).
 
 ## 7. Running Claude Code
 
@@ -172,35 +214,65 @@ These never claim to judge scientific accuracy or teaching quality. That's your 
   - side-by-side page previews in Review
 - **Calm and compact:** no oversized headings, no generic AI layouts. Visual QA uses real screenshots at each phase, as with File Butler.
 
-## 10. Phases
+## 10. Lesson planner (Common Curriculum style)
+
+- **A week grid per class:** days across, classes down, or one class per tab. Each day holds a **lesson card**. Its fields are customizable, starting with:
+  - objective
+  - standards
+  - unit and section, chosen from `DECISIONS.md`
+  - warm-up
+  - agenda and activities
+  - materials and resources
+  - assessment
+  - homework
+  - notes
+- **Talk to plan.** Press the mic and describe the lesson ("Monday chemistry, finish 2.3, lab on reaction rates, exit ticket…"):
+  - The app's own dictation works in the Claude desktop app's main window. Windows voice typing (Win+H) works everywhere else, including the installed app.
+  - Claude turns what you said into the card's fields, on your subscription. You check and edit before saving.
+  - It never invents a unit, section or standard: those come from `DECISIONS.md`, and anything unclear is left blank and highlighted.
+- **Link resources.** Drop a resource from the Library or unit map onto a card, such as the 2.3 Practice Set. In the PDF it appears as a name or link.
+- **Calendar.** School-year start and end, days off and shortened days. Cards follow the calendar and shift when a day is cancelled.
+- **Save as PDF / share.** A clean Shull-branded PDF of a day, a week or a unit for one class or all, saved through File Butler like any document. Share it with an admin as an email attachment or a Drive link.
+- **Years and roll over.** Each school year is kept. **Roll over** copies a year's plans into the next, following the order of units and sections rather than dates, then lays them onto the new calendar for you to adjust. Old years stay readable.
+- **Privacy.** Lesson plans hold no student names or records.
+
+## 11. Curriculum editor (drag and drop)
+
+- **A board per course:** units as columns, sections as cards, pacing (weeks or dates) on each. Drag to reorder or move a section between units. Rename, add or remove units and sections. Edit pacing.
+- **Nothing changes until Apply.** The app shows the exact change to `DECISIONS.md` and warns about knock-on effects:
+  - renumbered section codes
+  - documents already filed under an old code
+  - lesson plans that reference it
+- **Apply** records the change through WorkWork's governance (a change with its own ID, committed to WorkWork). Every tool then reads the new curriculum from the same file.
+- **Codes that change** (say 2.3 becomes 3.1): File Butler offers to rename and refile the affected documents, as a preview you approve. It never happens silently.
+- **File Butler follows WorkWork live.** Today the curriculum is built into File Butler at build time. It changes to read the local WorkWork clone, so curriculum edits reach filing immediately.
+
+## 12. Phases
 
 | Phase | Delivers | Done when |
 |---|---|---|
-| 0. Audit | Read ClassOS (attach it), WorkWork's Overseer workflow, `curriculum.mjs`, template catalog and builders. Write the ticket schema (`shull.generation/1`), an ADR, and answers to the open questions (§11). | Schema and decisions written and approved by you |
-| 1. File Butler 0.7 | The ticket-reading side: outbox watch, ticket checking, filing by ticket, linked companions, receipts, library index, origin in History. Tests, including "File Butler wasn't running". Shipped through File Butler's updater. | Every acceptance test for tickets passes on Windows CI |
-| 2. App skeleton | Suite shell as an installable artifact, first-run setup (§4), course tree read live from `DECISIONS.md` via WorkWork's own code | Opens as an app on both PCs and shows real units and sections |
-| 3. Create flow | Template gallery with previews, unit and section picker (multi-select, combined/per-section switch), notes, per-template options, prompt and ticket preview | A job can be built and previewed, with names matching WorkWork's |
-| 4. Generate | Embedded Claude Code terminal, queue, ticket writing, receipt reading, statuses, resume after interruption | A real job runs end to end and File Butler files it |
-| 5. Review and revise | Page previews, automatic checks, approve/revise, revision mode from the library (same ID), companions (new linked ID) | A revision keeps its ID; a key gets its own linked ID |
-| 6. Unit map and dashboard | The progress grid, progress bars, what's missing | The grid reflects real statuses on both PCs |
-| 7. Polish and docs | Visual QA, user guide, checklist | Your sign-off |
-| v2. Whole units | Unit planner: required resources per section, dependency order, approval checkpoints, pause, resume, retry, selective regeneration | Later |
+| 0. Audit and decisions | WorkWork's Overseer workflow, `curriculum.mjs`, template catalog, builders and Drive layout. The ticket schema (`shull.generation/1`). An ADR recording SHULL Science filing and live curriculum. The WorkWork change proposals (§13). | Your approval |
+| 1. File Butler 0.7 | Ticket reading, "Ready to file", the File command (PC plus SHULL Science, fingerprint-checked), receipts, library index, origin in History, Filed badge, reading the curriculum live from WorkWork. Shipped through the updater. | Ticket and filing tests pass on Windows CI |
+| 2. App skeleton | Suite shell as an installable artifact, first-run setup, course tree live from `DECISIONS.md` | Opens as an app on both PCs with real units and sections |
+| 3. Create flow | Template gallery, multi-section picker, notes, per-template options, prompt and ticket preview | Job preview names match WorkWork's |
+| 4. Generate | Embedded Claude Code terminal, queue, tickets, receipts, resume | A real job runs end to end |
+| 5. Review, File and revise | Page previews, checks, approve, **the File button with animation and badge**, revision mode, companions | One click files to PC and SHULL Science and shows the badge |
+| 6. Unit map and dashboard | Progress grid and bars, what's missing | Grid reflects real statuses on both PCs |
+| 7. Lesson planner | Week grid, cards, voice filling, calendar, resource links, PDF, roll over | A week planned by voice exports to PDF; a year rolls over |
+| 8. Curriculum editor | Drag-and-drop board, change preview, Apply through WorkWork governance, refile affected documents | Moving a section updates `DECISIONS.md` and every tool follows |
+| 9. Whole units | Unit planner: required resources, order, checkpoints, pause, resume, retry | Later |
 
-## 11. Open questions (to settle in Phase 0)
+## 13. Changes needed outside the suite (each needs your approval)
 
-1. **Where finished documents live.** WorkWork currently ends a build by shelving it into Google Drive `SHULL Science/` (Librarian, `shelve-drive-file`). File Butler keeps the library on the PC and backs it up to its *own* Drive folder, never `SHULL Science/`. For Content Factory jobs, which should happen?
-   - (a) Content Factory jobs skip WorkWork's Drive shelving, and File Butler alone files and backs up.
-   - (b) Both: File Butler files locally *and* WorkWork's Librarian still shelves a copy in `SHULL Science/`.
-   - (c) File Butler gains an approved "publish to SHULL Science" step for documents you mark Ready for class.
+1. **WorkWork:** Content Factory jobs save into the job folder and skip the Librarian's own Drive shelving, so File Butler's File button is the one path into `SHULL Science/` and no duplicates appear. This goes as a WorkWork change proposal through the Secretary.
+2. **WorkWork:** the curriculum editor's way of applying changes (a recorded change with an ID). Phase 0 writes the proposal.
+3. **Suite:** the reversal of "backups never go into SHULL Science", recorded as an ADR with your decision and date.
 
-   Either way, a WorkWork change needs your approval through its governance.
-2. **ClassOS.** Attach it so Phase 0 can check for curriculum or pacing data worth importing.
-3. **Pacing dates.** Is there a district calendar or pacing file to import, so the dashboard can show what's due soon?
-
-## 12. Risks and limits
+## 14. Risks and limits
 
 - **It needs the Claude desktop app, signed in and online.** No offline generation.
 - **Claude Code usage counts against your plan's limits.** One-at-a-time jobs keep that predictable.
 - **Closing the window stops a running job.** Resume covers it, but long jobs mean leaving the app open.
 - **The first "full access" prompt** asks to let the app read and write files and run programs. It's needed to read WorkWork, launch Claude Code and write tickets.
+- **Drive for Desktop must be running** for the SHULL Science copy. The badge says so when it isn't.
 - **A school PC policy** could block the Claude desktop app or Claude Code. Your checklist will show this on Tuesday.
