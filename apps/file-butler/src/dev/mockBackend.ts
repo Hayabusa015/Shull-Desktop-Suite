@@ -252,8 +252,31 @@ let dupes: Duplicates = {
     { itemId: 'dq1', fileName: '7.2 Practice Set (4).docx', cameFrom: 'C:\\Users\\Preview\\Downloads', copyOf: W72, at: iso(0, 1), size: 1_100_000 },
     { itemId: 'dq2', fileName: '1.3 Lab - Motion Graphs (2).pdf', cameFrom: 'C:\\Users\\Preview\\Downloads', copyOf: 'Physics/Unit 01 - Motion/1.3 Lab - Motion Graphs.pdf', at: iso(1), size: 640_000 },
   ],
-  groups: [{ sha256: 'aa11', size: 2_800_000, paths: ['Chemistry/Unit 07 - The Mole & Chemical Quantities/Unit 7 Reading - The Mole.pdf', 'Physics/Unit 04 - Work & Energy/Unit 4 Reading - Work & Energy.pdf'] }],
+  groups: [
+    { sha256: 'aa11', size: 2_800_000, paths: ['Chemistry/Unit 07 - The Mole & Chemical Quantities/Unit 7 Reading - The Mole.pdf', 'Physics/Unit 04 - Work & Energy/Unit 4 Reading - Work & Energy.pdf'] },
+    { sha256: 'bb22', size: 450_000, paths: ['Chemistry/Unit 06 - Naming/Section 06.4 - Naming Acids/6.4 Notes.docx', 'Chemistry/Unit 06 - Naming/Section 06.4 - Naming Acids (2)/6.4 Notes.docx', 'Chemistry/Unit 06 - Naming/Section 06.4 - Naming Acids (3)/6.4 Notes.docx'] },
+    { sha256: 'cc33', size: 1_200_000, paths: ['Imported/Downloads/2.1 Lab - Density.docx', 'Chemistry/Unit 02 - Matter/2.1 Lab - Density.docx'] },
+  ],
 };
+const COPY = /( \(\d+\)|^copy of | - copy| copy)$/i;
+const score = (p: string): [number, number, number] => {
+  const parts = p.split('/');
+  return [parts.filter((c) => COPY.test(c.replace(/\.[a-z0-9]{1,5}$/i, '')) || /^copy of /i.test(c)).length, parts.some((c) => /^(imported|downloads|to sort|imported - to sort|inbox)$/i.test(c)) ? 1 : 0, p.length];
+};
+function mockCleanupPlan() {
+  const groups = dupes.groups.map((g) => {
+    const sorted = [...g.paths].sort((a, b) => { const x = score(a), y = score(b); return x[0] - y[0] || x[1] - y[1] || x[2] - y[2]; });
+    const [keep, ...remove] = sorted;
+    const why = score(keep)[0] === 0 && remove.some((r) => score(r)[0] > 0) ? 'the copies are named like “(2)” or “Copy of”'
+      : score(keep)[1] === 0 && remove.some((r) => score(r)[1] > 0) ? "it's in a course folder; the others are in Downloads or Imported" : 'shortest path';
+    return { sha256: g.sha256, size: g.size, keep, remove, why };
+  });
+  const files = groups.reduce((n, g) => n + g.remove.length, 0);
+  const bytes = groups.reduce((n, g) => n + g.size * g.remove.length, 0);
+  const emptyFolders = [...new Set(groups.flatMap((g) => g.remove.map((r) => r.split('/').slice(0, -1).join('/'))))]
+    .filter((f) => /\(\d+\)$/.test(f) || f === 'Imported/Downloads').map((f) => (f === 'Imported/Downloads' ? 'Imported' : f)).sort();
+  return { groups, files, bytes, emptyFolders };
+}
 
 function glob(p: string, t: string): boolean {
   const re = new RegExp('^' + p.toLowerCase().replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$');
@@ -642,6 +665,20 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
       if (!g || !g.paths.includes(a.keep)) throw new Error("The file to keep isn't one of these copies");
       dupes = { ...dupes, groups: dupes.groups.filter((x) => x !== g) };
       return g.paths.length - 1;
+    }
+    case 'duplicates_cleanup_plan': return mockCleanupPlan();
+    case 'duplicates_cleanup': {
+      const choices = a.choices as { sha256: string; keep: string }[];
+      const plan = mockCleanupPlan();
+      let removed = 0, bytes = 0;
+      for (let n = 0; n < choices.length; n++) {
+        const g = dupes.groups.find((x) => x.sha256 === choices[n].sha256);
+        if (g && g.paths.includes(choices[n].keep)) { removed += g.paths.length - 1; bytes += g.size * (g.paths.length - 1); dupes = { ...dupes, groups: dupes.groups.filter((x) => x !== g) }; }
+        await new Promise((r) => setTimeout(r, 120));
+        manySubs.forEach((cb) => cb({ done: n + 1, total: choices.length }));
+      }
+      log('duplicate.cleanup', `Cleaned up duplicates: ${removed} identical copies and ${plan.emptyFolders.length} empty folders moved to the Recycle Bin`);
+      return { removed, bytes, folders: plan.emptyFolders.length, keptBack: [] };
     }
     default: throw new Error(`preview backend: unknown command ${cmd}`);
   }

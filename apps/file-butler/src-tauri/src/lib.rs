@@ -207,6 +207,8 @@ pub fn run() {
             revision_cmds::duplicate_put_back,
             revision_cmds::duplicates_recycle,
             revision_cmds::duplicates_keep_one,
+            revision_cmds::duplicates_cleanup_plan,
+            revision_cmds::duplicates_cleanup,
             ui_cmds::library_move,
             ui_cmds::library_import,
             ui_cmds::library_search,

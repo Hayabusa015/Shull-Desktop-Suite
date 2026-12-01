@@ -107,7 +107,7 @@ test('Duplicates view: put back, recycle, keep one copy; the sidebar count follo
   const { page, errors } = await openApp();
   const link = page.getByRole('button', { name: 'Duplicates', exact: true });
   await link.locator('.count').waitFor();
-  assert.equal(await link.locator('.count').textContent(), '3');
+  assert.equal(await link.locator('.count').textContent(), '5');
   await link.click();
   await page.locator('.dup-row').first().waitFor();
   assert.equal(await page.locator('.dup-row').count(), 2);
@@ -117,11 +117,24 @@ test('Duplicates view: put back, recycle, keep one copy; the sidebar count follo
   await page.getByRole('button', { name: /Move 1\.3 Lab - Motion Graphs \(2\)\.pdf to the Recycle Bin/ }).click();
   await page.waitForFunction(() => document.querySelectorAll('.dup-row').length === 0);
   // Identical files in two folders: choose which to keep.
-  const group = page.locator('.dup-group');
+  const group = page.locator('.dup-group', { hasText: 'Unit 4 Reading' });
   await group.locator('label', { hasText: 'Physics/' }).click();
   assert.ok(await group.locator('label', { hasText: 'Physics/' }).locator('input').isChecked());
   await group.getByRole('button', { name: 'Keep the selected copy' }).click();
   await page.getByRole('status').filter({ hasText: 'Kept Unit 4 Reading' }).waitFor();
+  await page.waitForFunction(() => document.querySelectorAll('.dup-group').length === 2);
+  // Clean up all: the plan picks the clean-named copy in a course folder, shows the space, and runs.
+  const card = page.getByLabel('Clean up all duplicates');
+  await card.getByText('2.0 MB to free').waitFor();
+  assert.match(await card.textContent(), /3 extra copies/);
+  const acids = page.locator('.dup-group', { hasText: '6.4 Notes' });
+  assert.ok(await acids.locator('label', { hasText: /Naming Acids\/6\.4/ }).locator('input').isChecked(), 'keeps the copy without (2)');
+  const lab = page.locator('.dup-group', { hasText: '2.1 Lab' });
+  assert.ok(await lab.locator('label', { hasText: 'Chemistry/' }).locator('input').isChecked(), 'keeps the filed copy, not Downloads');
+  await card.getByRole('button', { name: /empty folders removed/ }).click();
+  await page.getByRole('list', { name: 'Folders that end up empty' }).getByText('Imported', { exact: true }).waitFor();
+  await card.getByRole('button', { name: 'Clean up all' }).click();
+  await page.getByRole('status').filter({ hasText: 'freed' }).waitFor();
   await page.locator('.empty', { hasText: 'No duplicates' }).waitFor();
   await page.waitForFunction(() => !document.querySelector('.side-link[aria-label="Duplicates"] .count'));
   assert.deepEqual(errors, []);

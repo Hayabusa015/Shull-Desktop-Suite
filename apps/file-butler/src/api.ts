@@ -9,6 +9,7 @@ import type {
   BackupView, BackupStatus, NewerInBackup, RebuildStats, OAuthInfo, RuleMatch, Sample, SampleResult,
   RenameMode, RenameRow, RenameItem, RenameResult, Preview, Preferences, RuleSuggestion,
   UpdateStatus, AvailableUpdate, UpdateProgress, GroupBy, InboxGroup, ManyTarget, ManyResult, ManyProgress,
+  CleanupPlan, CleanupResult, KeepChoice,
 } from '@shull/shared-types';
 
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -108,6 +109,8 @@ export const api = {
   duplicatePutBack: (itemId: string) => call<string>('duplicate_put_back', { itemId }),
   duplicatesRecycle: (itemIds: string[]) => call<number>('duplicates_recycle', { itemIds }),
   duplicatesKeepOne: (sha256: string, keep: string) => call<number>('duplicates_keep_one', { sha256, keep }),
+  cleanupPlan: () => call<CleanupPlan>('duplicates_cleanup_plan'),
+  cleanup: (choices: KeepChoice[]) => call<CleanupResult>('duplicates_cleanup', { choices }),
   // Phase 4: backup
   backupView: () => call<BackupView>('backup_view'),
   backupUseFolder: (root: string) => call<BackupStatus>('backup_use_folder', { root }),
@@ -213,6 +216,15 @@ export async function onUpdateProgress(cb: (p: UpdateProgress) => void): Promise
 }
 
 /** Progress while many Inbox files are filed at once. */
+export async function onCleanupProgress(cb: (p: ManyProgress) => void): Promise<() => void> {
+  if (!isTauri) {
+    const { onMockInboxMany } = await import('./dev/mockBackend');
+    return onMockInboxMany(cb);
+  }
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen<ManyProgress>('dup-cleanup', (e) => cb(e.payload));
+}
+
 export async function onInboxMany(cb: (p: ManyProgress) => void): Promise<() => void> {
   if (!isTauri) {
     const { onMockInboxMany } = await import('./dev/mockBackend');

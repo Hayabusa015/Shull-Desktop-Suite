@@ -896,3 +896,17 @@ button.sync-row.as-link:hover { background: var(--hover); }
 .group-done { display: flex; align-items: center; gap: 10px; font-weight: 650; }
 .group-done .tick { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--ok); color: var(--sds-ink, #111); animation: pop .3s var(--ease); }
 @media (max-width: 760px) { .group-dest { grid-template-columns: 1fr; } }
+
+/* Clean up all duplicates (0.6.3) */
+.cleanup-card { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: start; gap: 16px; margin: 4px 0 14px; border: 1px solid color-mix(in srgb, var(--sds-sand) 45%, var(--hairline)); background: linear-gradient(135deg, color-mix(in srgb, var(--sds-sand) 14%, var(--glass)), var(--glass)); }
+.cleanup-card > svg { color: var(--sds-sand); margin-top: 2px; }
+.cleanup-card.done { grid-template-columns: 48px minmax(0, 1fr); align-items: center; border-color: color-mix(in srgb, var(--ok) 50%, var(--hairline)); }
+.cleanup-body { display: grid; gap: 8px; min-width: 0; }
+.cleanup-big { font-size: 26px; font-weight: 750; letter-spacing: -0.02em; line-height: 1.1; }
+.cleanup-stats { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13.5px; color: var(--text-muted); }
+.cleanup-stats b { color: var(--text); font-variant-numeric: tabular-nums; }
+.cleanup-stats .linkish { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+.cleanup-folders { list-style: none; margin: 0; padding: 8px 10px; max-height: 180px; overflow: auto; border-radius: 10px; border: 1px solid var(--hairline); display: grid; gap: 4px; font-size: 12.5px; }
+.cleanup-folders li { display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tick.big { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: var(--ok); color: var(--sds-ink, #111); animation: pop .35s var(--ease); }
+@media (max-width: 720px) { .cleanup-card { grid-template-columns: 1fr; } }

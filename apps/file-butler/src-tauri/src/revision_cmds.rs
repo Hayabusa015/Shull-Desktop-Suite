@@ -2,7 +2,7 @@
 //! Profile data only through `AppState::active()`.
 
 use crate::state::AppState;
-use ingest::duplicates::{self, Duplicates};
+use ingest::duplicates::{self, CleanupPlan, CleanupResult, Duplicates, KeepChoice};
 use ingest::resources::{self, FileHistory, RecentRevision, Revs, SweepStats};
 use ingest::txn::RecycleBin;
 use settings::ProfileKind;
@@ -104,4 +104,29 @@ pub fn duplicates_keep_one(state: S, sha256: String, keep: String) -> Cmd<u32> {
     let s = lock(&state);
     let p = s.active()?;
     duplicates::keep_one(&p.db, &p.library, &sha256, &keep, &RecycleBin)
+}
+
+/// The automatic plan for every identical group: which copy stays, what goes, space freed.
+#[tauri::command]
+pub fn duplicates_cleanup_plan(state: S) -> Cmd<CleanupPlan> {
+    let s = lock(&state);
+    let p = s.active()?;
+    let _ = ingest::index::refresh(&p.db, &p.library);
+    duplicates::cleanup_plan(&p.db)
+}
+
+/// Clean up every group at once (each copy re-checked first; everything to the Recycle Bin).
+#[tauri::command]
+pub async fn duplicates_cleanup(app: tauri::AppHandle, choices: Vec<KeepChoice>) -> Cmd<CleanupResult> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::{Emitter, Manager};
+        let state = app.state::<Mutex<AppState>>();
+        let s = state.lock().unwrap_or_else(|p| p.into_inner());
+        let p = s.active()?;
+        Ok(duplicates::cleanup_apply(&p.db, &p.library, &choices, &RecycleBin, |done, total| {
+            let _ = app.emit("dup-cleanup", crate::ingest_cmds::ManyProgress { done, total });
+        }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
