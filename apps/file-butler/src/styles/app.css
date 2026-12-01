@@ -325,7 +325,10 @@ h2.section { font-family: var(--font-display); text-transform: uppercase; letter
 .radio-row { display: flex; gap: 8px; }
 .radio-row label { flex: 1; display: flex; gap: 8px; align-items: center; padding: 10px 12px; border-radius: 11px; border: 1px solid var(--hairline-strong); cursor: pointer; text-transform: none; letter-spacing: 0; font-size: 14px; color: var(--text); }
 .radio-row label:has(input:checked) { border-color: var(--sds-sand); background: var(--selected); }
-label.check { display: flex !important; flex-direction: row !important; align-items: center; gap: 8px !important; text-transform: none; letter-spacing: 0; font-size: 14px; color: var(--text); }
+label.check { display: flex !important; flex-direction: row !important; align-items: center; gap: 8px !important; text-transform: none; letter-spacing: 0; font-size: 14px; color: var(--text);
+  /* Not the 18 px checkbox square that shares the class name: it squeezed labels into 18 px and their
+     text spilled over the next control (0.6.1). */
+  width: auto; height: auto; border: 0; border-radius: 0; background: none; place-items: initial; white-space: nowrap; }
 .kv { display: grid; grid-template-columns: 140px 1fr; gap: 6px 12px; font-size: 13px; }
 .kv dt { color: var(--text-muted); }
 .kv dd { margin: 0; word-break: break-all; }

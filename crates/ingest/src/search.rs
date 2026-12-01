@@ -564,6 +564,58 @@ pub fn note_for(db: &ProfileDb, path: &str) -> Option<String> {
         .flatten()
 }
 
+/// Whether either search index is damaged (FTS5's own integrity check). The index is built from
+/// the library, so damage loses nothing: `rebuild_index` starts it again.
+pub fn index_damaged(db: &ProfileDb) -> bool {
+    ["fts_docs", "fts_private"].iter().any(|t| {
+        db.conn
+            .execute(
+                &format!("INSERT INTO {t}({t}) VALUES('integrity-check')"),
+                [],
+            )
+            .is_err()
+    })
+}
+
+/// Throw the search index away and start again: both full-text tables are recreated exactly as
+/// the schema defines them (read from the migration, the one place their definition lives) and
+/// every file is read again in the background. Library files, history and backups are untouched.
+pub fn rebuild_index(db: &ProfileDb) -> rusqlite::Result<()> {
+    const SCHEMA: &str = include_str!("../../file-registry/migrations/0005_search.sql");
+    let create: Vec<&str> = SCHEMA
+        .lines()
+        .filter(|l| l.starts_with("CREATE VIRTUAL TABLE fts_"))
+        .collect();
+    debug_assert_eq!(create.len(), 2);
+    let tx = db.conn.unchecked_transaction()?;
+    db.conn.execute_batch(
+        "DROP TABLE IF EXISTS fts_docs; DROP TABLE IF EXISTS fts_private; DELETE FROM fts_state;",
+    )?;
+    for c in create {
+        db.conn.execute_batch(c)?;
+    }
+    tx.commit()
+}
+
+/// Called when a library worker starts: a damaged index is rebuilt and the repair is logged.
+/// Returns true when it rebuilt.
+pub fn repair_if_damaged(db: &ProfileDb) -> bool {
+    if !index_damaged(db) {
+        return false;
+    }
+    match rebuild_index(db) {
+        Ok(()) => {
+            let _ = db.log_activity(
+                "search.rebuilt",
+                "The search index was damaged and has been rebuilt; your files weren't affected",
+                None,
+            );
+            true
+        }
+        Err(_) => false,
+    }
+}
+
 /// Rebuild one file's entry now (after a rename or a new version), if it's in the content index.
 pub fn refresh_path(db: &ProfileDb, lib: &Library, private: bool, rel: &str) {
     if index::add(db, lib, rel).is_ok() {
@@ -808,5 +860,41 @@ mod pdf_tests {
         body.extend_from_slice(b"\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n");
         std::fs::write(&p, body).unwrap();
         assert!(super::extract(&p).is_err());
+    }
+}
+
+#[cfg(test)]
+mod rebuild_tests {
+    use super::*;
+    use file_registry::{open_profile_db, Library};
+
+    #[test]
+    fn a_damaged_index_is_detected_and_rebuilt_without_touching_files() {
+        let d = tempfile::tempdir().unwrap();
+        let db = open_profile_db(&d.path().join("p.db")).unwrap();
+        let lib = Library::new(d.path().join("Lib")).unwrap();
+        std::fs::write(lib.root().join("notes.txt"), b"avogadro molar mass").unwrap();
+        crate::index::refresh(&db, &lib).unwrap();
+        update(&db, &lib, false, Duration::from_secs(10)).unwrap();
+        assert!(!index_damaged(&db));
+        assert_eq!(query(&db, false, "avogadro", 5).unwrap().len(), 1);
+        // Damage the index's own storage the way a crash or disk fault would.
+        db.conn
+            .execute(
+                "UPDATE fts_docs_data SET block = x'00ff00ff00ff' WHERE id > 10",
+                [],
+            )
+            .unwrap();
+        assert!(index_damaged(&db), "FTS5's integrity check notices");
+        assert!(repair_if_damaged(&db));
+        assert!(!index_damaged(&db));
+        // Rebuilt from the library: the file is found again, and the file itself is untouched.
+        update(&db, &lib, false, Duration::from_secs(10)).unwrap();
+        assert_eq!(query(&db, false, "avogadro", 5).unwrap().len(), 1);
+        assert_eq!(
+            std::fs::read(lib.root().join("notes.txt")).unwrap(),
+            b"avogadro molar mass"
+        );
+        assert!(db.integrity_check().unwrap().ok);
     }
 }

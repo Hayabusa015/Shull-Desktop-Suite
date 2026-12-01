@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Moon, ShieldCheck, Sun, TriangleAlert } from '../lib/icons';
 import type { AppInfo, IntegrityReport, OAuthInfo, Preferences, ProfileSummary } from '@shull/shared-types';
-import { api } from '../api';
+import { api, onlySearchIndex } from '../api';
 import { ProfileForm } from './ProfileForm';
 import { IntakeSettings } from './IntakeSettings';
 import { AsyncButton } from '../components/AsyncButton';
@@ -123,10 +123,18 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify }: {
           <AsyncButton disabled={checking} onRun={async () => { setChecking(true); try { setIntegrity(await api.integrity()); } finally { setChecking(false); } }}>
             <ShieldCheck size={16} /> Run integrity check
           </AsyncButton>
-          {integrity && (
+          {integrity && (integrity.ok || !onlySearchIndex(integrity)) && (
             <p style={{ fontSize: 13, color: 'var(--text-muted)' }} role="status">
               {integrity.ok ? 'Passed.' : `Problems: ${[...integrity.integrity, ...integrity.foreignKeys].join('; ')}`} Schema v{integrity.schemaVersion}.
             </p>
+          )}
+          {integrity && !integrity.ok && onlySearchIndex(integrity) && (
+            <div className="notice" role="status" style={{ marginTop: 8 }}>
+              <TriangleAlert size={16} aria-hidden />
+              <span><strong>The search index is damaged.</strong> Your files, their history and backups are fine: the index only helps Ctrl+K find words inside documents, and File Butler builds it from your files. Rebuild it and searching works again as files are read in the background.
+                <span style={{ display: 'block', marginTop: 8 }}><AsyncButton onRun={async () => { await api.searchRebuild(); setIntegrity(await api.integrity()); notify('Search index rebuilt. Files are being read again in the background.'); }}>Rebuild search index</AsyncButton></span>
+              </span>
+            </div>
           )}
           <UpdatesCard prefs={prefs} setPref={setPref} notify={notify} />
 

@@ -31,6 +31,7 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
 
 export const api = {
   appInfo: () => call<AppInfo>('app_info'),
+  searchRebuild: () => call<null>('search_rebuild'),
   updateStatus: () => call<UpdateStatus>('update_status'),
   updateCheck: () => call<UpdateStatus>('update_check'),
   updateInstall: () => call<null>('update_install'),
@@ -230,4 +231,11 @@ export function subscribe(listening: Promise<() => void>): () => void {
   let gone = false;
   listening.then((f) => { if (gone) f(); else off = f; }).catch(() => {});
   return () => { gone = true; off?.(); off = null; };
+}
+
+/** True when every problem the database check found is in the search index, which is rebuilt
+ *  from the library and loses nothing (files, history and backups are separate). */
+export function onlySearchIndex(r: IntegrityReport): boolean {
+  const all = [...r.integrity, ...r.foreignKeys];
+  return all.length > 0 && all.every((l) => /fts5|fts_(docs|private|state)/i.test(l));
 }

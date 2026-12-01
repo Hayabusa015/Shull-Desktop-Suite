@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Undo2 } from './lib/icons';
 import type { BackupStatus, Preferences, ProfileSummary } from '@shull/shared-types';
 import { backupSummary } from './lib/backup';
-import { api, isTauri, onExternalDrop, onIngest, onProfileChanged, onUpdateAvailable, subscribe } from './api';
+import { api, isTauri, onExternalDrop, onIngest, onProfileChanged, onUpdateAvailable, onlySearchIndex, subscribe } from './api';
 import { MotionConfig, AnimatePresence, motion } from 'motion/react';
 import { DndProvider, useDnd, type DragPayload } from './lib/dnd';
 import { invalidate } from './lib/cache';
@@ -103,6 +103,7 @@ export function App() {
       setInbox(s.inbox);
       api.integrity().then((r) => setHealth(r.ok
         ? { ok: true, msg: s.watched ? (s.running ? `All systems operational · watching ${s.watched} folder${s.watched === 1 ? '' : 's'}` : 'Watching paused') : 'All systems operational · no folders watched' }
+        : onlySearchIndex(r) ? { ok: false, msg: 'Search index damaged: Settings › Database can rebuild it (your files are fine)' }
         : { ok: false, msg: 'Database check found problems (see Settings)' })).catch(() => {});
     }).catch(() => {});
     api.summary('').then((x) => setFiles(x.files)).catch(() => {});
@@ -119,7 +120,7 @@ export function App() {
   useEffect(() => subscribe(onIngest((e) => {
       if (!active || e.profileId !== active.id) return;
       invalidate(); refreshStatus();
-      if (['filed', 'revised', 'review', 'duplicate', 'failed', 'watch-error', 'recovered', 'backup-stopped'].includes(e.kind)) notify(e.summary);
+      if (['filed', 'revised', 'review', 'duplicate', 'failed', 'watch-error', 'recovered', 'backup-stopped', 'search-rebuilt'].includes(e.kind)) notify(e.summary);
     })), [active?.id, refreshStatus, notify]); // eslint-disable-line react-hooks/exhaustive-deps
   // A newer version found by the daily check (or an earlier check this session).
   const [updateVersion, setUpdateVersion] = useState<string | null>(null);

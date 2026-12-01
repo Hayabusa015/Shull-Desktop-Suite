@@ -105,6 +105,10 @@ pub fn start(
             let mut last_stop: Option<String> = None;
             // Scans and photos indexed before they could be read (or while reading was off) are
             // read again now (ADR-0021). Does nothing where text recognition isn't available.
+            // A damaged search index is rebuilt from the library (nothing is lost; ADR-0018).
+            if ingest::search::repair_if_damaged(&db) {
+                emit("search-rebuilt", "The search index was damaged and is being rebuilt. Your files weren't affected.".into());
+            }
             let _ = ingest::search::forget_unread_scans(&db, pack.is_none());
             while !stop2.load(Ordering::SeqCst) {
                 let revs = Revs { db: &db, lib: &library, pack: pack.as_ref(), release: &release };

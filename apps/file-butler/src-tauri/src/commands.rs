@@ -216,6 +216,24 @@ pub fn absolute_path(state: S, path: String) -> Cmd<String> {
 }
 
 #[tauri::command]
+pub fn search_rebuild(state: S) -> Cmd<()> {
+    let mut s = lock(&state);
+    let pid = {
+        let p = s.active()?;
+        ingest::search::rebuild_index(&p.db).map_err(|e| e.to_string())?;
+        let _ = p.db.log_activity(
+            "search.rebuilt",
+            "Search index rebuilt from the library; your files weren't affected",
+            None,
+        );
+        p.id.clone()
+    };
+    // The library worker reads every file again in the background.
+    s.restart_backup(&pid);
+    Ok(())
+}
+
+#[tauri::command]
 pub fn integrity_check(state: S) -> Cmd<IntegrityReport> {
     let s = lock(&state);
     let p = s.active()?;

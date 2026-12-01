@@ -134,6 +134,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
+            commands::search_rebuild,
             diagnostics_cmds::diagnostics_save,
             diagnostics_cmds::diagnostics_reveal,
             updates::update_status,
