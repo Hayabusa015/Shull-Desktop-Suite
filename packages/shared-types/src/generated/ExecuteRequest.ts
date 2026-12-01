@@ -12,4 +12,10 @@ mode: string, target: string | null,
 /**
  * Send redundant copies in Downloads roots to the Recycle Bin after a safe import.
  */
-cleanupDownloads: boolean, };
+cleanupDownloads: boolean, 
+/**
+ * As-is only: put the scanned folder's *contents* at `target` (merging with folders already
+ * there) instead of a folder named after it. For bringing in an organized library such as
+ * Drive's SHULL Science, whose Chemistry/Unit … folders match the library's (0.6.2).
+ */
+mergeContents: boolean, };

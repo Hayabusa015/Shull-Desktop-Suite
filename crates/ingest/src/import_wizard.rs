@@ -400,6 +400,11 @@ pub struct ExecuteRequest {
     pub target: Option<String>,
     /// Send redundant copies in Downloads roots to the Recycle Bin after a safe import.
     pub cleanup_downloads: bool,
+    /// As-is only: put the scanned folder's *contents* at `target` (merging with folders already
+    /// there) instead of a folder named after it. For bringing in an organized library such as
+    /// Drive's SHULL Science, whose Chemistry/Unit … folders match the library's (0.6.2).
+    #[serde(default)]
+    pub merge_contents: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, TS)]
@@ -495,13 +500,21 @@ pub fn execute(
                     .map(|n| n.to_string_lossy().to_string())
                     .filter(|n| !n.is_empty())
                     .unwrap_or_else(|| "Imported drive".into());
-                let mut folder = if target.is_empty() {
-                    root_name.clone()
-                } else {
-                    format!("{target}/{root_name}")
+                let mut folder = match (req.merge_contents, target.is_empty()) {
+                    (true, _) => target.clone(),
+                    (false, true) => root_name.clone(),
+                    (false, false) => format!("{target}/{root_name}"),
                 };
+                if folder.is_empty() && rel_parent.is_empty() {
+                    // Loose files at the top of the scanned folder: never straight into the library root.
+                    folder = root_name.clone();
+                }
                 if !rel_parent.is_empty() {
-                    folder = format!("{folder}/{rel_parent}");
+                    folder = if folder.is_empty() {
+                        rel_parent.clone()
+                    } else {
+                        format!("{folder}/{rel_parent}")
+                    };
                 }
                 copy_in(db, lib, &src, &it.sha, &folder, &it.file_name)?;
                 rep.copied_as_is += 1;
@@ -767,6 +780,7 @@ mod tests {
                 mode: "organize".into(),
                 target: None,
                 cleanup_downloads: true,
+                merge_contents: false,
             },
             &bin,
             &|_, _| {},
@@ -822,6 +836,7 @@ mod tests {
                 mode: "organize".into(),
                 target: None,
                 cleanup_downloads: true,
+                merge_contents: false,
             },
             &bin,
             &|_, _| {},
@@ -865,6 +880,7 @@ mod tests {
                 mode: "as-is".into(),
                 target: Some("Old Files".into()),
                 cleanup_downloads: true,
+                merge_contents: false,
             },
             &bin,
             &|_, _| {},
@@ -877,6 +893,45 @@ mod tests {
             .exists());
         assert!(e.lib.root().join("Old Files/USB/Unit 2/photo.png").exists());
         assert_eq!(r.cleaned, 0, "a drive root is never cleaned");
+    }
+
+    #[test]
+    fn merge_contents_puts_an_organized_folder_straight_into_the_library() {
+        let e = env();
+        // The library already has a "Unit 1" folder with one file in it.
+        fs::create_dir_all(e.lib.root().join("Unit 1")).unwrap();
+        fs::write(e.lib.root().join("Unit 1/already.docx"), b"already here").unwrap();
+        let roots = vec![ScanRoot {
+            path: e.usb.to_string_lossy().into(),
+            kind: "drive".into(),
+        }];
+        let (found, t) = scan(&roots, e.lib.root(), true, &|_, _| {});
+        let p = plan(&e.db, &e.lib, None, Thresholds::default(), roots, found, t);
+        let ids: Vec<u32> = p.items.iter().map(|i| i.id).collect();
+        let bin = Bin(e.d.path().join("bin"), Mutex::new(0));
+        let r = execute(
+            &e.db,
+            &e.lib,
+            &p,
+            &ExecuteRequest {
+                ids,
+                mode: "as-is".into(),
+                target: None,
+                cleanup_downloads: false,
+                merge_contents: true,
+            },
+            &bin,
+            &|_, _| {},
+        );
+        assert_eq!(r.copied_as_is, 3);
+        // USB/Unit 1/Notes.docx lands in the library's own Unit 1, beside what was there.
+        assert!(e.lib.root().join("Unit 1/Notes.docx").exists());
+        assert!(e.lib.root().join("Unit 1/already.docx").exists());
+        assert!(e.lib.root().join("Unit 2/photo.png").exists());
+        assert!(
+            !e.lib.root().join("USB").join("Unit 1").exists(),
+            "no extra folder named after the drive"
+        );
     }
 
     fn walk(d: &Path) -> Vec<PathBuf> {

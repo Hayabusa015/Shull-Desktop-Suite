@@ -32,6 +32,7 @@ export function ImportWizard({ profile, onClose, onView, go }: { profile: Profil
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [mode, setMode] = useState<'organize' | 'as-is'>(profile.kind === 'teaching' ? 'organize' : 'as-is');
   const [target, setTarget] = useState('Imported');
+  const [merge, setMerge] = useState(false);
   const [cleanup, setCleanup] = useState(true);
   const [report, setReport] = useState<ImportReport | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -61,7 +62,7 @@ export function ImportWizard({ profile, onClose, onView, go }: { profile: Profil
     if (!plan) return;
     setErr(null); setStep('importing'); setProgress({ done: 0, total: picked.size, current: '', phase: 'import' });
     try {
-      const r = await api.importExecute({ ids: [...picked], mode, target: mode === 'as-is' ? target.trim() || null : null, cleanupDownloads: plan.hasDownloads && cleanup });
+      const r = await api.importExecute({ ids: [...picked], mode, target: mode === 'as-is' ? target.trim() || null : null, cleanupDownloads: plan.hasDownloads && cleanup, mergeContents: mode === 'as-is' && merge });
       setReport(r); invalidate(); setStep('done');
     } catch (e) { setErr(String(e)); setStep('review'); }
   };
@@ -192,7 +193,7 @@ export function ImportWizard({ profile, onClose, onView, go }: { profile: Profil
                         </div>
                       </div>
                       <div className="wwhere">
-                        {mode === 'organize' && i.destFolder ? <span className="mono">{i.destFolder}</span> : (i.bucket === 'needs' || i.bucket === 'ready') && mode === 'as-is' ? <span className="mono">{(target.trim() || 'Library')}/…</span> : <span>{i.reason}</span>}
+                        {mode === 'organize' && i.destFolder ? <span className="mono">{i.destFolder}</span> : (i.bucket === 'needs' || i.bucket === 'ready') && mode === 'as-is' ? <span className="mono">{(target.trim() || 'Library')}/{merge ? '' : '<folder>/'}…</span> : <span>{i.reason}</span>}
                         {mode === 'organize' && i.destFolder && <div className="route-note">{i.reason}</div>}
                         {mode === 'organize' && i.bucket === 'needs' && <div className="route-note">{i.reason}</div>}
                       </div>
@@ -208,7 +209,13 @@ export function ImportWizard({ profile, onClose, onView, go }: { profile: Profil
                 <button type="button" aria-pressed={mode === 'organize'} disabled={profile.kind !== 'teaching'} onClick={() => setMode('organize')}><Library size={15} /> Organize with WorkWork names</button>
                 <button type="button" aria-pressed={mode === 'as-is'} onClick={() => setMode('as-is')}><Copy size={15} /> Keep my folders as they are</button>
               </div>
-              {mode === 'as-is' && <label className="inline-label">Into library folder <input type="text" aria-label="Into library folder" value={target} onChange={(e) => setTarget(e.target.value)} /></label>}
+              {mode === 'as-is' && (
+                <label className="switch" title="For a folder that's already organized the way you want, like SHULL Science in Google Drive">
+                  <input type="checkbox" checked={merge} onChange={(e) => { setMerge(e.target.checked); setTarget(e.target.checked ? '' : 'Imported'); }} /><span className="track" aria-hidden />
+                  Merge its folders into my library (Chemistry › Unit 6 goes into my Chemistry › Unit 6)
+                </label>
+              )}
+              {mode === 'as-is' && <label className="inline-label">Into library folder <input type="text" aria-label="Into library folder" placeholder="Top of the library" value={target} onChange={(e) => setTarget(e.target.value)} /></label>}
               {plan.hasDownloads && (
                 <label className="switch"><input type="checkbox" checked={cleanup} onChange={(e) => setCleanup(e.target.checked)} /><span className="track" aria-hidden /> Then move the {downloadsLeftovers} leftover Downloads copies to the Recycle Bin (recoverable)</label>
               )}
