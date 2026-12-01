@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Check, CircleCheck, Cloud, Copy, Download, FolderOpen, FolderSearch, History, Inbox, Library, Usb, X } from '../lib/icons';
 import type { ImportPlan, ImportReport, ImportSource, PlanItem, ProfileSummary, ScanRoot } from '@shull/shared-types';
-import { api, isTauri, onImportProgress, pickFolder } from '../api';
+import { api, isTauri, onImportProgress, subscribe, pickFolder } from '../api';
 import { invalidate } from '../lib/cache';
 import { bytes, when } from '../lib/format';
 import { useSmoothScroll } from '../lib/smooth';
@@ -39,7 +39,7 @@ export function ImportWizard({ profile, onClose, onView, go }: { profile: Profil
   useSmoothScroll(listRef, [step, tab]);
 
   useEffect(() => { api.importSources().then((s) => { setSources(s); const dl = s.find((x) => x.kind === 'downloads'); if (dl) setChosen([{ path: dl.path, kind: dl.kind }]); }).catch(() => {}); }, []);
-  useEffect(() => { let off = () => {}; onImportProgress((p) => setProgress({ done: p.done, total: p.total, current: p.current, phase: p.phase })).then((f) => (off = f)); return () => off(); }, []);
+  useEffect(() => subscribe(onImportProgress((p) => setProgress({ done: p.done, total: p.total, current: p.current, phase: p.phase }))), []);
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape' && step !== 'scanning' && step !== 'importing') onClose(); }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [step, onClose]);
 
   const toggleSource = (s: ScanRoot) => setChosen((c) => (c.some((x) => x.path === s.path) ? c.filter((x) => x.path !== s.path) : [...c, s]));

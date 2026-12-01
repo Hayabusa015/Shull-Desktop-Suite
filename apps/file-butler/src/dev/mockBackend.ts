@@ -112,6 +112,46 @@ function inboxSeed(): Record<string, InboxItem[]> {
   };
 }
 let inbox = inboxSeed();
+// Preview: ?bulk adds a big Find & Import (36 files from three folders) to the teaching Inbox.
+const BULK = typeof location !== 'undefined' && new URLSearchParams(location.search).has('bulk');
+if (BULK) {
+  const origins = ['C:\\Users\\Teacher\\Google Drive\\Old Chemistry\\Unit 3', 'C:\\Users\\Teacher\\Desktop\\Physics labs', 'C:\\Users\\Teacher\\Downloads'];
+  const names = [['Lab_3.docx', 'Lab_3 key.docx', 'moles notes.pdf', 'Unit 3 review.docx', 'stoich practice.docx', 'Lab_4.docx', 'moles quiz.docx', 'Copy of Lab_3.docx', 'mole map.pptx', 'Avogadro.pptx', 'percent comp.docx', 'empirical formula.docx', 'Lab_5.docx', 'Lab_5 key.docx', 'moles warmup.docx', 'unit3 test.docx', 'unit3 test key.docx', 'conversions.pdf', 'molar mass.docx', 'Lab_6.docx'],
+    ['Projectile lab.docx', 'Projectile lab key.docx', 'Pendulum lab.docx', 'Ramp lab.docx', 'Cart lab.docx', 'Spring lab.docx', 'Friction lab.docx', 'Momentum lab.docx', 'Lab rubric.pdf', 'Lab safety.pdf'],
+    ['IMG_2041.jpg', 'IMG_2042.jpg', 'document (3).pdf', 'scan0007.pdf', 'Untitled.docx', 'random.zip']];
+  names.forEach((list, o) => list.forEach((n, k) => inbox.teaching.push({
+    id: `b${o}-${k}`, srcPath: `C:\\Library\\Imported - To Sort\\2026-12-01\\${n}`, fileName: n, size: 40_000 + k * 1000, arrivedAt: new Date(now - k * 60_000).toISOString(), watchedFolderId: null, present: true,
+    proposal: { classification: null, route: o === 0 && k % 3 === 0 ? { outcome: 'place', folder: 'Chemistry/Unit 03 - Stoichiometry', fileName: n, create: [], layout: null, layoutStep: null, rule: 'rule' } : null, rule: null,
+      reason: `Imported from ${origins[o]}. The name doesn't say what this is.`, revisionOf: null, origin: origins[o] },
+  })));
+}
+const manySubs = new Set<(p: { done: number; total: number }) => void>();
+export function onMockInboxMany(cb: (p: { done: number; total: number }) => void) { manySubs.add(cb); return () => manySubs.delete(cb); }
+function mockGroups(by: string) {
+  const items = inbox[kindOf()];
+  const ext = (n: string) => (n.includes('.') ? n.split('.').pop()!.toLowerCase() : '');
+  const fam = (e: string) => (['doc', 'docx'].includes(e) ? 'Word documents' : ['ppt', 'pptx'].includes(e) ? 'PowerPoint presentations' : e === 'pdf' ? 'PDFs' : ['jpg', 'jpeg', 'png'].includes(e) ? 'Pictures' : 'Other files');
+  const nameKey = (n: string) => n.replace(/\.[^.]+$/, '').toLowerCase().split(/[^a-z]+/).find((w) => w.length >= 3 && !['copy', 'the', 'and', 'final', 'new'].includes(w)) ?? '';
+  const origin = (i: InboxItem) => (i.proposal as { origin?: string } | null)?.origin ?? i.srcPath.replace(/[\\/][^\\/]*$/, '');
+  const m = new Map<string, InboxItem[]>();
+  for (const i of items) { const k = by === 'folder' ? origin(i) : by === 'name' ? nameKey(i.fileName) : fam(ext(i.fileName)); m.set(k, [...(m.get(k) ?? []), i]); }
+  const out: unknown[] = []; const rest: InboxItem[] = [];
+  const build = (key: string, label: string, detail: string | null, v: InboxItem[]) => {
+    const sugg = v.map((i) => (i.proposal?.route?.outcome === 'place' ? i.proposal.route.folder : null));
+    const counts = new Map<string, number>(); sugg.forEach((f) => f && counts.set(f, (counts.get(f) ?? 0) + 1));
+    const best = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+    return { key, label, detail, count: v.length, types: [...new Set(v.map((i) => ext(i.fileName)).filter(Boolean))], suggestedFolder: best, withSuggestion: sugg.filter(Boolean).length,
+      items: v.map((i, n) => ({ id: i.id, fileName: i.fileName, suggestedFolder: sugg[n], present: i.present })).sort((a, b) => a.fileName.localeCompare(b.fileName)) };
+  };
+  for (const [k, v] of m) {
+    if ((v.length < 2 && by !== 'type') || (by === 'name' && !k)) { rest.push(...v); continue; }
+    const label = by === 'folder' ? k.split(/[\\/]/).filter(Boolean).slice(-3).join(' › ') : by === 'name' ? `Names starting “${k}”` : k;
+    out.push(build(`${by}:${k}`, label, by === 'folder' ? k : null, v));
+  }
+  (out as { count: number }[]).sort((a, b) => b.count - a.count);
+  if (rest.length) out.push(build('rest', 'Everything else', "Files that don't share a folder or name with any other", rest));
+  return out;
+}
 const kindOf = () => active().kind;
 function mockRoute(item: InboxItem, t: FileTarget): Route {
   if (t.kind === 'suggested') {
@@ -325,18 +365,18 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
       const dest = find(a.dest);
       return (a.paths as string[]).map((src) => {
         const parts = src.split('/'); const parentPath = parts.slice(0, -1).join('/');
-        if (parentPath === a.dest) return { source: src, dest: null, error: 'already in that folder', renamed: false };
-        if ((a.dest + '/').startsWith(src + '/')) return { source: src, dest: null, error: "a folder can't be moved into itself", renamed: false };
+        if (parentPath === a.dest) return { source: src, dest: null, error: 'already in that folder', renamed: false, alreadyThere: false };
+        if ((a.dest + '/').startsWith(src + '/')) return { source: src, dest: null, error: "a folder can't be moved into itself", renamed: false, alreadyThere: false };
         const parent = find(parentPath); const n = find(src);
         parent.children = parent.children!.filter((c) => c !== n);
         let name = n.name, k = 2, renamed = false;
         while (dest.children!.some((c) => c.name === name)) { const i = n.name.lastIndexOf('.'); name = n.dir || i < 1 ? `${n.name} (${k})` : `${n.name.slice(0, i)} (${k})${n.name.slice(i)}`; k++; renamed = true; }
         n.name = name; dest.children!.push(n);
         log('library.moved', `Moved ${src} → ${join(a.dest, name)}`);
-        return { source: src, dest: join(a.dest, name), error: null, renamed };
+        return { source: src, dest: join(a.dest, name), error: null, renamed, alreadyThere: false };
       });
     }
-    case 'library_import': return (a.paths as string[]).map((p) => ({ source: p, dest: null, error: 'importing needs the desktop app', renamed: false }));
+    case 'library_import': return (a.paths as string[]).map((p) => ({ source: p, dest: null, error: 'importing needs the desktop app', renamed: false, alreadyThere: false }));
     case 'library_search': {
       const all: Entry[] = []; walk(root(), '', all);
       const words = String(a.query).toLowerCase().split(/\s+/).filter(Boolean);
@@ -445,6 +485,19 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
       const msg = `Filed ${it.fileName}${r.fileName !== it.fileName ? ` as ${r.fileName}` : ''} → ${r.folder}`;
       log('ingest.filed', msg); emit('filed', msg);
       return { outcome: 'filed', item_id: it.id, dest: `${r.folder}/${r.fileName}` };
+    }
+    case 'inbox_groups': return mockGroups(a.by);
+    case 'inbox_file_many':
+    case 'inbox_ignore_many': {
+      const ids = a.ids as string[]; let filed = 0, skipped = 0;
+      for (let n = 0; n < ids.length; n++) {
+        const it = inbox[kindOf()].find((i) => i.id === ids[n]);
+        if (it && cmd === 'inbox_file_many' && a.target.kind === 'suggested' && it.proposal?.route?.outcome !== 'place') { skipped++; continue; }
+        if (it) { inbox[kindOf()] = inbox[kindOf()].filter((i) => i.id !== it.id); filed++; }
+        if (n % 5 === 0) { await new Promise((r) => setTimeout(r, 20)); manySubs.forEach((cb) => cb({ done: n + 1, total: ids.length })); }
+      }
+      log(cmd === 'inbox_file_many' ? 'ingest.filed_many' : 'ingest.ignored', cmd === 'inbox_file_many' ? `Filed ${filed} waiting files in one go` : `Left ${filed} files where they are`);
+      return { filed, skipped, failed: [] };
     }
     case 'inbox_ignore': inbox[kindOf()] = inbox[kindOf()].filter((i) => i.id !== a.id); log('ingest.ignored', 'Left a file in its download folder (ignored)'); return null;
     case 'rules_list': return rules[kindOf()];

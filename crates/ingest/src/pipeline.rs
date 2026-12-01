@@ -55,6 +55,10 @@ pub struct Proposal {
     /// "Save as a new version" for it.
     #[serde(default)]
     pub revision_of: Option<String>,
+    /// The folder a file was imported from (Find & Import), for grouping the Inbox.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub origin: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -206,12 +210,13 @@ fn propose(
                 rule: Some(rule.id),
                 reason,
                 revision_of: None,
+                origin: None,
             },
             (!suggest).then_some(p),
         );
     }
     let Some(pack) = ctx.pack else {
-        return (Proposal { classification: None, route: None, rule: None, reason: "No rule matches this file yet. Choose a folder (and optionally make it a rule).".into(), revision_of: None }, None);
+        return (Proposal { classification: None, route: None, rule: None, reason: "No rule matches this file yet. Choose a folder (and optionally make it a rule).".into(), revision_of: None, origin: None }, None);
     };
     let props = docprops::read(path).unwrap_or_default();
     let facts = FileFacts {
@@ -257,6 +262,7 @@ fn propose(
             rule: None,
             reason,
             revision_of: None,
+            origin: None,
         },
         placement,
     )
@@ -734,6 +740,7 @@ fn target_route(
                         rule: Some(rid.clone()),
                         reason: "You accepted your rule's suggestion".into(),
                         revision_of: None,
+                        origin: None,
                     },
                 ));
             }
@@ -752,6 +759,7 @@ fn target_route(
                     rule: None,
                     reason: "You accepted the suggestion".into(),
                     revision_of: None,
+                    origin: None,
                 },
             ))
         }
@@ -768,6 +776,7 @@ fn target_route(
                     rule: None,
                     reason: "You identified it".into(),
                     revision_of: None,
+                    origin: None,
                 },
             ))
         }
@@ -791,6 +800,7 @@ fn target_route(
                     rule: None,
                     reason: "A new version of this file".into(),
                     revision_of: Some(path.clone()),
+                    origin: None,
                 },
             ))
         }
@@ -822,6 +832,7 @@ fn target_route(
                     rule: None,
                     reason: "You chose the folder".into(),
                     revision_of: None,
+                    origin: None,
                 },
             ))
         }

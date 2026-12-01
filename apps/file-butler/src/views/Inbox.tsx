@@ -3,7 +3,8 @@ import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { ArrowRight, Check, CircleAlert, EyeOff, FolderTree, History, Inbox as InboxIcon, ListChecks } from '../lib/icons';
 import type { Catalog, FileTarget, InboxItem, ProfileSummary, Route, RuleSuggestion } from '@shull/shared-types';
 import { AnimatePresence, motion } from 'motion/react';
-import { api, onIngest } from '../api';
+import { api, onIngest, subscribe } from '../api';
+import { InboxGroups } from './InboxGroups';
 import { FolderChooser } from '../components/FolderChooser';
 import { useDnd } from '../lib/dnd';
 import { bytes, whenIso } from '../lib/format';
@@ -169,14 +170,15 @@ export function Inbox({ profile, notify, onView, onCount }: { profile: ProfileSu
   const [choosing, setChoosing] = useState<InboxItem | null>(null);
   const [suggestion, setSuggestion] = useState<RuleSuggestion | null>(null);
   const [watching, setWatching] = useState<number | null>(null);
+  const [grouped, setGrouped] = useState<boolean | null>(null);
   const teaching = profile.kind === 'teaching';
   const dnd = useDnd();
   const load = useCallback(() => {
-    api.inbox().then((i) => { setItems(i); onCount(i.length); }).catch(() => setItems([]));
+    api.inbox().then((i) => { setItems(i); onCount(i.length); setGrouped((g) => (g === null ? i.length > 20 : g)); }).catch(() => setItems([]));
     api.intake().then((s) => setWatching(s.watched)).catch(() => {});
   }, [profile.id, onCount]);
   useEffect(() => { load(); if (teaching) api.catalog().then(setCatalog).catch(() => {}); }, [load, teaching]);
-  useEffect(() => { let off = () => {}; onIngest((e) => { if (e.profileId === profile.id) load(); }).then((f) => (off = f)); return () => off(); }, [profile.id, load]);
+  useEffect(() => subscribe(onIngest((e) => { if (e.profileId === profile.id) load(); })), [profile.id, load]);
 
   const act = async (fn: () => Promise<unknown>, msg: string) => { try { await fn(); notify(msg); load(); } catch (e) { notify(String(e)); } };
   const canAccept = (i: InboxItem) => i.present && i.proposal?.route?.outcome === 'place';
@@ -208,7 +210,16 @@ export function Inbox({ profile, notify, onView, onCount }: { profile: ProfileSu
           </motion.div>
         )}
       </AnimatePresence>
-      {!items ? <p>Loading…</p> : items.length === 0 ? (
+      {items && items.length > 0 && (
+        <div className="inbox-mode">
+          <div className="seg" role="group" aria-label="Inbox view">
+            <button type="button" className="press" aria-pressed={!grouped} onClick={() => setGrouped(false)} style={{ width: 'auto', padding: '0 12px' }}>Each file</button>
+            <button type="button" className="press" aria-pressed={!!grouped} onClick={() => setGrouped(true)} style={{ width: 'auto', padding: '0 12px' }}>Sort in groups</button>
+          </div>
+          <span className="route-note">{items.length} waiting{grouped ? ': decide a whole group at once' : ''}</span>
+        </div>
+      )}
+      {items && items.length > 0 && grouped ? <InboxGroups notify={notify} onChanged={load} /> : !items ? <p>Loading…</p> : items.length === 0 ? (
         <div className="empty"><Check size={26} aria-hidden /><div>Nothing waiting.</div></div>
       ) : (
         <ul className="inbox-list" aria-label="Files waiting">

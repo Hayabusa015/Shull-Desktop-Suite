@@ -2,7 +2,7 @@
    downloaded until "Update now", and the installer must carry File Butler's signature (ADR-0020). */
 import { useEffect, useState } from 'react';
 import type { Preferences, UpdateProgress, UpdateStatus } from '@shull/shared-types';
-import { api, onUpdateProgress } from '../api';
+import { api, onUpdateProgress, subscribe } from '../api';
 import { AsyncButton } from './AsyncButton';
 import { RefreshCw, UpdateIcon } from '../lib/icons';
 
@@ -17,11 +17,7 @@ export function UpdatesCard({ prefs, setPref, notify }: {
   const [progress, setProgress] = useState<UpdateProgress | null>(null);
   const [installing, setInstalling] = useState(false);
   useEffect(() => { api.updateStatus().then(setSt).catch(() => {}); }, []);
-  useEffect(() => {
-    let off: (() => void) | undefined;
-    onUpdateProgress(setProgress).then((f) => { off = f; });
-    return () => off?.();
-  }, []);
+  useEffect(() => subscribe(onUpdateProgress(setProgress)), []);
 
   const a = st?.available;
   const pct = progress?.total ? Math.min(100, Math.round((progress.downloaded / progress.total) * 100)) : null;

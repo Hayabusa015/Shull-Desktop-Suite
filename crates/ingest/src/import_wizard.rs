@@ -373,6 +373,7 @@ pub fn plan(
             rule: None,
             reason: item.reason.clone(),
             revision_of: None,
+            origin: None,
         });
         items.push(item);
     }
@@ -530,7 +531,9 @@ pub fn execute(
                     rule: None,
                     reason: it.reason.clone(),
                     revision_of: None,
+                    origin: None,
                 });
+                p.origin = src.parent().map(|x| x.display().to_string());
                 p.reason = format!(
                     "Imported from {}. {}",
                     src.parent()

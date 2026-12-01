@@ -7,6 +7,7 @@ pub mod duplicates;
 pub mod engine;
 pub mod filters;
 pub mod import_wizard;
+pub mod inbox_groups;
 pub mod index;
 pub mod library_ops;
 pub mod pipeline;

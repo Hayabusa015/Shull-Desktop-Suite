@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Undo2 } from './lib/icons';
 import type { BackupStatus, Preferences, ProfileSummary } from '@shull/shared-types';
 import { backupSummary } from './lib/backup';
-import { api, isTauri, onExternalDrop, onIngest, onProfileChanged, onUpdateAvailable } from './api';
+import { api, isTauri, onExternalDrop, onIngest, onProfileChanged, onUpdateAvailable, subscribe } from './api';
 import { MotionConfig, AnimatePresence, motion } from 'motion/react';
 import { DndProvider, useDnd, type DragPayload } from './lib/dnd';
 import { invalidate } from './lib/cache';
@@ -40,23 +40,31 @@ function Page({ children, k }: { children: React.ReactNode; k: string }) {
 function ExternalDropLayer({ enabled, cwd, cwdName, notify }: { enabled: boolean; cwd: string; cwdName: string; notify: (m: string) => void }) {
   const dnd = useDnd();
   const [over, setOver] = useState<string | null | undefined>(undefined);
+  // Subscribe once while enabled; the current folder and callbacks are read through refs, so
+  // navigating never re-subscribes. A repeat of the identical drop within 2 s is ignored.
+  const live = useRef({ cwd, notify, dnd });
+  live.current = { cwd, notify, dnd };
+  const lastDrop = useRef<{ key: string; at: number } | null>(null);
   useEffect(() => {
     if (!enabled) return;
-    let off = () => {};
-    onExternalDrop(async (e) => {
+    return subscribe(onExternalDrop(async (e) => {
+      const { cwd, notify, dnd } = live.current;
       if (e.type === 'over') setOver(dnd.setExternalOver(e.x, e.y));
       else if (e.type === 'leave') { dnd.clearExternal(); setOver(undefined); }
       else {
         const target = dnd.setExternalOver(e.x, e.y) ?? cwd;
         dnd.clearExternal(); setOver(undefined);
-        const r = await api.importPaths(e.paths, target).catch((x) => [{ source: '', dest: null, error: String(x), renamed: false }]);
+        const key = `${target}|${e.paths.join('|')}`;
+        const now = Date.now();
+        if (lastDrop.current && lastDrop.current.key === key && now - lastDrop.current.at < 2000) return;
+        lastDrop.current = { key, at: now };
+        const r = await api.importPaths(e.paths, target).catch((x) => [{ source: '', dest: null, error: String(x), renamed: false, alreadyThere: false }]);
         invalidate();
-        const ok = r.filter((x) => x.dest).length, bad = r.filter((x) => x.error);
-        notify(`${ok} item${ok === 1 ? '' : 's'} copied into ${target ? target.split('/').pop() : 'the library'}${bad.length ? ` · ${bad.length} skipped (${bad[0].error})` : ''}`);
+        const ok = r.filter((x) => x.dest && !x.alreadyThere).length, same = r.filter((x) => x.alreadyThere).length, bad = r.filter((x) => x.error);
+        notify(`${ok} item${ok === 1 ? '' : 's'} copied into ${target ? target.split('/').pop() : 'the library'}${same ? ` · ${same} already there (skipped)` : ''}${bad.length ? ` · ${bad.length} skipped (${bad[0].error})` : ''}`);
       }
-    }).then((f) => (off = f));
-    return () => off();
-  }, [enabled, cwd, dnd, notify]);
+    }));
+  }, [enabled]);
   if (over === undefined || over !== null) return null; // a specific folder is highlighted instead
   return <div className="external-drop" aria-hidden>Drop to copy into {cwdName}</div>;
 }
@@ -82,7 +90,7 @@ export function App() {
   const notify = useCallback((msg: string, undo?: () => void) => setToast({ msg, undo, id: Date.now() }), []);
   const reload = useCallback(() => api.listProfiles().then(setProfiles).catch((e) => setLoadErr(String(e))), []);
   useEffect(() => { reload(); }, [reload]);
-  useEffect(() => { let off = () => {}; onProfileChanged(() => { invalidate(); reload(); }).then((f) => (off = f)); return () => off(); }, [reload]);
+  useEffect(() => subscribe(onProfileChanged(() => { invalidate(); reload(); })), [reload]);
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
   useEffect(() => writePref('view2', view), [view]);
   useEffect(() => writePref('sidebarCollapsed', collapsed), [collapsed]);
@@ -108,22 +116,16 @@ export function App() {
     refreshStatus();
     if (importNow) setImporting(true);
   };
-  useEffect(() => {
-    let off = () => {};
-    onIngest((e) => {
+  useEffect(() => subscribe(onIngest((e) => {
       if (!active || e.profileId !== active.id) return;
       invalidate(); refreshStatus();
       if (['filed', 'revised', 'review', 'duplicate', 'failed', 'watch-error', 'recovered', 'backup-stopped'].includes(e.kind)) notify(e.summary);
-    }).then((f) => (off = f));
-    return () => off();
-  }, [active?.id, refreshStatus, notify]); // eslint-disable-line react-hooks/exhaustive-deps
+    })), [active?.id, refreshStatus, notify]); // eslint-disable-line react-hooks/exhaustive-deps
   // A newer version found by the daily check (or an earlier check this session).
   const [updateVersion, setUpdateVersion] = useState<string | null>(null);
   useEffect(() => {
     api.updateStatus().then((s) => setUpdateVersion(s.available?.version ?? null)).catch(() => {});
-    let off = () => {};
-    onUpdateAvailable((u) => { setUpdateVersion(u.version); notify(`File Butler ${u.version} is ready to install (Settings › Updates).`); }).then((f) => (off = f));
-    return () => off();
+    return subscribe(onUpdateAvailable((u) => { setUpdateVersion(u.version); notify(`File Butler ${u.version} is ready to install (Settings › Updates).`); }));
   }, [notify]);
   useEffect(() => {
     const h = (e: Event) => notify((e as CustomEvent<string>).detail);

@@ -33,6 +33,8 @@ pub struct OpResult {
     pub error: Option<String>,
     /// True when the name was changed to avoid overwriting something.
     pub renamed: bool,
+    /// An import found an identical file already at the destination and skipped it (0.6.1).
+    pub already_there: bool,
 }
 
 pub fn unique_path(dir: &Path, name: &str) -> (PathBuf, bool) {
@@ -106,6 +108,7 @@ pub fn move_entries(
                     dest: None,
                     error: Some(format!("{dest_rel} isn't a folder")),
                     renamed: false,
+                    already_there: false,
                 })
                 .collect()
         }
@@ -147,12 +150,14 @@ pub fn move_entries(
                 dest: Some(d),
                 error: None,
                 renamed,
+                already_there: false,
             },
             Err(e) => OpResult {
                 source: rel.clone(),
                 dest: None,
                 error: Some(e),
                 renamed: false,
+                already_there: false,
             },
         });
     }
@@ -174,6 +179,7 @@ pub fn import(db: &ProfileDb, lib: &Library, sources: &[PathBuf], dest_rel: &str
                     dest: None,
                     error: Some(format!("{dest_rel} isn't a folder")),
                     renamed: false,
+                    already_there: false,
                 })
                 .collect()
         }
@@ -201,6 +207,7 @@ fn import_one(
             dest: None,
             error: Some(e),
             renamed: false,
+            already_there: false,
         })
     };
     if *budget == 0 {
@@ -233,6 +240,37 @@ fn import_one(
     if md.file_type().is_symlink() {
         return fail(out, "shortcuts and links aren't imported".into());
     }
+    // A folder that's already there is merged into, not copied again as "Folder (2)" (0.6.1).
+    let existing = dest.join(&name);
+    if md.is_dir() && existing.is_dir() {
+        let Ok(rd) = fs::read_dir(src) else {
+            return fail(out, "can't read folder".into());
+        };
+        let mut kids: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
+        kids.sort();
+        for k in kids {
+            import_one(db, lib, &k, &existing, out, budget, false);
+        }
+        return;
+    }
+    let sha = if md.is_file() {
+        sha256_file(src).ok()
+    } else {
+        None
+    };
+    // The identical file is already here: skip it rather than make "name (2)".
+    if let (Some(sha), true) = (&sha, existing.is_file()) {
+        if sha256_file(&existing).ok().as_ref() == Some(sha) {
+            out.push(OpResult {
+                source: label,
+                dest: Some(index::rel_path(lib, &existing)),
+                error: None,
+                renamed: false,
+                already_there: true,
+            });
+            return;
+        }
+    }
     let (dst, renamed) = unique_path(dest, &name);
     if md.is_dir() {
         if let Err(e) = fs::create_dir(&dst) {
@@ -256,21 +294,23 @@ fn import_one(
         }
         return;
     }
-    let res = sha256_file(src).map_err(|e| e.to_string()).and_then(|sha| {
-        txn::move_file(
-            db,
-            src,
-            &dst,
-            &sha,
-            None,
-            &KeepSource,
-            Options {
-                force_copy: true,
-                ..Default::default()
-            },
-        )
-        .map_err(|e| e.to_string())
-    });
+    let res = sha
+        .ok_or_else(|| "can't read file".to_string())
+        .and_then(|sha| {
+            txn::move_file(
+                db,
+                src,
+                &dst,
+                &sha,
+                None,
+                &KeepSource,
+                Options {
+                    force_copy: true,
+                    ..Default::default()
+                },
+            )
+            .map_err(|e| e.to_string())
+        });
     *budget -= 1;
     match res {
         Ok(_) => {
@@ -288,6 +328,7 @@ fn import_one(
                 dest: Some(rel),
                 error: None,
                 renamed,
+                already_there: false,
             });
         }
         Err(e) => fail(out, e),
@@ -469,6 +510,64 @@ mod tests {
             .as_deref()
             .unwrap()
             .contains("already in the library"));
+    }
+
+    #[test]
+    fn dropping_the_same_folder_again_merges_instead_of_duplicating() {
+        let (d, db, lib) = env();
+        let ext = d.path().join("Desktop");
+        let unit = ext.join("Section 06.4 - Naming Acids");
+        fs::create_dir_all(unit.join("Worksheets")).unwrap();
+        fs::write(unit.join("6.4 Notes.docx"), b"notes").unwrap();
+        fs::write(unit.join("Worksheets/6.4 Practice Set.docx"), b"practice").unwrap();
+        let first = import(&db, &lib, &[unit.clone()], "B");
+        assert!(
+            first.iter().all(|r| r.error.is_none() && !r.already_there),
+            "{first:?}"
+        );
+        // The same folder dropped again (or the drop delivered twice): nothing new is made.
+        let again = import(&db, &lib, &[unit.clone()], "B");
+        assert!(again.iter().all(|r| r.already_there), "{again:?}");
+        assert!(
+            !lib.root()
+                .join("B/Section 06.4 - Naming Acids (2)")
+                .exists(),
+            "no 'Folder (2)'"
+        );
+        // A changed file is kept beside the original, never overwriting it; new files are added.
+        fs::write(unit.join("6.4 Notes.docx"), b"notes, edited").unwrap();
+        fs::write(unit.join("6.4 Quiz.docx"), b"quiz").unwrap();
+        let third = import(&db, &lib, &[unit], "B");
+        let dests: Vec<_> = third
+            .iter()
+            .filter(|r| !r.already_there)
+            .filter_map(|r| r.dest.clone())
+            .collect();
+        assert!(
+            dests.contains(&"B/Section 06.4 - Naming Acids/6.4 Notes (2).docx".to_string()),
+            "{dests:?}"
+        );
+        assert!(
+            dests.contains(&"B/Section 06.4 - Naming Acids/6.4 Quiz.docx".to_string()),
+            "{dests:?}"
+        );
+        assert_eq!(
+            fs::read(
+                lib.root()
+                    .join("B/Section 06.4 - Naming Acids/6.4 Notes.docx")
+            )
+            .unwrap(),
+            b"notes"
+        );
+        let entries = fs::read_dir(lib.root().join("B")).unwrap().count();
+        assert_eq!(
+            entries,
+            1 + fs::read_dir(lib.root().join("B"))
+                .unwrap()
+                .filter(|e| e.as_ref().unwrap().file_name() != "Section 06.4 - Naming Acids")
+                .count(),
+            "still one copy of the folder"
+        );
     }
 
     #[test]

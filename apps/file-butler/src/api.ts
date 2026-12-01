@@ -8,7 +8,7 @@ import type {
   FileHistory, RecentRevision, SweepStats, Duplicates,
   BackupView, BackupStatus, NewerInBackup, RebuildStats, OAuthInfo, RuleMatch, Sample, SampleResult,
   RenameMode, RenameRow, RenameItem, RenameResult, Preview, Preferences, RuleSuggestion,
-  UpdateStatus, AvailableUpdate, UpdateProgress,
+  UpdateStatus, AvailableUpdate, UpdateProgress, GroupBy, InboxGroup, ManyTarget, ManyResult, ManyProgress,
 } from '@shull/shared-types';
 
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -62,6 +62,9 @@ export const api = {
   inboxPreview: (id: string, target: FileTarget) => call<Route>('inbox_preview', { id, target }),
   inboxFile: (id: string, target: FileTarget) => call<Outcome>('inbox_file', { id, target }),
   inboxIgnore: (id: string) => call<void>('inbox_ignore', { id }),
+  inboxGroups: (by: GroupBy) => call<InboxGroup[]>('inbox_groups', { by }),
+  inboxFileMany: (ids: string[], target: ManyTarget) => call<ManyResult>('inbox_file_many', { ids, target }),
+  inboxIgnoreMany: (ids: string[]) => call<ManyResult>('inbox_ignore_many', { ids }),
   rules: () => call<UserRule[]>('rules_list'),
   ruleSetEnabled: (id: string, enabled: boolean) => call<void>('rule_set_enabled', { id, enabled }),
   ruleRemove: (id: string) => call<void>('rule_remove', { id }),
@@ -206,4 +209,25 @@ export async function onUpdateProgress(cb: (p: UpdateProgress) => void): Promise
   }
   const { listen } = await import('@tauri-apps/api/event');
   return listen<UpdateProgress>('update-progress', (e) => cb(e.payload));
+}
+
+/** Progress while many Inbox files are filed at once. */
+export async function onInboxMany(cb: (p: ManyProgress) => void): Promise<() => void> {
+  if (!isTauri) {
+    const { onMockInboxMany } = await import('./dev/mockBackend');
+    return onMockInboxMany(cb);
+  }
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen<ManyProgress>('inbox-many', (e) => cb(e.payload));
+}
+
+/** Listen to an app event from a React effect: `useEffect(() => subscribe(onX(cb)), deps)`.
+ *  Event listeners are set up asynchronously; when the effect is cleaned up before setup finishes,
+ *  this still removes the listener the moment it exists. Without it each re-render could leave
+ *  another listener behind, and one Explorer drop was copied once per leaked listener (0.6.1). */
+export function subscribe(listening: Promise<() => void>): () => void {
+  let off: (() => void) | null = null;
+  let gone = false;
+  listening.then((f) => { if (gone) f(); else off = f; }).catch(() => {});
+  return () => { gone = true; off?.(); off = null; };
 }

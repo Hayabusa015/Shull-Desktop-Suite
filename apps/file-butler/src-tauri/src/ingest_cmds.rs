@@ -210,6 +210,76 @@ pub fn inbox_file(state: S, id: String, target: FileTarget) -> Cmd<Outcome> {
     Ok(out)
 }
 
+/// The waiting files in groups, to decide many at once (0.6.1).
+#[tauri::command]
+pub fn inbox_groups(
+    state: S,
+    by: ingest::inbox_groups::GroupBy,
+) -> Cmd<Vec<ingest::inbox_groups::InboxGroup>> {
+    let items = ingest::inbox(&lock(&state).active()?.db).map_err(|e| e.to_string())?;
+    Ok(ingest::inbox_groups::group(&items, by))
+}
+
+#[derive(Serialize, Clone, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct ManyProgress {
+    #[ts(type = "number")]
+    pub done: u32,
+    #[ts(type = "number")]
+    pub total: u32,
+}
+
+/// File many waiting files with one decision; progress goes to the UI as "inbox-many" events.
+/// Runs off the main thread so the window stays responsive.
+#[tauri::command]
+pub async fn inbox_file_many(
+    app: AppHandle,
+    ids: Vec<String>,
+    target: ingest::inbox_groups::ManyTarget,
+) -> Cmd<ingest::inbox_groups::ManyResult> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Emitter;
+        let state = app.state::<Mutex<AppState>>();
+        let s = state.lock().unwrap_or_else(|p| p.into_inner());
+        let items = ingest::inbox(&s.active()?.db).map_err(|e| e.to_string())?;
+        let r = with_ctx(&s, |ctx| {
+            Ok(ingest::inbox_groups::file_many(
+                ctx,
+                &items,
+                &ids,
+                &target,
+                |done, total| {
+                    let _ = app.emit("inbox-many", ManyProgress { done, total });
+                },
+            ))
+        })?;
+        if r.filed > 0 {
+            let _ = s.active()?.db.log_activity(
+                "ingest.filed_many",
+                &format!(
+                    "Filed {} waiting file{} in one go",
+                    r.filed,
+                    if r.filed == 1 { "" } else { "s" }
+                ),
+                None,
+            );
+        }
+        Ok(r)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Leave many waiting files where they are.
+#[tauri::command]
+pub fn inbox_ignore_many(state: S, ids: Vec<String>) -> Cmd<ingest::inbox_groups::ManyResult> {
+    Ok(ingest::inbox_groups::ignore_many(
+        &lock(&state).active()?.db,
+        &ids,
+    ))
+}
+
 #[tauri::command]
 pub fn inbox_ignore(state: S, id: String) -> Cmd<()> {
     ingest::ignore_item(&lock(&state).active()?.db, &id)

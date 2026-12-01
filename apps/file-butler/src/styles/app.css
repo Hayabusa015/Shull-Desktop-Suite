@@ -542,7 +542,10 @@ label.check { display: flex !important; flex-direction: row !important; align-it
 [data-theme="light"] { --edge: color-mix(in srgb, var(--sds-paper) 85%, transparent); }
 
 /* Glass: fine grain plus a thin light edge that is brightest along the top, like a lit pane. */
-.panel, .side-card, .wizard, .dialog, .palette, .menu { position: relative; background-image: var(--grain); }
+.panel, .side-card, .wizard, .dialog, .palette { position: relative; background-image: var(--grain); }
+/* The context menu keeps position: fixed (set above); making it relative put it in the page flow,
+   below the window content, and broke the layout whenever it opened (0.6.1). */
+.menu { background-image: var(--grain); }
 .panel::after, .side-card::after, .wizard::after, .dialog::after, .palette::after {
   content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none; z-index: 3;
   background: linear-gradient(180deg, var(--edge), transparent 38%, transparent 82%, color-mix(in srgb, var(--edge) 40%, transparent));
@@ -859,3 +862,34 @@ button.sync-row.as-link:hover { background: var(--hover); }
 .update-progress .bar > span { display: block; height: 100%; background: var(--sds-sand); transition: width .2s ease; }
 .update-chip { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; color: var(--sds-sand); font-weight: 650; }
 .update-chip:focus-visible { outline: 2px solid var(--sds-sand); outline-offset: 3px; border-radius: 4px; }
+
+/* Selection bar (Files) */
+.sel-bar { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 20; display: inline-flex; align-items: center; gap: 10px; padding: 6px 6px 6px 16px; border-radius: 14px; border: 1px solid var(--hairline-strong); background: color-mix(in srgb, var(--glass-strong) 94%, transparent); backdrop-filter: blur(16px) saturate(1.3); box-shadow: var(--shadow); font-size: 13px; animation: sel-up .18s var(--ease); white-space: nowrap; }
+@keyframes sel-up { from { opacity: 0; transform: translate(-50%, 10px); } to { opacity: 1; transform: translate(-50%, 0); } }
+.sel-bar .n { font-weight: 650; }
+.btn.danger { border-color: color-mix(in srgb, var(--semantic-danger, #c0533b) 55%, var(--hairline-strong)); color: var(--text); background: color-mix(in srgb, var(--semantic-danger, #c0533b) 18%, transparent); }
+.btn.danger:hover { background: color-mix(in srgb, var(--semantic-danger, #c0533b) 30%, transparent); }
+
+/* Inbox: sort in groups */
+.inbox-mode { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; flex-wrap: wrap; }
+.groups { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.group-card { padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; overflow: hidden; }
+.group-head { display: flex; gap: 14px; align-items: flex-start; }
+.group-head > svg { color: var(--sds-sand); flex: 0 0 auto; margin-top: 2px; }
+.group-title { font-weight: 700; font-size: 15px; }
+.group-count { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 700; font-size: 22px; line-height: 1; padding-left: 12px; }
+.group-count small { display: block; font-size: 11px; font-weight: 500; color: var(--text-muted); text-align: right; }
+.group-samples { display: flex; flex-wrap: wrap; gap: 6px; }
+.group-samples span, .group-samples button { font-size: 12px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--hairline-strong); background: color-mix(in srgb, var(--glass-strong) 60%, transparent); max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.group-samples button { cursor: pointer; color: var(--text); font-weight: 600; }
+.group-files { max-height: 260px; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 2px 14px; padding: 6px 2px; border-top: 1px solid var(--hairline); }
+.group-files label { display: flex; gap: 8px; align-items: center; font-size: 13px; min-width: 0; }
+.group-files label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.group-dest { display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: end; }
+.group-dest .chooser { max-height: 170px; overflow: auto; }
+.group-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.group-progress { height: 6px; border-radius: 999px; background: var(--hairline-strong); overflow: hidden; }
+.group-progress > span { display: block; height: 100%; background: var(--sds-sand); transition: width .2s var(--ease); }
+.group-done { display: flex; align-items: center; gap: 10px; font-weight: 650; }
+.group-done .tick { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--ok); color: var(--sds-ink, #111); animation: pop .3s var(--ease); }
+@media (max-width: 760px) { .group-dest { grid-template-columns: 1fr; } }
