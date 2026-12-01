@@ -166,8 +166,10 @@ jobs:
           if ("${{ github.ref }}".StartsWith("refs/tags/") -and "${{ github.ref_name }}" -ne $tag) { throw "tag ${{ github.ref_name }} doesn't match the app version $ver" }
           $notes = "docs/releases/file-butler-$ver.md"
           if (-not (Test-Path $notes)) { throw "release notes $notes are missing" }
+          # Re-running a release (for example after the update secrets are added) keeps the
+          # existing draft and goes on to publish the update.
           gh release view $tag 2>$null
-          if ($LASTEXITCODE -eq 0) { throw "a release for $tag already exists" }
+          if ($LASTEXITCODE -eq 0) { "A release for $tag already exists: kept as it is."; "tag=$tag" >> $env:GITHUB_OUTPUT; $global:LASTEXITCODE = 0; exit 0 }
           gh release create $tag "${{ steps.inst.outputs.path }}" "${{ steps.inst.outputs.path }}.sha256" --draft --target "${{ github.sha }}" --title "Shull File Butler $ver" --notes-file $notes
           if ($LASTEXITCODE -ne 0) { throw "creating the release failed" }
           "tag=$tag" >> $env:GITHUB_OUTPUT
