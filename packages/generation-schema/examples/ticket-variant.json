@@ -1,0 +1,23 @@
+{
+  "schema": "shull.generation/1",
+  "kind": "ticket",
+  "jobId": "01M8VMFH508ZMW8AS7SPJT95AS",
+  "createdAt": "2026-12-02T15:03:00Z",
+  "createdBy": {"app": "content-factory", "version": "0.1.0", "device": "SHULL-HOME"},
+  "workwork": {"commit": "8c102fad0be879fd5ff42dc6956d842b77feccbb", "pulled": true},
+  "course": "physics",
+  "unit": 1,
+  "template": "worksheet",
+  "type": "Practice_Set",
+  "promptFile": "prompt.md",
+  "resources": [
+    {
+      "line": "r1", "intent": "variant", "scope": "section", "sections": ["1.2"],
+      "existing": {"resourceId": "01M8VMN0Y01V759SRQKP6GNBYT", "revisionId": "01M8VMTGQ01TDQMRV41Q7KC4GF"},
+      "outputs": [
+        {"line": "r1.o1", "role": "student", "differentiation": "Modified", "format": "docx", "expectedName": "P1.2 Practice Set - Acceleration Modified.docx"},
+        {"line": "r1.o2", "role": "key", "differentiation": "Modified", "format": "docx", "expectedName": "P1.2 Practice Set Key - Acceleration Modified.docx"}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,185 @@
+{
+  "schema": "shull.generation/1",
+  "kind": "receipt",
+  "jobId": "01M8VMA1C0KNM84VN03R9EER30",
+  "ticketSha256": "9758da92e73743d13694aa11f07703d3df12595713bb96c092a51b746378782a",
+  "fileButler": {
+    "version": "0.7.0",
+    "rules": "8c102fad0be879fd5ff42dc6956d842b77feccbb",
+    "rulesSource": "clone"
+  },
+  "writtenAt": "2026-12-02T15:30:06Z",
+  "sequence": 4,
+  "state": "partly-filed",
+  "unexpected": [],
+  "problems": [
+    {
+      "code": "name-taken",
+      "line": "r2.o4",
+      "file": "P1.3 Practice Set Key - Motion Graphs.pdf",
+      "message": "One file wasn't copied to SHULL Science: a different file has that name. Try again after checking it."
+    }
+  ],
+  "outputs": [
+    {
+      "line": "r1.o1",
+      "status": "filed",
+      "file": "P1.2 Practice Set - Acceleration.docx",
+      "sha256": "169e9195f350b56549dcd391ebc3c79bf0b01025eaf2b25ed5ebe199a75a2977",
+      "filed": {
+        "at": "2026-12-02T15:30:05Z",
+        "resourceId": "01M8VMWBA0JXEZVP816SPFY919",
+        "revisionId": "01M8VMC0000000000000000001",
+        "pc": {
+          "path": "C:\\Users\\teacher\\Documents\\Shull\\Library\\Physics\\Unit 01 - 1D Motion\\Worksheets\\P1.2 Practice Set - Acceleration.docx",
+          "verified": true
+        },
+        "shullScience": {
+          "path": "G:\\My Drive\\SHULL Science\\Physics\\Unit 01 - 1D Motion\\Worksheets\\P1.2 Practice Set - Acceleration.docx",
+          "verified": true,
+          "upload": "uploading"
+        }
+      }
+    },
+    {
+      "line": "r1.o2",
+      "status": "filed",
+      "file": "P1.2 Practice Set - Acceleration.pdf",
+      "sha256": "42474c5213829962641712f9a2f43c9e2167e7c8b901f5c03acf75d2a926b2ac",
+      "filed": {
+        "at": "2026-12-02T15:30:05Z",
+        "resourceId": "01M8VMWBA0JXEZVP816SPFY919",
+        "revisionId": "01M8VMC0000000000000000002",
+        "pc": {
+          "path": "C:\\Users\\teacher\\Documents\\Shull\\Library\\Physics\\Unit 01 - 1D Motion\\Worksheets\\P1.2 Practice Set - Acceleration.pdf",
+          "verified": true
+        },
+        "shullScience": {
+          "path": "G:\\My Drive\\SHULL Science\\Physics\\Unit 01 - 1D Motion\\Worksheets\\P1.2 Practice Set - Acceleration.pdf",
+          "verified": true,
+          "upload": "uploading"
+        }
+      }
+    },
+    {
+      "line": "r1.o3",
+      "status": "filed",
+      "file": "P1.2 Practice Set Key - Acceleration.docx",
+      "sha256": "34cdb01ce9150c61ed6bd4fce863c7b90cb895765ad143fc4c6917ef232dc823",
+      "filed": {
+        "at": "2026-12-02T15:30:05Z",
+        "resourceId": "01M8VMWBA0JXEZVP816SPFY919",
+        "revisionId": "01M8VMC0000000000000000003",
+        "pc": {
+          "path": "C:\\Users\\teacher\\Documents\\Shull\\Library\\Physics\\Unit 01 - 1D Motion\\Worksheets\\P1.2 Practice Set Key - Acceleration.docx",
+          "verified": true
+        },
+        "shullScience": {
+          "path": "G:\\My Drive\\SHULL Science\\Physics\\Unit 01 - 1D Motion\\Worksheets\\P1.2 Practice Set Key - Acceleration.docx",
+          "verified": true,
+          "upload": "uploading"
+        }
+      }
+    },
+    {
+      "line": "r1.o4",
+      "status": "filed",
+      "file": "P1.2 Practice Set Key - Acceleration.pdf",
+      "sha256": "6941cdf689373107cb9cc84a59ae593959ce258152c729352e7a5eee0619726a",
+      "filed": {
+        "at": "2026-12-02T15:30:05Z",
+        "resourceId": "01M8VMWBA0JXEZVP816SPFY919",
+        "revisionId": "01M8VMC0000000000000000004",
+        "pc": {
+          "path": "C:\\Users\\teacher\\Documents\\Shull\\Library\\Physics\\Unit 01 - 1D Motion\\Worksheets\\P1.2 Practice Set Key - Acceleration.pdf",
+          "verified": true
+        },
+        "shullScience": {
+          "path": "G:\\My Drive\\SHULL Science\\Physics\\Unit 01 - 1D Motion\\Worksheets\\P1.2 Practice Set Key - Acceleration.pdf",
+          "verified": true,
+          "upload": "uploading"
+        }
+      }
+    },
+    {
+      "line": "r2.o1",
+      "status": "filed",
+      "file": "P1.3 Practice Set - Motion Graphs.docx",
+      "sha256": "a8fb3cd7cf7bb1195f374c992e892d12e438f1d58485689e0e070525a6d49fb5",
+      "filed": {
+        "at": "2026-12-02T15:30:05Z",
+        "resourceId": "01M8VMY5X0SCHQY85WW7QRN0PE",
+        "revisionId": "01M8VMC0000000000000000005",
+        "pc": {
+          "path": "C:\\Users\\teacher\\Documents\\Shull\\Library\\Physics\\Unit 01 - 1D Motion\\Worksheets\\P1.3 Practice Set - Motion Graphs.docx",
+          "verified": true
+        },
+        "shullScience": {
+          "path": "G:\\My Drive\\SHULL Science\\Physics\\Unit 01 - 1D Motion\\Worksheets\\P1.3 Practice Set - Motion Graphs.docx",
+          "verified": true,
+          "upload": "uploading"
+        }
+      }
+    },
+    {
+      "line": "r2.o2",
+      "status": "filed",
+      "file": "P1.3 Practice Set - Motion Graphs.pdf",
+      "sha256": "38ad60aececd48553760dcd35be283d3fba3e2bfab7a53e2ee9e9f9ecae5145b",
+      "filed": {
+        "at": "2026-12-02T15:30:05Z",
+        "resourceId": "01M8VMY5X0SCHQY85WW7QRN0PE",
+        "revisionId": "01M8VMC0000000000000000006",
+        "pc": {
+          "path": "C:\\Users\\teacher\\Documents\\Shull\\Library\\Physics\\Unit 01 - 1D Motion\\Worksheets\\P1.3 Practice Set - Motion Graphs.pdf",
+          "verified": true
+        },
+        "shullScience": {
+          "path": "G:\\My Drive\\SHULL Science\\Physics\\Unit 01 - 1D Motion\\Worksheets\\P1.3 Practice Set - Motion Graphs.pdf",
+          "verified": true,
+          "upload": "uploading"
+        }
+      }
+    },
+    {
+      "line": "r2.o3",
+      "status": "filed",
+      "file": "P1.3 Practice Set Key - Motion Graphs.docx",
+      "sha256": "0d3ab20c1443497d5b79525a1469d3bd5372fc94620fd80b7a28586116fbae1f",
+      "filed": {
+        "at": "2026-12-02T15:30:05Z",
+        "resourceId": "01M8VMY5X0SCHQY85WW7QRN0PE",
+        "revisionId": "01M8VMC0000000000000000007",
+        "pc": {
+          "path": "C:\\Users\\teacher\\Documents\\Shull\\Library\\Physics\\Unit 01 - 1D Motion\\Worksheets\\P1.3 Practice Set Key - Motion Graphs.docx",
+          "verified": true
+        },
+        "shullScience": {
+          "path": "G:\\My Drive\\SHULL Science\\Physics\\Unit 01 - 1D Motion\\Worksheets\\P1.3 Practice Set Key - Motion Graphs.docx",
+          "verified": true,
+          "upload": "uploading"
+        }
+      }
+    },
+    {
+      "line": "r2.o4",
+      "status": "failed",
+      "file": "P1.3 Practice Set Key - Motion Graphs.pdf",
+      "sha256": "087d96315ff224daa5e85798c739d819c396f0f113b18a48af3cf08193bbdaeb",
+      "error": {
+        "code": "name-taken",
+        "message": "A different file named “P1.3 Practice Set Key - Motion Graphs.pdf” is already in SHULL Science. Nothing was replaced. The file is safe in the job folder and on the PC.",
+        "retryable": true
+      },
+      "filed": {
+        "at": "2026-12-02T15:30:05Z",
+        "resourceId": "01M8VMY5X0SCHQY85WW7QRN0PE",
+        "revisionId": "01M8VMC0000000000000000008",
+        "pc": {
+          "path": "C:\\Users\\teacher\\Documents\\Shull\\Library\\Physics\\Unit 01 - 1D Motion\\Worksheets\\P1.3 Practice Set Key - Motion Graphs.pdf",
+          "verified": true
+        }
+      }
+    }
+  ]
+}

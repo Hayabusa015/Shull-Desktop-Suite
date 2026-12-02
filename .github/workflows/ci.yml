@@ -59,6 +59,22 @@ jobs:
       - name: Rust tests (all crates, including WorkWork naming vectors and isolation tests)
         run: cargo test --workspace --locked
 
+      # ADR-0022: the job ticket and receipt schemas, and the example tickets' names checked against
+      # WorkWork's own documentName() at the commit the examples were computed at.
+      - name: Read the example tickets' WorkWork commit
+        id: wwex
+        run: echo "commit=$(node -p "require('./packages/generation-schema/examples/ticket-new.json').workwork.commit")" >> "$GITHUB_OUTPUT"
+      - name: Check out WorkWork at that commit
+        uses: actions/checkout@v4
+        with:
+          repository: Hayabusa015/WorkWork
+          ref: ${{ steps.wwex.outputs.commit }}
+          path: .workwork-examples
+          fetch-depth: 1
+          token: ${{ secrets.WORKWORK_READ_TOKEN || github.token }}
+      - name: Job ticket and receipt schemas (shull.generation/1)
+        run: pnpm --filter @shull/generation-schema test
+
       - name: Generated TypeScript types are committed and current
         run: |
           node packages/shared-types/gen-index.mjs

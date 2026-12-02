@@ -1,0 +1,66 @@
+{
+  "schema": "shull.generation/1",
+  "kind": "receipt",
+  "jobId": "01M8VMA1C0KNM84VN03R9EER30",
+  "ticketSha256": "9758da92e73743d13694aa11f07703d3df12595713bb96c092a51b746378782a",
+  "fileButler": {
+    "version": "0.7.0",
+    "rules": "8c102fad0be879fd5ff42dc6956d842b77feccbb",
+    "rulesSource": "clone"
+  },
+  "writtenAt": "2026-12-02T15:21:43Z",
+  "sequence": 2,
+  "state": "ready",
+  "problems": [],
+  "unexpected": [],
+  "outputs": [
+    {
+      "line": "r1.o1",
+      "status": "matched",
+      "file": "P1.2 Practice Set - Acceleration.docx",
+      "sha256": "169e9195f350b56549dcd391ebc3c79bf0b01025eaf2b25ed5ebe199a75a2977"
+    },
+    {
+      "line": "r1.o2",
+      "status": "matched",
+      "file": "P1.2 Practice Set - Acceleration.pdf",
+      "sha256": "42474c5213829962641712f9a2f43c9e2167e7c8b901f5c03acf75d2a926b2ac"
+    },
+    {
+      "line": "r1.o3",
+      "status": "matched",
+      "file": "P1.2 Practice Set Key - Acceleration.docx",
+      "sha256": "34cdb01ce9150c61ed6bd4fce863c7b90cb895765ad143fc4c6917ef232dc823"
+    },
+    {
+      "line": "r1.o4",
+      "status": "matched",
+      "file": "P1.2 Practice Set Key - Acceleration.pdf",
+      "sha256": "6941cdf689373107cb9cc84a59ae593959ce258152c729352e7a5eee0619726a"
+    },
+    {
+      "line": "r2.o1",
+      "status": "matched",
+      "file": "P1.3 Practice Set - Motion Graphs.docx",
+      "sha256": "a8fb3cd7cf7bb1195f374c992e892d12e438f1d58485689e0e070525a6d49fb5"
+    },
+    {
+      "line": "r2.o2",
+      "status": "matched",
+      "file": "P1.3 Practice Set - Motion Graphs.pdf",
+      "sha256": "38ad60aececd48553760dcd35be283d3fba3e2bfab7a53e2ee9e9f9ecae5145b"
+    },
+    {
+      "line": "r2.o3",
+      "status": "matched",
+      "file": "P1.3 Practice Set Key - Motion Graphs.docx",
+      "sha256": "0d3ab20c1443497d5b79525a1469d3bd5372fc94620fd80b7a28586116fbae1f"
+    },
+    {
+      "line": "r2.o4",
+      "status": "matched",
+      "file": "P1.3 Practice Set Key - Motion Graphs.pdf",
+      "sha256": "087d96315ff224daa5e85798c739d819c396f0f113b18a48af3cf08193bbdaeb"
+    }
+  ]
+}

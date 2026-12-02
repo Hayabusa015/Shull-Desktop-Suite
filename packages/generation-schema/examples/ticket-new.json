@@ -1,0 +1,33 @@
+{
+  "schema": "shull.generation/1",
+  "kind": "ticket",
+  "jobId": "01M8VMA1C0KNM84VN03R9EER30",
+  "createdAt": "2026-12-02T15:00:00Z",
+  "createdBy": {"app": "content-factory", "version": "0.1.0", "device": "SHULL-HOME"},
+  "workwork": {"commit": "8c102fad0be879fd5ff42dc6956d842b77feccbb", "pulled": true, "dirty": false},
+  "course": "physics",
+  "unit": 1,
+  "template": "worksheet",
+  "type": "Practice_Set",
+  "promptFile": "prompt.md",
+  "resources": [
+    {
+      "line": "r1", "intent": "new", "scope": "section", "sections": ["1.2"],
+      "outputs": [
+        {"line": "r1.o1", "role": "student", "format": "docx", "expectedName": "P1.2 Practice Set - Acceleration.docx"},
+        {"line": "r1.o2", "role": "student", "format": "pdf", "expectedName": "P1.2 Practice Set - Acceleration.pdf"},
+        {"line": "r1.o3", "role": "key", "format": "docx", "expectedName": "P1.2 Practice Set Key - Acceleration.docx"},
+        {"line": "r1.o4", "role": "key", "format": "pdf", "expectedName": "P1.2 Practice Set Key - Acceleration.pdf"}
+      ]
+    },
+    {
+      "line": "r2", "intent": "new", "scope": "section", "sections": ["1.3"],
+      "outputs": [
+        {"line": "r2.o1", "role": "student", "format": "docx", "expectedName": "P1.3 Practice Set - Motion Graphs.docx"},
+        {"line": "r2.o2", "role": "student", "format": "pdf", "expectedName": "P1.3 Practice Set - Motion Graphs.pdf"},
+        {"line": "r2.o3", "role": "key", "format": "docx", "expectedName": "P1.3 Practice Set Key - Motion Graphs.docx"},
+        {"line": "r2.o4", "role": "key", "format": "pdf", "expectedName": "P1.3 Practice Set Key - Motion Graphs.pdf"}
+      ]
+    }
+  ]
+}
