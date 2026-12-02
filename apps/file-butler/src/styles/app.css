@@ -312,6 +312,8 @@ h2.section { font-family: var(--font-display); text-transform: uppercase; letter
 .placeholder .phase { display: inline-block; margin-bottom: 14px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--ok); font-size: 12px; }
 .settings-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); align-items: start; }
 .profile-row, .watch-row { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; padding: 10px 0; border-bottom: 1px solid var(--hairline); align-items: center; }
+/* The kind dot, then the name and path, then Switch (the path sat right-aligned before 0.6.4). */
+.profile-row { grid-template-columns: auto minmax(0, 1fr) auto; }
 .profile-row:last-child, .watch-row:last-child { border-bottom: 0; }
 .profile-row .pmeta { min-width: 0; }
 .ppath, .wpath { font-size: 12.5px; color: var(--text-muted); word-break: break-all; }

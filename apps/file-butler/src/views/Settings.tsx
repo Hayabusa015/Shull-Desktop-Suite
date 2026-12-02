@@ -49,7 +49,7 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify }: {
           ))}
           <h2 className="section">Add a profile</h2>
           <ProfileForm defaultKind={profiles.some((p) => p.kind === 'personal') ? 'teaching' : 'personal'}
-            defaultName={profiles.some((p) => p.kind === 'personal') ? '' : 'Personal'} onCreated={onProfiles} />
+            defaultName={profiles.some((p) => p.kind === 'personal') ? 'Teaching 2' : 'Personal'} onCreated={(m) => { notify(m); onProfiles(); }} />
         </section>
 
         <section className="card" aria-labelledby="s-look">

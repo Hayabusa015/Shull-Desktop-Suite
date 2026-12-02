@@ -135,7 +135,7 @@ export function DuplicatesView({ notify, onCount }: { notify: (m: string) => voi
   };
   const why = Object.fromEntries((plan?.groups ?? []).map((g) => [g.sha256, g.why]));
   useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!d) return <div className="route-note">Checking the library…</div>;
+  if (!d) return <div className="route-note" role="status">Checking the library for identical files… The first check of a big or Google Drive folder reads every file and can take a few minutes.</div>;
   const empty = d.quarantined.length + d.groups.length === 0;
   return (
     <div>

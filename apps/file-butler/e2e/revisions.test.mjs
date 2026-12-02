@@ -145,7 +145,7 @@ test('Settings: the document ID tag can be switched off', async () => {
   const { page, errors } = await openApp();
   await page.locator('.topnav .tab', { hasText: 'Settings' }).click();
   const sw = page.getByLabel(/hidden document ID/);
-  await page.waitForFunction(() => [...document.querySelectorAll('.switch input')].some((i) => i.checked && !i.disabled));
+  await page.waitForFunction(() => [...document.querySelectorAll('.switch')].some((l) => /hidden document ID/.test(l.textContent) && l.querySelector('input:checked:not(:disabled)')));
   assert.ok(await sw.isChecked());
   await sw.uncheck({ force: true });
   assert.ok(!(await sw.isChecked()));
@@ -204,6 +204,28 @@ test('Settings: reading scanned PDFs is on, and can be switched off', async () =
   assert.match(await page.locator('.pref-list').textContent(), /student work is read for filing only/);
   await sw.uncheck({ force: true });
   assert.ok(!(await sw.isChecked()));
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('Settings: a new profile on a Drive folder keeps its draft across tabs, is named from the folder and becomes active', async () => {
+  const { page, errors } = await openApp();
+  const settings = page.locator('.topnav .tab', { hasText: 'Settings' });
+  await settings.click();
+  const form = page.getByRole('form', { name: 'Add a profile' });
+  await form.getByLabel('Teaching').check();
+  await form.getByLabel('Library folder').fill('G:\\My Drive\\SHULL Science');
+  assert.equal(await form.getByLabel('Profile name').inputValue(), 'SHULL Science (Google Drive)');
+  await form.getByRole('note').filter({ hasText: 'Not saved yet' }).waitFor();
+  // Leave and come back: what was typed is still there.
+  await page.locator('.topnav .tab', { hasText: 'Files' }).click();
+  await settings.click();
+  assert.equal(await form.getByLabel('Library folder').inputValue(), 'G:\\My Drive\\SHULL Science');
+  await form.getByRole('button', { name: 'Create profile' }).click();
+  await page.getByRole('status').filter({ hasText: 'Created "SHULL Science (Google Drive)" and switched to it' }).waitFor();
+  const row = page.locator('.profile-row', { hasText: 'SHULL Science (Google Drive)' });
+  await row.getByText('active').waitFor();
+  assert.equal(await form.getByLabel('Library folder').inputValue() !== 'G:\\My Drive\\SHULL Science', true, 'the form is cleared');
   assert.deepEqual(errors, []);
   await page.close();
 });
