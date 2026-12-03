@@ -214,7 +214,7 @@ Paste: `Run playbook step E3.`
 | Step | Model | Status |
 |---|---|---|
 | A1 Phase 0 decisions | Opus | ☑ 2026-12-03: schemas and ADR-0022/0023 approved; SHULL-CHG-0149/0150 submitted (PENDING) |
-| A2 Live curriculum | Opus | ☐ |
+| A2 Live curriculum | Opus | ☑ 2026-12-03: live rules from the WorkWork clone (Boa), fallback to the built-in pack with the reason shown; course-letter names (SHULL-CHG-0148); Windows run 47148689780 passed |
 | A3 Ticket intake | Opus | ☐ |
 | A4 File command | Opus | ☐ |
 | B1 Badge and Ready view | Sonnet | ☐ |
