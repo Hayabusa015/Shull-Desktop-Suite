@@ -39,7 +39,24 @@ pub enum TxnError {
 
 impl From<io::Error> for TxnError {
     fn from(e: io::Error) -> Self {
-        TxnError::Io(e.to_string())
+        TxnError::Io(explain_io(&e))
+    }
+}
+
+/// An I/O error in plain words (defined once, in `file_registry`).
+pub fn explain_io(e: &io::Error) -> String {
+    file_registry::library::explain_io(e)
+}
+
+#[cfg(test)]
+mod explain_tests {
+    #[test]
+    fn disk_full_and_locked_files_are_explained() {
+        assert!(super::explain_io(&std::io::Error::from_raw_os_error(28))
+            .starts_with("The disk is full"));
+        assert!(
+            super::explain_io(&std::io::Error::from_raw_os_error(32)).contains("Another program")
+        );
     }
 }
 impl From<rusqlite::Error> for TxnError {
@@ -62,7 +79,13 @@ pub enum FaultPoint {
     AfterRelease,
 }
 
-pub const ALL_FAULTS: [FaultPoint; 5] = [FaultPoint::AfterJournal, FaultPoint::AfterStage, FaultPoint::AfterVerify, FaultPoint::AfterCommit, FaultPoint::AfterRelease];
+pub const ALL_FAULTS: [FaultPoint; 5] = [
+    FaultPoint::AfterJournal,
+    FaultPoint::AfterStage,
+    FaultPoint::AfterVerify,
+    FaultPoint::AfterCommit,
+    FaultPoint::AfterRelease,
+];
 
 /// How the source is released after a verified cross-volume copy.
 pub trait Release: Send + Sync {
@@ -120,7 +143,9 @@ fn commit_no_clobber(tmp: &Path, dst: &Path) -> Result<(), TxnError> {
             fs::remove_file(tmp)?;
             Ok(())
         }
-        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Err(TxnError::Collision(dst.display().to_string())),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+            Err(TxnError::Collision(dst.display().to_string()))
+        }
         Err(_) => {
             // FAT/exFAT and some network shares have no hard links: check, then rename.
             if dst.exists() {
@@ -133,14 +158,29 @@ fn commit_no_clobber(tmp: &Path, dst: &Path) -> Result<(), TxnError> {
 }
 
 fn flush(p: &Path) -> io::Result<()> {
-    fs::OpenOptions::new().read(true).write(true).open(p)?.sync_all()
+    fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(p)?
+        .sync_all()
 }
 
 /// Move `src` to `dst` (absolute paths), verifying against `expected_sha`. Returns the journal id.
-pub fn move_file(db: &ProfileDb, src: &Path, dst: &Path, expected_sha: &str, ingest_item: Option<&str>, release: &dyn Release, o: Options) -> Result<String, TxnError> {
+pub fn move_file(
+    db: &ProfileDb,
+    src: &Path,
+    dst: &Path,
+    expected_sha: &str,
+    ingest_item: Option<&str>,
+    release: &dyn Release,
+    o: Options,
+) -> Result<String, TxnError> {
     let id = ulid::Ulid::new().to_string();
     let tmp = tmp_for(dst);
-    let mut plan = Plan { tmp: tmp.to_string_lossy().into(), same_volume: None };
+    let mut plan = Plan {
+        tmp: tmp.to_string_lossy().into(),
+        same_volume: None,
+    };
     db.conn.execute(
         "INSERT INTO fs_journal (id, ingest_item_id, op, src, dst, expected_sha256, state, inverse_json, created_at) VALUES (?1,?2,'move',?3,?4,?5,'pending',?6,?7)",
         params![id, ingest_item, src.to_string_lossy(), dst.to_string_lossy(), expected_sha, serde_json::to_string(&plan).unwrap(), now()],
@@ -159,7 +199,10 @@ pub fn move_file(db: &ProfileDb, src: &Path, dst: &Path, expected_sha: &str, ing
         // Stage.
         let same = !o.force_copy && fs::rename(src, &tmp).is_ok();
         plan.same_volume = Some(same);
-        db.conn.execute("UPDATE fs_journal SET inverse_json=?1 WHERE id=?2", params![serde_json::to_string(&plan).unwrap(), id])?;
+        db.conn.execute(
+            "UPDATE fs_journal SET inverse_json=?1 WHERE id=?2",
+            params![serde_json::to_string(&plan).unwrap(), id],
+        )?;
         if !same {
             if !src.exists() {
                 return Err(TxnError::SourceChanged(src.display().to_string()));
@@ -171,7 +214,10 @@ pub fn move_file(db: &ProfileDb, src: &Path, dst: &Path, expected_sha: &str, ing
         // Verify.
         let actual = sha256_file(&tmp)?;
         if actual != expected_sha {
-            return Err(TxnError::VerifyFailed { expected: expected_sha.into(), actual });
+            return Err(TxnError::VerifyFailed {
+                expected: expected_sha.into(),
+                actual,
+            });
         }
         checkpoint(&o, FaultPoint::AfterVerify)?;
         commit_no_clobber(&tmp, dst)?;
@@ -187,14 +233,20 @@ pub fn move_file(db: &ProfileDb, src: &Path, dst: &Path, expected_sha: &str, ing
     match result {
         Ok(()) => {
             let inverse = serde_json::json!({ "op": "move", "from": dst.to_string_lossy(), "to": src.to_string_lossy() });
-            db.conn.execute("UPDATE fs_journal SET state='done', completed_at=?1, inverse_json=?2 WHERE id=?3", params![now(), inverse.to_string(), id])?;
+            db.conn.execute(
+                "UPDATE fs_journal SET state='done', completed_at=?1, inverse_json=?2 WHERE id=?3",
+                params![now(), inverse.to_string(), id],
+            )?;
             Ok(id)
         }
         Err(TxnError::Crash(at)) => Err(TxnError::Crash(at)), // power loss: leave everything for `recover`
         Err(e) => {
             // Ordinary failure: put things back the way they were, then record it.
             roll_back(src, dst, &tmp, plan.same_volume.unwrap_or(false));
-            db.conn.execute("UPDATE fs_journal SET state='rolled-back', completed_at=?1 WHERE id=?2", params![now(), id])?;
+            db.conn.execute(
+                "UPDATE fs_journal SET state='rolled-back', completed_at=?1 WHERE id=?2",
+                params![now(), id],
+            )?;
             Err(e)
         }
     }
@@ -223,13 +275,18 @@ pub struct Recovery {
 pub fn recover(db: &ProfileDb, release: &dyn Release) -> Result<Recovery, TxnError> {
     let rows: Vec<(String, String, String, String, String)> = {
         let mut st = db.conn.prepare("SELECT id, src, dst, expected_sha256, COALESCE(inverse_json,'{}') FROM fs_journal WHERE state='pending' AND op='move' ORDER BY created_at")?;
-        let r = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?;
+        let r = st.query_map([], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+        })?;
         r.collect::<Result<_, _>>()?
     };
     let mut out = Recovery::default();
     for (id, src, dst, sha, plan_json) in rows {
         let (src, dst) = (PathBuf::from(src), PathBuf::from(dst));
-        let plan: Plan = serde_json::from_str(&plan_json).unwrap_or(Plan { tmp: tmp_for(&dst).to_string_lossy().into(), same_volume: None });
+        let plan: Plan = serde_json::from_str(&plan_json).unwrap_or(Plan {
+            tmp: tmp_for(&dst).to_string_lossy().into(),
+            same_volume: None,
+        });
         let tmp = PathBuf::from(&plan.tmp);
         let good = |p: &Path| p.exists() && sha256_file(p).map(|h| h == sha).unwrap_or(false);
         let state = if good(&dst) {
@@ -267,10 +324,14 @@ pub fn recover(db: &ProfileDb, release: &dyn Release) -> Result<Recovery, TxnErr
             "rolled-back"
         } else {
             // Neither a good destination, temp, nor source. Do not touch anything; tell the user.
-            out.needs_attention.push(format!("{} → {}", src.display(), dst.display()));
+            out.needs_attention
+                .push(format!("{} → {}", src.display(), dst.display()));
             continue;
         };
-        db.conn.execute("UPDATE fs_journal SET state=?1, completed_at=?2 WHERE id=?3", params![state, now(), id])?;
+        db.conn.execute(
+            "UPDATE fs_journal SET state=?1, completed_at=?2 WHERE id=?3",
+            params![state, now(), id],
+        )?;
     }
     Ok(out)
 }
@@ -288,7 +349,13 @@ mod tests {
             fs::create_dir_all(&self.0)?;
             let mut n = self.1.lock().unwrap();
             *n += 1;
-            fs::rename(src, self.0.join(format!("{n}-{}", src.file_name().unwrap().to_string_lossy())))
+            fs::rename(
+                src,
+                self.0.join(format!(
+                    "{n}-{}",
+                    src.file_name().unwrap().to_string_lossy()
+                )),
+            )
         }
     }
 
@@ -307,45 +374,104 @@ mod tests {
         fs::create_dir_all(src.parent().unwrap()).unwrap();
         fs::write(&src, content).unwrap();
         let sha = sha256_file(&src).unwrap();
-        let dst = d.path().join("Library/Physics/Unit 01/1.3 Lab - Motion Graphs.pdf");
+        let dst = d
+            .path()
+            .join("Library/Physics/Unit 01/1.3 Lab - Motion Graphs.pdf");
         let bin = Bin(d.path().join("bin"), Mutex::new(0));
-        Env { _d: d, db, src, dst, bin, sha }
+        Env {
+            _d: d,
+            db,
+            src,
+            dst,
+            bin,
+            sha,
+        }
     }
     fn copies(e: &Env) -> usize {
-        [&e.src, &e.dst].iter().filter(|p| p.exists() && sha256_file(p).unwrap() == e.sha).count()
+        [&e.src, &e.dst]
+            .iter()
+            .filter(|p| p.exists() && sha256_file(p).unwrap() == e.sha)
+            .count()
     }
 
     #[test]
     fn same_volume_move_is_verified_and_journaled() {
         let e = env(b"lab handout");
-        move_file(&e.db, &e.src, &e.dst, &e.sha, None, &e.bin, Options::default()).unwrap();
+        move_file(
+            &e.db,
+            &e.src,
+            &e.dst,
+            &e.sha,
+            None,
+            &e.bin,
+            Options::default(),
+        )
+        .unwrap();
         assert!(!e.src.exists());
         assert_eq!(sha256_file(&e.dst).unwrap(), e.sha);
         assert!(!tmp_for(&e.dst).exists());
-        let state: String = e.db.conn.query_row("SELECT state FROM fs_journal", [], |r| r.get(0)).unwrap();
+        let state: String =
+            e.db.conn
+                .query_row("SELECT state FROM fs_journal", [], |r| r.get(0))
+                .unwrap();
         assert_eq!(state, "done");
     }
 
     #[test]
     fn cross_volume_move_releases_the_source_to_the_bin_only_after_commit() {
         let e = env(b"lab handout");
-        move_file(&e.db, &e.src, &e.dst, &e.sha, None, &e.bin, Options { force_copy: true, ..Default::default() }).unwrap();
+        move_file(
+            &e.db,
+            &e.src,
+            &e.dst,
+            &e.sha,
+            None,
+            &e.bin,
+            Options {
+                force_copy: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
         assert!(!e.src.exists());
         assert!(e.dst.exists());
-        assert_eq!(fs::read_dir(&e.bin.0).unwrap().count(), 1, "source went to the bin, recoverable");
+        assert_eq!(
+            fs::read_dir(&e.bin.0).unwrap().count(),
+            1,
+            "source went to the bin, recoverable"
+        );
     }
 
     /// Acceptance test 11: a failed move does not destroy the source.
     #[test]
     fn every_injected_failure_leaves_the_source_intact() {
         for force_copy in [false, true] {
-            for at in [FaultPoint::AfterJournal, FaultPoint::AfterStage, FaultPoint::AfterVerify] {
+            for at in [
+                FaultPoint::AfterJournal,
+                FaultPoint::AfterStage,
+                FaultPoint::AfterVerify,
+            ] {
                 let e = env(b"irreplaceable");
-                let r = move_file(&e.db, &e.src, &e.dst, &e.sha, None, &e.bin, Options { force_copy, fail_at: Some(at), ..Default::default() });
+                let r = move_file(
+                    &e.db,
+                    &e.src,
+                    &e.dst,
+                    &e.sha,
+                    None,
+                    &e.bin,
+                    Options {
+                        force_copy,
+                        fail_at: Some(at),
+                        ..Default::default()
+                    },
+                );
                 assert!(r.is_err());
                 assert!(e.src.exists(), "{at:?} copy={force_copy}: source lost");
                 assert_eq!(sha256_file(&e.src).unwrap(), e.sha);
-                assert!(!e.dst.exists() && !tmp_for(&e.dst).exists(), "{at:?}: debris left");
+                assert!(
+                    !e.dst.exists() && !tmp_for(&e.dst).exists(),
+                    "{at:?}: debris left"
+                );
             }
         }
     }
@@ -353,14 +479,33 @@ mod tests {
     #[test]
     fn wrong_hash_or_existing_destination_never_moves_or_overwrites() {
         let e = env(b"new content");
-        let r = move_file(&e.db, &e.src, &e.dst, "0000", None, &e.bin, Options::default());
+        let r = move_file(
+            &e.db,
+            &e.src,
+            &e.dst,
+            "0000",
+            None,
+            &e.bin,
+            Options::default(),
+        );
         assert!(matches!(r, Err(TxnError::VerifyFailed { .. })));
         assert!(e.src.exists() && !e.dst.exists());
 
         fs::create_dir_all(e.dst.parent().unwrap()).unwrap();
         fs::write(&e.dst, b"someone else's file").unwrap();
         for force_copy in [false, true] {
-            let r = move_file(&e.db, &e.src, &e.dst, &e.sha, None, &e.bin, Options { force_copy, ..Default::default() });
+            let r = move_file(
+                &e.db,
+                &e.src,
+                &e.dst,
+                &e.sha,
+                None,
+                &e.bin,
+                Options {
+                    force_copy,
+                    ..Default::default()
+                },
+            );
             assert!(matches!(r, Err(TxnError::Collision(_))), "{r:?}");
             assert_eq!(fs::read(&e.dst).unwrap(), b"someone else's file");
             assert_eq!(fs::read(&e.src).unwrap(), b"new content");
@@ -374,23 +519,58 @@ mod tests {
         for force_copy in [false, true] {
             for at in ALL_FAULTS {
                 let e = env(b"crash me");
-                let r = move_file(&e.db, &e.src, &e.dst, &e.sha, None, &e.bin, Options { force_copy, crash_at: Some(at), ..Default::default() });
+                let r = move_file(
+                    &e.db,
+                    &e.src,
+                    &e.dst,
+                    &e.sha,
+                    None,
+                    &e.bin,
+                    Options {
+                        force_copy,
+                        crash_at: Some(at),
+                        ..Default::default()
+                    },
+                );
                 assert!(matches!(r, Err(TxnError::Crash(_))));
                 let rec = recover(&e.db, &e.bin).unwrap();
                 assert!(rec.needs_attention.is_empty(), "{at:?}: {rec:?}");
                 let bin_has = e.bin.0.exists() && fs::read_dir(&e.bin.0).unwrap().count() > 0;
-                assert!(copies(&e) >= 1 || bin_has, "{at:?} copy={force_copy}: no copy survived");
-                assert!(!tmp_for(&e.dst).exists(), "{at:?} copy={force_copy}: temp left behind");
+                assert!(
+                    copies(&e) >= 1 || bin_has,
+                    "{at:?} copy={force_copy}: no copy survived"
+                );
+                assert!(
+                    !tmp_for(&e.dst).exists(),
+                    "{at:?} copy={force_copy}: temp left behind"
+                );
                 // Either fully moved, or untouched.
                 if e.dst.exists() {
                     assert_eq!(sha256_file(&e.dst).unwrap(), e.sha);
-                    assert!(!e.src.exists(), "{at:?} copy={force_copy}: duplicate left at source");
+                    assert!(
+                        !e.src.exists(),
+                        "{at:?} copy={force_copy}: duplicate left at source"
+                    );
                 } else {
-                    assert!(e.src.exists(), "{at:?} copy={force_copy}: rolled back but source missing");
+                    assert!(
+                        e.src.exists(),
+                        "{at:?} copy={force_copy}: rolled back but source missing"
+                    );
                 }
                 let again = recover(&e.db, &e.bin).unwrap();
-                assert_eq!(again, Recovery::default(), "{at:?}: recovery not idempotent");
-                let pending: i64 = e.db.conn.query_row("SELECT COUNT(*) FROM fs_journal WHERE state='pending'", [], |r| r.get(0)).unwrap();
+                assert_eq!(
+                    again,
+                    Recovery::default(),
+                    "{at:?}: recovery not idempotent"
+                );
+                let pending: i64 =
+                    e.db.conn
+                        .query_row(
+                            "SELECT COUNT(*) FROM fs_journal WHERE state='pending'",
+                            [],
+                            |r| r.get(0),
+                        )
+                        .unwrap();
                 assert_eq!(pending, 0);
             }
         }

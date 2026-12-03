@@ -324,6 +324,13 @@ export function Files({ profile, cwd, go, notify, onView, filterText, onImport }
               )}
             </div>
 
+            {tab === 'resources' && selected.size > 0 && (
+              <div className="sel-bar" role="toolbar" aria-label="Selected items">
+                <span className="n">{selected.size} selected</span>
+                <button className="btn danger press" onClick={() => setDialog({ type: 'recycle', paths: [...selected] })}><Trash2 size={16} /> Move to Recycle Bin</button>
+                <button className="btn icon ghost press" aria-label="Clear selection" title="Clear selection (Esc)" onClick={() => setSelected(new Set())}><X size={16} /></button>
+              </div>
+            )}
             <div className={`scroller${fresh ? ' fresh' : ''}`} ref={scrollRef} tabIndex={0} onKeyDown={onKey} data-autoscroll data-drop={cwd}
               role={tab === 'resources' ? (mode === 'list' ? 'grid' : 'listbox') : undefined} aria-multiselectable={tab === 'resources' ? 'true' : undefined}
               aria-label={`Contents of ${title}`}

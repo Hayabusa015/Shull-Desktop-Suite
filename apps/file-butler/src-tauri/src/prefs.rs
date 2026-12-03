@@ -20,34 +20,65 @@ pub struct Preferences {
     pub notify_review: bool,
     pub notify_filed: bool,
     pub notify_backup: bool,
+    /// The first-run setup assistant has been completed (or skipped).
+    pub setup_done: bool,
+    /// Check for a new version once a day (and say so when there is one). Installing always waits
+    /// for "Update now".
+    pub check_updates: bool,
+    /// Read scanned PDFs and photos with Windows text recognition (on this computer), to file them
+    /// by their printed heading and find them by search. Student work is read for filing only.
+    pub read_scans: bool,
 }
 
 impl Default for Preferences {
     fn default() -> Self {
-        Preferences { launch_at_startup: false, start_hidden: true, notify_review: true, notify_filed: false, notify_backup: true }
+        Preferences {
+            launch_at_startup: false,
+            start_hidden: true,
+            notify_review: true,
+            notify_filed: false,
+            notify_backup: true,
+            setup_done: false,
+            check_updates: true,
+            read_scans: true,
+        }
     }
 }
 
 pub struct Prefs(pub RwLock<Preferences>);
 
 pub fn load(store: &settings::AppStore) -> Preferences {
-    store.get("preferences").ok().flatten().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default()
+    store
+        .get("preferences")
+        .ok()
+        .flatten()
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default()
 }
 
 /// Show a Windows notification for a background event, if the user wants one and the window isn't
 /// already in front. Notifications carry the summary only (file names, never document content).
 pub fn notify_event(app: &AppHandle, kind: &str, summary: &str) {
-    let Some(p) = app.try_state::<Prefs>().map(|p| p.0.read().map(|g| g.clone()).unwrap_or_default()) else { return };
+    let Some(p) = app
+        .try_state::<Prefs>()
+        .map(|p| p.0.read().map(|g| g.clone()).unwrap_or_default())
+    else {
+        return;
+    };
     let wanted = match kind {
         "review" => p.notify_review,
         "filed" | "revised" => p.notify_filed,
         "backup-stopped" => p.notify_backup,
+        "update" => p.check_updates,
         _ => false,
     };
     if !wanted {
         return;
     }
-    let in_front = app.get_webview_window("main").map(|w| w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false)).unwrap_or(false);
+    let in_front = app
+        .get_webview_window("main")
+        .map(|w| w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false))
+        .unwrap_or(false);
     if in_front {
         return;
     }
@@ -55,9 +86,15 @@ pub fn notify_event(app: &AppHandle, kind: &str, summary: &str) {
         "review" => "A file needs a decision",
         "filed" => "Filed",
         "revised" => "New version kept",
+        "update" => "Update available",
         _ => "Backup",
     };
-    let _ = app.notification().builder().title(title).body(summary).show();
+    let _ = app
+        .notification()
+        .builder()
+        .title(title)
+        .body(summary)
+        .show();
 }
 
 type S<'a> = State<'a, std::sync::Mutex<crate::state::AppState>>;
@@ -73,17 +110,38 @@ pub fn prefs_get(app: AppHandle, prefs: State<Prefs>) -> Result<Preferences, Str
 }
 
 #[tauri::command]
-pub fn prefs_set(app: AppHandle, state: S, prefs: State<Prefs>, value: Preferences) -> Result<Preferences, String> {
+pub fn prefs_set(
+    app: AppHandle,
+    state: S,
+    prefs: State<Prefs>,
+    value: Preferences,
+) -> Result<Preferences, String> {
     let al = app.autolaunch();
-    let r = if value.launch_at_startup { al.enable() } else { al.disable() };
+    let r = if value.launch_at_startup {
+        al.enable()
+    } else {
+        al.disable()
+    };
     if let Err(e) = r {
         if value.launch_at_startup {
-            return Err(format!("Windows didn't allow File Butler to start automatically: {e}"));
+            return Err(format!(
+                "Windows didn't allow File Butler to start automatically: {e}"
+            ));
         }
     }
+    let was_reading = prefs.0.read().map(|p| p.read_scans).unwrap_or(true);
     {
-        let s = state.lock().unwrap_or_else(|p| p.into_inner());
-        s.store.set("preferences", &serde_json::to_value(&value).unwrap()).map_err(|e| e.to_string())?;
+        let mut s = state.lock().unwrap_or_else(|p| p.into_inner());
+        s.store
+            .set("preferences", &serde_json::to_value(&value).unwrap())
+            .map_err(|e| e.to_string())?;
+        ocr::set_enabled(value.read_scans);
+        // Turned back on: the library worker re-reads scans it couldn't read before.
+        if value.read_scans && !was_reading {
+            if let Some(pid) = s.active().ok().map(|p| p.id.clone()) {
+                s.restart_backup(&pid);
+            }
+        }
     }
     *prefs.0.write().map_err(|e| e.to_string())? = value.clone();
     Ok(value)

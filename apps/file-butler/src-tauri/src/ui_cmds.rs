@@ -22,7 +22,13 @@ fn lock<'a>(s: &'a S) -> std::sync::MutexGuard<'a, AppState> {
 pub fn library_move(state: S, paths: Vec<String>, dest: String) -> Cmd<Vec<OpResult>> {
     let s = lock(&state);
     let p = s.active()?;
-    Ok(library_ops::move_entries(&p.db, &p.library, &paths, &dest, &RecycleBin))
+    Ok(library_ops::move_entries(
+        &p.db,
+        &p.library,
+        &paths,
+        &dest,
+        &RecycleBin,
+    ))
 }
 
 /// Copy files or folders dropped from Explorer into a library folder (verified; originals untouched).
@@ -34,7 +40,12 @@ pub fn library_import(state: S, paths: Vec<String>, dest: String) -> Cmd<Vec<OpR
     let out = library_ops::import(&p.db, &p.library, &sources, &dest);
     // Start version history for what came in.
     let pack = (p.kind == ProfileKind::Teaching).then_some(&s.pack);
-    let _ = ingest::resources::sweep(&ingest::resources::Revs { db: &p.db, lib: &p.library, pack, release: &RecycleBin });
+    let _ = ingest::resources::sweep(&ingest::resources::Revs {
+        db: &p.db,
+        lib: &p.library,
+        pack,
+        release: &RecycleBin,
+    });
     Ok(out)
 }
 
@@ -42,12 +53,22 @@ pub fn library_import(state: S, paths: Vec<String>, dest: String) -> Cmd<Vec<OpR
 pub fn library_search(state: S, query: String) -> Cmd<Vec<SearchHit>> {
     let s = lock(&state);
     let p = s.active()?;
-    Ok(library_ops::search_all(&p.db, &p.library, p.kind == ProfileKind::Personal, &query, 30))
+    Ok(library_ops::search_all(
+        &p.db,
+        &p.library,
+        p.kind == ProfileKind::Personal,
+        &query,
+        30,
+    ))
 }
 
 /// What the selected files would be renamed to (WorkWork names, or find and replace). Nothing changes.
 #[tauri::command]
-pub fn rename_plan(state: S, paths: Vec<String>, mode: ingest::rename::RenameMode) -> Cmd<Vec<ingest::rename::RenameRow>> {
+pub fn rename_plan(
+    state: S,
+    paths: Vec<String>,
+    mode: ingest::rename::RenameMode,
+) -> Cmd<Vec<ingest::rename::RenameRow>> {
     let s = lock(&state);
     let p = s.active()?;
     let pack = (p.kind == ProfileKind::Teaching).then_some(&s.pack);
@@ -56,7 +77,10 @@ pub fn rename_plan(state: S, paths: Vec<String>, mode: ingest::rename::RenameMod
 
 /// Rename the given files (never overwriting). Returns the reverse plan for Undo.
 #[tauri::command]
-pub fn rename_apply(state: S, items: Vec<ingest::rename::RenameItem>) -> Cmd<ingest::rename::RenameResult> {
+pub fn rename_apply(
+    state: S,
+    items: Vec<ingest::rename::RenameItem>,
+) -> Cmd<ingest::rename::RenameResult> {
     let s = lock(&state);
     let p = s.active()?;
     Ok(ingest::rename::apply(&p.db, &p.library, &items))
@@ -66,24 +90,35 @@ pub fn rename_apply(state: S, items: Vec<ingest::rename::RenameItem>) -> Cmd<ing
 #[tauri::command]
 pub fn thumbnail(state: S, path: String) -> Cmd<Option<String>> {
     let s = lock(&state);
-    let abs = s.active()?.library.resolve(&path).map_err(|e| e.to_string())?;
+    let abs = s
+        .active()?
+        .library
+        .resolve(&path)
+        .map_err(|e| e.to_string())?;
     Ok(ingest::docprops::thumbnail_data_url(&abs))
 }
 
 /// The best preview of an Office file: embedded thumbnail, the Windows Shell thumbnail, or a PDF
 /// made by LibreOffice when it's installed. Runs off the UI thread (a conversion takes seconds).
 #[tauri::command]
-pub async fn office_preview(app: tauri::AppHandle, path: String, size: u32) -> Cmd<ingest::preview::Preview> {
+pub async fn office_preview(
+    app: tauri::AppHandle,
+    path: String,
+    size: u32,
+) -> Cmd<ingest::preview::Preview> {
     use tauri::Manager;
     let (root, abs) = {
         let st = app.state::<Mutex<AppState>>();
         let s = lock(&st);
         let lib = &s.active()?.library;
-        (lib.root().to_path_buf(), lib.resolve(&path).map_err(|e| e.to_string())?)
+        (
+            lib.root().to_path_buf(),
+            lib.resolve(&path).map_err(|e| e.to_string())?,
+        )
     };
     tauri::async_runtime::spawn_blocking(move || Ok(ingest::preview::office_at(&root, &abs, size)))
-    .await
-    .map_err(|e| e.to_string())?
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -99,7 +134,11 @@ pub fn folder_summary(state: S, path: String) -> Cmd<FolderSummary> {
 pub fn open_recycle_bin() -> Cmd<()> {
     #[cfg(windows)]
     {
-        std::process::Command::new("explorer.exe").arg("shell:RecycleBinFolder").spawn().map(|_| ()).map_err(|e| e.to_string())
+        std::process::Command::new("explorer.exe")
+            .arg("shell:RecycleBinFolder")
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
     }
     #[cfg(not(windows))]
     {
@@ -126,11 +165,23 @@ pub fn describe_name(state: S, name: String) -> Cmd<NameInfo> {
     Ok(match p {
         Some(p) => NameInfo {
             doc_type: Some(p.doc_type.replace('_', " ")),
-            section: match &p.scope { classify::NameScope::Section { code } => Some(code.clone()), _ => None },
-            unit: match &p.scope { classify::NameScope::Unit { number } => Some(*number), _ => None },
+            section: match &p.scope {
+                classify::NameScope::Section { code } => Some(code.clone()),
+                _ => None,
+            },
+            unit: match &p.scope {
+                classify::NameScope::Unit { number } => Some(*number),
+                _ => None,
+            },
             key: p.key,
             version: p.version,
         },
-        None => NameInfo { doc_type: None, section: None, unit: None, key: false, version: None },
+        None => NameInfo {
+            doc_type: None,
+            section: None,
+            unit: None,
+            key: false,
+            version: None,
+        },
     })
 }

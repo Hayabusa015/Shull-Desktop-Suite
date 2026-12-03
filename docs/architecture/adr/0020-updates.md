@@ -1,0 +1,37 @@
+# ADR-0020: In-app updates
+
+**Status:** Accepted, 2026-11-28 (Matt chose option A). File Butler 0.6.0.
+
+## Decision
+File Butler checks for and installs its own updates. It uses the Tauri updater (`tauri-plugin-updater` 2.14.1), signed updates, and a public, installers-only repository.
+
+## How it works
+- **Where updates come from:** `https://github.com/Hayabusa015/shull-file-butler-releases/releases/latest/download/latest.json`. This repository is public and holds only installers, their signatures and `latest.json`. The source repository stays private: an app can't read a private repository without a credential built in, and none is.
+- **What is sent:** an ordinary HTTPS request for that file. It contains no file names, library contents or account details. GitHub sees the request the way any web server would.
+- **When:** 90 seconds after start, then about once a day, while *Settings › Updates › Check for updates once a day* is on (the default). There's also a **Check for updates** button.
+- **Nothing installs on its own.** A found update is announced once: a Windows notification, a status-bar chip and the Settings card with its release notes. It downloads only on **Update now**. The NSIS installer then runs in passive mode (a progress window, no questions, per-user, no administrator rights) and File Butler restarts. If a file operation is interrupted, its journal finishes it on the next start, as after any shutdown.
+- **Trust:**
+  - The installer must carry a minisign signature from the File Butler update key. The public half is in `tauri.conf.json`; the private half exists only as a repository secret and in Matt's own copy.
+  - `requireSignedVersion` is on, so the signature must be bound to the exact version `latest.json` announces. A tampered manifest can't pair a new version number with an old installer.
+  - HTTPS only. Downgrades are refused.
+  - Tests in `src-tauri/src/updates.rs` run the real updater against a local server with a test-only key: valid, tampered, mismatched version, older version, nothing published.
+- **Releasing:** pushing a tag `file-butler-vX.Y.Z` makes `windows.yml` do three things:
+  - build and test, then sign the installer for that version (it fails if the signature doesn't carry the version)
+  - make the private draft release, as before
+  - publish the installer, `.sig`, `.sha256` and `latest.json` to the releases repository, then read `latest.json` back to confirm what installed copies will see
+
+  The tag must match the app version.
+- **Secrets** on Shull-Desktop-Suite:
+  - `TAURI_SIGNING_PRIVATE_KEY`, the update key. It has no password (Matt's choice, 2026-11-28): the copy outside GitHub sits behind his Windows sign-in, and the secret is what protects updates.
+  - `RELEASES_TOKEN`, a fine-grained token with *Contents: read and write* on the releases repository only
+
+  Without them, builds and tags still work; the update simply isn't signed or published. A workflow warning says so.
+
+## Consequences
+- **Network allow-list (ADR-0007, acceptance test 18):**
+  - The core crates still can't reach any network client (`no_network.rs`).
+  - `drive-api` still talks only to Google.
+  - The app shell may now make exactly one other request, to the URL above (`updates_come_only_from_the_signed_releases_repository`).
+  - Turning the setting off stops the daily check.
+- **If the update key is lost,** installed copies can't be updated automatically. A new key means one manual reinstall. Keep a copy of the key file somewhere safe.
+- The release token expires (one year recommended). When it does, tag builds warn and don't publish, and installed copies keep working.

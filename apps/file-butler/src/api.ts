@@ -7,7 +7,9 @@ import type {
   ImportSource, ImportPlan, ImportReport, ImportProgress, ScanRoot, ExecuteRequest,
   FileHistory, RecentRevision, SweepStats, Duplicates,
   BackupView, BackupStatus, NewerInBackup, RebuildStats, OAuthInfo, RuleMatch, Sample, SampleResult,
-  RenameMode, RenameRow, RenameItem, RenameResult, Preview, Preferences,
+  RenameMode, RenameRow, RenameItem, RenameResult, Preview, Preferences, RuleSuggestion,
+  UpdateStatus, AvailableUpdate, UpdateProgress, GroupBy, InboxGroup, ManyTarget, ManyResult, ManyProgress,
+  CleanupPlan, CleanupResult, KeepChoice,
 } from '@shull/shared-types';
 
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -30,6 +32,12 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
 
 export const api = {
   appInfo: () => call<AppInfo>('app_info'),
+  searchRebuild: () => call<null>('search_rebuild'),
+  updateStatus: () => call<UpdateStatus>('update_status'),
+  updateCheck: () => call<UpdateStatus>('update_check'),
+  updateInstall: () => call<null>('update_install'),
+  diagnosticsSave: () => call<string>('diagnostics_save'),
+  diagnosticsReveal: (path: string) => call<null>('diagnostics_reveal', { path }),
   listProfiles: () => call<ProfileSummary[]>('list_profiles'),
   createProfile: (name: string, kind: ProfileKind, root: string) => call<ProfileSummary>('create_profile', { name, kind, root }),
   switchProfile: (id: string) => call<ProfileSummary[]>('switch_profile', { id }),
@@ -56,6 +64,9 @@ export const api = {
   inboxPreview: (id: string, target: FileTarget) => call<Route>('inbox_preview', { id, target }),
   inboxFile: (id: string, target: FileTarget) => call<Outcome>('inbox_file', { id, target }),
   inboxIgnore: (id: string) => call<void>('inbox_ignore', { id }),
+  inboxGroups: (by: GroupBy) => call<InboxGroup[]>('inbox_groups', { by }),
+  inboxFileMany: (ids: string[], target: ManyTarget) => call<ManyResult>('inbox_file_many', { ids, target }),
+  inboxIgnoreMany: (ids: string[]) => call<ManyResult>('inbox_ignore_many', { ids }),
   rules: () => call<UserRule[]>('rules_list'),
   ruleSetEnabled: (id: string, enabled: boolean) => call<void>('rule_set_enabled', { id, enabled }),
   ruleRemove: (id: string) => call<void>('rule_remove', { id }),
@@ -63,6 +74,7 @@ export const api = {
   ruleReorder: (id: string, up: boolean) => call<void>('rule_reorder', { id, up }),
   ruleTest: (matcher: RuleMatch, editing: string | null, samples: Sample[]) => call<SampleResult[]>('rule_test', { matcher, editing, samples }),
   ruleSamples: () => call<Sample[]>('rule_samples'),
+  ruleSuggestion: (itemId: string) => call<RuleSuggestion | null>('rule_suggestion', { itemId }),
   thresholds: () => call<Thresholds>('thresholds_get'),
   setThresholds: (auto: number, suggest: number) => call<void>('thresholds_set', { auto, suggest }),
   catalog: () => call<Catalog>('course_catalog'),
@@ -97,6 +109,8 @@ export const api = {
   duplicatePutBack: (itemId: string) => call<string>('duplicate_put_back', { itemId }),
   duplicatesRecycle: (itemIds: string[]) => call<number>('duplicates_recycle', { itemIds }),
   duplicatesKeepOne: (sha256: string, keep: string) => call<number>('duplicates_keep_one', { sha256, keep }),
+  cleanupPlan: () => call<CleanupPlan>('duplicates_cleanup_plan'),
+  cleanup: (choices: KeepChoice[]) => call<CleanupResult>('duplicates_cleanup', { choices }),
   // Phase 4: backup
   backupView: () => call<BackupView>('backup_view'),
   backupUseFolder: (root: string) => call<BackupStatus>('backup_use_folder', { root }),
@@ -182,4 +196,58 @@ export async function onProfileChanged(cb: () => void): Promise<() => void> {
   if (!isTauri) return () => {};
   const { listen } = await import('@tauri-apps/api/event');
   return listen('profile-changed', cb);
+}
+
+/** A newer version was found by the daily check (announced once per version). */
+export async function onUpdateAvailable(cb: (u: AvailableUpdate) => void): Promise<() => void> {
+  if (!isTauri) return () => {};
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen<AvailableUpdate>('update-available', (e) => cb(e.payload));
+}
+
+/** Download progress while "Update now" runs. */
+export async function onUpdateProgress(cb: (p: UpdateProgress) => void): Promise<() => void> {
+  if (!isTauri) {
+    const { onMockUpdateProgress } = await import('./dev/mockBackend');
+    return onMockUpdateProgress(cb);
+  }
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen<UpdateProgress>('update-progress', (e) => cb(e.payload));
+}
+
+/** Progress while many Inbox files are filed at once. */
+export async function onCleanupProgress(cb: (p: ManyProgress) => void): Promise<() => void> {
+  if (!isTauri) {
+    const { onMockInboxMany } = await import('./dev/mockBackend');
+    return onMockInboxMany(cb);
+  }
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen<ManyProgress>('dup-cleanup', (e) => cb(e.payload));
+}
+
+export async function onInboxMany(cb: (p: ManyProgress) => void): Promise<() => void> {
+  if (!isTauri) {
+    const { onMockInboxMany } = await import('./dev/mockBackend');
+    return onMockInboxMany(cb);
+  }
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen<ManyProgress>('inbox-many', (e) => cb(e.payload));
+}
+
+/** Listen to an app event from a React effect: `useEffect(() => subscribe(onX(cb)), deps)`.
+ *  Event listeners are set up asynchronously; when the effect is cleaned up before setup finishes,
+ *  this still removes the listener the moment it exists. Without it each re-render could leave
+ *  another listener behind, and one Explorer drop was copied once per leaked listener (0.6.1). */
+export function subscribe(listening: Promise<() => void>): () => void {
+  let off: (() => void) | null = null;
+  let gone = false;
+  listening.then((f) => { if (gone) f(); else off = f; }).catch(() => {});
+  return () => { gone = true; off?.(); off = null; };
+}
+
+/** True when every problem the database check found is in the search index, which is rebuilt
+ *  from the library and loses nothing (files, history and backups are separate). */
+export function onlySearchIndex(r: IntegrityReport): boolean {
+  const all = [...r.integrity, ...r.foreignKeys];
+  return all.length > 0 && all.every((l) => /fts5|fts_(docs|private|state)/i.test(l));
 }

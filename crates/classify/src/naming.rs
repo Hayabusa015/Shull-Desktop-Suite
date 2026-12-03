@@ -43,7 +43,10 @@ pub struct NameError(pub String);
 /// Drop characters illegal on Windows and in synced folders, collapse runs of whitespace,
 /// and trim leading/trailing spaces and dots. Mirrors `clean()` in shull_name.cjs.
 pub fn clean(text: &str) -> String {
-    let dropped: String = text.chars().filter(|c| !matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|')).collect();
+    let dropped: String = text
+        .chars()
+        .filter(|c| !matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+        .collect();
     let mut out = String::with_capacity(dropped.len());
     let mut run = String::new();
     for c in dropped.chars() {
@@ -82,10 +85,15 @@ fn too_long(t: &str) -> NameError {
 pub fn document_name(i: &NameInput) -> Result<String, NameError> {
     if i.scope.as_deref() == Some("course") {
         if i.doc_type != "Reference" {
-            return Err(NameError(format!("course-level names are for Reference only, not \"{}\"", i.doc_type)));
+            return Err(NameError(format!(
+                "course-level names are for Reference only, not \"{}\"",
+                i.doc_type
+            )));
         }
         if i.version.as_deref().is_some_and(|v| !v.is_empty()) || i.key {
-            return Err(NameError("a course-level Reference takes no version or key".into()));
+            return Err(NameError(
+                "a course-level Reference takes no version or key".into(),
+            ));
         }
         let t = i.topic.as_deref().map(clean).unwrap_or_default();
         if t.is_empty() {
@@ -109,17 +117,28 @@ pub fn document_name(i: &NameInput) -> Result<String, NameError> {
     let head = if single {
         i.sections[0].clone()
     } else {
-        let u = i.unit.ok_or_else(|| NameError("a unit-level name needs a unit number".into()))?;
+        let u = i
+            .unit
+            .ok_or_else(|| NameError("a unit-level name needs a unit number".into()))?;
         format!("Unit {u}")
     };
-    let tail = if single { i.topic.as_deref() } else { i.unit_title.as_deref() };
+    let tail = if single {
+        i.topic.as_deref()
+    } else {
+        i.unit_title.as_deref()
+    };
     let t = tail.map(clean).unwrap_or_default();
     if js_len(&t) > MAX_TOPIC {
         return Err(too_long(&t));
     }
-    let mut name = if t.is_empty() { format!("{head} {label}") } else { format!("{head} {label} - {t}") };
+    let mut name = if t.is_empty() {
+        format!("{head} {label}")
+    } else {
+        format!("{head} {label} - {t}")
+    };
     if let Some(d) = i.descriptor.as_deref().filter(|d| !d.is_empty()) {
-        let have: std::collections::HashSet<String> = t.split_whitespace().map(|w| w.to_lowercase()).collect();
+        let have: std::collections::HashSet<String> =
+            t.split_whitespace().map(|w| w.to_lowercase()).collect();
         let extra: Vec<String> = clean(d)
             .split_whitespace()
             .filter(|w| !have.contains(&w.to_lowercase()))
@@ -127,7 +146,11 @@ pub fn document_name(i: &NameInput) -> Result<String, NameError> {
             .collect();
         if !extra.is_empty() {
             let extra = extra.join(" ");
-            name = if t.is_empty() { format!("{name} - {extra}") } else { format!("{name} {extra}") };
+            name = if t.is_empty() {
+                format!("{name} - {extra}")
+            } else {
+                format!("{name} {extra}")
+            };
         }
     }
     let ext = i.extension.as_deref().unwrap_or("docx");
@@ -153,13 +176,30 @@ mod tests {
     /// Every vector was produced by WorkWork's own shull_name.cjs (packages/rule-pack/compile.mjs).
     #[test]
     fn matches_workwork_shull_name_cjs() {
-        let v: Vectors = serde_json::from_str(include_str!("../../../packages/rule-pack/naming-vectors.json")).unwrap();
-        assert!(v.vectors.len() > 100, "too few vectors from WorkWork {}", v.commit);
+        let v: Vectors = serde_json::from_str(include_str!(
+            "../../../packages/rule-pack/naming-vectors.json"
+        ))
+        .unwrap();
+        assert!(
+            v.vectors.len() > 100,
+            "too few vectors from WorkWork {}",
+            v.commit
+        );
         for (n, case) in v.vectors.iter().enumerate() {
             let got = document_name(&case.input);
             match (&case.expect, &case.error) {
-                (Some(want), _) => assert_eq!(got.as_deref(), Ok(want.as_str()), "vector {n}: {:?}", case.input),
-                (None, Some(err)) => assert_eq!(got, Err(NameError(err.clone())), "vector {n}: {:?}", case.input),
+                (Some(want), _) => assert_eq!(
+                    got.as_deref(),
+                    Ok(want.as_str()),
+                    "vector {n}: {:?}",
+                    case.input
+                ),
+                (None, Some(err)) => assert_eq!(
+                    got,
+                    Err(NameError(err.clone())),
+                    "vector {n}: {:?}",
+                    case.input
+                ),
                 _ => panic!("vector {n} has neither expect nor error"),
             }
         }
@@ -168,7 +208,15 @@ mod tests {
     /// The worked examples printed in standards/NAMING.md §2.
     #[test]
     fn naming_md_worked_examples() {
-        let n = |t: &str, s: &[&str], u: u32, topic: Option<&str>, ut: Option<&str>, v: Option<&str>, key: bool, ext: &str, d: Option<&str>| {
+        let n = |t: &str,
+                 s: &[&str],
+                 u: u32,
+                 topic: Option<&str>,
+                 ut: Option<&str>,
+                 v: Option<&str>,
+                 key: bool,
+                 ext: &str,
+                 d: Option<&str>| {
             document_name(&NameInput {
                 doc_type: t.into(),
                 sections: s.iter().map(|x| x.to_string()).collect(),
@@ -183,13 +231,86 @@ mod tests {
             })
             .unwrap()
         };
-        assert_eq!(n("Guided_Notes", &["1.1", "1.2"], 1, None, Some("Matter & Atoms"), None, false, "docx", None), "Unit 1 Guided Notes - Matter & Atoms.docx");
-        assert_eq!(n("Lab", &["1.3"], 1, Some("Motion Graphs"), None, None, false, "pdf", None), "1.3 Lab - Motion Graphs.pdf");
-        assert_eq!(n("Lab", &["1.3"], 1, Some("Motion Graphs"), None, None, true, "pdf", None), "1.3 Lab Key - Motion Graphs.pdf");
-        assert_eq!(n("Practice_Set", &["2.3"], 2, Some("Electron Configs"), None, None, false, "docx", Some("Longhand")), "2.3 Practice Set - Electron Configs Longhand.docx");
-        assert_eq!(n("Test", &["1.1", "1.2"], 1, None, Some("Matter & Atoms"), Some("B"), false, "docx", None), "Unit 1 Test B - Matter & Atoms.docx");
-        assert_eq!(n("Lab", &["1.3"], 1, None, None, None, false, "pdf", None), "1.3 Lab.pdf");
-        let r = document_name(&NameInput { doc_type: "Reference".into(), topic: Some("Polyatomic Ions".into()), scope: Some("course".into()), ..Default::default() });
+        assert_eq!(
+            n(
+                "Guided_Notes",
+                &["1.1", "1.2"],
+                1,
+                None,
+                Some("Matter & Atoms"),
+                None,
+                false,
+                "docx",
+                None
+            ),
+            "Unit 1 Guided Notes - Matter & Atoms.docx"
+        );
+        assert_eq!(
+            n(
+                "Lab",
+                &["1.3"],
+                1,
+                Some("Motion Graphs"),
+                None,
+                None,
+                false,
+                "pdf",
+                None
+            ),
+            "1.3 Lab - Motion Graphs.pdf"
+        );
+        assert_eq!(
+            n(
+                "Lab",
+                &["1.3"],
+                1,
+                Some("Motion Graphs"),
+                None,
+                None,
+                true,
+                "pdf",
+                None
+            ),
+            "1.3 Lab Key - Motion Graphs.pdf"
+        );
+        assert_eq!(
+            n(
+                "Practice_Set",
+                &["2.3"],
+                2,
+                Some("Electron Configs"),
+                None,
+                None,
+                false,
+                "docx",
+                Some("Longhand")
+            ),
+            "2.3 Practice Set - Electron Configs Longhand.docx"
+        );
+        assert_eq!(
+            n(
+                "Test",
+                &["1.1", "1.2"],
+                1,
+                None,
+                Some("Matter & Atoms"),
+                Some("B"),
+                false,
+                "docx",
+                None
+            ),
+            "Unit 1 Test B - Matter & Atoms.docx"
+        );
+        assert_eq!(
+            n("Lab", &["1.3"], 1, None, None, None, false, "pdf", None),
+            "1.3 Lab.pdf"
+        );
+        let r = document_name(&NameInput {
+            doc_type: "Reference".into(),
+            topic: Some("Polyatomic Ions".into()),
+            scope: Some("course".into()),
+            ..Default::default()
+        });
         assert_eq!(r.unwrap(), "Reference - Polyatomic Ions.pdf");
     }
 

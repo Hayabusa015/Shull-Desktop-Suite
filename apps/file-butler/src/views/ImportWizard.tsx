@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Check, CircleCheck, Cloud, Copy, Download, FolderOpen, FolderSearch, History, Inbox, Library, Usb, X } from '../lib/icons';
 import type { ImportPlan, ImportReport, ImportSource, PlanItem, ProfileSummary, ScanRoot } from '@shull/shared-types';
-import { api, isTauri, onImportProgress, pickFolder } from '../api';
+import { api, isTauri, onImportProgress, subscribe, pickFolder } from '../api';
 import { invalidate } from '../lib/cache';
 import { bytes, when } from '../lib/format';
 import { useSmoothScroll } from '../lib/smooth';
@@ -32,6 +32,7 @@ export function ImportWizard({ profile, onClose, onView, go }: { profile: Profil
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [mode, setMode] = useState<'organize' | 'as-is'>(profile.kind === 'teaching' ? 'organize' : 'as-is');
   const [target, setTarget] = useState('Imported');
+  const [merge, setMerge] = useState(false);
   const [cleanup, setCleanup] = useState(true);
   const [report, setReport] = useState<ImportReport | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -39,7 +40,7 @@ export function ImportWizard({ profile, onClose, onView, go }: { profile: Profil
   useSmoothScroll(listRef, [step, tab]);
 
   useEffect(() => { api.importSources().then((s) => { setSources(s); const dl = s.find((x) => x.kind === 'downloads'); if (dl) setChosen([{ path: dl.path, kind: dl.kind }]); }).catch(() => {}); }, []);
-  useEffect(() => { let off = () => {}; onImportProgress((p) => setProgress({ done: p.done, total: p.total, current: p.current, phase: p.phase })).then((f) => (off = f)); return () => off(); }, []);
+  useEffect(() => subscribe(onImportProgress((p) => setProgress({ done: p.done, total: p.total, current: p.current, phase: p.phase }))), []);
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape' && step !== 'scanning' && step !== 'importing') onClose(); }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [step, onClose]);
 
   const toggleSource = (s: ScanRoot) => setChosen((c) => (c.some((x) => x.path === s.path) ? c.filter((x) => x.path !== s.path) : [...c, s]));
@@ -61,7 +62,7 @@ export function ImportWizard({ profile, onClose, onView, go }: { profile: Profil
     if (!plan) return;
     setErr(null); setStep('importing'); setProgress({ done: 0, total: picked.size, current: '', phase: 'import' });
     try {
-      const r = await api.importExecute({ ids: [...picked], mode, target: mode === 'as-is' ? target.trim() || null : null, cleanupDownloads: plan.hasDownloads && cleanup });
+      const r = await api.importExecute({ ids: [...picked], mode, target: mode === 'as-is' ? target.trim() || null : null, cleanupDownloads: plan.hasDownloads && cleanup, mergeContents: mode === 'as-is' && merge });
       setReport(r); invalidate(); setStep('done');
     } catch (e) { setErr(String(e)); setStep('review'); }
   };
@@ -173,7 +174,7 @@ export function ImportWizard({ profile, onClose, onView, go }: { profile: Profil
               ))}
             </div>
             <section className="panel wiz-table">
-              <div className="wiz-hint">{TABS.find((t) => t.id === tab)?.hint} <span className="route-note">Looked at {plan.scanned.toLocaleString()} documents{plan.truncated ? ' (stopped at the limit; scan fewer places at a time)' : ''}.</span></div>
+              <div className="wiz-hint">{TABS.find((t) => t.id === tab)?.hint} <span className="route-note">Looked at {plan.scanned.toLocaleString()} documents{plan.truncated ? ' (stopped at the limit; scan fewer places at a time)' : ''}.{plan.onlineOnly ? ` ${plan.onlineOnly.toLocaleString()} file${plan.onlineOnly === 1 ? ' is' : 's are'} online-only in Google Drive and weren’t downloaded; to include them, right-click the folder in Drive → Offline access → Available offline, then scan again.` : ''}</span></div>
               <div className="wthead" role="row"><span /><span>Name</span><span>{tab === 'ready' || tab === 'needs' ? (mode === 'as-is' ? 'Goes to' : tab === 'ready' ? 'Files into' : 'Why') : 'Why'}</span><span>Size</span><span>Modified</span></div>
               <div className="wiz-list" ref={listRef} data-autoscroll>
                 <ul>
@@ -192,7 +193,7 @@ export function ImportWizard({ profile, onClose, onView, go }: { profile: Profil
                         </div>
                       </div>
                       <div className="wwhere">
-                        {mode === 'organize' && i.destFolder ? <span className="mono">{i.destFolder}</span> : (i.bucket === 'needs' || i.bucket === 'ready') && mode === 'as-is' ? <span className="mono">{(target.trim() || 'Library')}/…</span> : <span>{i.reason}</span>}
+                        {mode === 'organize' && i.destFolder ? <span className="mono">{i.destFolder}</span> : (i.bucket === 'needs' || i.bucket === 'ready') && mode === 'as-is' ? <span className="mono">{(target.trim() || 'Library')}/{merge ? '' : '<folder>/'}…</span> : <span>{i.reason}</span>}
                         {mode === 'organize' && i.destFolder && <div className="route-note">{i.reason}</div>}
                         {mode === 'organize' && i.bucket === 'needs' && <div className="route-note">{i.reason}</div>}
                       </div>
@@ -208,7 +209,13 @@ export function ImportWizard({ profile, onClose, onView, go }: { profile: Profil
                 <button type="button" aria-pressed={mode === 'organize'} disabled={profile.kind !== 'teaching'} onClick={() => setMode('organize')}><Library size={15} /> Organize with WorkWork names</button>
                 <button type="button" aria-pressed={mode === 'as-is'} onClick={() => setMode('as-is')}><Copy size={15} /> Keep my folders as they are</button>
               </div>
-              {mode === 'as-is' && <label className="inline-label">Into library folder <input type="text" aria-label="Into library folder" value={target} onChange={(e) => setTarget(e.target.value)} /></label>}
+              {mode === 'as-is' && (
+                <label className="switch" title="For a folder that's already organized the way you want, like SHULL Science in Google Drive">
+                  <input type="checkbox" checked={merge} onChange={(e) => { setMerge(e.target.checked); setTarget(e.target.checked ? '' : 'Imported'); }} /><span className="track" aria-hidden />
+                  Merge its folders into my library (Chemistry › Unit 6 goes into my Chemistry › Unit 6)
+                </label>
+              )}
+              {mode === 'as-is' && <label className="inline-label">Into library folder <input type="text" aria-label="Into library folder" placeholder="Top of the library" value={target} onChange={(e) => setTarget(e.target.value)} /></label>}
               {plan.hasDownloads && (
                 <label className="switch"><input type="checkbox" checked={cleanup} onChange={(e) => setCleanup(e.target.checked)} /><span className="track" aria-hidden /> Then move the {downloadsLeftovers} leftover Downloads copies to the Recycle Bin (recoverable)</label>
               )}

@@ -41,14 +41,31 @@ pub fn app_info(app: AppHandle, state: S) -> Cmd<AppInfo> {
 
 #[tauri::command]
 pub fn list_profiles(state: S) -> Cmd<Vec<ProfileSummary>> {
-    lock(&state).store.list_profiles().map_err(|e| e.to_string())
+    lock(&state)
+        .store
+        .list_profiles()
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub fn create_profile(app: AppHandle, state: S, name: String, kind: ProfileKind, root: String) -> Cmd<ProfileSummary> {
+pub fn create_profile(
+    app: AppHandle,
+    state: S,
+    name: String,
+    kind: ProfileKind,
+    root: String,
+) -> Cmd<ProfileSummary> {
     let mut s = lock(&state);
     let pack = s.pack.clone();
-    let p = s.store.create_profile(&name, kind, std::path::Path::new(&root), Some(&pack).filter(|_| kind == ProfileKind::Teaching)).map_err(|e| e.to_string())?;
+    let p = s
+        .store
+        .create_profile(
+            &name,
+            kind,
+            std::path::Path::new(&root),
+            Some(&pack).filter(|_| kind == ProfileKind::Teaching),
+        )
+        .map_err(|e| e.to_string())?;
     if s.active.is_none() {
         s.activate(&p.id)?;
         allow_assets(&app, &s);
@@ -69,34 +86,61 @@ pub fn switch_profile(app: AppHandle, state: S, id: String) -> Cmd<Vec<ProfileSu
 /// Image thumbnails are served through the asset protocol, scoped to the active profile's root only.
 pub fn allow_assets(app: &AppHandle, s: &AppState) {
     if let Some(p) = &s.active {
-        let _ = app.asset_protocol_scope().allow_directory(p.library.root(), true);
+        let _ = app
+            .asset_protocol_scope()
+            .allow_directory(p.library.root(), true);
         // LibreOffice previews are cached in the hidden .butler folder, which a plain directory
         // grant may not cover (leading-dot rules differ by platform). Allow that one folder too.
-        let _ = app.asset_protocol_scope().allow_directory(p.library.root().join(file_registry::library::BUTLER_DIR).join("preview"), false);
+        let _ = app.asset_protocol_scope().allow_directory(
+            p.library
+                .root()
+                .join(file_registry::library::BUTLER_DIR)
+                .join("preview"),
+            false,
+        );
     }
 }
 
 #[tauri::command]
 pub fn library_list(state: S, path: String) -> Cmd<Vec<Entry>> {
-    lock(&state).active()?.library.list_dir(&path).map_err(|e| e.to_string())
+    lock(&state)
+        .active()?
+        .library
+        .list_dir(&path)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub fn library_tree(state: S, path: String) -> Cmd<Vec<Entry>> {
-    lock(&state).active()?.library.tree_children(&path).map_err(|e| e.to_string())
+    lock(&state)
+        .active()?
+        .library
+        .tree_children(&path)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub fn library_properties(state: S, path: String, with_hash: bool) -> Cmd<Properties> {
-    lock(&state).active()?.library.properties(&path, with_hash).map_err(|e| e.to_string())
+    lock(&state)
+        .active()?
+        .library
+        .properties(&path, with_hash)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub fn library_create_folder(state: S, parent: String, name: String) -> Cmd<Entry> {
     let s = lock(&state);
     let p = s.active()?;
-    let e = p.library.create_folder(&parent, &name).map_err(|e| e.to_string())?;
-    let _ = p.db.log_activity("library.folder-created", &format!("Folder created: {}", e.path), None);
+    let e = p
+        .library
+        .create_folder(&parent, &name)
+        .map_err(|e| e.to_string())?;
+    let _ = p.db.log_activity(
+        "library.folder-created",
+        &format!("Folder created: {}", e.path),
+        None,
+    );
     Ok(e)
 }
 
@@ -104,10 +148,17 @@ pub fn library_create_folder(state: S, parent: String, name: String) -> Cmd<Entr
 pub fn library_rename(state: S, path: String, new_name: String) -> Cmd<Entry> {
     let s = lock(&state);
     let p = s.active()?;
-    let e = p.library.rename(&path, &new_name).map_err(|e| e.to_string())?;
+    let e = p
+        .library
+        .rename(&path, &new_name)
+        .map_err(|e| e.to_string())?;
     // Identity and history follow the file to its new name.
     ingest::library_ops::reindex_prefix(&p.db, &path, &e.path);
-    let _ = p.db.log_activity("library.renamed", &format!("Renamed {path} → {}", e.path), None);
+    let _ = p.db.log_activity(
+        "library.renamed",
+        &format!("Renamed {path} → {}", e.path),
+        None,
+    );
     Ok(e)
 }
 
@@ -117,9 +168,15 @@ pub fn library_recycle(state: S, paths: Vec<String>) -> Cmd<u32> {
     let p = s.active()?;
     let mut n = 0;
     for path in &paths {
-        p.library.move_to_recycle_bin(path).map_err(|e| format!("{path}: {e}"))?;
+        p.library
+            .move_to_recycle_bin(path)
+            .map_err(|e| format!("{path}: {e}"))?;
         ingest::resources::on_recycled(&p.db, path);
-        let _ = p.db.log_activity("library.recycled", &format!("Moved to Recycle Bin: {path}"), None);
+        let _ = p.db.log_activity(
+            "library.recycled",
+            &format!("Moved to Recycle Bin: {path}"),
+            None,
+        );
         n += 1;
     }
     Ok(n)
@@ -128,20 +185,52 @@ pub fn library_recycle(state: S, paths: Vec<String>) -> Cmd<u32> {
 /// Open with the default app (Word, PowerPoint, Acrobat...). Office is not required by Butler itself.
 #[tauri::command]
 pub fn open_entry(state: S, path: String) -> Cmd<()> {
-    let abs = lock(&state).active()?.library.resolve(&path).map_err(|e| e.to_string())?;
+    let abs = lock(&state)
+        .active()?
+        .library
+        .resolve(&path)
+        .map_err(|e| e.to_string())?;
     tauri_plugin_opener::open_path(abs, None::<&str>).map_err(|e| e.to_string())
 }
 
 /// Show in Windows Explorer with the item selected.
 #[tauri::command]
 pub fn reveal_entry(state: S, path: String) -> Cmd<()> {
-    let abs = lock(&state).active()?.library.resolve(&path).map_err(|e| e.to_string())?;
+    let abs = lock(&state)
+        .active()?
+        .library
+        .resolve(&path)
+        .map_err(|e| e.to_string())?;
     tauri_plugin_opener::reveal_item_in_dir(abs).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub fn absolute_path(state: S, path: String) -> Cmd<String> {
-    Ok(lock(&state).active()?.library.resolve(&path).map_err(|e| e.to_string())?.to_string_lossy().into())
+    Ok(lock(&state)
+        .active()?
+        .library
+        .resolve(&path)
+        .map_err(|e| e.to_string())?
+        .to_string_lossy()
+        .into())
+}
+
+#[tauri::command]
+pub fn search_rebuild(state: S) -> Cmd<()> {
+    let mut s = lock(&state);
+    let pid = {
+        let p = s.active()?;
+        ingest::search::rebuild_index(&p.db).map_err(|e| e.to_string())?;
+        let _ = p.db.log_activity(
+            "search.rebuilt",
+            "Search index rebuilt from the library; your files weren't affected",
+            None,
+        );
+        p.id.clone()
+    };
+    // The library worker reads every file again in the background.
+    s.restart_backup(&pid);
+    Ok(())
 }
 
 #[tauri::command]
@@ -149,7 +238,15 @@ pub fn integrity_check(state: S) -> Cmd<IntegrityReport> {
     let s = lock(&state);
     let p = s.active()?;
     let r = p.db.integrity_check().map_err(|e| e.to_string())?;
-    let _ = p.db.log_activity("db.integrity", if r.ok { "Database integrity check passed" } else { "Database integrity check found problems" }, None);
+    let _ = p.db.log_activity(
+        "db.integrity",
+        if r.ok {
+            "Database integrity check passed"
+        } else {
+            "Database integrity check found problems"
+        },
+        None,
+    );
     Ok(r)
 }
 
@@ -178,14 +275,26 @@ pub fn dashboard_stats(state: S) -> Cmd<DashboardStats> {
     let s = lock(&state);
     let p = s.active()?;
     let mut st = DashboardStats {
-        files: 0, folders: 0, bytes: 0, by_kind: BTreeMap::new(), by_course: BTreeMap::new(),
-        modified_per_day: vec![0; 14], truncated: false, resources: 0, backup_configured: false,
+        files: 0,
+        folders: 0,
+        bytes: 0,
+        by_kind: BTreeMap::new(),
+        by_course: BTreeMap::new(),
+        modified_per_day: vec![0; 14],
+        truncated: false,
+        resources: 0,
+        backup_configured: false,
     };
-    let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
     let today = now_ms.div_euclid(86_400_000);
     let mut stack = vec![String::new()];
     while let Some(dir) = stack.pop() {
-        let Ok(entries) = p.library.list_dir(&dir) else { continue };
+        let Ok(entries) = p.library.list_dir(&dir) else {
+            continue;
+        };
         for e in entries {
             if st.files + st.folders >= WALK_CAP {
                 st.truncated = true;
@@ -198,7 +307,15 @@ pub fn dashboard_stats(state: S) -> Cmd<DashboardStats> {
             }
             st.files += 1;
             st.bytes += e.size;
-            *st.by_kind.entry(serde_json::to_value(e.kind).unwrap().as_str().unwrap_or("other").to_string()).or_default() += 1;
+            *st.by_kind
+                .entry(
+                    serde_json::to_value(e.kind)
+                        .unwrap()
+                        .as_str()
+                        .unwrap_or("other")
+                        .to_string(),
+                )
+                .or_default() += 1;
             if let Some(c) = e.course {
                 *st.by_course.entry(c).or_default() += 1;
             }
@@ -210,8 +327,18 @@ pub fn dashboard_stats(state: S) -> Cmd<DashboardStats> {
             }
         }
     }
-    st.resources = p.db.conn.query_row("SELECT COUNT(*) FROM resources", [], |r| r.get(0)).map_err(|e| e.to_string())?;
-    st.backup_configured = p.db.conn.query_row("SELECT EXISTS(SELECT 1 FROM backup_destinations)", [], |r| r.get(0)).map_err(|e| e.to_string())?;
+    st.resources =
+        p.db.conn
+            .query_row("SELECT COUNT(*) FROM resources", [], |r| r.get(0))
+            .map_err(|e| e.to_string())?;
+    st.backup_configured =
+        p.db.conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM backup_destinations)",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
     Ok(st)
 }
 
@@ -229,9 +356,22 @@ pub struct ActivityEvent {
 pub fn recent_activity(state: S, limit: u32) -> Cmd<Vec<ActivityEvent>> {
     let s = lock(&state);
     let p = s.active()?;
-    let mut q = p.db.conn.prepare("SELECT id, at, kind, summary FROM activity_events ORDER BY at DESC, id DESC LIMIT ?1").map_err(|e| e.to_string())?;
+    let mut q = p
+        .db
+        .conn
+        .prepare(
+            "SELECT id, at, kind, summary FROM activity_events ORDER BY at DESC, id DESC LIMIT ?1",
+        )
+        .map_err(|e| e.to_string())?;
     let rows = q
-        .query_map([limit.min(500)], |r| Ok(ActivityEvent { id: r.get(0)?, at: r.get(1)?, kind: r.get(2)?, summary: r.get(3)? }))
+        .query_map([limit.min(500)], |r| {
+            Ok(ActivityEvent {
+                id: r.get(0)?,
+                at: r.get(1)?,
+                kind: r.get(2)?,
+                summary: r.get(3)?,
+            })
+        })
         .map_err(|e| e.to_string())?;
     rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
 }
@@ -241,11 +381,19 @@ pub fn default_library_root(app: AppHandle, kind: ProfileKind) -> Cmd<String> {
     // Windows always has Documents; fall back to <home>/Documents where a platform reports none.
     let docs = match app.path().document_dir() {
         Ok(d) => d,
-        Err(_) => app.path().home_dir().map_err(|e| e.to_string())?.join("Documents"),
+        Err(_) => app
+            .path()
+            .home_dir()
+            .map_err(|e| e.to_string())?
+            .join("Documents"),
     };
     let leaf = match kind {
         ProfileKind::Teaching => "Teaching",
         ProfileKind::Personal => "Personal",
     };
-    Ok(docs.join("Shull File Butler").join(leaf).to_string_lossy().into())
+    Ok(docs
+        .join("Shull File Butler")
+        .join(leaf)
+        .to_string_lossy()
+        .into())
 }

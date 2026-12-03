@@ -12,4 +12,8 @@ dest: string | null, error: string | null,
 /**
  * True when the name was changed to avoid overwriting something.
  */
-renamed: boolean, };
+renamed: boolean, 
+/**
+ * An import found an identical file already at the destination and skipped it (0.6.1).
+ */
+alreadyThere: boolean, };

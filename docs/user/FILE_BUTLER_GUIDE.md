@@ -1,6 +1,29 @@
-# Shull File Butler: user guide (version 0.5.0)
+# Shull File Butler: user guide (version 0.6.0)
 
 File Butler keeps your teaching and personal files organized on your own computer. Your local files are the real copies. The backup goes to File Butler's own Google Drive folder, never into `SHULL Science/`.
+
+## New in 0.6
+
+**Setup assistant.** The first time File Butler starts, it walks you through:
+- your library folder
+- watching Downloads
+- Google Drive backup
+- bringing in files you already have
+- starting with Windows
+
+Each step can be skipped and changed later.
+
+**Files with meaningless names.** When a download's name doesn't say what it is, File Butler reads the first lines of the document: a WorkWork heading such as "1.3 Lab - Motion Graphs", the `U1 / S1.3` code chip, or the course name. It then suggests a home for it in the Inbox. It won't file on that evidence alone; you confirm.
+
+**Rules from your choices.** File two similar files into the same folder yourself, and the Inbox offers to make that a rule. Nothing changes unless you click **Make it a rule**.
+
+**Online-only Drive files** are skipped by Find & Import (and counted), so it never downloads your whole Drive.
+
+**Scans and photos.** Scanned PDFs from the copier, and photos of documents, are read with Windows' own text recognition, on this computer only. File Butler reads the printed heading or `U1 / S1.3` code and suggests where the scan goes. A scan always waits in the Inbox for you to confirm, because a scan can be misread. Scanned handouts become searchable with Ctrl+K, every page. Scanned student work (in a folder like *Student Work* or *Graded*, or with a name filled in) is read only to file it; its text isn't kept, so searching a student's name won't find inside it. Settings › Preferences › *Read scanned PDFs and photos* turns this off.
+
+**Updates.** Once a day File Butler checks for a new version. When there is one, you get a notification and an **Update available** chip in the status bar. Click it (or open Settings › Updates), read what's new, and choose **Update now**. File Butler closes, installs the update in a small window (no administrator prompt) and opens again, with your files and settings untouched. Only updates signed by File Butler install. You can turn the daily check off and use **Check for updates** instead.
+
+**If something isn't working:** Settings › Help › **Save diagnostics report** saves a text file on your Desktop. It lists file names, counts and errors only: never what's inside your documents, and never passwords. **Show in folder** opens it.
 
 ## What 0.1 does
 

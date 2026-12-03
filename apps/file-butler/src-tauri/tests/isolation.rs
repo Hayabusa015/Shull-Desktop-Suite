@@ -10,7 +10,12 @@
 use std::fs;
 use std::path::Path;
 
-const FORBIDDEN: &[&str] = &["open_profile(", "open_profile_db(", "Library::new(", "Connection::open("];
+const FORBIDDEN: &[&str] = &[
+    "open_profile(",
+    "open_profile_db(",
+    "Library::new(",
+    "Connection::open(",
+];
 
 #[test]
 fn only_activate_opens_a_profile() {
@@ -22,29 +27,46 @@ fn only_activate_opens_a_profile() {
         let name = p.file_name().unwrap().to_string_lossy().to_string();
         for f in FORBIDDEN {
             let count = text.matches(f).count();
-            let allowed = if name == "state.rs" && *f == "open_profile(" { 3 } else { 0 };
+            let allowed = if name == "state.rs" && *f == "open_profile(" {
+                3
+            } else {
+                0
+            };
             if count > allowed {
                 offenders.push(format!("{name}: {f} x{count}"));
             }
         }
     }
-    assert!(offenders.is_empty(), "profile data opened outside AppState::activate: {offenders:?}");
+    assert!(
+        offenders.is_empty(),
+        "profile data opened outside AppState::activate: {offenders:?}"
+    );
 }
 
 #[test]
 fn activate_closes_previous_profile_before_opening_next() {
-    let text = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/state.rs")).unwrap();
+    let text =
+        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/state.rs")).unwrap();
     let body = &text[text.find("pub fn activate").unwrap()..];
-    let close = body.find("self.active = None").expect("activate must close the old profile");
+    let close = body
+        .find("self.active = None")
+        .expect("activate must close the old profile");
     let open = body.find("open_profile(").unwrap();
-    assert!(close < open, "the old profile must be dropped before the next is opened");
+    assert!(
+        close < open,
+        "the old profile must be dropped before the next is opened"
+    );
 }
 
 #[test]
 fn engines_never_reach_the_ui() {
     // The engine map is private to AppState and has no accessor returning an engine or its database.
-    let text = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/state.rs")).unwrap();
-    assert!(text.contains("    engines: HashMap<String, Engine>,"), "engines must stay a private field");
+    let text =
+        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/state.rs")).unwrap();
+    assert!(
+        text.contains("    engines: HashMap<String, Engine>,"),
+        "engines must stay a private field"
+    );
     assert!(!text.contains("pub engines"));
     assert!(!text.contains("-> &Engine") && !text.contains("-> Option<&Engine>"));
 }

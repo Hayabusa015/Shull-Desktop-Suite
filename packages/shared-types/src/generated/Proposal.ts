@@ -7,4 +7,8 @@ export type Proposal = { classification: Classification | null, route: Route | n
  * When this could be a new version of a library file, that file's path. The Inbox offers
  * "Save as a new version" for it.
  */
-revisionOf: string | null, };
+revisionOf: string | null, 
+/**
+ * The folder a file was imported from (Find & Import), for grouping the Inbox.
+ */
+origin?: string, };

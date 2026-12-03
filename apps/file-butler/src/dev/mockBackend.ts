@@ -29,7 +29,9 @@ const trees: Record<string, Node> = {
   personal: d('', [d('Coaching', [f('Practice plan.docx', 3)]), d('Gaming', [f('build notes.txt', 8, 900)])]),
 };
 
-let profiles: ProfileSummary[] = [
+/** `?fresh` in the URL: a first run with no profile yet (for the setup assistant). */
+const FRESH = typeof location !== 'undefined' && location.search.includes('fresh');
+let profiles: ProfileSummary[] = FRESH ? [] : [
   { id: 'p-teaching', name: 'Teaching', kind: 'teaching', rootPath: 'C:\\Users\\Preview\\Documents\\Shull File Butler\\Teaching', active: true },
   { id: 'p-personal', name: 'Personal', kind: 'personal', rootPath: 'C:\\Users\\Preview\\Documents\\Shull File Butler\\Personal', active: false },
 ];
@@ -110,6 +112,46 @@ function inboxSeed(): Record<string, InboxItem[]> {
   };
 }
 let inbox = inboxSeed();
+// Preview: ?bulk adds a big Find & Import (36 files from three folders) to the teaching Inbox.
+const BULK = typeof location !== 'undefined' && new URLSearchParams(location.search).has('bulk');
+if (BULK) {
+  const origins = ['C:\\Users\\Teacher\\Google Drive\\Old Chemistry\\Unit 3', 'C:\\Users\\Teacher\\Desktop\\Physics labs', 'C:\\Users\\Teacher\\Downloads'];
+  const names = [['Lab_3.docx', 'Lab_3 key.docx', 'moles notes.pdf', 'Unit 3 review.docx', 'stoich practice.docx', 'Lab_4.docx', 'moles quiz.docx', 'Copy of Lab_3.docx', 'mole map.pptx', 'Avogadro.pptx', 'percent comp.docx', 'empirical formula.docx', 'Lab_5.docx', 'Lab_5 key.docx', 'moles warmup.docx', 'unit3 test.docx', 'unit3 test key.docx', 'conversions.pdf', 'molar mass.docx', 'Lab_6.docx'],
+    ['Projectile lab.docx', 'Projectile lab key.docx', 'Pendulum lab.docx', 'Ramp lab.docx', 'Cart lab.docx', 'Spring lab.docx', 'Friction lab.docx', 'Momentum lab.docx', 'Lab rubric.pdf', 'Lab safety.pdf'],
+    ['IMG_2041.jpg', 'IMG_2042.jpg', 'document (3).pdf', 'scan0007.pdf', 'Untitled.docx', 'random.zip']];
+  names.forEach((list, o) => list.forEach((n, k) => inbox.teaching.push({
+    id: `b${o}-${k}`, srcPath: `C:\\Library\\Imported - To Sort\\2026-12-01\\${n}`, fileName: n, size: 40_000 + k * 1000, arrivedAt: new Date(now - k * 60_000).toISOString(), watchedFolderId: null, present: true,
+    proposal: { classification: null, route: o === 0 && k % 3 === 0 ? { outcome: 'place', folder: 'Chemistry/Unit 03 - Stoichiometry', fileName: n, create: [], layout: null, layoutStep: null, rule: 'rule' } : null, rule: null,
+      reason: `Imported from ${origins[o]}. The name doesn't say what this is.`, revisionOf: null, origin: origins[o] },
+  })));
+}
+const manySubs = new Set<(p: { done: number; total: number }) => void>();
+export function onMockInboxMany(cb: (p: { done: number; total: number }) => void) { manySubs.add(cb); return () => manySubs.delete(cb); }
+function mockGroups(by: string) {
+  const items = inbox[kindOf()];
+  const ext = (n: string) => (n.includes('.') ? n.split('.').pop()!.toLowerCase() : '');
+  const fam = (e: string) => (['doc', 'docx'].includes(e) ? 'Word documents' : ['ppt', 'pptx'].includes(e) ? 'PowerPoint presentations' : e === 'pdf' ? 'PDFs' : ['jpg', 'jpeg', 'png'].includes(e) ? 'Pictures' : 'Other files');
+  const nameKey = (n: string) => n.replace(/\.[^.]+$/, '').toLowerCase().split(/[^a-z]+/).find((w) => w.length >= 3 && !['copy', 'the', 'and', 'final', 'new'].includes(w)) ?? '';
+  const origin = (i: InboxItem) => (i.proposal as { origin?: string } | null)?.origin ?? i.srcPath.replace(/[\\/][^\\/]*$/, '');
+  const m = new Map<string, InboxItem[]>();
+  for (const i of items) { const k = by === 'folder' ? origin(i) : by === 'name' ? nameKey(i.fileName) : fam(ext(i.fileName)); m.set(k, [...(m.get(k) ?? []), i]); }
+  const out: unknown[] = []; const rest: InboxItem[] = [];
+  const build = (key: string, label: string, detail: string | null, v: InboxItem[]) => {
+    const sugg = v.map((i) => (i.proposal?.route?.outcome === 'place' ? i.proposal.route.folder : null));
+    const counts = new Map<string, number>(); sugg.forEach((f) => f && counts.set(f, (counts.get(f) ?? 0) + 1));
+    const best = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+    return { key, label, detail, count: v.length, types: [...new Set(v.map((i) => ext(i.fileName)).filter(Boolean))], suggestedFolder: best, withSuggestion: sugg.filter(Boolean).length,
+      items: v.map((i, n) => ({ id: i.id, fileName: i.fileName, suggestedFolder: sugg[n], present: i.present })).sort((a, b) => a.fileName.localeCompare(b.fileName)) };
+  };
+  for (const [k, v] of m) {
+    if ((v.length < 2 && by !== 'type') || (by === 'name' && !k)) { rest.push(...v); continue; }
+    const label = by === 'folder' ? k.split(/[\\/]/).filter(Boolean).slice(-3).join(' › ') : by === 'name' ? `Names starting “${k}”` : k;
+    out.push(build(`${by}:${k}`, label, by === 'folder' ? k : null, v));
+  }
+  (out as { count: number }[]).sort((a, b) => b.count - a.count);
+  if (rest.length) out.push(build('rest', 'Everything else', "Files that don't share a folder or name with any other", rest));
+  return out;
+}
 const kindOf = () => active().kind;
 function mockRoute(item: InboxItem, t: FileTarget): Route {
   if (t.kind === 'suggested') {
@@ -148,11 +190,17 @@ function makePlan(roots: { path: string; kind: string }[]): ImportPlan {
   add('1.3 Lab - Motion Graphs (2).pdf', 'duplicate', { reason: 'Exact copy (same content)', keptAs: `${DL}\\1.3 Lab - Motion Graphs.pdf` });
   add('1.3 Lab - Motion Graphs.pdf', 'older', { reason: 'Older version: a newer copy in the same folder is imported instead', keptAs: `${DL}\\1.3 Lab - Motion Graphs (3).pdf` });
   add('Reference - Polyatomic Ions.pdf', 'in-library', { reason: 'Already in your library', keptAs: 'Chemistry/Reference/Reference - Polyatomic Ions.pdf' });
-  return { roots, items, scanned: items.length, truncated: false, hasDownloads: roots.some((r) => r.kind === 'downloads') };
+  return { roots, items, scanned: items.length, truncated: false, hasDownloads: roots.some((r) => r.kind === 'downloads'), onlineOnly: roots.some((r) => r.kind === 'google-drive') ? 12 : 0 };
 }
 
 let stamping = true;
-let prefs = { launchAtStartup: false, startHidden: true, notifyReview: true, notifyFiled: false, notifyBackup: true };
+let lastFolderFiling: { name: string; folder: string } | null = null;
+let prefs = { launchAtStartup: false, startHidden: true, notifyReview: true, notifyFiled: false, notifyBackup: true, setupDone: !FRESH, checkUpdates: true, readScans: true };
+// Preview: ?update shows a newer version waiting.
+const UPDATE = typeof location !== 'undefined' && new URLSearchParams(location.search).has('update');
+let updateState: { current: string; available: { version: string; notes: string | null; date: string | null } | null; checkedAt: string | null; error: string | null } = { current: '0.6.0', available: UPDATE ? { version: '0.6.1', notes: 'Faster search.\nFixes a rare backup retry.', date: '2026-12-01' } : null, checkedAt: UPDATE ? new Date().toISOString() : null, error: null };
+const progressSubs = new Set<(p: { downloaded: number; total: number | null }) => void>();
+export function onMockUpdateProgress(cb: (p: { downloaded: number; total: number | null }) => void) { progressSubs.add(cb); return () => progressSubs.delete(cb); }
 /* ---- Phase 4 preview state: backup ---- */
 type BDest = { kind: 'drive-desktop' | 'drive-api'; location: string; label: string; since: number };
 let bdest: BDest | null = null;
@@ -204,8 +252,31 @@ let dupes: Duplicates = {
     { itemId: 'dq1', fileName: '7.2 Practice Set (4).docx', cameFrom: 'C:\\Users\\Preview\\Downloads', copyOf: W72, at: iso(0, 1), size: 1_100_000 },
     { itemId: 'dq2', fileName: '1.3 Lab - Motion Graphs (2).pdf', cameFrom: 'C:\\Users\\Preview\\Downloads', copyOf: 'Physics/Unit 01 - Motion/1.3 Lab - Motion Graphs.pdf', at: iso(1), size: 640_000 },
   ],
-  groups: [{ sha256: 'aa11', size: 2_800_000, paths: ['Chemistry/Unit 07 - The Mole & Chemical Quantities/Unit 7 Reading - The Mole.pdf', 'Physics/Unit 04 - Work & Energy/Unit 4 Reading - Work & Energy.pdf'] }],
+  groups: [
+    { sha256: 'aa11', size: 2_800_000, paths: ['Chemistry/Unit 07 - The Mole & Chemical Quantities/Unit 7 Reading - The Mole.pdf', 'Physics/Unit 04 - Work & Energy/Unit 4 Reading - Work & Energy.pdf'] },
+    { sha256: 'bb22', size: 450_000, paths: ['Chemistry/Unit 06 - Naming/Section 06.4 - Naming Acids/6.4 Notes.docx', 'Chemistry/Unit 06 - Naming/Section 06.4 - Naming Acids (2)/6.4 Notes.docx', 'Chemistry/Unit 06 - Naming/Section 06.4 - Naming Acids (3)/6.4 Notes.docx'] },
+    { sha256: 'cc33', size: 1_200_000, paths: ['Imported/Downloads/2.1 Lab - Density.docx', 'Chemistry/Unit 02 - Matter/2.1 Lab - Density.docx'] },
+  ],
 };
+const COPY = /( \(\d+\)|^copy of | - copy| copy)$/i;
+const score = (p: string): [number, number, number] => {
+  const parts = p.split('/');
+  return [parts.filter((c) => COPY.test(c.replace(/\.[a-z0-9]{1,5}$/i, '')) || /^copy of /i.test(c)).length, parts.some((c) => /^(imported|downloads|to sort|imported - to sort|inbox)$/i.test(c)) ? 1 : 0, p.length];
+};
+function mockCleanupPlan() {
+  const groups = dupes.groups.map((g) => {
+    const sorted = [...g.paths].sort((a, b) => { const x = score(a), y = score(b); return x[0] - y[0] || x[1] - y[1] || x[2] - y[2]; });
+    const [keep, ...remove] = sorted;
+    const why = score(keep)[0] === 0 && remove.some((r) => score(r)[0] > 0) ? 'the copies are named like “(2)” or “Copy of”'
+      : score(keep)[1] === 0 && remove.some((r) => score(r)[1] > 0) ? "it's in a course folder; the others are in Downloads or Imported" : 'shortest path';
+    return { sha256: g.sha256, size: g.size, keep, remove, why };
+  });
+  const files = groups.reduce((n, g) => n + g.remove.length, 0);
+  const bytes = groups.reduce((n, g) => n + g.size * g.remove.length, 0);
+  const emptyFolders = [...new Set(groups.flatMap((g) => g.remove.map((r) => r.split('/').slice(0, -1).join('/'))))]
+    .filter((f) => /\(\d+\)$/.test(f) || f === 'Imported/Downloads').map((f) => (f === 'Imported/Downloads' ? 'Imported' : f)).sort();
+  return { groups, files, bytes, emptyFolders };
+}
 
 function glob(p: string, t: string): boolean {
   const re = new RegExp('^' + p.toLowerCase().replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$');
@@ -246,7 +317,7 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
     case 'switch_profile': profiles = profiles.map((p) => ({ ...p, active: p.id === a.id })); return profiles;
     case 'create_profile': {
       if (profiles.some((p) => p.name.toLowerCase() === String(a.name).toLowerCase())) throw new Error(`a profile named "${a.name}" already exists`);
-      const p: ProfileSummary = { id: `p-${Date.now()}`, name: a.name, kind: a.kind, rootPath: a.root, active: false };
+      const p: ProfileSummary = { id: `p-${Date.now()}`, name: a.name, kind: a.kind, rootPath: a.root, active: !profiles.some((x) => x.active) };
       profiles = [...profiles, p];
       return p;
     }
@@ -281,6 +352,8 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
     }
     case 'open_entry': case 'reveal_entry': return null;
     case 'absolute_path': return `${active().rootPath}\\${a.path.replaceAll('/', '\\')}`;
+    case 'diagnostics_save': return 'C:\\Users\\Teacher\\Desktop\\File Butler diagnostics 2026-11-27 10-00.txt';
+    case 'diagnostics_reveal': return null;
     case 'integrity_check': return { ok: true, schemaVersion: 1, integrity: [], foreignKeys: [], pendingJournal: 0, checkedAt: new Date().toISOString() };
     case 'dashboard_stats': {
       const all: Entry[] = []; walk(root(), '', all);
@@ -315,18 +388,18 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
       const dest = find(a.dest);
       return (a.paths as string[]).map((src) => {
         const parts = src.split('/'); const parentPath = parts.slice(0, -1).join('/');
-        if (parentPath === a.dest) return { source: src, dest: null, error: 'already in that folder', renamed: false };
-        if ((a.dest + '/').startsWith(src + '/')) return { source: src, dest: null, error: "a folder can't be moved into itself", renamed: false };
+        if (parentPath === a.dest) return { source: src, dest: null, error: 'already in that folder', renamed: false, alreadyThere: false };
+        if ((a.dest + '/').startsWith(src + '/')) return { source: src, dest: null, error: "a folder can't be moved into itself", renamed: false, alreadyThere: false };
         const parent = find(parentPath); const n = find(src);
         parent.children = parent.children!.filter((c) => c !== n);
         let name = n.name, k = 2, renamed = false;
         while (dest.children!.some((c) => c.name === name)) { const i = n.name.lastIndexOf('.'); name = n.dir || i < 1 ? `${n.name} (${k})` : `${n.name.slice(0, i)} (${k})${n.name.slice(i)}`; k++; renamed = true; }
         n.name = name; dest.children!.push(n);
         log('library.moved', `Moved ${src} → ${join(a.dest, name)}`);
-        return { source: src, dest: join(a.dest, name), error: null, renamed };
+        return { source: src, dest: join(a.dest, name), error: null, renamed, alreadyThere: false };
       });
     }
-    case 'library_import': return (a.paths as string[]).map((p) => ({ source: p, dest: null, error: 'importing needs the desktop app', renamed: false }));
+    case 'library_import': return (a.paths as string[]).map((p) => ({ source: p, dest: null, error: 'importing needs the desktop app', renamed: false, alreadyThere: false }));
     case 'library_search': {
       const all: Entry[] = []; walk(root(), '', all);
       const words = String(a.query).toLowerCase().split(/\s+/).filter(Boolean);
@@ -375,6 +448,13 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
     }
     case 'thumbnail': return null;
     case 'office_preview': return { kind: 'none' };
+    case 'update_status': return updateState;
+    case 'update_check':
+      updateState = { ...updateState, checkedAt: new Date().toISOString(), available: UPDATE ? { version: '0.6.1', notes: 'Faster search.\nFixes a rare backup retry.', date: '2026-12-01' } : null };
+      return updateState;
+    case 'update_install':
+      for (let i = 1; i <= 4; i++) { await new Promise((r) => setTimeout(r, 60)); progressSubs.forEach((cb) => cb({ downloaded: i * 1600000, total: 6400000 })); }
+      return null;
     case 'prefs_get': return prefs;
     case 'prefs_set': prefs = { ...a.value }; return prefs;
     case 'open_recycle_bin': return null;
@@ -415,6 +495,7 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
       const r = mockRoute(it, a.target);
       if (r.outcome !== 'place') throw new Error(r.reason);
       inbox[kindOf()] = inbox[kindOf()].filter((i) => i.id !== a.id);
+      if (a.target.kind === 'folder' && !a.target.rememberExtension) lastFolderFiling = { name: it.fileName, folder: a.target.folder };
       if (a.target.kind === 'folder' && a.target.rememberExtension) {
         const ext = it.fileName.split('.').pop()!.toLowerCase();
         rules[kindOf()] = [...rules[kindOf()], { id: `r-${Date.now()}`, name: `.${ext} files → ${a.target.folder}`, enabled: true, matcher: { extension: ext, nameContains: null, namePattern: null, nameExcludes: null, watchedFolderId: it.watchedFolderId }, folder: a.target.folder, mode: 'file', priority: (rules[kindOf()].length + 1) * 10, version: 1 }];
@@ -427,6 +508,19 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
       const msg = `Filed ${it.fileName}${r.fileName !== it.fileName ? ` as ${r.fileName}` : ''} → ${r.folder}`;
       log('ingest.filed', msg); emit('filed', msg);
       return { outcome: 'filed', item_id: it.id, dest: `${r.folder}/${r.fileName}` };
+    }
+    case 'inbox_groups': return mockGroups(a.by);
+    case 'inbox_file_many':
+    case 'inbox_ignore_many': {
+      const ids = a.ids as string[]; let filed = 0, skipped = 0;
+      for (let n = 0; n < ids.length; n++) {
+        const it = inbox[kindOf()].find((i) => i.id === ids[n]);
+        if (it && cmd === 'inbox_file_many' && a.target.kind === 'suggested' && it.proposal?.route?.outcome !== 'place') { skipped++; continue; }
+        if (it) { inbox[kindOf()] = inbox[kindOf()].filter((i) => i.id !== it.id); filed++; }
+        if (n % 5 === 0) { await new Promise((r) => setTimeout(r, 20)); manySubs.forEach((cb) => cb({ done: n + 1, total: ids.length })); }
+      }
+      log(cmd === 'inbox_file_many' ? 'ingest.filed_many' : 'ingest.ignored', cmd === 'inbox_file_many' ? `Filed ${filed} waiting files in one go` : `Left ${filed} files where they are`);
+      return { filed, skipped, failed: [] };
     }
     case 'inbox_ignore': inbox[kindOf()] = inbox[kindOf()].filter((i) => i.id !== a.id); log('ingest.ignored', 'Left a file in its download folder (ignored)'); return null;
     case 'rules_list': return rules[kindOf()];
@@ -450,6 +544,13 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
       if (i >= 0 && j >= 0 && j < list.length) [list[i], list[j]] = [list[j], list[i]];
       rules[kindOf()] = list.map((r, n) => ({ ...r, priority: (n + 1) * 10 }));
       return null;
+    }
+    case 'rule_suggestion': {
+      if (!lastFolderFiling) return null;
+      const ext = lastFolderFiling.name.split('.').pop()!.toLowerCase();
+      const s = { name: `.${ext} files → ${lastFolderFiling.folder.split('/').pop()}`, matcher: { extension: ext, nameContains: null, namePattern: null, nameExcludes: null, watchedFolderId: null }, folder: lastFolderFiling.folder, count: 2, examples: [`earlier.${ext}`, lastFolderFiling.name] };
+      lastFolderFiling = null;
+      return s;
     }
     case 'rule_samples': return [
       ...inbox[kindOf()].map((i) => ({ name: i.fileName, watchedFolderId: i.watchedFolderId, source: 'inbox' })),
@@ -564,6 +665,20 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
       if (!g || !g.paths.includes(a.keep)) throw new Error("The file to keep isn't one of these copies");
       dupes = { ...dupes, groups: dupes.groups.filter((x) => x !== g) };
       return g.paths.length - 1;
+    }
+    case 'duplicates_cleanup_plan': return mockCleanupPlan();
+    case 'duplicates_cleanup': {
+      const choices = a.choices as { sha256: string; keep: string }[];
+      const plan = mockCleanupPlan();
+      let removed = 0, bytes = 0;
+      for (let n = 0; n < choices.length; n++) {
+        const g = dupes.groups.find((x) => x.sha256 === choices[n].sha256);
+        if (g && g.paths.includes(choices[n].keep)) { removed += g.paths.length - 1; bytes += g.size * (g.paths.length - 1); dupes = { ...dupes, groups: dupes.groups.filter((x) => x !== g) }; }
+        await new Promise((r) => setTimeout(r, 120));
+        manySubs.forEach((cb) => cb({ done: n + 1, total: choices.length }));
+      }
+      log('duplicate.cleanup', `Cleaned up duplicates: ${removed} identical copies and ${plan.emptyFolders.length} empty folders moved to the Recycle Bin`);
+      return { removed, bytes, folders: plan.emptyFolders.length, keptBack: [] };
     }
     default: throw new Error(`preview backend: unknown command ${cmd}`);
   }

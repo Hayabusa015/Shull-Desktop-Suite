@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Moon, ShieldCheck, Sun, TriangleAlert } from '../lib/icons';
 import type { AppInfo, IntegrityReport, OAuthInfo, Preferences, ProfileSummary } from '@shull/shared-types';
-import { api } from '../api';
+import { api, onlySearchIndex } from '../api';
 import { ProfileForm } from './ProfileForm';
 import { IntakeSettings } from './IntakeSettings';
 import { AsyncButton } from '../components/AsyncButton';
+import { UpdatesCard } from '../components/UpdatesCard';
 
 export function Settings({ profiles, onProfiles, theme, setTheme, notify }: {
   profiles: ProfileSummary[]; onProfiles: () => void; theme: 'dark' | 'light'; setTheme: (t: 'dark' | 'light') => void; notify: (m: string) => void;
@@ -13,6 +14,7 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify }: {
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [integrity, setIntegrity] = useState<IntegrityReport | null>(null);
   const [checking, setChecking] = useState(false);
+  const [report, setReport] = useState<string | null>(null);
   const [stamp, setStamp] = useState<boolean | null>(null);
   const [oauth, setOauth] = useState<OAuthInfo | null>(null);
   const [prefs, setPrefs] = useState<Preferences | null>(null);
@@ -47,7 +49,7 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify }: {
           ))}
           <h2 className="section">Add a profile</h2>
           <ProfileForm defaultKind={profiles.some((p) => p.kind === 'personal') ? 'teaching' : 'personal'}
-            defaultName={profiles.some((p) => p.kind === 'personal') ? '' : 'Personal'} onCreated={onProfiles} />
+            defaultName={profiles.some((p) => p.kind === 'personal') ? 'Teaching 2' : 'Personal'} onCreated={(m) => { notify(m); onProfiles(); }} />
         </section>
 
         <section className="card" aria-labelledby="s-look">
@@ -82,6 +84,8 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify }: {
             <div className="pref-list">
               <label className="switch"><input type="checkbox" checked={prefs.launchAtStartup} onChange={(e) => setPref('launchAtStartup', e.target.checked)} /><span className="track" aria-hidden /> Start File Butler when I sign in to Windows</label>
               <label className="switch"><input type="checkbox" checked={prefs.startHidden} disabled={!prefs.launchAtStartup} onChange={(e) => setPref('startHidden', e.target.checked)} /><span className="track" aria-hidden /> …and keep it in the tray until I open it</label>
+              <label className="switch"><input type="checkbox" checked={prefs.readScans} onChange={(e) => setPref('readScans', e.target.checked)} /><span className="track" aria-hidden /> Read scanned PDFs and photos, so they can be filed and found</label>
+              <p className="route-note">Uses Windows’ built-in text recognition, on this computer only. Anything read from a scan is suggested in the Inbox, never filed on its own. Scanned student work is read for filing only; its text isn’t kept for search.</p>
               <p className="route-note">Show a Windows notification, while File Butler isn't in front, when:</p>
               <label className="switch"><input type="checkbox" checked={prefs.notifyReview} onChange={(e) => setPref('notifyReview', e.target.checked)} /><span className="track" aria-hidden /> a file needs a decision</label>
               <label className="switch"><input type="checkbox" checked={prefs.notifyFiled} onChange={(e) => setPref('notifyFiled', e.target.checked)} /><span className="track" aria-hidden /> a file was filed, or a new version kept</label>
@@ -119,11 +123,28 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify }: {
           <AsyncButton disabled={checking} onRun={async () => { setChecking(true); try { setIntegrity(await api.integrity()); } finally { setChecking(false); } }}>
             <ShieldCheck size={16} /> Run integrity check
           </AsyncButton>
-          {integrity && (
+          {integrity && (integrity.ok || !onlySearchIndex(integrity)) && (
             <p style={{ fontSize: 13, color: 'var(--text-muted)' }} role="status">
               {integrity.ok ? 'Passed.' : `Problems: ${[...integrity.integrity, ...integrity.foreignKeys].join('; ')}`} Schema v{integrity.schemaVersion}.
             </p>
           )}
+          {integrity && !integrity.ok && onlySearchIndex(integrity) && (
+            <div className="notice" role="status" style={{ marginTop: 8 }}>
+              <TriangleAlert size={16} aria-hidden />
+              <span><strong>The search index is damaged.</strong> Your files, their history and backups are fine: the index only helps Ctrl+K find words inside documents, and File Butler builds it from your files. Rebuild it and searching works again as files are read in the background.
+                <span style={{ display: 'block', marginTop: 8 }}><AsyncButton onRun={async () => { await api.searchRebuild(); setIntegrity(await api.integrity()); notify('Search index rebuilt. Files are being read again in the background.'); }}>Rebuild search index</AsyncButton></span>
+              </span>
+            </div>
+          )}
+          <UpdatesCard prefs={prefs} setPref={setPref} notify={notify} />
+
+          <h2 className="section">Help</h2>
+          <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>If something isn’t working, save a report and send it along. It lists file names, counts and error messages: never what’s inside your documents, and never passwords or sign-in tokens.</p>
+          <div className="row" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <AsyncButton onRun={async () => { const p = await api.diagnosticsSave(); setReport(p); notify('Diagnostics report saved'); }}>Save diagnostics report</AsyncButton>
+            {report && <button className="btn press" onClick={() => api.diagnosticsReveal(report).catch((x) => notify(String(x)))}>Show in folder</button>}
+          </div>
+          {report && <p className="mono" style={{ fontSize: 12, color: 'var(--text-muted)' }} role="status">Saved to {report}</p>}
           {info && (
             <dl className="kv" style={{ marginTop: 12 }}>
               <dt>Version</dt><dd>{info.version}</dd>

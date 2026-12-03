@@ -92,9 +92,14 @@ test('personal profile: file to a folder and remember it as a rule', async () =>
   const d = page.getByRole('dialog');
   assert.equal(await d.getByRole('button', { name: 'Teaching document' }).count(), 0, 'no WorkWork filing in a personal profile');
   await d.getByRole('button', { name: /Gaming/ }).click();
-  await d.getByLabel(/Always file \.gcode/).check();
   await d.getByRole('button', { name: 'File it' }).click();
   await d.waitFor({ state: 'detached' });
+  // Filed by hand (without "Always file"): File Butler offers a rule; accepting creates it.
+  const sug = page.getByRole('region', { name: 'Rule suggestion' });
+  await sug.waitFor();
+  assert.match(await sug.textContent(), /put 2 files like this in Gaming/);
+  await sug.getByRole('button', { name: 'Make it a rule' }).click();
+  await page.getByRole('status').filter({ hasText: 'New rule: .gcode files → Gaming' }).waitFor();
   await expectNames(page, ['Practice plan.docx']);
   // A same-named file can be saved as a new version of the library file (Phase 3).
   const item = page.locator('li', { hasText: 'Practice plan.docx' });
@@ -149,5 +154,41 @@ test('drag an inbox card onto a sidebar folder to file it there', async () => {
   await page.mouse.up();
   await expectNames(page, ['2.3 Lab.pdf', 'SHULL_GEO_U02_S2.3_Activity.docx']);
   await page.getByRole('status').filter({ hasText: 'Filed scan0001.pdf' }).waitFor();
+  await page.close();
+});
+
+test('Inbox: a big import is sorted in groups, one decision per group', async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await page.goto(URL_ + '?bulk');
+  await page.waitForSelector('.trow');
+  await page.locator('.topnav .tab', { hasText: 'Inbox' }).click();
+  // More than 20 waiting: groups are the default view.
+  const groups = page.getByRole('list', { name: 'Groups of waiting files' });
+  await groups.waitFor();
+  const chem = groups.getByRole('listitem', { name: /Old Chemistry › Unit 3, 20 files/ });
+  await chem.waitFor();
+  // Most files in this group would go to Unit 03, so that's the starting destination.
+  await chem.getByText(/most of them would go here/).waitFor();
+  // Untick one file, then file the rest with one click.
+  await chem.getByRole('button', { name: /choose files/ }).click();
+  await chem.getByRole('checkbox', { name: 'Copy of Lab_3.docx' }).uncheck();
+  await chem.getByRole('button', { name: 'File 19 here' }).click();
+  await chem.getByRole('status').filter({ hasText: /Filed 19 files into Unit 03/ }).waitFor();
+  // The card leaves after its checkmark.
+  await page.waitForFunction(() => ![...document.querySelectorAll('.group-card')].some((c) => /Old Chemistry › Unit 3, 20 files/.test(c.getAttribute('aria-label') ?? '')));
+  // The one unticked file is still waiting; the rest are gone.
+  await page.getByRole('button', { name: 'Each file', exact: true }).click();
+  const list = page.getByRole('list', { name: 'Files waiting' });
+  await list.getByText('Copy of Lab_3.docx').waitFor();
+  assert.equal(await list.getByText('Lab_5 key.docx').count(), 0);
+  // Grouping by name and by type both work.
+  await page.getByRole('button', { name: 'Sort in groups', exact: true }).click();
+  await page.getByRole('button', { name: 'Similar names' }).click();
+  await groups.getByRole('listitem', { name: /Names starting “lab”/ }).waitFor();
+  await page.getByRole('button', { name: 'File type' }).click();
+  await groups.getByRole('listitem', { name: /Word documents/ }).waitFor();
+  assert.deepEqual(errors, []);
   await page.close();
 });

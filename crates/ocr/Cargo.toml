@@ -1,0 +1,26 @@
+[package]
+name = "ocr"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Reads the printed text in scanned PDFs and photos with Windows' built-in PDF renderer and text recognition (Windows.Data.Pdf, Windows.Media.Ocr). On this computer only: no network, no AI service. Reports 'not available' elsewhere."
+
+[features]
+# Lets other crates' tests stand in for Windows text recognition.
+testing = []
+
+[dependencies]
+dunce.workspace = true
+regex.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "=0.58.0", features = [
+  "Data_Pdf",
+  "Foundation",
+  "Foundation_Collections",
+  "Globalization",
+  "Graphics_Imaging",
+  "Media_Ocr",
+  "Storage",
+  "Storage_Streams",
+] }

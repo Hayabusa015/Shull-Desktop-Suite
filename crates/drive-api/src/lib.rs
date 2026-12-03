@@ -15,7 +15,10 @@
 //! The only hosts this crate talks to are Google's (see `Endpoints::google` and the host test).
 
 use base64::Engine as _;
-use drive_provider::{BackupJob, BackupProvider, ProviderError, ProviderKind, PutOutcome, RemoteMapping, SaveSession, Verification};
+use drive_provider::{
+    BackupJob, BackupProvider, ProviderError, ProviderKind, PutOutcome, RemoteMapping, SaveSession,
+    Verification,
+};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -51,7 +54,12 @@ impl Endpoints {
     }
     /// A local test server (`http://127.0.0.1:port`).
     pub fn local(base: &str) -> Self {
-        Endpoints { auth: format!("{base}/auth"), token: format!("{base}/token"), api: format!("{base}/drive/v3"), upload: format!("{base}/upload/drive/v3") }
+        Endpoints {
+            auth: format!("{base}/auth"),
+            token: format!("{base}/token"),
+            api: format!("{base}/drive/v3"),
+            upload: format!("{base}/upload/drive/v3"),
+        }
     }
 }
 
@@ -82,20 +90,29 @@ pub struct CredentialStore {
 
 impl CredentialStore {
     pub fn for_profile(profile_id: &str) -> Self {
-        CredentialStore { user: format!("drive:{profile_id}") }
+        CredentialStore {
+            user: format!("drive:{profile_id}"),
+        }
     }
 }
 
 #[cfg(windows)]
 impl TokenStore for CredentialStore {
     fn get(&self) -> Option<String> {
-        keyring::Entry::new("Shull File Butler", &self.user).ok()?.get_password().ok()
+        keyring::Entry::new("Shull File Butler", &self.user)
+            .ok()?
+            .get_password()
+            .ok()
     }
     fn set(&self, t: &str) -> Result<(), String> {
-        keyring::Entry::new("Shull File Butler", &self.user).and_then(|e| e.set_password(t)).map_err(|e| e.to_string())
+        keyring::Entry::new("Shull File Butler", &self.user)
+            .and_then(|e| e.set_password(t))
+            .map_err(|e| e.to_string())
     }
     fn clear(&self) -> Result<(), String> {
-        match keyring::Entry::new("Shull File Butler", &self.user).and_then(|e| e.delete_credential()) {
+        match keyring::Entry::new("Shull File Butler", &self.user)
+            .and_then(|e| e.delete_credential())
+        {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
             Err(e) => Err(e.to_string()),
         }
@@ -118,7 +135,8 @@ impl TokenStore for CredentialStore {
     }
 }
 #[cfg(not(windows))]
-static MEMORY: std::sync::LazyLock<Mutex<HashMap<String, String>>> = std::sync::LazyLock::new(|| Mutex::new(HashMap::new()));
+static MEMORY: std::sync::LazyLock<Mutex<HashMap<String, String>>> =
+    std::sync::LazyLock::new(|| Mutex::new(HashMap::new()));
 
 #[derive(Default)]
 pub struct MemoryStore(pub Mutex<Option<String>>);
@@ -140,7 +158,12 @@ impl TokenStore for MemoryStore {
 // HTTP plumbing
 
 fn agent() -> ureq::Agent {
-    ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(15)).timeout_read(Duration::from_secs(120)).timeout_write(Duration::from_secs(120)).redirects(0).build()
+    ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(15))
+        .timeout_read(Duration::from_secs(120))
+        .timeout_write(Duration::from_secs(120))
+        .redirects(0)
+        .build()
 }
 
 fn enc(s: &str) -> String {
@@ -155,16 +178,26 @@ fn status_error(code: u16, resp: ureq::Response) -> ProviderError {
     match code {
         401 => ProviderError::AuthRequired,
         404 => ProviderError::Missing,
-        429 => ProviderError::RateLimited(resp.header("Retry-After").and_then(|v| v.parse().ok()).unwrap_or(30)),
+        429 => ProviderError::RateLimited(
+            resp.header("Retry-After")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(30),
+        ),
         403 => {
             let body = resp.into_string().unwrap_or_default();
             if body.contains("rateLimitExceeded") || body.contains("userRateLimitExceeded") {
                 ProviderError::RateLimited(30)
             } else {
-                ProviderError::Other(format!("Google Drive refused the request (403): {}", short(&body)))
+                ProviderError::Other(format!(
+                    "Google Drive refused the request (403): {}",
+                    short(&body)
+                ))
             }
         }
-        c => ProviderError::Other(format!("Google Drive error {c}: {}", short(&resp.into_string().unwrap_or_default()))),
+        c => ProviderError::Other(format!(
+            "Google Drive error {c}: {}",
+            short(&resp.into_string().unwrap_or_default())
+        )),
     }
 }
 
@@ -172,8 +205,33 @@ fn short(s: &str) -> String {
     s.chars().take(200).collect()
 }
 
+/// A network failure, described without the URL's path or query: a resumable upload's URL carries
+/// an `upload_id` that works as a credential, and errors are stored and shown.
 fn transport(e: ureq::Transport) -> ProviderError {
-    ProviderError::Offline(e.to_string())
+    let host = e
+        .url()
+        .and_then(|u| u.host_str().map(str::to_string))
+        .unwrap_or_else(|| "Google".into());
+    let what = e
+        .message()
+        .map(|m| format!(": {}", strip_urls(m)))
+        .unwrap_or_default();
+    ProviderError::Offline(format!("Couldn't reach {host} ({}){what}", e.kind()))
+}
+
+/// Remove anything URL-shaped from a message (keeps the host).
+fn strip_urls(m: &str) -> String {
+    m.split_whitespace()
+        .map(|w| match w.find("://") {
+            Some(i) => {
+                let rest = &w[i + 3..];
+                let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+                format!("{}://{host}", &w[..i])
+            }
+            None => w.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Normalises ureq's result into (status, response) for 2xx/3xx, or a provider error.
@@ -202,8 +260,13 @@ pub struct Pkce {
 
 pub fn pkce() -> Pkce {
     let verifier = random_b64(48);
-    let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
-    Pkce { verifier, challenge, state: random_b64(16) }
+    let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .encode(Sha256::digest(verifier.as_bytes()));
+    Pkce {
+        verifier,
+        challenge,
+        state: random_b64(16),
+    }
 }
 
 pub fn auth_url(ep: &Endpoints, client: &OAuthClient, redirect: &str, p: &Pkce) -> String {
@@ -215,7 +278,13 @@ pub fn auth_url(ep: &Endpoints, client: &OAuthClient, redirect: &str, p: &Pkce) 
 
 /// Run the browser sign-in. `open` opens the URL in the user's browser. Blocks until Google
 /// redirects back to the loopback address (or `timeout`). Stores the refresh token.
-pub fn sign_in(ep: &Endpoints, client: &OAuthClient, store: &dyn TokenStore, open: &dyn Fn(&str) -> Result<(), String>, timeout: Duration) -> Result<(), String> {
+pub fn sign_in(
+    ep: &Endpoints,
+    client: &OAuthClient,
+    store: &dyn TokenStore,
+    open: &dyn Fn(&str) -> Result<(), String>,
+    timeout: Duration,
+) -> Result<(), String> {
     let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let redirect = format!("http://127.0.0.1:{port}");
@@ -243,7 +312,19 @@ pub fn sign_in(ep: &Endpoints, client: &OAuthClient, store: &dyn TokenStore, ope
     let path = req.split_whitespace().nth(1).unwrap_or("/").to_string();
     let params: HashMap<String, String> = path
         .split_once('?')
-        .map(|(_, q)| q.split('&').filter_map(|kv| kv.split_once('=')).map(|(k, v)| (k.to_string(), percent_encoding::percent_decode_str(v).decode_utf8_lossy().to_string())).collect())
+        .map(|(_, q)| {
+            q.split('&')
+                .filter_map(|kv| kv.split_once('='))
+                .map(|(k, v)| {
+                    (
+                        k.to_string(),
+                        percent_encoding::percent_decode_str(v)
+                            .decode_utf8_lossy()
+                            .to_string(),
+                    )
+                })
+                .collect()
+        })
         .unwrap_or_default();
     let ok = params.get("state") == Some(&p.state) && params.contains_key("code");
     let page = if ok {
@@ -253,7 +334,11 @@ pub fn sign_in(ep: &Endpoints, client: &OAuthClient, store: &dyn TokenStore, ope
     };
     let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{page}", page.len());
     if !ok {
-        return Err(params.get("error").cloned().map(|e| format!("Google said: {e}")).unwrap_or_else(|| "Sign-in was cancelled.".into()));
+        return Err(params
+            .get("error")
+            .cloned()
+            .map(|e| format!("Google said: {e}"))
+            .unwrap_or_else(|| "Sign-in was cancelled.".into()));
     }
     let mut form = vec![
         ("code", params["code"].clone()),
@@ -284,7 +369,10 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Options { resumable_from: 5 * 1024 * 1024, chunk: 8 * 256 * 1024 }
+        Options {
+            resumable_from: 5 * 1024 * 1024,
+            chunk: 8 * 256 * 1024,
+        }
     }
 }
 
@@ -302,8 +390,25 @@ pub struct DriveApi {
 }
 
 impl DriveApi {
-    pub fn new(ep: Endpoints, client: OAuthClient, store: Box<dyn TokenStore>, folder_id: String, label: String, opts: Options) -> Self {
-        DriveApi { ep, client, store, folder_id, label, opts, agent: agent(), access: Mutex::new(None), folders: Mutex::new(HashMap::new()) }
+    pub fn new(
+        ep: Endpoints,
+        client: OAuthClient,
+        store: Box<dyn TokenStore>,
+        folder_id: String,
+        label: String,
+        opts: Options,
+    ) -> Self {
+        DriveApi {
+            ep,
+            client,
+            store,
+            folder_id,
+            label,
+            opts,
+            agent: agent(),
+            access: Mutex::new(None),
+            folders: Mutex::new(HashMap::new()),
+        }
     }
 
     pub fn signed_in(&self) -> bool {
@@ -319,29 +424,54 @@ impl DriveApi {
             }
         }
         let rt = self.store.get().ok_or(ProviderError::AuthRequired)?;
-        let mut form = vec![("grant_type", "refresh_token".to_string()), ("refresh_token", rt), ("client_id", self.client.client_id.clone())];
+        let mut form = vec![
+            ("grant_type", "refresh_token".to_string()),
+            ("refresh_token", rt),
+            ("client_id", self.client.client_id.clone()),
+        ];
         if let Some(s) = &self.client.client_secret {
             form.push(("client_secret", s.clone()));
         }
         let pairs: Vec<(&str, &str)> = form.iter().map(|(k, v)| (*k, v.as_str())).collect();
         let resp = match self.agent.post(&self.ep.token).send_form(&pairs) {
             Ok(r) => r,
-            Err(ureq::Error::Status(400, _)) | Err(ureq::Error::Status(401, _)) => return Err(ProviderError::AuthRequired),
+            Err(ureq::Error::Status(400, _)) | Err(ureq::Error::Status(401, _)) => {
+                return Err(ProviderError::AuthRequired)
+            }
             Err(e) => return http(Err(e)).map(|_| unreachable!()),
         };
-        let v: Value = resp.into_json().map_err(|e| ProviderError::Other(e.to_string()))?;
-        let t = v.get("access_token").and_then(|x| x.as_str()).ok_or(ProviderError::AuthRequired)?.to_string();
-        let ttl = v.get("expires_in").and_then(|x| x.as_u64()).unwrap_or(3600).saturating_sub(60);
+        let v: Value = resp
+            .into_json()
+            .map_err(|e| ProviderError::Other(e.to_string()))?;
+        let t = v
+            .get("access_token")
+            .and_then(|x| x.as_str())
+            .ok_or(ProviderError::AuthRequired)?
+            .to_string();
+        let ttl = v
+            .get("expires_in")
+            .and_then(|x| x.as_u64())
+            .unwrap_or(3600)
+            .saturating_sub(60);
         *self.access.lock().unwrap() = Some((t.clone(), Instant::now() + Duration::from_secs(ttl)));
         Ok(t)
     }
 
     /// Send a request with a bearer token; on 401 refresh the token once and retry.
-    fn send(&self, method: &str, url: &str, headers: &[(&str, String)], body: Option<&[u8]>) -> Result<ureq::Response, ProviderError> {
+    fn send(
+        &self,
+        method: &str,
+        url: &str,
+        headers: &[(&str, String)],
+        body: Option<&[u8]>,
+    ) -> Result<ureq::Response, ProviderError> {
         let mut force = false;
         loop {
             let t = self.token(force)?;
-            let mut req = self.agent.request(method, url).set("Authorization", &format!("Bearer {t}"));
+            let mut req = self
+                .agent
+                .request(method, url)
+                .set("Authorization", &format!("Bearer {t}"));
             for (k, v) in headers {
                 req = req.set(k, v);
             }
@@ -361,26 +491,49 @@ impl DriveApi {
 
     fn json(&self, method: &str, url: &str, body: Option<&Value>) -> Result<Value, ProviderError> {
         let bytes = body.map(|b| serde_json::to_vec(b).unwrap());
-        let headers = if body.is_some() { vec![("Content-Type", "application/json; charset=UTF-8".to_string())] } else { vec![] };
+        let headers = if body.is_some() {
+            vec![(
+                "Content-Type",
+                "application/json; charset=UTF-8".to_string(),
+            )]
+        } else {
+            vec![]
+        };
         let resp = self.send(method, url, &headers, bytes.as_deref())?;
-        let s = resp.into_string().map_err(|e| ProviderError::Offline(e.to_string()))?;
+        let s = resp
+            .into_string()
+            .map_err(|e| ProviderError::Offline(e.to_string()))?;
         if s.trim().is_empty() {
             return Ok(Value::Null);
         }
-        serde_json::from_str(&s).map_err(|e| ProviderError::Other(format!("unexpected reply from Drive: {e}")))
+        serde_json::from_str(&s)
+            .map_err(|e| ProviderError::Other(format!("unexpected reply from Drive: {e}")))
     }
 
     fn find(&self, q: &str, fields: &str) -> Result<Vec<Value>, ProviderError> {
         let mut out = Vec::new();
         let mut page: Option<String> = None;
         loop {
-            let mut url = format!("{}/files?q={}&fields={}&pageSize=1000&spaces=drive", self.ep.api, enc(q), enc(&format!("nextPageToken,files({fields})")));
+            let mut url = format!(
+                "{}/files?q={}&fields={}&pageSize=1000&spaces=drive",
+                self.ep.api,
+                enc(q),
+                enc(&format!("nextPageToken,files({fields})"))
+            );
             if let Some(p) = &page {
                 url.push_str(&format!("&pageToken={}", enc(p)));
             }
             let v = self.json("GET", &url, None)?;
-            out.extend(v.get("files").and_then(|f| f.as_array()).cloned().unwrap_or_default());
-            page = v.get("nextPageToken").and_then(|x| x.as_str()).map(String::from);
+            out.extend(
+                v.get("files")
+                    .and_then(|f| f.as_array())
+                    .cloned()
+                    .unwrap_or_default(),
+            );
+            page = v
+                .get("nextPageToken")
+                .and_then(|x| x.as_str())
+                .map(String::from);
             if page.is_none() {
                 return Ok(out);
             }
@@ -388,13 +541,29 @@ impl DriveApi {
     }
 
     fn find_folder(&self, name: &str, parent: &str) -> Result<Option<String>, ProviderError> {
-        let q = format!("name='{}' and mimeType='{FOLDER_MIME}' and '{}' in parents and trashed=false", q_escape(name), q_escape(parent));
-        Ok(self.find(&q, "id")?.first().and_then(|f| f.get("id")).and_then(|x| x.as_str()).map(String::from))
+        let q = format!(
+            "name='{}' and mimeType='{FOLDER_MIME}' and '{}' in parents and trashed=false",
+            q_escape(name),
+            q_escape(parent)
+        );
+        Ok(self
+            .find(&q, "id")?
+            .first()
+            .and_then(|f| f.get("id"))
+            .and_then(|x| x.as_str())
+            .map(String::from))
     }
 
     fn create_folder(&self, name: &str, parent: &str) -> Result<String, ProviderError> {
-        let v = self.json("POST", &format!("{}/files?fields=id", self.ep.api), Some(&json!({ "name": name, "mimeType": FOLDER_MIME, "parents": [parent] })))?;
-        v.get("id").and_then(|x| x.as_str()).map(String::from).ok_or_else(|| ProviderError::Other("Drive didn't return a folder id".into()))
+        let v = self.json(
+            "POST",
+            &format!("{}/files?fields=id", self.ep.api),
+            Some(&json!({ "name": name, "mimeType": FOLDER_MIME, "parents": [parent] })),
+        )?;
+        v.get("id")
+            .and_then(|x| x.as_str())
+            .map(String::from)
+            .ok_or_else(|| ProviderError::Other("Drive didn't return a folder id".into()))
     }
 
     fn ensure_folder(&self, name: &str, parent: &str) -> Result<String, ProviderError> {
@@ -428,36 +597,87 @@ impl DriveApi {
     }
 
     fn by_app_property(&self, key: &str, value: &str) -> Result<Vec<Value>, ProviderError> {
-        let q = format!("appProperties has {{ key='{key}' and value='{}' }} and trashed=false", q_escape(value));
+        let q = format!(
+            "appProperties has {{ key='{key}' and value='{}' }} and trashed=false",
+            q_escape(value)
+        );
         self.find(&q, "id,md5Checksum,parents,name")
     }
 
-    fn multipart(&self, method: &str, url: &str, meta: &Value, mime: &str, data: &[u8]) -> Result<Value, ProviderError> {
+    fn multipart(
+        &self,
+        method: &str,
+        url: &str,
+        meta: &Value,
+        mime: &str,
+        data: &[u8],
+    ) -> Result<Value, ProviderError> {
         let boundary = format!("butler-{}", random_b64(12));
         let mut body = Vec::with_capacity(data.len() + 512);
-        body.extend_from_slice(format!("--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n").as_bytes());
+        body.extend_from_slice(
+            format!("--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n")
+                .as_bytes(),
+        );
         body.extend_from_slice(&serde_json::to_vec(meta).unwrap());
-        body.extend_from_slice(format!("\r\n--{boundary}\r\nContent-Type: {mime}\r\n\r\n").as_bytes());
+        body.extend_from_slice(
+            format!("\r\n--{boundary}\r\nContent-Type: {mime}\r\n\r\n").as_bytes(),
+        );
         body.extend_from_slice(data);
         body.extend_from_slice(format!("\r\n--{boundary}--").as_bytes());
-        let resp = self.send(method, url, &[("Content-Type", format!("multipart/related; boundary={boundary}"))], Some(&body))?;
-        resp.into_json().map_err(|e| ProviderError::Offline(e.to_string()))
+        let resp = self.send(
+            method,
+            url,
+            &[(
+                "Content-Type",
+                format!("multipart/related; boundary={boundary}"),
+            )],
+            Some(&body),
+        )?;
+        resp.into_json()
+            .map_err(|e| ProviderError::Offline(e.to_string()))
     }
 
     /// Upload with the resumable protocol, resuming `session` when given. Returns the final file JSON.
-    fn resumable(&self, method: &str, init_url: &str, meta: &Value, mime: &str, src: &Path, size: u64, session: Option<&str>, save: SaveSession) -> Result<Value, ProviderError> {
+    fn resumable(
+        &self,
+        method: &str,
+        init_url: &str,
+        meta: &Value,
+        mime: &str,
+        src: &Path,
+        size: u64,
+        session: Option<&str>,
+        save: SaveSession,
+    ) -> Result<Value, ProviderError> {
         let mut offset = 0u64;
         let mut sess = None;
         if let Some(s) = session {
             // Ask the session how far it got.
-            match self.send("PUT", s, &[("Content-Range", format!("bytes */{size}")), ("Content-Length", "0".into())], Some(&[])) {
-                Ok(resp) if resp.status() == 200 || resp.status() == 201 => return resp.into_json().map_err(|e| ProviderError::Offline(e.to_string())),
+            match self.send(
+                "PUT",
+                s,
+                &[
+                    ("Content-Range", format!("bytes */{size}")),
+                    ("Content-Length", "0".into()),
+                ],
+                Some(&[]),
+            ) {
+                Ok(resp) if resp.status() == 200 || resp.status() == 201 => {
+                    return resp
+                        .into_json()
+                        .map_err(|e| ProviderError::Offline(e.to_string()))
+                }
                 Ok(resp) if resp.status() == 308 => {
-                    offset = resp.header("Range").and_then(|r| r.rsplit('-').next()).and_then(|n| n.parse::<u64>().ok()).map(|n| n + 1).unwrap_or(0);
+                    offset = resp
+                        .header("Range")
+                        .and_then(|r| r.rsplit('-').next())
+                        .and_then(|n| n.parse::<u64>().ok())
+                        .map(|n| n + 1)
+                        .unwrap_or(0);
                     sess = Some(s.to_string());
                 }
-                Ok(_) | Err(ProviderError::Missing) => {}                  // expired: start a new session
-                Err(ProviderError::Other(m)) if m.contains("410") => {}   // gone: start again
+                Ok(_) | Err(ProviderError::Missing) => {} // expired: start a new session
+                Err(ProviderError::Other(m)) if m.contains("410") => {} // gone: start again
                 Err(e) => return Err(e),
             }
         }
@@ -467,10 +687,19 @@ impl DriveApi {
                 let resp = self.send(
                     method,
                     init_url,
-                    &[("Content-Type", "application/json; charset=UTF-8".into()), ("X-Upload-Content-Type", mime.into()), ("X-Upload-Content-Length", size.to_string())],
+                    &[
+                        ("Content-Type", "application/json; charset=UTF-8".into()),
+                        ("X-Upload-Content-Type", mime.into()),
+                        ("X-Upload-Content-Length", size.to_string()),
+                    ],
                     Some(&serde_json::to_vec(meta).unwrap()),
                 )?;
-                let loc = resp.header("Location").ok_or_else(|| ProviderError::Other("Drive didn't start an upload session".into()))?.to_string();
+                let loc = resp
+                    .header("Location")
+                    .ok_or_else(|| {
+                        ProviderError::Other("Drive didn't start an upload session".into())
+                    })?
+                    .to_string();
                 save(&loc);
                 loc
             }
@@ -481,17 +710,39 @@ impl DriveApi {
             f.seek(SeekFrom::Start(offset))?;
             let n = read_full(&mut f, &mut buf)?;
             let end = offset + n as u64;
-            let range = if n == 0 { format!("bytes */{size}") } else { format!("bytes {}-{}/{size}", offset, end - 1) };
-            let resp = self.send("PUT", &sess, &[("Content-Range", range), ("Content-Type", mime.into())], Some(&buf[..n]))?;
+            let range = if n == 0 {
+                format!("bytes */{size}")
+            } else {
+                format!("bytes {}-{}/{size}", offset, end - 1)
+            };
+            let resp = self.send(
+                "PUT",
+                &sess,
+                &[("Content-Range", range), ("Content-Type", mime.into())],
+                Some(&buf[..n]),
+            )?;
             match resp.status() {
-                200 | 201 => return resp.into_json().map_err(|e| ProviderError::Offline(e.to_string())),
+                200 | 201 => {
+                    return resp
+                        .into_json()
+                        .map_err(|e| ProviderError::Offline(e.to_string()))
+                }
                 308 => {
-                    offset = resp.header("Range").and_then(|r| r.rsplit('-').next()).and_then(|x| x.parse::<u64>().ok()).map(|x| x + 1).unwrap_or(end);
+                    offset = resp
+                        .header("Range")
+                        .and_then(|r| r.rsplit('-').next())
+                        .and_then(|x| x.parse::<u64>().ok())
+                        .map(|x| x + 1)
+                        .unwrap_or(end);
                     if n == 0 && offset >= size {
                         return Err(ProviderError::Other("the upload stalled".into()));
                     }
                 }
-                s => return Err(ProviderError::Other(format!("unexpected upload status {s}"))),
+                s => {
+                    return Err(ProviderError::Other(format!(
+                        "unexpected upload status {s}"
+                    )))
+                }
             }
         }
     }
@@ -501,9 +752,16 @@ impl DriveApi {
     }
 
     fn download(&self, id: &str) -> Result<Vec<u8>, ProviderError> {
-        let resp = self.send("GET", &format!("{}/files/{}?alt=media", self.ep.api, enc(id)), &[], None)?;
+        let resp = self.send(
+            "GET",
+            &format!("{}/files/{}?alt=media", self.ep.api, enc(id)),
+            &[],
+            None,
+        )?;
         let mut v = Vec::new();
-        resp.into_reader().read_to_end(&mut v).map_err(|e| ProviderError::Offline(e.to_string()))?;
+        resp.into_reader()
+            .read_to_end(&mut v)
+            .map_err(|e| ProviderError::Offline(e.to_string()))?;
         Ok(v)
     }
 }
@@ -521,7 +779,13 @@ fn read_full(f: &mut fs::File, buf: &mut [u8]) -> std::io::Result<usize> {
 }
 
 fn mime_for(name: &str) -> &'static str {
-    match name.rsplit('.').next().unwrap_or("").to_lowercase().as_str() {
+    match name
+        .rsplit('.')
+        .next()
+        .unwrap_or("")
+        .to_lowercase()
+        .as_str()
+    {
         "pdf" => "application/pdf",
         "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
@@ -542,29 +806,61 @@ impl BackupProvider for DriveApi {
         self.label.clone()
     }
 
-    fn put(&self, job: &BackupJob, src: &Path, existing: Option<&RemoteMapping>, save: SaveSession) -> Result<PutOutcome, ProviderError> {
-        let name = job.library_path.rsplit('/').next().unwrap_or(&job.library_path).to_string();
+    fn put(
+        &self,
+        job: &BackupJob,
+        src: &Path,
+        existing: Option<&RemoteMapping>,
+        save: SaveSession,
+    ) -> Result<PutOutcome, ProviderError> {
+        let name = job
+            .library_path
+            .rsplit('/')
+            .next()
+            .unwrap_or(&job.library_path)
+            .to_string();
         let mime = mime_for(&name);
         let app = json!({
             "butlerResourceId": job.resource_id, "butlerFileId": job.resource_file_id, "butlerRevisionId": job.revision_id,
             "butlerVariant": job.variant_id, "butlerProfile": job.profile_id,
         });
         // A previous attempt may have finished without us hearing back: find it before re-sending.
-        if let Some(f) = self.by_app_property("butlerRevisionId", &job.revision_id)?.into_iter().find(|f| f.get("md5Checksum").and_then(|m| m.as_str()) == Some(job.md5.as_str())) {
+        if let Some(f) = self
+            .by_app_property("butlerRevisionId", &job.revision_id)?
+            .into_iter()
+            .find(|f| f.get("md5Checksum").and_then(|m| m.as_str()) == Some(job.md5.as_str()))
+        {
             let id = f["id"].as_str().unwrap_or_default().to_string();
             return Ok(PutOutcome::Confirmed { remote_id: id });
         }
         // The mapping may be missing (database rebuilt): reuse the file this resource file already has.
         let target: Option<String> = match existing {
             Some(m) => Some(m.remote_id.clone()),
-            None => self.by_app_property("butlerFileId", &job.resource_file_id)?.first().and_then(|f| f.get("id")).and_then(|x| x.as_str()).map(String::from),
+            None => self
+                .by_app_property("butlerFileId", &job.resource_file_id)?
+                .first()
+                .and_then(|f| f.get("id"))
+                .and_then(|x| x.as_str())
+                .map(String::from),
         };
         let parent = self.folder_for(&job.library_path)?;
         let done = match &target {
             Some(id) => {
                 // Same Drive file, new content (acceptance test 8). Keep its place in sync with the library.
-                let cur = self.json("GET", &format!("{}/files/{}?fields=parents", self.ep.api, enc(id)), None)?;
-                let old: Vec<String> = cur.get("parents").and_then(|p| p.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+                let cur = self.json(
+                    "GET",
+                    &format!("{}/files/{}?fields=parents", self.ep.api, enc(id)),
+                    None,
+                )?;
+                let old: Vec<String> = cur
+                    .get("parents")
+                    .and_then(|p| p.as_array())
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|x| x.as_str().map(String::from))
+                            .collect()
+                    })
+                    .unwrap_or_default();
                 let mut url_q = String::from("fields=id,md5Checksum");
                 if !old.iter().any(|p| p == &parent) {
                     url_q.push_str(&format!("&addParents={}", enc(&parent)));
@@ -574,53 +870,151 @@ impl BackupProvider for DriveApi {
                 }
                 let meta = json!({ "name": name, "appProperties": app });
                 if job.size >= self.opts.resumable_from {
-                    self.resumable("PATCH", &format!("{}/files/{}?uploadType=resumable&{url_q}", self.ep.upload, enc(id)), &meta, mime, src, job.size, job.resumable_session.as_deref(), save)?
+                    self.resumable(
+                        "PATCH",
+                        &format!(
+                            "{}/files/{}?uploadType=resumable&{url_q}",
+                            self.ep.upload,
+                            enc(id)
+                        ),
+                        &meta,
+                        mime,
+                        src,
+                        job.size,
+                        job.resumable_session.as_deref(),
+                        save,
+                    )?
                 } else {
-                    self.multipart("PATCH", &format!("{}/files/{}?uploadType=multipart&{url_q}", self.ep.upload, enc(id)), &meta, mime, &fs::read(src)?)?
+                    self.multipart(
+                        "PATCH",
+                        &format!(
+                            "{}/files/{}?uploadType=multipart&{url_q}",
+                            self.ep.upload,
+                            enc(id)
+                        ),
+                        &meta,
+                        mime,
+                        &fs::read(src)?,
+                    )?
                 }
             }
             None => {
                 let meta = json!({ "name": name, "parents": [parent], "appProperties": app });
                 if job.size >= self.opts.resumable_from {
-                    self.resumable("POST", &format!("{}/files?uploadType=resumable&fields=id,md5Checksum", self.ep.upload), &meta, mime, src, job.size, job.resumable_session.as_deref(), save)?
+                    self.resumable(
+                        "POST",
+                        &format!(
+                            "{}/files?uploadType=resumable&fields=id,md5Checksum",
+                            self.ep.upload
+                        ),
+                        &meta,
+                        mime,
+                        src,
+                        job.size,
+                        job.resumable_session.as_deref(),
+                        save,
+                    )?
                 } else {
-                    self.multipart("POST", &format!("{}/files?uploadType=multipart&fields=id,md5Checksum", self.ep.upload), &meta, mime, &fs::read(src)?)?
+                    self.multipart(
+                        "POST",
+                        &format!(
+                            "{}/files?uploadType=multipart&fields=id,md5Checksum",
+                            self.ep.upload
+                        ),
+                        &meta,
+                        mime,
+                        &fs::read(src)?,
+                    )?
                 }
             }
         };
-        let id = done.get("id").and_then(|x| x.as_str()).ok_or_else(|| ProviderError::Other("Drive didn't return a file id".into()))?.to_string();
+        let id = done
+            .get("id")
+            .and_then(|x| x.as_str())
+            .ok_or_else(|| ProviderError::Other("Drive didn't return a file id".into()))?
+            .to_string();
         match done.get("md5Checksum").and_then(|x| x.as_str()) {
             Some(m) if m == job.md5 => Ok(PutOutcome::Confirmed { remote_id: id }),
-            Some(m) => Err(ProviderError::Other(format!("Drive's checksum ({m}) didn't match the file; it will be uploaded again"))),
-            None => match self.verify(&RemoteMapping { resource_file_id: job.resource_file_id.clone(), remote_id: id.clone() }, &job.sha256, &job.md5)? {
+            Some(m) => Err(ProviderError::Other(format!(
+                "Drive's checksum ({m}) didn't match the file; it will be uploaded again"
+            ))),
+            None => match self.verify(
+                &RemoteMapping {
+                    resource_file_id: job.resource_file_id.clone(),
+                    remote_id: id.clone(),
+                },
+                &job.sha256,
+                &job.md5,
+            )? {
                 Verification::Confirmed => Ok(PutOutcome::Confirmed { remote_id: id }),
-                _ => Err(ProviderError::Other("Drive couldn't confirm the upload yet".into())),
+                _ => Err(ProviderError::Other(
+                    "Drive couldn't confirm the upload yet".into(),
+                )),
             },
         }
     }
 
-    fn verify(&self, mapping: &RemoteMapping, _sha256: &str, md5: &str) -> Result<Verification, ProviderError> {
-        match self.json("GET", &format!("{}/files/{}?fields=md5Checksum,trashed", self.ep.api, enc(&mapping.remote_id)), None) {
+    fn verify(
+        &self,
+        mapping: &RemoteMapping,
+        _sha256: &str,
+        md5: &str,
+    ) -> Result<Verification, ProviderError> {
+        match self.json(
+            "GET",
+            &format!(
+                "{}/files/{}?fields=md5Checksum,trashed",
+                self.ep.api,
+                enc(&mapping.remote_id)
+            ),
+            None,
+        ) {
             Ok(v) => {
                 if v.get("trashed").and_then(|t| t.as_bool()).unwrap_or(false) {
                     return Ok(Verification::Missing);
                 }
-                Ok(if v.get("md5Checksum").and_then(|m| m.as_str()) == Some(md5) { Verification::Confirmed } else { Verification::Mismatch })
+                Ok(
+                    if v.get("md5Checksum").and_then(|m| m.as_str()) == Some(md5) {
+                        Verification::Confirmed
+                    } else {
+                        Verification::Mismatch
+                    },
+                )
             }
             Err(ProviderError::Missing) => Ok(Verification::Missing),
             Err(e) => Err(e),
         }
     }
 
-    fn put_manifest(&self, resource_id: &str, json_bytes: &[u8], existing: Option<&str>) -> Result<String, ProviderError> {
+    fn put_manifest(
+        &self,
+        resource_id: &str,
+        json_bytes: &[u8],
+        existing: Option<&str>,
+    ) -> Result<String, ProviderError> {
         let folder = self.manifest_folder()?;
         let name = format!("{resource_id}.json");
         let target = match existing {
             Some(id) => Some(id.to_string()),
-            None => self.by_app_property("butlerManifest", resource_id)?.first().and_then(|f| f.get("id")).and_then(|x| x.as_str()).map(String::from),
+            None => self
+                .by_app_property("butlerManifest", resource_id)?
+                .first()
+                .and_then(|f| f.get("id"))
+                .and_then(|x| x.as_str())
+                .map(String::from),
         };
         let v = match target {
-            Some(id) => match self.multipart("PATCH", &format!("{}/files/{}?uploadType=multipart&fields=id", self.ep.upload, enc(&id)), &json!({ "name": name }), "application/json", json_bytes) {
+            Some(id) => match self.multipart(
+                "PATCH",
+                &format!(
+                    "{}/files/{}?uploadType=multipart&fields=id",
+                    self.ep.upload,
+                    enc(&id)
+                ),
+                &json!({ "name": name }),
+                "application/json",
+                json_bytes,
+            ) {
                 Err(ProviderError::Missing) => None,
                 other => Some(other?),
             },
@@ -636,7 +1030,10 @@ impl BackupProvider for DriveApi {
                 json_bytes,
             )?,
         };
-        v.get("id").and_then(|x| x.as_str()).map(String::from).ok_or_else(|| ProviderError::Other("Drive didn't return a manifest id".into()))
+        v.get("id")
+            .and_then(|x| x.as_str())
+            .map(String::from)
+            .ok_or_else(|| ProviderError::Other("Drive didn't return a manifest id".into()))
     }
 
     fn list_manifests(&self) -> Result<Vec<Vec<u8>>, ProviderError> {
@@ -644,8 +1041,15 @@ impl BackupProvider for DriveApi {
             Some(f) => f,
             None => return Ok(vec![]),
         };
-        let files = self.find(&format!("'{}' in parents and trashed=false", q_escape(&folder)), "id,name")?;
-        files.iter().filter_map(|f| f.get("id").and_then(|x| x.as_str())).map(|id| self.download(id)).collect()
+        let files = self.find(
+            &format!("'{}' in parents and trashed=false", q_escape(&folder)),
+            "id,name",
+        )?;
+        files
+            .iter()
+            .filter_map(|f| f.get("id").and_then(|x| x.as_str()))
+            .map(|id| self.download(id))
+            .collect()
     }
 
     fn fetch(&self, remote_id: &str, to: &Path) -> Result<(), ProviderError> {
@@ -655,5 +1059,33 @@ impl BackupProvider for DriveApi {
         }
         fs::write(to, bytes)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod error_text_tests {
+    #[test]
+    fn urls_in_error_text_keep_only_the_host() {
+        let m = super::strip_urls("failed https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=ABCsecret123 reset");
+        assert_eq!(m, "failed https://www.googleapis.com reset");
+    }
+
+    #[test]
+    fn a_dropped_upload_does_not_reveal_its_session() {
+        // Nothing listens on this port: the connection fails at the transport layer.
+        let r =
+            ureq::put("http://127.0.0.1:9/upload/drive/v3/files?upload_id=SESSIONSECRET").call();
+        let Err(ureq::Error::Transport(t)) = r else {
+            panic!("expected a transport error")
+        };
+        let msg = match super::transport(t) {
+            drive_provider::ProviderError::Offline(m) => m,
+            e => panic!("{e:?}"),
+        };
+        assert!(
+            !msg.contains("SESSIONSECRET") && !msg.contains("upload_id"),
+            "{msg}"
+        );
+        assert!(msg.contains("127.0.0.1"), "{msg}");
     }
 }

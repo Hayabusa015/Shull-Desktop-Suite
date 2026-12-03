@@ -26,7 +26,10 @@ pub fn identity(p: &Path) -> PathBuf {
         if let Ok(c) = dunce::canonicalize(&existing) {
             break c;
         }
-        match (existing.file_name().map(|n| n.to_os_string()), existing.parent()) {
+        match (
+            existing.file_name().map(|n| n.to_os_string()),
+            existing.parent(),
+        ) {
             (Some(name), Some(parent)) => {
                 rest.push(name);
                 existing = parent.to_path_buf();
@@ -50,6 +53,29 @@ fn fold_case(p: PathBuf) -> PathBuf {
     p
 }
 
+/// True for a cloud placeholder: a file that is listed locally but whose contents live online
+/// (Google Drive "stream" files, OneDrive "online-only" files). Reading one makes Windows download
+/// it, so scans that only need to look must skip it. Always false outside Windows.
+pub fn is_online_only(md: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_OFFLINE: u32 = 0x1000;
+        const FILE_ATTRIBUTE_RECALL_ON_OPEN: u32 = 0x40000;
+        const FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS: u32 = 0x400000;
+        md.file_attributes()
+            & (FILE_ATTRIBUTE_OFFLINE
+                | FILE_ATTRIBUTE_RECALL_ON_OPEN
+                | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS)
+            != 0
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = md;
+        false
+    }
+}
+
 /// True when `a` and `b` are the same folder or one contains the other.
 pub fn overlaps(a: &Path, b: &Path) -> bool {
     let (a, b) = (identity(a), identity(b));
@@ -66,12 +92,22 @@ mod tests {
         let lib = d.path().join("Lib");
         std::fs::create_dir_all(&lib).unwrap();
         let stored = canonical(&lib).unwrap();
-        assert!(!stored.to_string_lossy().starts_with(r"\\?\"), "no verbatim prefix: {}", stored.display());
+        assert!(
+            !stored.to_string_lossy().starts_with(r"\\?\"),
+            "no verbatim prefix: {}",
+            stored.display()
+        );
         // The raw temp path (may be an 8.3 or symlinked spelling) vs. the canonical stored root.
-        assert!(overlaps(&d.path().join("Lib").join("Inbox").join("deeper"), &stored));
+        assert!(overlaps(
+            &d.path().join("Lib").join("Inbox").join("deeper"),
+            &stored
+        ));
         assert!(overlaps(&stored, d.path()));
         assert!(!overlaps(&d.path().join("Other"), &stored));
-        assert!(!overlaps(&d.path().join("Lib2"), &stored), "a sibling with a shared prefix is not inside");
+        assert!(
+            !overlaps(&d.path().join("Lib2"), &stored),
+            "a sibling with a shared prefix is not inside"
+        );
     }
 
     #[cfg(windows)]

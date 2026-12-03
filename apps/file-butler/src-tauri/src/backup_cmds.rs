@@ -48,7 +48,10 @@ pub fn backup_view(state: S) -> Cmd<BackupView> {
     let signed_in = CredentialStore::for_profile(&p.id).get().is_some();
     Ok(BackupView {
         status,
-        drive_roots: detect_drive_roots().into_iter().map(|p| p.display().to_string()).collect(),
+        drive_roots: detect_drive_roots()
+            .into_iter()
+            .map(|p| p.display().to_string())
+            .collect(),
         folder_name: destination_folder_name(&p.name),
         google_available: oauth_client(&s.store).is_some(),
         signed_in,
@@ -64,10 +67,15 @@ pub fn backup_use_folder(state: S, root: String) -> Cmd<BackupStatus> {
         let p = s.active()?;
         let root = PathBuf::from(root.trim());
         if !root.is_dir() {
-            return Err(format!("{} isn't a folder on this computer", root.display()));
+            return Err(format!(
+                "{} isn't a folder on this computer",
+                root.display()
+            ));
         }
-        let dest = root.join(destination_folder_name(&p.name).replace('/', std::path::MAIN_SEPARATOR_STR));
-        drive_provider::check_destination_name(&dest.to_string_lossy()).map_err(|e| e.to_string())?;
+        let dest =
+            root.join(destination_folder_name(&p.name).replace('/', std::path::MAIN_SEPARATOR_STR));
+        drive_provider::check_destination_name(&dest.to_string_lossy())
+            .map_err(|e| e.to_string())?;
         if file_registry::paths::overlaps(&dest, p.library.root()) {
             return Err("The backup folder can't be inside your library, or contain it.".into());
         }
@@ -77,8 +85,16 @@ pub fn backup_use_folder(state: S, root: String) -> Cmd<BackupStatus> {
             }
         }
         let token = ulid::Ulid::new().to_string();
-        DesktopFolder::new(&dest).claim(&p.id, &token, &file_registry::time::now_rfc3339()).map_err(|e| e.to_string())?;
-        backup::set_destination(&p.db, "drive-desktop", &dest.to_string_lossy(), &dest.to_string_lossy(), &token)?;
+        DesktopFolder::new(&dest)
+            .claim(&p.id, &token, &file_registry::time::now_rfc3339())
+            .map_err(|e| e.to_string())?;
+        backup::set_destination(
+            &p.db,
+            "drive-desktop",
+            &dest.to_string_lossy(),
+            &dest.to_string_lossy(),
+            &token,
+        )?;
         (p.id.clone(), backup::status(&p.db)?)
     };
     s.restart_backup(&pid);
@@ -93,13 +109,33 @@ pub async fn backup_google_connect(app: AppHandle) -> Cmd<BackupStatus> {
         let (pid, name, client) = {
             let s = st.lock().unwrap_or_else(|p| p.into_inner());
             let p = s.active()?;
-            (p.id.clone(), p.name.clone(), oauth_client(&s.store).ok_or("Google sign-in isn't set up in this copy of File Butler.")?)
+            (
+                p.id.clone(),
+                p.name.clone(),
+                oauth_client(&s.store)
+                    .ok_or("Google sign-in isn't set up in this copy of File Butler.")?,
+            )
         };
         // The browser part runs without holding the app lock (it can take minutes).
         let store = CredentialStore::for_profile(&pid);
-        drive_api::sign_in(&Endpoints::google(), &client, &store, &|url| tauri_plugin_opener::open_url(url, None::<&str>).map_err(|e| e.to_string()), std::time::Duration::from_secs(300))?;
-        let boot = DriveApi::new(Endpoints::google(), client.clone(), Box::new(CredentialStore::for_profile(&pid)), "root".into(), String::new(), Options::default());
-        let folder = boot.ensure_profile_folder(&name).map_err(|e| e.to_string())?;
+        drive_api::sign_in(
+            &Endpoints::google(),
+            &client,
+            &store,
+            &|url| tauri_plugin_opener::open_url(url, None::<&str>).map_err(|e| e.to_string()),
+            std::time::Duration::from_secs(300),
+        )?;
+        let boot = DriveApi::new(
+            Endpoints::google(),
+            client.clone(),
+            Box::new(CredentialStore::for_profile(&pid)),
+            "root".into(),
+            String::new(),
+            Options::default(),
+        );
+        let folder = boot
+            .ensure_profile_folder(&name)
+            .map_err(|e| e.to_string())?;
         let label = format!("Google Drive › Shull File Butler › {}", name.trim());
         let mut s = st.lock().unwrap_or_else(|p| p.into_inner());
         let status = {
@@ -107,7 +143,13 @@ pub async fn backup_google_connect(app: AppHandle) -> Cmd<BackupStatus> {
             if p.id != pid {
                 return Err("The profile changed during sign-in; nothing was set up.".into());
             }
-            backup::set_destination(&p.db, "drive-api", &folder, &label, &ulid::Ulid::new().to_string())?;
+            backup::set_destination(
+                &p.db,
+                "drive-api",
+                &folder,
+                &label,
+                &ulid::Ulid::new().to_string(),
+            )?;
             backup::status(&p.db)?
         };
         s.restart_backup(&pid);
@@ -145,7 +187,17 @@ pub fn backup_file_states(state: S, folder: String) -> Cmd<BTreeMap<String, Stri
 }
 
 /// Run `f` with the active profile and its provider, off the UI thread.
-async fn with_provider<T: Send + 'static>(app: AppHandle, f: impl FnOnce(&Revs, &dyn drive_provider::BackupProvider, &backup::Destination, &str) -> Result<T, String> + Send + 'static) -> Cmd<T> {
+async fn with_provider<T: Send + 'static>(
+    app: AppHandle,
+    f: impl FnOnce(
+            &Revs,
+            &dyn drive_provider::BackupProvider,
+            &backup::Destination,
+            &str,
+        ) -> Result<T, String>
+        + Send
+        + 'static,
+) -> Cmd<T> {
     tauri::async_runtime::spawn_blocking(move || {
         let st = app.state::<Mutex<AppState>>();
         let s = st.lock().unwrap_or_else(|p| p.into_inner());
@@ -153,7 +205,12 @@ async fn with_provider<T: Send + 'static>(app: AppHandle, f: impl FnOnce(&Revs, 
         let dest = backup::destination(&p.db)?.ok_or("Backup isn't set up for this profile.")?;
         let provider = provider_for(&dest, &p.id, oauth_client(&s.store).as_ref())?;
         let pack = (p.kind == ProfileKind::Teaching).then_some(&s.pack);
-        let r = Revs { db: &p.db, lib: &p.library, pack, release: &RecycleBin };
+        let r = Revs {
+            db: &p.db,
+            lib: &p.library,
+            pack,
+            release: &RecycleBin,
+        };
         f(&r, provider.as_ref(), &dest, &p.id)
     })
     .await
@@ -187,7 +244,9 @@ pub async fn backup_refresh(app: AppHandle, file_id: String) -> Cmd<String> {
 #[tauri::command]
 pub async fn backup_restore_file(app: AppHandle, path: String) -> Cmd<()> {
     with_provider(app, move |r, p, d, _| {
-        let f = resources::file_by_path(r.db, &path).map_err(|e| e.to_string())?.ok_or("That file isn't tracked")?;
+        let f = resources::file_by_path(r.db, &path)
+            .map_err(|e| e.to_string())?
+            .ok_or("That file isn't tracked")?;
         backup::restore_file(r, p, d, &f.id)
     })
     .await
@@ -235,7 +294,14 @@ pub struct OAuthInfo {
 pub fn oauth_client_get(state: S) -> Cmd<OAuthInfo> {
     let s = lock(&state);
     let c = oauth_client(&s.store);
-    Ok(OAuthInfo { client_id: c.as_ref().map(|c| c.client_id.clone()), has_secret: c.as_ref().map(|c| c.client_secret.is_some()).unwrap_or(false), built_in: built_in_client().is_some() && c == built_in_client() })
+    Ok(OAuthInfo {
+        client_id: c.as_ref().map(|c| c.client_id.clone()),
+        has_secret: c
+            .as_ref()
+            .map(|c| c.client_secret.is_some())
+            .unwrap_or(false),
+        built_in: built_in_client().is_some() && c == built_in_client(),
+    })
 }
 
 /// Use your own Google Cloud OAuth client ("Desktop app" type). Stored in File Butler's settings;
@@ -250,7 +316,15 @@ pub fn oauth_client_set(state: S, client_id: String, client_secret: Option<Strin
     let v = if id.is_empty() {
         serde_json::Value::Null
     } else {
-        serde_json::to_value(OAuthClient { client_id: id.into(), client_secret: client_secret.map(|x| x.trim().to_string()).filter(|x| !x.is_empty()) }).unwrap()
+        serde_json::to_value(OAuthClient {
+            client_id: id.into(),
+            client_secret: client_secret
+                .map(|x| x.trim().to_string())
+                .filter(|x| !x.is_empty()),
+        })
+        .unwrap()
     };
-    s.store.set("googleOAuthClient", &v).map_err(|e| e.to_string())
+    s.store
+        .set("googleOAuthClient", &v)
+        .map_err(|e| e.to_string())
 }

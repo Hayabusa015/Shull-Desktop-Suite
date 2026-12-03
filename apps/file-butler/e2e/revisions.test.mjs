@@ -107,7 +107,7 @@ test('Duplicates view: put back, recycle, keep one copy; the sidebar count follo
   const { page, errors } = await openApp();
   const link = page.getByRole('button', { name: 'Duplicates', exact: true });
   await link.locator('.count').waitFor();
-  assert.equal(await link.locator('.count').textContent(), '3');
+  assert.equal(await link.locator('.count').textContent(), '5');
   await link.click();
   await page.locator('.dup-row').first().waitFor();
   assert.equal(await page.locator('.dup-row').count(), 2);
@@ -117,11 +117,24 @@ test('Duplicates view: put back, recycle, keep one copy; the sidebar count follo
   await page.getByRole('button', { name: /Move 1\.3 Lab - Motion Graphs \(2\)\.pdf to the Recycle Bin/ }).click();
   await page.waitForFunction(() => document.querySelectorAll('.dup-row').length === 0);
   // Identical files in two folders: choose which to keep.
-  const group = page.locator('.dup-group');
+  const group = page.locator('.dup-group', { hasText: 'Unit 4 Reading' });
   await group.locator('label', { hasText: 'Physics/' }).click();
   assert.ok(await group.locator('label', { hasText: 'Physics/' }).locator('input').isChecked());
   await group.getByRole('button', { name: 'Keep the selected copy' }).click();
   await page.getByRole('status').filter({ hasText: 'Kept Unit 4 Reading' }).waitFor();
+  await page.waitForFunction(() => document.querySelectorAll('.dup-group').length === 2);
+  // Clean up all: the plan picks the clean-named copy in a course folder, shows the space, and runs.
+  const card = page.getByLabel('Clean up all duplicates');
+  await card.getByText('2.0 MB to free').waitFor();
+  assert.match(await card.textContent(), /3 extra copies/);
+  const acids = page.locator('.dup-group', { hasText: '6.4 Notes' });
+  assert.ok(await acids.locator('label', { hasText: /Naming Acids\/6\.4/ }).locator('input').isChecked(), 'keeps the copy without (2)');
+  const lab = page.locator('.dup-group', { hasText: '2.1 Lab' });
+  assert.ok(await lab.locator('label', { hasText: 'Chemistry/' }).locator('input').isChecked(), 'keeps the filed copy, not Downloads');
+  await card.getByRole('button', { name: /empty folders removed/ }).click();
+  await page.getByRole('list', { name: 'Folders that end up empty' }).getByText('Imported', { exact: true }).waitFor();
+  await card.getByRole('button', { name: 'Clean up all' }).click();
+  await page.getByRole('status').filter({ hasText: 'freed' }).waitFor();
   await page.locator('.empty', { hasText: 'No duplicates' }).waitFor();
   await page.waitForFunction(() => !document.querySelector('.side-link[aria-label="Duplicates"] .count'));
   assert.deepEqual(errors, []);
@@ -132,10 +145,87 @@ test('Settings: the document ID tag can be switched off', async () => {
   const { page, errors } = await openApp();
   await page.locator('.topnav .tab', { hasText: 'Settings' }).click();
   const sw = page.getByLabel(/hidden document ID/);
-  await page.waitForFunction(() => [...document.querySelectorAll('.switch input')].some((i) => i.checked && !i.disabled));
+  await page.waitForFunction(() => [...document.querySelectorAll('.switch')].some((l) => /hidden document ID/.test(l.textContent) && l.querySelector('input:checked:not(:disabled)')));
   assert.ok(await sw.isChecked());
   await sw.uncheck({ force: true });
   assert.ok(!(await sw.isChecked()));
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('Settings: a diagnostics report can be saved and shown', async () => {
+  const { page, errors } = await openApp();
+  await page.locator('.topnav .tab', { hasText: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Save diagnostics report' }).click();
+  await page.getByRole('status').filter({ hasText: 'File Butler diagnostics' }).waitFor();
+  await page.getByRole('button', { name: 'Show in folder' }).click();
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('Updates: up to date, and checking is a choice', async () => {
+  const { page, errors } = await openApp();
+  await page.locator('.topnav .tab', { hasText: 'Settings' }).click();
+  await page.getByRole('heading', { name: 'Updates' }).waitFor();
+  assert.ok(await page.getByLabel(/Check for updates once a day/).isChecked());
+  await page.getByRole('button', { name: /Check for updates/ }).click();
+  await page.getByRole('status').filter({ hasText: 'File Butler is up to date.' }).waitFor();
+  assert.equal(await page.locator('.update-chip').count(), 0);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('Updates: a new version is announced, and installs only on "Update now"', async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await page.goto(URL_ + '?update');
+  await page.waitForSelector('.trow');
+  const chip = page.locator('.update-chip', { hasText: 'Update 0.6.1 available' });
+  await chip.waitFor();
+  await chip.click();
+  const card = page.getByRole('region', { name: 'Update available' });
+  await card.waitFor();
+  assert.match(await card.textContent(), /File Butler 0\.6\.1 is available/);
+  assert.match(await card.textContent(), /Faster search/);
+  assert.equal(await card.locator('.update-progress').count(), 0, 'nothing downloads before the click');
+  await card.getByRole('button', { name: 'Update now' }).click();
+  await card.getByRole('status').filter({ hasText: /Downloading .* of 6\.1 MB/ }).waitFor();
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('Settings: reading scanned PDFs is on, and can be switched off', async () => {
+  const { page, errors } = await openApp();
+  await page.locator('.topnav .tab', { hasText: 'Settings' }).click();
+  const sw = page.getByLabel(/Read scanned PDFs and photos/);
+  await page.waitForFunction(() => [...document.querySelectorAll('.switch input')].some((i) => i.checked && !i.disabled));
+  assert.ok(await sw.isChecked());
+  assert.match(await page.locator('.pref-list').textContent(), /student work is read for filing only/);
+  await sw.uncheck({ force: true });
+  assert.ok(!(await sw.isChecked()));
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('Settings: a new profile on a Drive folder keeps its draft across tabs, is named from the folder and becomes active', async () => {
+  const { page, errors } = await openApp();
+  const settings = page.locator('.topnav .tab', { hasText: 'Settings' });
+  await settings.click();
+  const form = page.getByRole('form', { name: 'Add a profile' });
+  await form.getByLabel('Teaching').check();
+  await form.getByLabel('Library folder').fill('G:\\My Drive\\SHULL Science');
+  assert.equal(await form.getByLabel('Profile name').inputValue(), 'SHULL Science (Google Drive)');
+  await form.getByRole('note').filter({ hasText: 'Not saved yet' }).waitFor();
+  // Leave and come back: what was typed is still there.
+  await page.locator('.topnav .tab', { hasText: 'Files' }).click();
+  await settings.click();
+  assert.equal(await form.getByLabel('Library folder').inputValue(), 'G:\\My Drive\\SHULL Science');
+  await form.getByRole('button', { name: 'Create profile' }).click();
+  await page.getByRole('status').filter({ hasText: 'Created "SHULL Science (Google Drive)" and switched to it' }).waitFor();
+  const row = page.locator('.profile-row', { hasText: 'SHULL Science (Google Drive)' });
+  await row.getByText('active').waitFor();
+  assert.equal(await form.getByLabel('Library folder').inputValue() !== 'G:\\My Drive\\SHULL Science', true, 'the form is cleared');
   assert.deepEqual(errors, []);
   await page.close();
 });

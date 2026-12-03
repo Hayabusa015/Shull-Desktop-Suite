@@ -37,7 +37,10 @@ pub fn read(path: &Path) -> Option<CoreProps> {
         return None;
     }
     let mut xml = String::new();
-    entry.read_to_string(&mut xml).ok()?;
+    (&mut entry)
+        .take(256 * 1024)
+        .read_to_string(&mut xml)
+        .ok()?;
     Some(CoreProps {
         title: field(&xml, "dc:title"),
         subject: field(&xml, "dc:subject"),
@@ -48,7 +51,9 @@ pub fn read(path: &Path) -> Option<CoreProps> {
 }
 
 fn is_ooxml(path: &Path) -> bool {
-    path.extension().map(|e| OOXML.contains(&e.to_string_lossy().to_lowercase().as_str())).unwrap_or(false)
+    path.extension()
+        .map(|e| OOXML.contains(&e.to_string_lossy().to_lowercase().as_str()))
+        .unwrap_or(false)
 }
 
 /// Whether File Butler can stamp identity into this kind of file.
@@ -62,7 +67,7 @@ fn read_entry(zip: &mut zip::ZipArchive<File>, name: &str) -> Option<String> {
         return None;
     }
     let mut s = String::new();
-    e.read_to_string(&mut s).ok()?;
+    (&mut e).take(512 * 1024).read_to_string(&mut s).ok()?;
     Some(s)
 }
 
@@ -89,23 +94,34 @@ pub fn read_stamp(path: &Path) -> Option<Stamp> {
 fn read_stamp_any(path: &Path) -> Option<Stamp> {
     let mut zip = zip::ZipArchive::new(File::open(path).ok()?).ok()?;
     let xml = read_entry(&mut zip, "docProps/custom.xml")?;
-    let s = Stamp { resource_id: custom_value(&xml, "ButlerResourceId"), variant: custom_value(&xml, "ButlerVariant"), revision: custom_value(&xml, "ButlerRevision") };
+    let s = Stamp {
+        resource_id: custom_value(&xml, "ButlerResourceId"),
+        variant: custom_value(&xml, "ButlerVariant"),
+        revision: custom_value(&xml, "ButlerRevision"),
+    };
     (s.resource_id.is_some()).then_some(s)
 }
 
 const CUSTOM_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/custom-properties";
 const VT_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes";
-const CUSTOM_REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/custom-properties";
+const CUSTOM_REL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/custom-properties";
 const CUSTOM_CT: &str = "application/vnd.openxmlformats-officedocument.custom-properties+xml";
 const FMTID: &str = "{D5CDD505-2E9C-101B-9397-08002B2CF9AE}";
 
 fn esc(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }
 
 /// `custom.xml` with File Butler's three properties set, keeping every other property as it was.
 fn merge_custom(existing: Option<&str>, stamp: &[(&str, &str)]) -> String {
-    let re_prop = regex::Regex::new(r#"(?s)<property\b[^>]*\bname="Butler(?:ResourceId|Variant|Revision)"[^>]*>.*?</property>"#).unwrap();
+    let re_prop = regex::Regex::new(
+        r#"(?s)<property\b[^>]*\bname="Butler(?:ResourceId|Variant|Revision)"[^>]*>.*?</property>"#,
+    )
+    .unwrap();
     let re_pid = regex::Regex::new(r#"\bpid="(\d+)""#).unwrap();
     let mut body = String::new();
     let mut max_pid = 1u32;
@@ -122,9 +138,15 @@ fn merge_custom(existing: Option<&str>, stamp: &[(&str, &str)]) -> String {
         }
     }
     for (i, (k, v)) in stamp.iter().enumerate() {
-        body.push_str(&format!(r#"<property fmtid="{FMTID}" pid="{}" name="{k}"><vt:lpwstr>{}</vt:lpwstr></property>"#, max_pid + 1 + i as u32, esc(v)));
+        body.push_str(&format!(
+            r#"<property fmtid="{FMTID}" pid="{}" name="{k}"><vt:lpwstr>{}</vt:lpwstr></property>"#,
+            max_pid + 1 + i as u32,
+            esc(v)
+        ));
     }
-    format!(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Properties xmlns="{CUSTOM_NS}" xmlns:vt="{VT_NS}">{body}</Properties>"#)
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Properties xmlns="{CUSTOM_NS}" xmlns:vt="{VT_NS}">{body}</Properties>"#
+    )
 }
 
 fn ensure_override(ct: &str) -> String {
@@ -132,7 +154,11 @@ fn ensure_override(ct: &str) -> String {
         return ct.to_string();
     }
     match ct.rfind("</Types>") {
-        Some(i) => format!(r#"{}<Override PartName="/docProps/custom.xml" ContentType="{CUSTOM_CT}"/>{}"#, &ct[..i], &ct[i..]),
+        Some(i) => format!(
+            r#"{}<Override PartName="/docProps/custom.xml" ContentType="{CUSTOM_CT}"/>{}"#,
+            &ct[..i],
+            &ct[i..]
+        ),
         None => ct.to_string(),
     }
 }
@@ -142,7 +168,11 @@ fn ensure_rel(rels: &str) -> String {
         return rels.to_string();
     }
     match rels.rfind("</Relationships>") {
-        Some(i) => format!(r#"{}<Relationship Id="rIdButlerCustom" Type="{CUSTOM_REL}" Target="docProps/custom.xml"/>{}"#, &rels[..i], &rels[i..]),
+        Some(i) => format!(
+            r#"{}<Relationship Id="rIdButlerCustom" Type="{CUSTOM_REL}" Target="docProps/custom.xml"/>{}"#,
+            &rels[..i],
+            &rels[i..]
+        ),
         None => rels.to_string(),
     }
 }
@@ -156,29 +186,40 @@ pub fn write_stamped(src: &Path, dst: &Path, stamp: &Stamp) -> std::io::Result<(
     let custom = read_entry(&mut zin, "docProps/custom.xml");
     let ct = read_entry(&mut zin, "[Content_Types].xml");
     let rels = read_entry(&mut zin, "_rels/.rels");
-    let pairs: Vec<(&str, &str)> = [("ButlerResourceId", stamp.resource_id.as_deref()), ("ButlerVariant", stamp.variant.as_deref()), ("ButlerRevision", stamp.revision.as_deref())]
-        .into_iter()
-        .filter_map(|(k, v)| v.map(|v| (k, v)))
-        .collect();
+    let pairs: Vec<(&str, &str)> = [
+        ("ButlerResourceId", stamp.resource_id.as_deref()),
+        ("ButlerVariant", stamp.variant.as_deref()),
+        ("ButlerRevision", stamp.revision.as_deref()),
+    ]
+    .into_iter()
+    .filter_map(|(k, v)| v.map(|v| (k, v)))
+    .collect();
     let mut zout = zip::ZipWriter::new(File::create(dst)?);
-    let opts: zip::write::SimpleFileOptions = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    let opts: zip::write::SimpleFileOptions = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
     for i in 0..zin.len() {
         let e = zin.by_index_raw(i).map_err(|e| bad(&e.to_string()))?;
-        let name = e.name().to_string();
-        if matches!(name.as_str(), "docProps/custom.xml" | "[Content_Types].xml" | "_rels/.rels") {
+        let name = e.name().map_err(|e| bad(&e.to_string()))?.into_owned();
+        if matches!(
+            name.as_str(),
+            "docProps/custom.xml" | "[Content_Types].xml" | "_rels/.rels"
+        ) {
             continue;
         }
         zout.raw_copy_file(e).map_err(|e| bad(&e.to_string()))?;
     }
     if let Some(ct) = ct {
-        zout.start_file("[Content_Types].xml", opts).map_err(|e| bad(&e.to_string()))?;
+        zout.start_file("[Content_Types].xml", opts)
+            .map_err(|e| bad(&e.to_string()))?;
         zout.write_all(ensure_override(&ct).as_bytes())?;
     }
     if let Some(r) = rels {
-        zout.start_file("_rels/.rels", opts).map_err(|e| bad(&e.to_string()))?;
+        zout.start_file("_rels/.rels", opts)
+            .map_err(|e| bad(&e.to_string()))?;
         zout.write_all(ensure_rel(&r).as_bytes())?;
     }
-    zout.start_file("docProps/custom.xml", opts).map_err(|e| bad(&e.to_string()))?;
+    zout.start_file("docProps/custom.xml", opts)
+        .map_err(|e| bad(&e.to_string()))?;
     zout.write_all(merge_custom(custom.as_deref(), &pairs).as_bytes())?;
     zout.finish().map_err(|e| bad(&e.to_string()))?.sync_all()?;
     match read_stamp_any(dst) {
@@ -199,7 +240,11 @@ fn field(xml: &str, tag: &str) -> Option<String> {
 }
 
 fn unescape(s: &str) -> String {
-    s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
+    s.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&")
 }
 
 #[cfg(test)]
@@ -242,29 +287,68 @@ pub(crate) mod tests {
         write_office(&a, "Density Lab", "Matt", "2026-11-01T10:00:00Z");
         assert_eq!(read_stamp(&a), None);
         let b = d.path().join("b.docx");
-        let st = Stamp { resource_id: Some("R1".into()), variant: Some("V1".into()), revision: Some("REV1".into()) };
+        let st = Stamp {
+            resource_id: Some("R1".into()),
+            variant: Some("V1".into()),
+            revision: Some("REV1".into()),
+        };
         write_stamped(&a, &b, &st).unwrap();
         assert_eq!(read_stamp(&b), Some(st));
         let p = read(&b).unwrap();
-        assert_eq!((p.title.as_deref(), p.creator.as_deref(), p.modified.as_deref()), (Some("Density Lab"), Some("Matt"), Some("2026-11-01T10:00:00Z")));
+        assert_eq!(
+            (
+                p.title.as_deref(),
+                p.creator.as_deref(),
+                p.modified.as_deref()
+            ),
+            (
+                Some("Density Lab"),
+                Some("Matt"),
+                Some("2026-11-01T10:00:00Z")
+            )
+        );
         let mut z = zip::ZipArchive::new(File::open(&b).unwrap()).unwrap();
         let ct = read_entry(&mut z, "[Content_Types].xml").unwrap();
         assert!(ct.contains("/docProps/custom.xml") && ct.contains("/docProps/core.xml"));
-        assert!(read_entry(&mut z, "_rels/.rels").unwrap().contains("custom-properties"));
-        assert_eq!(read_entry(&mut z, "word/document.xml").unwrap(), "<w:document>Density Lab</w:document>");
+        assert!(read_entry(&mut z, "_rels/.rels")
+            .unwrap()
+            .contains("custom-properties"));
+        assert_eq!(
+            read_entry(&mut z, "word/document.xml").unwrap(),
+            "<w:document>Density Lab</w:document>"
+        );
         // Re-stamping replaces File Butler's values and keeps one copy of each.
         let c = d.path().join("c.docx");
-        write_stamped(&b, &c, &Stamp { resource_id: Some("R1".into()), variant: Some("V1".into()), revision: Some("REV2".into()) }).unwrap();
+        write_stamped(
+            &b,
+            &c,
+            &Stamp {
+                resource_id: Some("R1".into()),
+                variant: Some("V1".into()),
+                revision: Some("REV2".into()),
+            },
+        )
+        .unwrap();
         let mut z = zip::ZipArchive::new(File::open(&c).unwrap()).unwrap();
         let x = read_entry(&mut z, "docProps/custom.xml").unwrap();
         assert_eq!(x.matches("ButlerRevision").count(), 1);
         assert_eq!(read_stamp(&c).unwrap().revision.as_deref(), Some("REV2"));
-        assert!(ensure_rel(&read_entry(&mut z, "_rels/.rels").unwrap()).matches("custom-properties").count() == 1);
+        assert!(
+            ensure_rel(&read_entry(&mut z, "_rels/.rels").unwrap())
+                .matches("custom-properties")
+                .count()
+                == 1
+        );
     }
 
     #[test]
     fn keeps_other_custom_properties() {
-        let x = merge_custom(Some(r#"<Properties xmlns="a"><property fmtid="f" pid="2" name="Grade"><vt:lpwstr>10</vt:lpwstr></property><property fmtid="f" pid="3" name="ButlerRevision"><vt:lpwstr>old</vt:lpwstr></property></Properties>"#), &[("ButlerRevision", "new")]);
+        let x = merge_custom(
+            Some(
+                r#"<Properties xmlns="a"><property fmtid="f" pid="2" name="Grade"><vt:lpwstr>10</vt:lpwstr></property><property fmtid="f" pid="3" name="ButlerRevision"><vt:lpwstr>old</vt:lpwstr></property></Properties>"#,
+            ),
+            &[("ButlerRevision", "new")],
+        );
         assert!(x.contains(r#"name="Grade""#));
         assert_eq!(custom_value(&x, "ButlerRevision").as_deref(), Some("new"));
         assert!(x.contains(r#"pid="3" name="ButlerRevision""#));
@@ -294,7 +378,11 @@ pub fn thumbnail_data_url(path: &Path) -> Option<String> {
         return None;
     }
     let mut zip = zip::ZipArchive::new(File::open(path).ok()?).ok()?;
-    for (name, mime) in [("docProps/thumbnail.jpeg", "image/jpeg"), ("docProps/thumbnail.jpg", "image/jpeg"), ("docProps/thumbnail.png", "image/png")] {
+    for (name, mime) in [
+        ("docProps/thumbnail.jpeg", "image/jpeg"),
+        ("docProps/thumbnail.jpg", "image/jpeg"),
+        ("docProps/thumbnail.png", "image/png"),
+    ] {
         if let Ok(mut e) = zip.by_name(name) {
             if e.size() > 4 * 1024 * 1024 {
                 return None;
@@ -311,11 +399,21 @@ pub fn base64(data: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
     for c in data.chunks(3) {
-        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        let n = (c[0] as u32) << 16
+            | (*c.get(1).unwrap_or(&0) as u32) << 8
+            | *c.get(2).unwrap_or(&0) as u32;
         out.push(T[(n >> 18) as usize & 63] as char);
         out.push(T[(n >> 12) as usize & 63] as char);
-        out.push(if c.len() > 1 { T[(n >> 6) as usize & 63] as char } else { '=' });
-        out.push(if c.len() > 2 { T[n as usize & 63] as char } else { '=' });
+        out.push(if c.len() > 1 {
+            T[(n >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        out.push(if c.len() > 2 {
+            T[n as usize & 63] as char
+        } else {
+            '='
+        });
     }
     out
 }
@@ -336,10 +434,17 @@ mod thumb_tests {
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("deck.pptx");
         let mut z = zip::ZipWriter::new(std::fs::File::create(&p).unwrap());
-        z.start_file("docProps/thumbnail.jpeg", zip::write::SimpleFileOptions::default()).unwrap();
+        z.start_file(
+            "docProps/thumbnail.jpeg",
+            zip::write::SimpleFileOptions::default(),
+        )
+        .unwrap();
         z.write_all(b"\xFF\xD8jpeg").unwrap();
         z.finish().unwrap();
-        assert_eq!(super::thumbnail_data_url(&p).unwrap(), "data:image/jpeg;base64,/9hqcGVn");
+        assert_eq!(
+            super::thumbnail_data_url(&p).unwrap(),
+            "data:image/jpeg;base64,/9hqcGVn"
+        );
         assert!(super::thumbnail_data_url(&d.path().join("missing.pptx")).is_none());
     }
 }

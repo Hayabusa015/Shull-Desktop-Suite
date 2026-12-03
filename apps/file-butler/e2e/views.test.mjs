@@ -186,7 +186,7 @@ test('rename refuses Windows-illegal names; recycle confirms first', async () =>
   await page.locator('.trow', { hasText: 'Print' }).waitFor();
   await page.locator('.trow', { hasText: 'Print' }).click();
   await page.keyboard.press('Delete');
-  await page.getByRole('button', { name: 'Move to Recycle Bin', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Move to Recycle Bin', exact: true }).click();
   await page.locator('.trow', { hasText: 'Print' }).waitFor({ state: 'detached' });
   await page.close();
 });
@@ -241,5 +241,41 @@ test('the active tab carries one gliding highlight, and an async button ends on 
   await page.waitForFunction(() => !document.querySelector('button.async[data-state="done"]'), null, { timeout: 3000 });
   assert.ok(await page.getByRole('status').filter({ hasText: 'Passed.' }).count());
   assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('Files: the right-click menu opens where you click and never moves the layout', async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  await page.goto(URL_);
+  await page.waitForSelector('.trow');
+  const row = page.locator('.trow').first();
+  const box = await row.boundingBox();
+  await row.click({ button: 'right', position: { x: 60, y: box.height / 2 } });
+  const menu = page.getByRole('menu');
+  await menu.waitFor();
+  const m = await menu.evaluate((el) => { const r = el.getBoundingClientRect(); return { pos: getComputedStyle(el).position, top: r.top, left: r.left, width: r.width, bottom: r.bottom }; });
+  assert.equal(m.pos, 'fixed');
+  assert.ok(Math.abs(m.top - (box.y + box.height / 2)) < 30, `menu opens at the click (${m.top} vs ${box.y})`);
+  assert.ok(m.width < 400, `menu keeps its size (${m.width}px)`);
+  // The window layout is untouched: the status bar stays at the bottom.
+  const sb = await page.locator('.statusbar').boundingBox();
+  assert.ok(Math.abs(sb.y + sb.height - 900) < 2, `status bar at the bottom (${sb.y + sb.height})`);
+  await page.close();
+});
+
+test('Files: checked items go to the Recycle Bin from the toolbar', async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  await page.goto(URL_);
+  await page.waitForSelector('.trow');
+  const rows = page.locator('.trow');
+  const before = await rows.count();
+  await rows.nth(0).click();
+  await rows.nth(1).click({ modifiers: ['Control'] });
+  const bar = page.getByRole('toolbar', { name: 'Selected items' });
+  await bar.getByText('2 selected').waitFor();
+  await bar.getByRole('button', { name: 'Move to Recycle Bin' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Move to Recycle Bin' }).click();
+  await page.waitForFunction((n) => document.querySelectorAll('.trow').length === n - 2, before);
+  assert.equal(await bar.count(), 0, 'the bar goes away once nothing is selected');
   await page.close();
 });

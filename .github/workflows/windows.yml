@@ -9,12 +9,22 @@ on:
     tags: ["file-butler-v*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      release:
+        description: "Create the draft release for the app's current version (same as pushing a file-butler-v* tag)"
+        type: boolean
+        default: false
+      copy_installer_from_run:
+        description: "Instead of building: copy this windows run's installer onto the branch file-butler-installer"
+        required: false
+        default: ""
 
 permissions:
   contents: write
 
 jobs:
   build:
+    if: ${{ !inputs.copy_installer_from_run }}
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -29,11 +39,44 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - run: pnpm install --frozen-lockfile
+      # Windows' own text recognition (ADR-0021) needs an OCR language. Install English on the
+      # runner so the real engine is tested; the OCR tests are mandatory when it's there.
+      - name: Windows text recognition (English)
+        id: ocrcap
+        shell: pwsh
+        run: |
+          $cap = Get-WindowsCapability -Online | Where-Object Name -like 'Language.OCR~~~en-US*' | Select-Object -First 1
+          if (-not $cap) { "::warning::No English OCR capability offered on this runner; OCR tests will not be enforced."; exit 0 }
+          if ($cap.State -ne 'Installed') { Add-WindowsCapability -Online -Name $cap.Name | Out-Null }
+          $state = (Get-WindowsCapability -Online -Name $cap.Name).State
+          "$($cap.Name): $state"
+          if ($state -eq 'Installed') { "required=1" >> $env:GITHUB_OUTPUT } else { "::warning::English OCR could not be installed ($state)." }
+
       - name: Rust tests on Windows
+        env:
+          REQUIRE_OCR: ${{ steps.ocrcap.outputs.required }}
         run: cargo test --workspace --locked
 
+      # Signed only when a certificate is configured (secrets WINDOWS_CERT_PFX, WINDOWS_CERT_PASSWORD;
+      # ADR-0019). Without it the build is unsigned, exactly as before.
       - name: Build the NSIS installer
-        run: pnpm --filter @shull/file-butler tauri build --bundles nsis
+        shell: pwsh
+        env:
+          WINDOWS_CERT_PFX: ${{ secrets.WINDOWS_CERT_PFX }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          if ($env:WINDOWS_CERT_PFX) {
+            $script = Join-Path $env:GITHUB_WORKSPACE "scripts/sign-windows.ps1"
+            $cfg = @{ bundle = @{ windows = @{ signCommand = "pwsh -NoProfile -File `"$script`" %1" } } } | ConvertTo-Json -Depth 5 -Compress
+            # TAURI_CONFIG is merged into tauri.conf.json by the Tauri CLI.
+            $env:TAURI_CONFIG = $cfg
+            "Signing is configured: the app and installer will be signed."
+            pnpm --filter @shull/file-butler tauri build --bundles nsis
+          } else {
+            "No signing certificate configured: building unsigned."
+            pnpm --filter @shull/file-butler tauri build --bundles nsis
+          }
+          if ($LASTEXITCODE -ne 0) { throw "tauri build failed" }
 
       - name: Locate installer
         id: inst
@@ -44,6 +87,30 @@ jobs:
           "path=$($i.FullName)" >> $env:GITHUB_OUTPUT
           "name=$($i.Name)" >> $env:GITHUB_OUTPUT
           "{0}  {1:N1} MB" -f $i.Name, ($i.Length / 1MB)
+          $sig = Get-AuthenticodeSignature $i.FullName
+          "Signature: $($sig.Status)"
+          (Get-FileHash $i.FullName -Algorithm SHA256).Hash | Set-Content "$($i.FullName).sha256"
+          "SHA-256: $((Get-Content "$($i.FullName).sha256"))"
+
+      # Update signature (ADR-0020): only when the updater key is configured. The signature is
+      # bound to this exact version, which the app requires (requireSignedVersion).
+      - name: Sign the update
+        id: upd
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if (-not $env:TAURI_SIGNING_PRIVATE_KEY) { "No updater key configured: update not signed."; "signed=false" >> $env:GITHUB_OUTPUT; exit 0 }
+          $ver = (Get-Content apps/file-butler/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $exe = "${{ steps.inst.outputs.path }}"
+          pnpm --filter @shull/file-butler tauri signer sign --app-version $ver "$exe"
+          if ($LASTEXITCODE -ne 0) { throw "signing the update failed" }
+          $sig = Get-Content "$exe.sig" -Raw
+          $comment = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($sig.Trim()))
+          if ($comment -notmatch "version:$([regex]::Escape($ver))(\s|$)") { throw "the update signature is not bound to version $ver" }
+          "Update signed for version $ver."
+          "signed=true" >> $env:GITHUB_OUTPUT
+          "version=$ver" >> $env:GITHUB_OUTPUT
 
       # Acceptance test 17 (partial, automated): silent per-user install, launch, first-run database,
       # then uninstall. The full check on a clean VM is recorded manually in Phase 7.
@@ -80,17 +147,108 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: file-butler-windows-installer
-          path: ${{ steps.inst.outputs.path }}
+          path: |
+            ${{ steps.inst.outputs.path }}
+            ${{ steps.inst.outputs.path }}.sha256
           if-no-files-found: error
 
+      # A version tag, or a manual run with "release" ticked, makes a draft release of the app's
+      # current version with the installer and its SHA-256. GitHub creates the tag on Publish.
+      # A convenience copy in this repository's Releases. If GitHub refuses it (it returned 403 for
+      # the 0.6.1 build), the build warns and carries on: the installer is still an artifact and
+      # the update is still published to the releases repository with RELEASES_TOKEN.
       - name: Draft release for a version tag
-        if: startsWith(github.ref, 'refs/tags/file-butler-v')
+        id: rel
+        continue-on-error: true
+        if: startsWith(github.ref, 'refs/tags/file-butler-v') || inputs.release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = "${{ github.ref_name }}"
-          $ver = $tag -replace '^file-butler-v', ''
+          $ver = (Get-Content apps/file-butler/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $tag = "file-butler-v$ver"
+          if ("${{ github.ref }}".StartsWith("refs/tags/") -and "${{ github.ref_name }}" -ne $tag) { throw "tag ${{ github.ref_name }} doesn't match the app version $ver" }
           $notes = "docs/releases/file-butler-$ver.md"
           if (-not (Test-Path $notes)) { throw "release notes $notes are missing" }
-          gh release create $tag "${{ steps.inst.outputs.path }}" --draft --title "Shull File Butler $ver" --notes-file $notes
+          # Re-running a release (for example after the update secrets are added) keeps the
+          # existing draft and goes on to publish the update.
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) { "A release for $tag already exists: kept as it is."; "tag=$tag" >> $env:GITHUB_OUTPUT; $global:LASTEXITCODE = 0; exit 0 }
+          gh release create $tag "${{ steps.inst.outputs.path }}" "${{ steps.inst.outputs.path }}.sha256" --draft --target "${{ github.sha }}" --title "Shull File Butler $ver" --notes-file $notes
+          if ($LASTEXITCODE -ne 0) { "::warning::GitHub didn't allow creating the draft release ($tag). The installer is in this run's artifacts."; exit 1 }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "Draft release $tag created: https://github.com/${{ github.repository }}/releases"
+
+      # Publishes the installer, its update signature and latest.json to the public releases
+      # repository the app checks (ADR-0020). Needs RELEASES_TOKEN (write access to that repository
+      # only) and a signed update; otherwise the tag still gets its private draft release above.
+      - name: Publish the update
+        if: startsWith(github.ref, 'refs/tags/file-butler-v') || inputs.release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          if (-not $env:GH_TOKEN) { "::warning::RELEASES_TOKEN is not set: the update was not published."; exit 0 }
+          if ("${{ steps.upd.outputs.signed }}" -ne "true") { "::warning::The updater key is not set: the update was not published."; exit 0 }
+          $repo = "Hayabusa015/shull-file-butler-releases"
+          $ver = "${{ steps.upd.outputs.version }}"
+          $tag = "file-butler-v$ver"
+          $src = "${{ steps.inst.outputs.path }}"
+          $name = "Shull-File-Butler_${ver}_x64-setup.exe"
+          $dir = Join-Path $env:RUNNER_TEMP "publish"; New-Item -ItemType Directory -Force $dir | Out-Null
+          Copy-Item $src (Join-Path $dir $name)
+          Copy-Item "$src.sig" (Join-Path $dir "$name.sig")
+          Copy-Item "$src.sha256" (Join-Path $dir "$name.sha256")
+          $notesFile = "docs/releases/file-butler-$ver.md"
+          $manifest = [ordered]@{
+            version = $ver
+            notes = (Get-Content $notesFile -Raw)
+            pub_date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+            platforms = [ordered]@{
+              "windows-x86_64" = [ordered]@{
+                signature = (Get-Content "$src.sig" -Raw).Trim()
+                url = "https://github.com/$repo/releases/download/$tag/$name"
+              }
+            }
+          }
+          $manifest | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $dir "latest.json") -Encoding utf8NoBOM
+          gh release create $tag (Join-Path $dir $name) (Join-Path $dir "$name.sig") (Join-Path $dir "$name.sha256") (Join-Path $dir "latest.json") --repo $repo --title "Shull File Butler $ver" --notes-file $notesFile --latest
+          if ($LASTEXITCODE -ne 0) { throw "publishing to $repo failed" }
+          # Check what the app will see.
+          Start-Sleep -Seconds 5
+          $live = Invoke-RestMethod "https://github.com/$repo/releases/latest/download/latest.json"
+          if ($live.version -ne $ver) { throw "latest.json reports $($live.version), expected $ver" }
+          "Published $ver to https://github.com/$repo/releases/tag/$tag"
+
+  # Copies a finished build's installer (SHA-256 checked, byte for byte) onto the branch
+  # file-butler-installer so it can be fetched with plain git. One commit, replaced each time.
+  copy-installer:
+    if: ${{ inputs.copy_installer_from_run }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: file-butler-windows-installer
+          run-id: ${{ inputs.copy_installer_from_run }}
+          github-token: ${{ github.token }}
+          path: out
+      - name: Check the installer against its SHA-256
+        run: |
+          cd out
+          exe=$(ls *.exe)
+          want=$(tr -d '\r\n ' < "$exe.sha256" | tr 'A-F' 'a-f')
+          got=$(sha256sum "$exe" | cut -d' ' -f1)
+          echo "$exe  $got"
+          [ "$want" = "$got" ] || { echo "SHA-256 mismatch"; exit 1; }
+      - name: Put it on the file-butler-installer branch
+        run: |
+          cd out
+          git init -q -b file-butler-installer
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          printf 'Installer copied from windows run %s (%s).\n' "${{ inputs.copy_installer_from_run }}" "$(date -u +%FT%TZ)" > README.txt
+          git add -A && git commit -qm "Installer from windows run ${{ inputs.copy_installer_from_run }}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" file-butler-installer

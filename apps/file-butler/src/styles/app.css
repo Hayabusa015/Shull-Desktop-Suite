@@ -312,6 +312,8 @@ h2.section { font-family: var(--font-display); text-transform: uppercase; letter
 .placeholder .phase { display: inline-block; margin-bottom: 14px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--ok); font-size: 12px; }
 .settings-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); align-items: start; }
 .profile-row, .watch-row { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; padding: 10px 0; border-bottom: 1px solid var(--hairline); align-items: center; }
+/* The kind dot, then the name and path, then Switch (the path sat right-aligned before 0.6.4). */
+.profile-row { grid-template-columns: auto minmax(0, 1fr) auto; }
 .profile-row:last-child, .watch-row:last-child { border-bottom: 0; }
 .profile-row .pmeta { min-width: 0; }
 .ppath, .wpath { font-size: 12.5px; color: var(--text-muted); word-break: break-all; }
@@ -325,7 +327,10 @@ h2.section { font-family: var(--font-display); text-transform: uppercase; letter
 .radio-row { display: flex; gap: 8px; }
 .radio-row label { flex: 1; display: flex; gap: 8px; align-items: center; padding: 10px 12px; border-radius: 11px; border: 1px solid var(--hairline-strong); cursor: pointer; text-transform: none; letter-spacing: 0; font-size: 14px; color: var(--text); }
 .radio-row label:has(input:checked) { border-color: var(--sds-sand); background: var(--selected); }
-label.check { display: flex !important; flex-direction: row !important; align-items: center; gap: 8px !important; text-transform: none; letter-spacing: 0; font-size: 14px; color: var(--text); }
+label.check { display: flex !important; flex-direction: row !important; align-items: center; gap: 8px !important; text-transform: none; letter-spacing: 0; font-size: 14px; color: var(--text);
+  /* Not the 18 px checkbox square that shares the class name: it squeezed labels into 18 px and their
+     text spilled over the next control (0.6.1). */
+  width: auto; height: auto; border: 0; border-radius: 0; background: none; place-items: initial; white-space: nowrap; }
 .kv { display: grid; grid-template-columns: 140px 1fr; gap: 6px 12px; font-size: 13px; }
 .kv dt { color: var(--text-muted); }
 .kv dd { margin: 0; word-break: break-all; }
@@ -542,7 +547,10 @@ label.check { display: flex !important; flex-direction: row !important; align-it
 [data-theme="light"] { --edge: color-mix(in srgb, var(--sds-paper) 85%, transparent); }
 
 /* Glass: fine grain plus a thin light edge that is brightest along the top, like a lit pane. */
-.panel, .side-card, .wizard, .dialog, .palette, .menu { position: relative; background-image: var(--grain); }
+.panel, .side-card, .wizard, .dialog, .palette { position: relative; background-image: var(--grain); }
+/* The context menu keeps position: fixed (set above); making it relative put it in the page flow,
+   below the window content, and broke the layout whenever it opened (0.6.1). */
+.menu { background-image: var(--grain); }
 .panel::after, .side-card::after, .wizard::after, .dialog::after, .palette::after {
   content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none; z-index: 3;
   background: linear-gradient(180deg, var(--edge), transparent 38%, transparent 82%, color-mix(in srgb, var(--edge) 40%, transparent));
@@ -833,3 +841,74 @@ button.sync-row.as-link:hover { background: var(--hover); }
 .pref-list .route-note { margin: 6px 0 0; }
 .no-preview { display: grid; justify-items: center; gap: 10px; }
 .no-preview .linkish { font-size: 12.5px; }
+.rule-suggest { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; border-color: var(--sds-sand); }
+.rule-suggest .rs-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.rule-suggest > svg { color: var(--sds-sand); flex: 0 0 auto; }
+
+/* First-run setup assistant */
+.setup-wizard { max-width: 860px; }
+.setup-body { display: flex; flex-direction: column; gap: 16px; }
+.setup-hero { display: flex; gap: 16px; align-items: flex-start; }
+.setup-hero > svg { color: var(--sds-sand); flex: 0 0 auto; margin-top: 4px; }
+.setup-hero h3 { margin: 0 0 4px; font-size: 20px; }
+.setup-hero p { margin: 0; color: var(--text-muted); max-width: 62ch; }
+.setup-wizard { max-width: 960px; }
+.setup-wizard .wiz-head { flex-wrap: wrap; row-gap: 14px; }
+.setup-wizard .wiz-titles { flex: 1 1 360px; min-width: 0; }
+.setup-wizard .wiz-steps { flex: 1 1 100%; justify-content: flex-start; }
+
+/* Updates (Settings › Updates, status bar) */
+.update-card { border: 1px solid var(--sds-sand); border-radius: 12px; padding: 14px 16px; margin: 10px 0 12px; display: flex; flex-direction: column; gap: 10px; }
+.update-head { display: flex; align-items: center; gap: 10px; }
+.update-head > svg { color: var(--sds-sand); }
+.update-notes { margin: 0; white-space: pre-wrap; font: inherit; font-size: 13px; color: var(--text-muted); max-height: 160px; overflow: auto; }
+.update-progress { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--text-muted); }
+.update-progress .bar { height: 6px; border-radius: 999px; background: var(--hairline-strong); overflow: hidden; }
+.update-progress .bar > span { display: block; height: 100%; background: var(--sds-sand); transition: width .2s ease; }
+.update-chip { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; color: var(--sds-sand); font-weight: 650; }
+.update-chip:focus-visible { outline: 2px solid var(--sds-sand); outline-offset: 3px; border-radius: 4px; }
+
+/* Selection bar (Files) */
+.sel-bar { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 20; display: inline-flex; align-items: center; gap: 10px; padding: 6px 6px 6px 16px; border-radius: 14px; border: 1px solid var(--hairline-strong); background: color-mix(in srgb, var(--glass-strong) 94%, transparent); backdrop-filter: blur(16px) saturate(1.3); box-shadow: var(--shadow); font-size: 13px; animation: sel-up .18s var(--ease); white-space: nowrap; }
+@keyframes sel-up { from { opacity: 0; transform: translate(-50%, 10px); } to { opacity: 1; transform: translate(-50%, 0); } }
+.sel-bar .n { font-weight: 650; }
+.btn.danger { border-color: color-mix(in srgb, var(--semantic-danger, #c0533b) 55%, var(--hairline-strong)); color: var(--text); background: color-mix(in srgb, var(--semantic-danger, #c0533b) 18%, transparent); }
+.btn.danger:hover { background: color-mix(in srgb, var(--semantic-danger, #c0533b) 30%, transparent); }
+
+/* Inbox: sort in groups */
+.inbox-mode { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; flex-wrap: wrap; }
+.groups { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.group-card { padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; overflow: hidden; }
+.group-head { display: flex; gap: 14px; align-items: flex-start; }
+.group-head > svg { color: var(--sds-sand); flex: 0 0 auto; margin-top: 2px; }
+.group-title { font-weight: 700; font-size: 15px; }
+.group-count { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 700; font-size: 22px; line-height: 1; padding-left: 12px; }
+.group-count small { display: block; font-size: 11px; font-weight: 500; color: var(--text-muted); text-align: right; }
+.group-samples { display: flex; flex-wrap: wrap; gap: 6px; }
+.group-samples span, .group-samples button { font-size: 12px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--hairline-strong); background: color-mix(in srgb, var(--glass-strong) 60%, transparent); max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.group-samples button { cursor: pointer; color: var(--text); font-weight: 600; }
+.group-files { max-height: 260px; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 2px 14px; padding: 6px 2px; border-top: 1px solid var(--hairline); }
+.group-files label { display: flex; gap: 8px; align-items: center; font-size: 13px; min-width: 0; }
+.group-files label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.group-dest { display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: end; }
+.group-dest .chooser { max-height: 170px; overflow: auto; }
+.group-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.group-progress { height: 6px; border-radius: 999px; background: var(--hairline-strong); overflow: hidden; }
+.group-progress > span { display: block; height: 100%; background: var(--sds-sand); transition: width .2s var(--ease); }
+.group-done { display: flex; align-items: center; gap: 10px; font-weight: 650; }
+.group-done .tick { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--ok); color: var(--sds-ink, #111); animation: pop .3s var(--ease); }
+@media (max-width: 760px) { .group-dest { grid-template-columns: 1fr; } }
+
+/* Clean up all duplicates (0.6.3) */
+.cleanup-card { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: start; gap: 16px; margin: 4px 0 14px; border: 1px solid color-mix(in srgb, var(--sds-sand) 45%, var(--hairline)); background: linear-gradient(135deg, color-mix(in srgb, var(--sds-sand) 14%, var(--glass)), var(--glass)); }
+.cleanup-card > svg { color: var(--sds-sand); margin-top: 2px; }
+.cleanup-card.done { grid-template-columns: 48px minmax(0, 1fr); align-items: center; border-color: color-mix(in srgb, var(--ok) 50%, var(--hairline)); }
+.cleanup-body { display: grid; gap: 8px; min-width: 0; }
+.cleanup-big { font-size: 26px; font-weight: 750; letter-spacing: -0.02em; line-height: 1.1; }
+.cleanup-stats { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13.5px; color: var(--text-muted); }
+.cleanup-stats b { color: var(--text); font-variant-numeric: tabular-nums; }
+.cleanup-stats .linkish { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+.cleanup-folders { list-style: none; margin: 0; padding: 8px 10px; max-height: 180px; overflow: auto; border-radius: 10px; border: 1px solid var(--hairline); display: grid; gap: 4px; font-size: 12.5px; }
+.cleanup-folders li { display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tick.big { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: var(--ok); color: var(--sds-ink, #111); animation: pop .35s var(--ease); }
+@media (max-width: 720px) { .cleanup-card { grid-template-columns: 1fr; } }

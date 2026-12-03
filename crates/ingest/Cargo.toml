@@ -14,6 +14,7 @@ ulid.workspace = true
 trash.workspace = true
 notify.workspace = true
 zip.workspace = true
+ocr.workspace = true
 regex.workspace = true
 ts-rs.workspace = true
 classify.workspace = true
@@ -21,8 +22,9 @@ file-registry.workspace = true
 drive-provider.workspace = true
 sha2.workspace = true
 hex.workspace = true
-pdf-extract = "=0.7.12"
+pdf-extract = "=0.12.1"
 shell-preview.workspace = true
 
 [dev-dependencies]
+ocr = { workspace = true, features = ["testing"] }
 tempfile.workspace = true

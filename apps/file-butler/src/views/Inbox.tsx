@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
 import { ArrowRight, Check, CircleAlert, EyeOff, FolderTree, History, Inbox as InboxIcon, ListChecks } from '../lib/icons';
-import type { Catalog, FileTarget, InboxItem, ProfileSummary, Route } from '@shull/shared-types';
-import { api, onIngest } from '../api';
+import type { Catalog, FileTarget, InboxItem, ProfileSummary, Route, RuleSuggestion } from '@shull/shared-types';
+import { AnimatePresence, motion } from 'motion/react';
+import { api, onIngest, subscribe } from '../api';
+import { InboxGroups } from './InboxGroups';
 import { FolderChooser } from '../components/FolderChooser';
 import { useDnd } from '../lib/dnd';
 import { bytes, whenIso } from '../lib/format';
@@ -26,7 +28,7 @@ function RouteLine({ route, name }: { route: Route | null | undefined; name?: st
 /* ---------- choose a library folder ---------- */
 /* ---------- file dialog ---------- */
 function FileDialog({ item, teaching, catalog, onClose, onDone }: {
-  item: InboxItem; teaching: boolean; catalog: Catalog | null; onClose: () => void; onDone: (msg: string) => void;
+  item: InboxItem; teaching: boolean; catalog: Catalog | null; onClose: () => void; onDone: (msg: string, filedItemId?: string) => void;
 }) {
   const c = item.proposal?.classification;
   const [mode, setMode] = useState<'teaching' | 'folder'>(teaching ? 'teaching' : 'folder');
@@ -70,7 +72,7 @@ function FileDialog({ item, teaching, catalog, onClose, onDone }: {
     setBusy(true); setErr(null);
     try {
       const o = await api.inboxFile(item.id, target);
-      onDone(o.outcome === 'filed' ? `Filed → ${o.dest}` : o.outcome === 'duplicate' ? `Exact copy of ${o.of}; quarantined` : o.outcome === 'review' ? o.reason : 'Done');
+      onDone(o.outcome === 'filed' ? `Filed → ${o.dest}` : o.outcome === 'duplicate' ? `Exact copy of ${o.of}; quarantined` : o.outcome === 'review' ? o.reason : 'Done', o.outcome === 'filed' && target.kind === 'folder' && !target.rememberExtension ? item.id : undefined);
       onClose();
     } catch (e) { setErr(String(e)); } finally { setBusy(false); }
   };
@@ -166,15 +168,17 @@ export function Inbox({ profile, notify, onView, onCount }: { profile: ProfileSu
   const [items, setItems] = useState<InboxItem[] | null>(null);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [choosing, setChoosing] = useState<InboxItem | null>(null);
+  const [suggestion, setSuggestion] = useState<RuleSuggestion | null>(null);
   const [watching, setWatching] = useState<number | null>(null);
+  const [grouped, setGrouped] = useState<boolean | null>(null);
   const teaching = profile.kind === 'teaching';
   const dnd = useDnd();
   const load = useCallback(() => {
-    api.inbox().then((i) => { setItems(i); onCount(i.length); }).catch(() => setItems([]));
+    api.inbox().then((i) => { setItems(i); onCount(i.length); setGrouped((g) => (g === null ? i.length > 20 : g)); }).catch(() => setItems([]));
     api.intake().then((s) => setWatching(s.watched)).catch(() => {});
   }, [profile.id, onCount]);
   useEffect(() => { load(); if (teaching) api.catalog().then(setCatalog).catch(() => {}); }, [load, teaching]);
-  useEffect(() => { let off = () => {}; onIngest((e) => { if (e.profileId === profile.id) load(); }).then((f) => (off = f)); return () => off(); }, [profile.id, load]);
+  useEffect(() => subscribe(onIngest((e) => { if (e.profileId === profile.id) load(); })), [profile.id, load]);
 
   const act = async (fn: () => Promise<unknown>, msg: string) => { try { await fn(); notify(msg); load(); } catch (e) { notify(String(e)); } };
   const canAccept = (i: InboxItem) => i.present && i.proposal?.route?.outcome === 'place';
@@ -189,7 +193,33 @@ export function Inbox({ profile, notify, onView, onCount }: { profile: ProfileSu
           <span><strong>No folders are being watched.</strong> Add Downloads (or an AI output folder) in Settings and new files will be organized as they arrive. <button className="linkish" onClick={() => onView('settings')}>Open Settings</button></span>
         </div>
       )}
-      {!items ? <p>Loading…</p> : items.length === 0 ? (
+      <AnimatePresence>
+        {suggestion && (
+          <motion.div className="card rule-suggest" role="region" aria-label="Rule suggestion" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }}>
+            <ListChecks size={22} weight="duotone" aria-hidden />
+            <div className="rs-main">
+              <b>You've put {suggestion.count} files like this in {suggestion.folder.split('/').pop()}.</b>
+              <span className="route-note">File them there automatically next time? ({suggestion.examples.join(', ')})</span>
+            </div>
+            <AsyncButton className="btn primary" onRun={async () => {
+              await api.ruleSave(null, suggestion.name, suggestion.matcher, suggestion.folder, 'file', true);
+              setSuggestion(null);
+              notify(`New rule: ${suggestion.name}. Change it any time in Rules.`);
+            }}>Make it a rule</AsyncButton>
+            <button className="btn ghost press" onClick={() => setSuggestion(null)}>Not now</button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      {items && items.length > 0 && (
+        <div className="inbox-mode">
+          <div className="seg" role="group" aria-label="Inbox view">
+            <button type="button" className="press" aria-pressed={!grouped} onClick={() => setGrouped(false)} style={{ width: 'auto', padding: '0 12px' }}>Each file</button>
+            <button type="button" className="press" aria-pressed={!!grouped} onClick={() => setGrouped(true)} style={{ width: 'auto', padding: '0 12px' }}>Sort in groups</button>
+          </div>
+          <span className="route-note">{items.length} waiting{grouped ? ': decide a whole group at once' : ''}</span>
+        </div>
+      )}
+      {items && items.length > 0 && grouped ? <InboxGroups notify={notify} onChanged={load} /> : !items ? <p>Loading…</p> : items.length === 0 ? (
         <div className="empty"><Check size={26} aria-hidden /><div>Nothing waiting.</div></div>
       ) : (
         <ul className="inbox-list" aria-label="Files waiting">
@@ -231,7 +261,8 @@ export function Inbox({ profile, notify, onView, onCount }: { profile: ProfileSu
           })}
         </ul>
       )}
-      {choosing && <FileDialog item={choosing} teaching={teaching} catalog={catalog} onClose={() => setChoosing(null)} onDone={(m) => { notify(m); load(); }} />}
+      {choosing && <FileDialog item={choosing} teaching={teaching} catalog={catalog} onClose={() => setChoosing(null)}
+        onDone={(m, filedId) => { notify(m); load(); if (filedId) api.ruleSuggestion(filedId).then(setSuggestion).catch(() => {}); }} />}
     </div>
   );
 }

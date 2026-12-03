@@ -6,4 +6,8 @@ export type ImportPlan = { roots: Array<ScanRoot>, items: Array<PlanItem>, scann
 /**
  * True when any root is a Downloads folder (the cleanup option applies).
  */
-hasDownloads: boolean, };
+hasDownloads: boolean, 
+/**
+ * Online-only cloud files that weren't looked at (make them available offline to include them).
+ */
+onlineOnly: number, };

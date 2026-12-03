@@ -86,7 +86,9 @@ struct Req {
 }
 
 fn decode(s: &str) -> String {
-    percent_encoding::percent_decode_str(&s.replace('+', " ")).decode_utf8_lossy().to_string()
+    percent_encoding::percent_decode_str(&s.replace('+', " "))
+        .decode_utf8_lossy()
+        .to_string()
 }
 
 fn read_req(s: &mut TcpStream) -> Option<Req> {
@@ -108,12 +110,28 @@ fn read_req(s: &mut TcpStream) -> Option<Req> {
             headers.insert(k.trim().to_lowercase(), v.trim().to_string());
         }
     }
-    let len: usize = headers.get("content-length").and_then(|v| v.parse().ok()).unwrap_or(0);
+    let len: usize = headers
+        .get("content-length")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
     let mut body = vec![0u8; len];
     r.read_exact(&mut body).ok()?;
-    let (path, q) = target.split_once('?').map(|(a, b)| (a.to_string(), b.to_string())).unwrap_or((target.clone(), String::new()));
-    let query = q.split('&').filter_map(|kv| kv.split_once('=')).map(|(k, v)| (k.to_string(), decode(v))).collect();
-    Some(Req { method, path, query, headers, body })
+    let (path, q) = target
+        .split_once('?')
+        .map(|(a, b)| (a.to_string(), b.to_string()))
+        .unwrap_or((target.clone(), String::new()));
+    let query = q
+        .split('&')
+        .filter_map(|kv| kv.split_once('='))
+        .map(|(k, v)| (k.to_string(), decode(v)))
+        .collect();
+    Some(Req {
+        method,
+        path,
+        query,
+        headers,
+        body,
+    })
 }
 
 fn respond(s: &mut TcpStream, code: u16, headers: &[(&str, String)], body: &[u8]) {
@@ -125,7 +143,10 @@ fn respond(s: &mut TcpStream, code: u16, headers: &[(&str, String)], body: &[u8]
         404 => "Not Found",
         _ => "X",
     };
-    let mut out = format!("HTTP/1.1 {code} {reason}\r\nConnection: close\r\nContent-Length: {}\r\n", body.len());
+    let mut out = format!(
+        "HTTP/1.1 {code} {reason}\r\nConnection: close\r\nContent-Length: {}\r\n",
+        body.len()
+    );
     for (k, v) in headers {
         out.push_str(&format!("{k}: {v}\r\n"));
     }
@@ -135,7 +156,12 @@ fn respond(s: &mut TcpStream, code: u16, headers: &[(&str, String)], body: &[u8]
 }
 
 fn json_ok(s: &mut TcpStream, v: Value) {
-    respond(s, 200, &[("Content-Type", "application/json".into())], v.to_string().as_bytes());
+    respond(
+        s,
+        200,
+        &[("Content-Type", "application/json".into())],
+        v.to_string().as_bytes(),
+    );
 }
 
 fn meta_json(id: &str, f: &File) -> Value {
@@ -144,24 +170,35 @@ fn meta_json(id: &str, f: &File) -> Value {
 
 fn matches(q: &str, id: &str, f: &File) -> bool {
     let unq = |s: &str| s.replace("\\'", "'").replace("\\\\", "\\");
-    let app = regex::Regex::new(r"appProperties has \{ key='([^']*)' and value='((?:[^'\\]|\\.)*)' \}").unwrap();
+    let app =
+        regex::Regex::new(r"appProperties has \{ key='([^']*)' and value='((?:[^'\\]|\\.)*)' \}")
+            .unwrap();
     for c in app.captures_iter(q) {
         if f.app.get(&c[1]) != Some(&unq(&c[2])) {
             return false;
         }
     }
     let rest = app.replace_all(q, "");
-    if let Some(c) = regex::Regex::new(r"name='((?:[^'\\]|\\.)*)'").unwrap().captures(&rest) {
+    if let Some(c) = regex::Regex::new(r"name='((?:[^'\\]|\\.)*)'")
+        .unwrap()
+        .captures(&rest)
+    {
         if f.name != unq(&c[1]) {
             return false;
         }
     }
-    if let Some(c) = regex::Regex::new(r"mimeType='([^']*)'").unwrap().captures(&rest) {
+    if let Some(c) = regex::Regex::new(r"mimeType='([^']*)'")
+        .unwrap()
+        .captures(&rest)
+    {
         if (c[1] == *"application/vnd.google-apps.folder") != f.folder {
             return false;
         }
     }
-    if let Some(c) = regex::Regex::new(r"'([^']*)' in parents").unwrap().captures(&rest) {
+    if let Some(c) = regex::Regex::new(r"'([^']*)' in parents")
+        .unwrap()
+        .captures(&rest)
+    {
         if !f.parents.iter().any(|p| p == &c[1]) {
             return false;
         }
@@ -175,7 +212,12 @@ fn multipart(req: &Req) -> (Value, Vec<u8>) {
     let boundary = ct.split("boundary=").nth(1).unwrap().to_string();
     let sep = format!("--{boundary}");
     let body = &req.body;
-    let find = |hay: &[u8], needle: &[u8], from: usize| hay[from..].windows(needle.len()).position(|w| w == needle).map(|p| p + from);
+    let find = |hay: &[u8], needle: &[u8], from: usize| {
+        hay[from..]
+            .windows(needle.len())
+            .position(|w| w == needle)
+            .map(|p| p + from)
+    };
     let p1 = find(body, sep.as_bytes(), 0).unwrap() + sep.len();
     let p2 = find(body, sep.as_bytes(), p1).unwrap();
     let p3 = find(body, format!("\r\n{sep}--").as_bytes(), p2 + sep.len()).unwrap();
@@ -197,11 +239,15 @@ fn apply_meta(f: &mut File, meta: &Value) {
         f.name = n.into();
     }
     if let Some(p) = meta.get("parents").and_then(|x| x.as_array()) {
-        f.parents = p.iter().filter_map(|x| x.as_str().map(String::from)).collect();
+        f.parents = p
+            .iter()
+            .filter_map(|x| x.as_str().map(String::from))
+            .collect();
     }
     if let Some(a) = meta.get("appProperties").and_then(|x| x.as_object()) {
         for (k, v) in a {
-            f.app.insert(k.clone(), v.as_str().unwrap_or_default().into());
+            f.app
+                .insert(k.clone(), v.as_str().unwrap_or_default().into());
         }
     }
 }
@@ -219,13 +265,28 @@ fn move_parents(f: &mut File, add: Option<&String>, remove: Option<&String>) {
 fn handle(mut s: TcpStream, st: &Arc<Mutex<State>>, base: &str) {
     let Some(req) = read_req(&mut s) else { return };
     let mut g = st.lock().unwrap();
-    g.calls.push(format!("{} {}{}", req.method, req.path, req.query.get("uploadType").map(|u| format!("?uploadType={u}")).unwrap_or_default()));
+    g.calls.push(format!(
+        "{} {}{}",
+        req.method,
+        req.path,
+        req.query
+            .get("uploadType")
+            .map(|u| format!("?uploadType={u}"))
+            .unwrap_or_default()
+    ));
     if req.path == "/token" {
         drop(g);
         let body = String::from_utf8_lossy(&req.body).to_string();
         if body.contains("grant_type=authorization_code") {
             let ok = body.contains("code=good-code") && body.contains("code_verifier=");
-            return if ok { json_ok(&mut s, json!({ "access_token": "tok", "refresh_token": "refresh-from-code", "expires_in": 3600 })) } else { respond(&mut s, 400, &[], b"{}") };
+            return if ok {
+                json_ok(
+                    &mut s,
+                    json!({ "access_token": "tok", "refresh_token": "refresh-from-code", "expires_in": 3600 }),
+                )
+            } else {
+                respond(&mut s, 400, &[], b"{}")
+            };
         }
         return json_ok(&mut s, json!({ "access_token": "tok", "expires_in": 3600 }));
     }
@@ -238,14 +299,26 @@ fn handle(mut s: TcpStream, st: &Arc<Mutex<State>>, base: &str) {
     match (req.method.as_str(), parts.as_slice()) {
         ("GET", ["drive", "v3", "files"]) => {
             let q = req.query.get("q").cloned().unwrap_or_default();
-            let files: Vec<Value> = g.files.iter().filter(|(id, f)| matches(&q, id, f)).map(|(id, f)| meta_json(id, f)).collect();
+            let files: Vec<Value> = g
+                .files
+                .iter()
+                .filter(|(id, f)| matches(&q, id, f))
+                .map(|(id, f)| meta_json(id, f))
+                .collect();
             drop(g);
             json_ok(&mut s, json!({ "files": files }))
         }
         ("POST", ["drive", "v3", "files"]) => {
             let meta: Value = serde_json::from_slice(&req.body).unwrap();
             let id = g.id("fold");
-            let mut f = File { name: String::new(), parents: vec![], app: HashMap::new(), data: vec![], folder: meta["mimeType"] == "application/vnd.google-apps.folder", trashed: false };
+            let mut f = File {
+                name: String::new(),
+                parents: vec![],
+                app: HashMap::new(),
+                data: vec![],
+                folder: meta["mimeType"] == "application/vnd.google-apps.folder",
+                trashed: false,
+            };
             apply_meta(&mut f, &meta);
             g.files.insert(id.clone(), f);
             drop(g);
@@ -263,12 +336,24 @@ fn handle(mut s: TcpStream, st: &Arc<Mutex<State>>, base: &str) {
                 json_ok(&mut s, meta_json(id, &f))
             }
         }
-        (m, ["upload", "drive", "v3", "files", rest @ ..]) if req.query.get("uploadType").map(String::as_str) == Some("multipart") => {
+        (m, ["upload", "drive", "v3", "files", rest @ ..])
+            if req.query.get("uploadType").map(String::as_str) == Some("multipart") =>
+        {
             let (meta, data) = multipart(&req);
             let id = match (m, rest) {
                 ("POST", []) => {
                     let id = g.id("file");
-                    g.files.insert(id.clone(), File { name: String::new(), parents: vec![], app: HashMap::new(), data: vec![], folder: false, trashed: false });
+                    g.files.insert(
+                        id.clone(),
+                        File {
+                            name: String::new(),
+                            parents: vec![],
+                            app: HashMap::new(),
+                            data: vec![],
+                            folder: false,
+                            trashed: false,
+                        },
+                    );
                     id
                 }
                 ("PATCH", [id]) if g.files.contains_key(*id) => id.to_string(),
@@ -277,7 +362,10 @@ fn handle(mut s: TcpStream, st: &Arc<Mutex<State>>, base: &str) {
                     return respond(&mut s, 404, &[], b"{}");
                 }
             };
-            let (add, remove) = (req.query.get("addParents").cloned(), req.query.get("removeParents").cloned());
+            let (add, remove) = (
+                req.query.get("addParents").cloned(),
+                req.query.get("removeParents").cloned(),
+            );
             let f = g.files.get_mut(&id).unwrap();
             apply_meta(f, &meta);
             move_parents(f, add.as_ref(), remove.as_ref());
@@ -286,18 +374,40 @@ fn handle(mut s: TcpStream, st: &Arc<Mutex<State>>, base: &str) {
             drop(g);
             json_ok(&mut s, out)
         }
-        (m, ["upload", "drive", "v3", "files", rest @ ..]) if req.query.get("uploadType").map(String::as_str) == Some("resumable") => {
+        (m, ["upload", "drive", "v3", "files", rest @ ..])
+            if req.query.get("uploadType").map(String::as_str) == Some("resumable") =>
+        {
             let target = match (m, rest) {
                 ("POST", []) => None,
                 ("PATCH", [id]) => Some(id.to_string()),
                 _ => return respond(&mut s, 404, &[], b"{}"),
             };
-            let size = req.headers.get("x-upload-content-length").and_then(|v| v.parse().ok()).unwrap_or(0);
+            let size = req
+                .headers
+                .get("x-upload-content-length")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0);
             let sid = g.id("sess");
             let meta: Value = serde_json::from_slice(&req.body).unwrap_or(Value::Null);
-            g.sessions.insert(sid.clone(), Session { target, meta, size, data: vec![], done: None, add: req.query.get("addParents").cloned(), remove: req.query.get("removeParents").cloned() });
+            g.sessions.insert(
+                sid.clone(),
+                Session {
+                    target,
+                    meta,
+                    size,
+                    data: vec![],
+                    done: None,
+                    add: req.query.get("addParents").cloned(),
+                    remove: req.query.get("removeParents").cloned(),
+                },
+            );
             drop(g);
-            respond(&mut s, 200, &[("Location", format!("{base}/upload/session/{sid}"))], b"")
+            respond(
+                &mut s,
+                200,
+                &[("Location", format!("{base}/upload/session/{sid}"))],
+                b"",
+            )
         }
         ("PUT", ["upload", "session", sid]) => {
             let Some(mut sess) = g.sessions.get(*sid).cloned() else {
@@ -309,9 +419,18 @@ fn handle(mut s: TcpStream, st: &Arc<Mutex<State>>, base: &str) {
                 drop(g);
                 return json_ok(&mut s, meta_json(id, &f));
             }
-            let range = req.headers.get("content-range").cloned().unwrap_or_default();
+            let range = req
+                .headers
+                .get("content-range")
+                .cloned()
+                .unwrap_or_default();
             if !range.starts_with("bytes */") {
-                let start: usize = range.trim_start_matches("bytes ").split('-').next().and_then(|x| x.parse().ok()).unwrap_or(0);
+                let start: usize = range
+                    .trim_start_matches("bytes ")
+                    .split('-')
+                    .next()
+                    .and_then(|x| x.parse().ok())
+                    .unwrap_or(0);
                 if start == sess.data.len() {
                     let mut chunk = req.body.clone();
                     if let Some(limit) = g.drop_after_bytes {
@@ -331,7 +450,17 @@ fn handle(mut s: TcpStream, st: &Arc<Mutex<State>>, base: &str) {
                     Some(t) => t.clone(),
                     None => {
                         let id = g.id("file");
-                        g.files.insert(id.clone(), File { name: String::new(), parents: vec![], app: HashMap::new(), data: vec![], folder: false, trashed: false });
+                        g.files.insert(
+                            id.clone(),
+                            File {
+                                name: String::new(),
+                                parents: vec![],
+                                app: HashMap::new(),
+                                data: vec![],
+                                folder: false,
+                                trashed: false,
+                            },
+                        );
                         id
                     }
                 };
@@ -355,7 +484,12 @@ fn handle(mut s: TcpStream, st: &Arc<Mutex<State>>, base: &str) {
             if have == 0 {
                 respond(&mut s, 308, &[], b"")
             } else {
-                respond(&mut s, 308, &[("Range", format!("bytes=0-{}", have - 1))], b"")
+                respond(
+                    &mut s,
+                    308,
+                    &[("Range", format!("bytes=0-{}", have - 1))],
+                    b"",
+                )
             }
         }
         _ => {

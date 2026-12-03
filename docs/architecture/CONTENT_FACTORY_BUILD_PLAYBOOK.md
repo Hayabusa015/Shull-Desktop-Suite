@@ -1,0 +1,238 @@
+# Content Factory build playbook: which model, when
+
+The step-by-step order for building `CONTENT_FACTORY_PLAN.md`, with the model for each step. **Opus** is for decisions and code that touches real files. **Sonnet** is for building to a clear spec. Switch in Claude Code with `/model`.
+
+**How to use it.** Open Claude Code in the Shull-Desktop-Suite folder and paste the step's prompt. At the end of each step Claude reports, marks the step done in the table at the bottom, and names the next step and its model. If the model running doesn't match the step, Claude says so first (see `CLAUDE.md`).
+
+Every step ends the same way:
+- the tests pass
+- the Windows build passes
+- the work is committed and pushed
+- the step's row is ticked in the progress table
+
+A step isn't done because code was written; it's done when its "Done when" is true.
+
+---
+
+## Stage A: Foundations (Opus)
+
+### A1. Phase 0 decisions · **Opus**
+Paste: `Run playbook step A1.`
+- Read WorkWork's Overseer workflow, `app/curriculum.mjs`, `app/public/previews/catalog.json`, the builders, `config/drive.json` and the Drive layout standard.
+- Write the job-ticket and receipt schemas (`shull.generation/1`) as JSON Schema, plus example tickets for new, revision, companion and variant jobs.
+- ADR-0022: Content Factory architecture (artifact desktop app, Claude Code, tickets).
+- ADR-0023: File Butler files into `SHULL Science/` (reverses Phase 0's rule; Matt, 2026-11-29). File Butler reads the curriculum live from the WorkWork clone.
+- Draft the two WorkWork change proposals: Content Factory jobs skip the Librarian's Drive shelving; how curriculum edits are applied. Don't submit them; show them to Matt.
+
+**Done when:** Matt approves the schemas, the ADRs and the two proposals.
+
+### A2. File Butler 0.7: live curriculum · **Opus**
+Paste: `Run playbook step A2.`
+- File Butler reads `DECISIONS.md` and `NAMING.md` from a configured WorkWork clone at runtime, falling back to the built-in rule pack when there's no clone, and shows which version it's using.
+- Tests: an edited `DECISIONS.md` takes effect without a rebuild; a missing clone falls back safely.
+
+**Done when:** tests and the Windows build pass.
+
+### A3. File Butler 0.7: ticket intake · **Opus**
+Paste: `Run playbook step A3.`
+- The Content Factory outbox as a watched folder kind. Read and check tickets, match outputs to ticket lines, mark **Ready to file**, send mismatches to the Inbox with the reason, write the first receipt.
+- Database migration `0006` for generation jobs and job files.
+- Tests: valid jobs; missing key; unexpected file; wrong section code; a bad ticket; File Butler not running (files arrive while it's closed and are processed on start).
+
+**Done when:** all intake tests pass on Windows.
+
+### A4. File Butler 0.7: the File command · **Opus**
+Paste: `Run playbook step A4.`
+- File a Ready job:
+  - new resource into the library with a new ID
+  - revision as a new version of the same ID, never overwriting until it's stored
+  - companions and variants linked to the parent
+  - a copy into `SHULL Science/` at WorkWork's layout path, through Drive for Desktop
+  - both copies checked against the fingerprint
+  - receipt updated, origin recorded in History
+- Library index (`library-index.json`).
+- Tests: every intent; revision replaces the Drive copy only after storing; Drive folder missing; name taken; power loss mid-file; nothing in `SHULL Science/` is ever deleted.
+
+**Done when:** all tests pass on Windows.
+
+> **🔁 SWAP → Sonnet.** The data-safety core is done. Next is interface work against a clear spec.
+
+---
+
+## Stage B: File Butler 0.7 interface and release (Sonnet)
+
+### B1. Filed badge and Ready-to-file view · **Sonnet**
+Paste: `Run playbook step B1.`
+- In File Butler:
+  - a "Ready to file" list with a File button: card lift and slide animation, then a checkmark
+  - the Filed badge in the details panel ("On PC ✓ · SHULL Science ✓ · time", plus "Drive is uploading" or "Uploaded")
+  - Try again on failure
+- e2e tests and screenshots, following File Butler's existing style.
+
+**Done when:** e2e tests pass and screenshots look right.
+
+### B2. Docs and release 0.7 · **Sonnet**
+Paste: `Run playbook step B2.`
+- Release notes, user guide, acceptance matrix, version bump.
+- A release build (Windows workflow, `release` ticked). It arrives through the updater once updates are set up.
+
+**Done when:** the release exists and Matt has the installer.
+
+> **🔁 SWAP → Opus** for a short review.
+
+### B3. Review of 0.7 · **Opus**
+Paste: `Run playbook step B3.`
+- Review everything from A2 to B2 for data-safety issues and gaps against the plan, and fix any problems found.
+
+**Done when:** the review is clean.
+
+> **🔁 SWAP → Opus** (stay). The next step sets up how Content Factory is built.
+
+---
+
+## Stage C: Content Factory core
+
+### C1. App skeleton and setup · **Opus**
+Paste: `Run playbook step C1.`
+- `apps/content-factory/`: an artifact page with the desktop capability (full access), suite shell from File Butler's design (title bar, tabs, icon-rail sidebar, status bar, tokens, light and dark), and the app icon.
+- The page's logic in testable modules, with tests run in CI.
+- First-run setup: find Claude Code, clone or find WorkWork, find File Butler's outbox, check Python and LibreOffice.
+- Course tree read live from `DECISIONS.md` using WorkWork's own `curriculum.mjs`.
+- Publish it and tell Matt how to "Install as app".
+
+**Done when:** it opens as an app on Matt's PCs with real units and sections.
+
+> **🔁 SWAP → Sonnet.** The structure exists; the rest is screens built to the plan.
+
+### C2. Template gallery · **Sonnet**
+Paste: `Run playbook step C2.`
+- Template cards with real previews, a student/key toggle and course tints; templates WorkWork can't build yet are labeled. (Plan §5.)
+
+### C3. Unit and section picker · **Sonnet**
+Paste: `Run playbook step C3.`
+- Course chips and unit cards; multi-select section tiles showing what exists, from the library index; the combined / one-per-section switch.
+
+### C4. Notes, options and preview · **Sonnet**
+Paste: `Run playbook step C4.`
+- Overall and per-section notes, options per template, Key/A-B/Modified/Challenge checkboxes, expected names from WorkWork's `documentName`, an editable prompt preview, and the ticket preview.
+
+**C2–C4 done when:** e2e tests pass and screenshots look right.
+
+> **🔁 SWAP → Opus.** Running Claude Code and talking to File Butler is integration with real effects.
+
+### C5. Generate: terminal, queue, tickets · **Opus**
+Paste: `Run playbook step C5.`
+- Embedded Claude Code terminal (one job at a time, queue with pause, cancel and retry), `git pull` and the commit recorded, ticket written before starting, receipts read, statuses, resume after an interrupted job, copy-prompt fallback.
+
+**Done when:** a real job runs end to end and File Butler marks it Ready to file.
+
+> **🔁 SWAP → Sonnet.**
+
+### C6. Review center and File button · **Sonnet**
+Paste: `Run playbook step C6.`
+- Page previews (PDF, student and key side by side), the automatic checks shown separately, Approve / Needs revision / Ready for class, the File button with animation, checkmark and badge, all driven by File Butler's receipt.
+
+### C7. Revision mode · **Sonnet**
+Paste: `Run playbook step C7.`
+- Start from a library resource, pick revision objectives; revisions keep the resource ID, companions get new linked IDs.
+
+### C8. Unit map and dashboard · **Sonnet**
+Paste: `Run playbook step C8.`
+- The status grid (sections × resource types), progress rings and bars, what's missing; progress synced through the app's database.
+
+> **🔁 SWAP → Opus** for review.
+
+### C9. Review of Content Factory v1 · **Opus**
+Paste: `Run playbook step C9.`
+- End-to-end check against the plan's acceptance criteria, data-safety review, and fixes.
+
+**Done when:** Matt has used it for a real job.
+
+---
+
+## Stage D: Lesson planner (Sonnet, with one Opus step)
+
+> **🔁 SWAP → Opus** for the data model.
+
+### D1. Planner data model · **Opus**
+Paste: `Run playbook step D1.`
+- School years, calendar, classes, lesson cards with customizable fields, links to curriculum and resources, the roll-over rules.
+
+> **🔁 SWAP → Sonnet.**
+
+### D2. Week grid and cards · **Sonnet**
+Paste: `Run playbook step D2.`
+
+### D3. Talk to plan · **Sonnet**
+Paste: `Run playbook step D3.`
+- Dictation where available, Win+H everywhere; Claude fills the card fields; Matt reviews before saving; unclear fields are left blank and highlighted.
+
+### D4. Calendar, PDF, share, roll over · **Sonnet**
+Paste: `Run playbook step D4.`
+
+> **🔁 SWAP → Opus** for review.
+
+### D5. Review · **Opus**
+Paste: `Run playbook step D5.`
+
+---
+
+## Stage E: Curriculum editor (Opus, then Sonnet)
+
+### E1. Applying changes safely · **Opus**
+Paste: `Run playbook step E1.`
+- How a board edit becomes a recorded WorkWork change; the knock-on report; File Butler's rename-and-refile preview for changed codes.
+
+> **🔁 SWAP → Sonnet.**
+
+### E2. The drag-and-drop board · **Sonnet**
+Paste: `Run playbook step E2.`
+
+> **🔁 SWAP → Opus** for review.
+
+### E3. Review · **Opus**
+Paste: `Run playbook step E3.`
+
+---
+
+## Stage F: Whole-unit generation (later)
+
+### F1. Design · **Opus** → F2 build · **Sonnet** → F3 review · **Opus**
+
+---
+
+## Any time
+
+- **A failure that doesn't go away after one fix attempt:** swap to **Opus**.
+- **Small tweaks, wording, colors, docs:** **Sonnet**.
+- **Anything that deletes, moves or overwrites your files, or touches Google Drive:** **Opus**.
+
+## Progress
+
+| Step | Model | Status |
+|---|---|---|
+| A1 Phase 0 decisions | Opus | ☐ |
+| A2 Live curriculum | Opus | ☐ |
+| A3 Ticket intake | Opus | ☐ |
+| A4 File command | Opus | ☐ |
+| B1 Badge and Ready view | Sonnet | ☐ |
+| B2 Release 0.7 | Sonnet | ☐ |
+| B3 Review | Opus | ☐ |
+| C1 Skeleton and setup | Opus | ☐ |
+| C2 Template gallery | Sonnet | ☐ |
+| C3 Unit and section picker | Sonnet | ☐ |
+| C4 Notes, options, preview | Sonnet | ☐ |
+| C5 Generate | Opus | ☐ |
+| C6 Review center and File | Sonnet | ☐ |
+| C7 Revision mode | Sonnet | ☐ |
+| C8 Unit map | Sonnet | ☐ |
+| C9 Review | Opus | ☐ |
+| D1 Planner model | Opus | ☐ |
+| D2 Week grid | Sonnet | ☐ |
+| D3 Talk to plan | Sonnet | ☐ |
+| D4 Calendar, PDF, roll over | Sonnet | ☐ |
+| D5 Review | Opus | ☐ |
+| E1 Apply changes safely | Opus | ☐ |
+| E2 Drag-and-drop board | Sonnet | ☐ |
+| E3 Review | Opus | ☐ |
+| F Whole units | Opus/Sonnet | ☐ |

@@ -1,6 +1,6 @@
 [package]
 name = "file-butler"
-version = "0.5.0"
+version = "0.6.4"
 description = "Shull File Butler"
 edition.workspace = true
 license.workspace = true
@@ -19,6 +19,8 @@ tauri-plugin-dialog = "=2.8.3"
 tauri-plugin-single-instance = "=2.5.4"
 tauri-plugin-notification = "=2.8.1"
 tauri-plugin-autostart = "=2.7.0"
+tauri-plugin-updater = "=2.14.1"
+ocr.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 ts-rs.workspace = true
@@ -32,3 +34,5 @@ ulid.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+# Mock runtime for the updater tests (src/updates.rs).
+tauri = { version = "=2.12.4", features = ["tray-icon", "image-png", "protocol-asset", "test"] }

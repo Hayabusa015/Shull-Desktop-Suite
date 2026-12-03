@@ -1,13 +1,15 @@
 mod backup_cmds;
 mod backup_worker;
 mod commands;
-mod prefs;
+mod diagnostics_cmds;
 mod import_cmds;
 mod ingest_cmds;
+mod prefs;
 mod revision_cmds;
-mod ui_cmds;
 mod state;
 mod tray;
+mod ui_cmds;
+mod updates;
 
 use state::AppState;
 use std::sync::Mutex;
@@ -19,19 +21,30 @@ use tauri::{Manager, WindowEvent};
 pub fn trace(stage: &str) {
     use std::io::Write;
     let p = std::env::temp_dir().join("shull-file-butler-startup.log");
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) {
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(p)
+    {
         let _ = writeln!(f, "{} {stage}", file_registry::time::now_rfc3339());
     }
 }
 
 /// A do-nothing plugin that records when start-up reaches it (plugins initialise in order).
 fn mark<R: tauri::Runtime>(stage: &'static str) -> tauri::plugin::TauriPlugin<R> {
-    tauri::plugin::Builder::new(stage.split(':').next().unwrap_or("mark").replace([' ', '+'], "-").leak() as &str)
-        .setup(move |_, _| {
-            trace(stage);
-            Ok(())
-        })
-        .build()
+    tauri::plugin::Builder::new(
+        stage
+            .split(':')
+            .next()
+            .unwrap_or("mark")
+            .replace([' ', '+'], "-")
+            .leak() as &str,
+    )
+    .setup(move |_, _| {
+        trace(stage);
+        Ok(())
+    })
+    .build()
 }
 
 pub fn run() {
@@ -42,15 +55,22 @@ pub fn run() {
     tauri::Builder::default()
         // A second launch focuses the running instance instead of starting another core.
         .plugin(mark("plugins: start"))
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| tray::show_main(app)))
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            tray::show_main(app)
+        }))
         .plugin(mark("single-instance ready"))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(mark("opener + dialog ready"))
         .plugin(tauri_plugin_notification::init())
         .plugin(mark("notification ready"))
-        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--minimized"])))
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec!["--minimized"]),
+        ))
         .plugin(mark("autostart ready"))
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(mark("updater ready"))
         .setup(|app| {
             trace("setup");
             let data_dir = app.path().app_data_dir()?;
@@ -61,9 +81,19 @@ pub fn run() {
                 prefs::notify_event(&handle, &ev.kind, &ev.summary);
                 let _ = handle.emit("ingest", ev);
             });
-            let state = AppState::new(data_dir, notify).map_err(|e| -> Box<dyn std::error::Error> { trace(&format!("state error: {e}")); e.into() })?;
+            // The scan-reading switch applies before any background work starts.
+            if let Ok(store) = settings::AppStore::open(&data_dir) {
+                ocr::set_enabled(prefs::load(&store).read_scans);
+            }
+            let state =
+                AppState::new(data_dir, notify).map_err(|e| -> Box<dyn std::error::Error> {
+                    trace(&format!("state error: {e}"));
+                    e.into()
+                })?;
             trace("state ready");
-            app.manage(prefs::Prefs(std::sync::RwLock::new(prefs::load(&state.store))));
+            let loaded = prefs::load(&state.store);
+            ocr::set_enabled(loaded.read_scans);
+            app.manage(prefs::Prefs(std::sync::RwLock::new(loaded)));
             // Started by Windows at sign-in: stay in the tray if that's the preference.
             let by_windows = std::env::args().any(|a| a == "--minimized");
             let hidden = by_windows && prefs::load(&state.store).start_hidden;
@@ -71,12 +101,23 @@ pub fn run() {
             commands::allow_assets(app.handle(), &state);
             app.manage(Mutex::new(state));
             tray::install(app.handle())?;
+            app.manage(updates::Updates::default());
+            updates::start_background(app.handle().clone());
             trace("setup done");
             // The window is built last, so filing and backups are already running while WebView2
             // starts (that can take many seconds on a cold machine). When Windows starts File Butler
             // at sign-in with "start in the tray" on, the window is built hidden.
-            if let Some(cfg) = app.config().app.windows.iter().find(|w| w.label == "main").cloned() {
-                let w = tauri::WebviewWindowBuilder::from_config(app.handle(), &cfg)?.visible(!hidden).build()?;
+            if let Some(cfg) = app
+                .config()
+                .app
+                .windows
+                .iter()
+                .find(|w| w.label == "main")
+                .cloned()
+            {
+                let w = tauri::WebviewWindowBuilder::from_config(app.handle(), &cfg)?
+                    .visible(!hidden)
+                    .build()?;
                 let _ = w;
             }
             trace("window created");
@@ -93,6 +134,12 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
+            commands::search_rebuild,
+            diagnostics_cmds::diagnostics_save,
+            diagnostics_cmds::diagnostics_reveal,
+            updates::update_status,
+            updates::update_check,
+            updates::update_install,
             prefs::prefs_get,
             prefs::prefs_set,
             commands::list_profiles,
@@ -120,6 +167,9 @@ pub fn run() {
             ingest_cmds::inbox_preview,
             ingest_cmds::inbox_file,
             ingest_cmds::inbox_ignore,
+            ingest_cmds::inbox_groups,
+            ingest_cmds::inbox_file_many,
+            ingest_cmds::inbox_ignore_many,
             ingest_cmds::rules_list,
             ingest_cmds::rule_set_enabled,
             ingest_cmds::rule_remove,
@@ -127,6 +177,7 @@ pub fn run() {
             ingest_cmds::rule_reorder,
             ingest_cmds::rule_test,
             ingest_cmds::rule_samples,
+            ingest_cmds::rule_suggestion,
             ingest_cmds::thresholds_get,
             ingest_cmds::thresholds_set,
             ingest_cmds::course_catalog,
@@ -156,6 +207,8 @@ pub fn run() {
             revision_cmds::duplicate_put_back,
             revision_cmds::duplicates_recycle,
             revision_cmds::duplicates_keep_one,
+            revision_cmds::duplicates_cleanup_plan,
+            revision_cmds::duplicates_cleanup,
             ui_cmds::library_move,
             ui_cmds::library_import,
             ui_cmds::library_search,

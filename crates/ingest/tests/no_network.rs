@@ -5,16 +5,47 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
-const CORE: &[&str] = &["ingest", "classify", "file-registry", "settings", "drive-provider"];
-const NETWORK: &[&str] = &["reqwest", "hyper", "ureq", "isahc", "surf", "attohttpc", "curl", "h2", "tokio-tungstenite", "async-openai", "anthropic"];
+const CORE: &[&str] = &[
+    "ingest",
+    "classify",
+    "file-registry",
+    "settings",
+    "drive-provider",
+];
+const NETWORK: &[&str] = &[
+    "reqwest",
+    "hyper",
+    "ureq",
+    "isahc",
+    "surf",
+    "attohttpc",
+    "curl",
+    "h2",
+    "tokio-tungstenite",
+    "async-openai",
+    "anthropic",
+];
 
 fn lock_graph() -> HashMap<String, Vec<String>> {
-    let lock = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../Cargo.lock")).unwrap();
+    let lock =
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../Cargo.lock")).unwrap();
     let mut g = HashMap::new();
     for pkg in lock.split("[[package]]").skip(1) {
-        let name = pkg.lines().find_map(|l| l.strip_prefix("name = \"")).map(|s| s.trim_end_matches('"').to_string()).unwrap();
+        let name = pkg
+            .lines()
+            .find_map(|l| l.strip_prefix("name = \""))
+            .map(|s| s.trim_end_matches('"').to_string())
+            .unwrap();
         let deps: Vec<String> = match pkg.find("dependencies = [") {
-            Some(i) => pkg[i..].split(']').next().unwrap().lines().skip(1).filter_map(|l| l.trim().strip_prefix('"')).map(|d| d.split([' ', '"']).next().unwrap().to_string()).collect(),
+            Some(i) => pkg[i..]
+                .split(']')
+                .next()
+                .unwrap()
+                .lines()
+                .skip(1)
+                .filter_map(|l| l.trim().strip_prefix('"'))
+                .map(|d| d.split([' ', '"']).next().unwrap().to_string())
+                .collect(),
             None => vec![],
         };
         g.entry(name).or_insert_with(Vec::new).extend(deps);
@@ -32,7 +63,10 @@ fn core_crates_have_no_http_client_or_ai_sdk_in_their_dependency_graph() {
             if !seen.insert(n.clone()) {
                 continue;
             }
-            assert!(!NETWORK.contains(&n.as_str()), "{root} depends (transitively) on network crate {n}");
+            assert!(
+                !NETWORK.contains(&n.as_str()),
+                "{root} depends (transitively) on network crate {n}"
+            );
             q.extend(g.get(&n).cloned().unwrap_or_default());
         }
     }

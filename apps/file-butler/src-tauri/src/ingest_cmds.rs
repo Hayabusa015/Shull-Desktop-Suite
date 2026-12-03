@@ -26,10 +26,17 @@ pub(crate) fn denied(app: &AppHandle, p: &Path) -> Option<String> {
     if p.parent().is_none() {
         return Some("a whole drive can't be watched".into());
     }
-    let mut deny: Vec<PathBuf> = ["SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData", "APPDATA", "LOCALAPPDATA"]
-        .iter()
-        .filter_map(|k| std::env::var_os(k).map(PathBuf::from))
-        .collect();
+    let mut deny: Vec<PathBuf> = [
+        "SystemRoot",
+        "ProgramFiles",
+        "ProgramFiles(x86)",
+        "ProgramData",
+        "APPDATA",
+        "LOCALAPPDATA",
+    ]
+    .iter()
+    .filter_map(|k| std::env::var_os(k).map(PathBuf::from))
+    .collect();
     if let Ok(d) = app.path().app_data_dir() {
         deny.push(d);
     }
@@ -37,12 +44,18 @@ pub(crate) fn denied(app: &AppHandle, p: &Path) -> Option<String> {
         deny.push(PathBuf::from(d));
     }
     let pid = file_registry::paths::identity(p);
-    if let Some(d) = deny.iter().find(|d| pid.starts_with(file_registry::paths::identity(d))) {
+    if let Some(d) = deny
+        .iter()
+        .find(|d| pid.starts_with(file_registry::paths::identity(d)))
+    {
         return Some(format!("{} is a system or application folder", d.display()));
     }
     if let Ok(home) = app.path().home_dir() {
         if file_registry::paths::identity(p) == file_registry::paths::identity(&home) {
-            return Some("your whole user folder can't be watched; choose Downloads or a specific folder".into());
+            return Some(
+                "your whole user folder can't be watched; choose Downloads or a specific folder"
+                    .into(),
+            );
         }
     }
     None
@@ -57,12 +70,23 @@ pub fn watched_list(state: S) -> Cmd<Vec<WatchedFolder>> {
 pub fn default_downloads(app: AppHandle) -> Cmd<String> {
     match app.path().download_dir() {
         Ok(p) => Ok(p.to_string_lossy().into()),
-        Err(_) => app.path().home_dir().map(|h| h.join("Downloads").to_string_lossy().into()).map_err(|e| e.to_string()),
+        Err(_) => app
+            .path()
+            .home_dir()
+            .map(|h| h.join("Downloads").to_string_lossy().into())
+            .map_err(|e| e.to_string()),
     }
 }
 
 #[tauri::command]
-pub fn watched_add(app: AppHandle, state: S, path: String, kind: String, recursive: bool, course_hint: Option<String>) -> Cmd<WatchedFolder> {
+pub fn watched_add(
+    app: AppHandle,
+    state: S,
+    path: String,
+    kind: String,
+    recursive: bool,
+    course_hint: Option<String>,
+) -> Cmd<WatchedFolder> {
     let p = PathBuf::from(&path);
     if !p.is_dir() {
         return Err(format!("{path} isn't a folder"));
@@ -82,12 +106,21 @@ pub fn watched_add(app: AppHandle, state: S, path: String, kind: String, recursi
         }
     }
     if let Ok(Some(d)) = ingest::backup::destination(&s.active()?.db) {
-        if d.kind == "drive-desktop" && file_registry::paths::overlaps(&p, std::path::Path::new(&d.location)) {
+        if d.kind == "drive-desktop"
+            && file_registry::paths::overlaps(&p, std::path::Path::new(&d.location))
+        {
             return Err("Can't watch this folder: it overlaps the backup folder, so File Butler would file its own backups.".into());
         }
     }
     s.store.claim_watch(&p, &pid).map_err(|e| e.to_string())?;
-    let added = ingest::watched::add(&s.active()?.db, &p.to_string_lossy(), &kind, recursive, course_hint.as_deref(), 3000);
+    let added = ingest::watched::add(
+        &s.active()?.db,
+        &p.to_string_lossy(),
+        &kind,
+        recursive,
+        course_hint.as_deref(),
+        3000,
+    );
     match added {
         Ok(f) => {
             s.restart_engine(&pid);
@@ -101,10 +134,23 @@ pub fn watched_add(app: AppHandle, state: S, path: String, kind: String, recursi
 }
 
 #[tauri::command]
-pub fn watched_update(state: S, id: String, enabled: bool, recursive: bool, course_hint: Option<String>) -> Cmd<()> {
+pub fn watched_update(
+    state: S,
+    id: String,
+    enabled: bool,
+    recursive: bool,
+    course_hint: Option<String>,
+) -> Cmd<()> {
     let mut s = lock(&state);
     let pid = s.active()?.id.clone();
-    ingest::watched::update(&s.active()?.db, &id, enabled, recursive, course_hint.as_deref()).map_err(|e| e.to_string())?;
+    ingest::watched::update(
+        &s.active()?.db,
+        &id,
+        enabled,
+        recursive,
+        course_hint.as_deref(),
+    )
+    .map_err(|e| e.to_string())?;
     s.restart_engine(&pid);
     Ok(())
 }
@@ -124,7 +170,14 @@ fn with_ctx<T>(s: &AppState, f: impl FnOnce(&Ctx) -> Result<T, String>) -> Resul
     let p = s.active()?;
     let release = RecycleBin;
     let pack = (p.kind == ProfileKind::Teaching).then_some(&s.pack);
-    let ctx = Ctx { db: &p.db, lib: &p.library, pack, thresholds: ingest::watched::thresholds(&p.db), release: &release, opts: Options::default() };
+    let ctx = Ctx {
+        db: &p.db,
+        lib: &p.library,
+        pack,
+        thresholds: ingest::watched::thresholds(&p.db),
+        release: &release,
+        opts: Options::default(),
+    };
     f(&ctx)
 }
 
@@ -144,11 +197,87 @@ pub fn inbox_file(state: S, id: String, target: FileTarget) -> Cmd<Outcome> {
     let mut s = lock(&state);
     let out = with_ctx(&s, |ctx| ingest::file_item(ctx, &id, &target))?;
     // A new "remember" rule changes what the watcher should do with files already waiting.
-    if matches!(target, FileTarget::Folder { remember_extension: true, .. }) {
+    if matches!(
+        target,
+        FileTarget::Folder {
+            remember_extension: true,
+            ..
+        }
+    ) {
         let pid = s.active()?.id.clone();
         s.restart_engine(&pid);
     }
     Ok(out)
+}
+
+/// The waiting files in groups, to decide many at once (0.6.1).
+#[tauri::command]
+pub fn inbox_groups(
+    state: S,
+    by: ingest::inbox_groups::GroupBy,
+) -> Cmd<Vec<ingest::inbox_groups::InboxGroup>> {
+    let items = ingest::inbox(&lock(&state).active()?.db).map_err(|e| e.to_string())?;
+    Ok(ingest::inbox_groups::group(&items, by))
+}
+
+#[derive(Serialize, Clone, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct ManyProgress {
+    #[ts(type = "number")]
+    pub done: u32,
+    #[ts(type = "number")]
+    pub total: u32,
+}
+
+/// File many waiting files with one decision; progress goes to the UI as "inbox-many" events.
+/// Runs off the main thread so the window stays responsive.
+#[tauri::command]
+pub async fn inbox_file_many(
+    app: AppHandle,
+    ids: Vec<String>,
+    target: ingest::inbox_groups::ManyTarget,
+) -> Cmd<ingest::inbox_groups::ManyResult> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Emitter;
+        let state = app.state::<Mutex<AppState>>();
+        let s = state.lock().unwrap_or_else(|p| p.into_inner());
+        let items = ingest::inbox(&s.active()?.db).map_err(|e| e.to_string())?;
+        let r = with_ctx(&s, |ctx| {
+            Ok(ingest::inbox_groups::file_many(
+                ctx,
+                &items,
+                &ids,
+                &target,
+                |done, total| {
+                    let _ = app.emit("inbox-many", ManyProgress { done, total });
+                },
+            ))
+        })?;
+        if r.filed > 0 {
+            let _ = s.active()?.db.log_activity(
+                "ingest.filed_many",
+                &format!(
+                    "Filed {} waiting file{} in one go",
+                    r.filed,
+                    if r.filed == 1 { "" } else { "s" }
+                ),
+                None,
+            );
+        }
+        Ok(r)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Leave many waiting files where they are.
+#[tauri::command]
+pub fn inbox_ignore_many(state: S, ids: Vec<String>) -> Cmd<ingest::inbox_groups::ManyResult> {
+    Ok(ingest::inbox_groups::ignore_many(
+        &lock(&state).active()?.db,
+        &ids,
+    ))
 }
 
 #[tauri::command]
@@ -172,7 +301,15 @@ pub fn rule_set_enabled(state: S, id: String, enabled: bool) -> Cmd<()> {
 
 /// Create or edit a rule (an edit writes a new version). The folder must exist in the library.
 #[tauri::command]
-pub fn rule_save(state: S, id: Option<String>, name: String, matcher: ingest::rules::RuleMatch, folder: String, mode: String, enabled: bool) -> Cmd<UserRule> {
+pub fn rule_save(
+    state: S,
+    id: Option<String>,
+    name: String,
+    matcher: ingest::rules::RuleMatch,
+    folder: String,
+    mode: String,
+    enabled: bool,
+) -> Cmd<UserRule> {
     let mut s = lock(&state);
     let rid = {
         let p = s.active()?;
@@ -180,11 +317,21 @@ pub fn rule_save(state: S, id: Option<String>, name: String, matcher: ingest::ru
         if folder.trim().is_empty() || !abs.is_dir() {
             return Err("Choose a folder in your library for this rule".into());
         }
-        ingest::rules::save(&p.db, id.as_deref(), &name, &matcher, &folder, &mode, enabled)?
+        ingest::rules::save(
+            &p.db,
+            id.as_deref(),
+            &name,
+            &matcher,
+            &folder,
+            &mode,
+            enabled,
+        )?
     };
     let pid = s.active()?.id.clone();
     s.restart_engine(&pid);
-    ingest::rules::get(&s.active()?.db, &rid).map_err(|e| e.to_string())?.ok_or_else(|| "rule vanished".into())
+    ingest::rules::get(&s.active()?.db, &rid)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "rule vanished".into())
 }
 
 #[tauri::command]
@@ -198,8 +345,27 @@ pub fn rule_reorder(state: S, id: String, up: bool) -> Cmd<()> {
 
 /// Try a draft rule against sample names without saving or enabling it.
 #[tauri::command]
-pub fn rule_test(state: S, matcher: ingest::rules::RuleMatch, editing: Option<String>, samples: Vec<ingest::rules::Sample>) -> Cmd<Vec<ingest::rules::SampleResult>> {
-    ingest::rules::test(&lock(&state).active()?.db, &matcher, editing.as_deref(), &samples).map_err(|e| e.to_string())
+pub fn rule_test(
+    state: S,
+    matcher: ingest::rules::RuleMatch,
+    editing: Option<String>,
+    samples: Vec<ingest::rules::Sample>,
+) -> Cmd<Vec<ingest::rules::SampleResult>> {
+    ingest::rules::test(
+        &lock(&state).active()?.db,
+        &matcher,
+        editing.as_deref(),
+        &samples,
+    )
+    .map_err(|e| e.to_string())
+}
+
+/// After filing an Inbox item by hand: a rule that would do it automatically next time, if you've
+/// done the same before. Nothing is created until you accept.
+#[tauri::command]
+pub fn rule_suggestion(state: S, item_id: String) -> Cmd<Option<ingest::rules::RuleSuggestion>> {
+    ingest::rules::suggest_from_history(&lock(&state).active()?.db, &item_id)
+        .map_err(|e| e.to_string())
 }
 
 /// Real file names to test with: the Inbox first, then recent arrivals.
@@ -277,7 +443,22 @@ pub fn course_catalog(state: S) -> Cmd<Catalog> {
                 slug: c.slug.clone(),
                 name: c.name.clone(),
                 reference_titles: c.reference_titles.clone(),
-                units: c.units.iter().map(|u| CatalogUnit { number: u.number, title: u.title.clone(), sections: u.sections.iter().map(|x| CatalogSection { code: x.code.clone(), title: x.title.clone() }).collect() }).collect(),
+                units: c
+                    .units
+                    .iter()
+                    .map(|u| CatalogUnit {
+                        number: u.number,
+                        title: u.title.clone(),
+                        sections: u
+                            .sections
+                            .iter()
+                            .map(|x| CatalogSection {
+                                code: x.code.clone(),
+                                title: x.title.clone(),
+                            })
+                            .collect(),
+                    })
+                    .collect(),
             })
             .collect(),
     })
@@ -297,7 +478,11 @@ pub struct IntakeStatus {
 pub fn intake_status(state: S) -> Cmd<IntakeStatus> {
     let s = lock(&state);
     let p = s.active()?;
-    let q = |sql: &str| -> Result<u32, String> { p.db.conn.query_row(sql, [], |r| r.get(0)).map_err(|e| e.to_string()) };
+    let q = |sql: &str| -> Result<u32, String> {
+        p.db.conn
+            .query_row(sql, [], |r| r.get(0))
+            .map_err(|e| e.to_string())
+    };
     Ok(IntakeStatus {
         inbox: q("SELECT COUNT(*) FROM ingest_items WHERE status='review'")?,
         watched: q("SELECT COUNT(*) FROM watched_folders WHERE enabled=1")?,
