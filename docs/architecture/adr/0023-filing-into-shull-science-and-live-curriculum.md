@@ -1,6 +1,6 @@
 # ADR-0023: File Butler files into SHULL Science, and reads the curriculum live
 
-**Status:** Proposed · 2026-12-02 (playbook step A1). Decision by Matt, 2026-11-29 (Content Factory interview, plan draft 2 §2 and §6a). Waiting for Matt's approval of this record.
+**Status:** Accepted · 2026-12-03. Decision by Matt, 2026-11-29 (Content Factory interview, plan draft 2 §2 and §6a); this record approved 2026-12-03: "Yes, for number one, I approve. Variants are okay. Keep the variants, A, B versions. Make sure you keep all versions and the keys."
 **Supersedes in part:** ADR-0005 ("Butler never writes into `SHULL Science/`"). **Amends:** ADR-0002 (the rule pack becomes the fallback, not the source).
 
 ## Part 1: The File button writes into Google Drive `SHULL Science/`
@@ -43,6 +43,6 @@ File Butler uses a rule pack built into it at compile time (ADR-0002). It's alre
 
 The engine choice (Boa, pure Rust, or QuickJS) is left to playbook A2, which must show both run `curriculum.mjs` unchanged on Windows.
 
-## Open questions for Matt
-- **Q1.** In `SHULL Science/`, should keys go in the same folder as the student copy (WorkWork's current rule) and PDFs beside the `.docx`? This ADR assumes **yes, exactly as WorkWork files them**.
-- **Q2.** To show "Uploaded", File Butler would need to read file details from your whole Google Drive (`drive.metadata.readonly`), a wider permission than it has now. Recommendation: **don't add it**; the badge says "in your Drive folder" and Drive for Desktop's own icon shows the upload.
+## Answered questions (Matt, 2026-12-03)
+- **Q1. Keys and PDFs in the same folder as the student copy?** Yes: "keys and PDFs should go in the same folder as the student copies so I can access them real quick. I don't want to have to navigate folder to folder." Every output of a job goes in one folder, beside the student copy, as WorkWork files them. Every version (A, B, …) and every key is kept.
+- **Q2. Show "Uploaded"?** No new permission: "if it's not uploaded, it wouldn't be there. So that works." The badge says the file is in your Drive folder, and Drive for Desktop's own icon shows the upload.

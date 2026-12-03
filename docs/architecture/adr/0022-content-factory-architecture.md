@@ -1,6 +1,6 @@
 # ADR-0022: Content Factory architecture: artifact desktop app, Claude Code, job tickets
 
-**Status:** Proposed · 2026-12-02 (playbook step A1). Spec: `docs/architecture/CONTENT_FACTORY_PLAN.md`, draft 2. Waiting for Matt's approval.
+**Status:** Accepted · 2026-12-03. Matt: "Yes, for number one, I approve. Variants are okay. Keep the variants, A, B versions. Make sure you keep all versions and the keys." Spec: `docs/architecture/CONTENT_FACTORY_PLAN.md`, draft 2.
 
 ## Context
 WorkWork already has a generator: the SHULL OS app (`WorkWork/app`, `WorkWork/desktop`, Electron). It calls the Anthropic Messages API with an API key and pays per call from API credits, and only its worksheet builder is wired to a button. Matt wants generation on his **Claude subscription**, with no API key, using WorkWork's real agents, skills and builders, and wants the results filed by File Butler without guessing.
@@ -60,7 +60,7 @@ Documents\Shull\Content Factory Outbox\          (local to each PC; never inside
 | `variant` | **kept** | Adds new variants (a Modified form, a version C) to the existing resource |
 | `companion` | new | New resource, linked to the parent with a `companion-of` relationship |
 
-  **Correction to the plan, for Matt to confirm:** plan §5 says variants get new linked IDs. ADR-0004, which File Butler already implements, makes keys, versions and modified forms **variants inside one resource**, never separate resources. This ADR follows ADR-0004 (a Modified form of the 1.2 Practice Set keeps the 1.2 Practice Set's ID). Only companions, which are different documents, get new IDs.
+  **Correction to the plan, confirmed by Matt 2026-12-03 ("Variants are okay"):** plan §5 says variants get new linked IDs. ADR-0004, which File Butler already implements, makes keys, versions and modified forms **variants inside one resource**, never separate resources. This ADR follows ADR-0004 (a Modified form of the 1.2 Practice Set keeps the 1.2 Practice Set's ID). Only companions, which are different documents, get new IDs.
 
 ### 5. Statuses and sync
 Job records, review statuses, the unit map and lesson plans live in the artifact's `db`, synced by Claude between home and work. Filing, versions and backups stay in File Butler on each PC. Content Factory never reads or writes File Butler's database; it reads `receipt.json` and `library-index.json` only.
@@ -78,4 +78,4 @@ It never writes to Google Drive or the library. Generated documents stay in thei
 - Needs the Claude desktop app signed in and online, with desktop apps allowed for Matt's account. Usage counts against his plan's limits.
 - The first run asks for full access. A school PC policy could block it; the work-PC checklist will show this.
 - Closing the window stops a running job; Resume covers it.
-- WorkWork needs one change so its Librarian doesn't also shelve Content Factory jobs: `docs/architecture/workwork-proposals/01-content-factory-jobs-filing.md` (draft, not submitted).
+- WorkWork needs one change so its Librarian doesn't also shelve Content Factory jobs: `docs/architecture/workwork-proposals/01-content-factory-jobs-filing.md` (submitted to WorkWork as **SHULL-CHG-0149**, PENDING).

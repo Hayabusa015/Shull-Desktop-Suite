@@ -88,7 +88,7 @@ Content Factory never invents curriculum, never stores its own copy of a rule, a
 - make a companion worksheet
 - update outdated material
 
-The ticket keeps the **same resource ID** for a revision and for a variant (a Modified form or a new version letter is a variant inside the same resource, as File Butler's ADR-0004 already does), and gives a companion a **new linked ID**. ADR-0022 §4 records this correction to draft 2, pending Matt's confirmation.
+The ticket keeps the **same resource ID** for a revision and for a variant (a Modified form or a new version letter is a variant inside the same resource, as File Butler's ADR-0004 already does), and gives a companion a **new linked ID**. ADR-0022 §4 records this correction to draft 2, confirmed by Matt on 2026-12-03.
 
 ## 6. Working with File Butler: job tickets and receipts
 

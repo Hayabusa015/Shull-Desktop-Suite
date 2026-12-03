@@ -1,6 +1,6 @@
 # WorkWork change proposals from the Shull Desktop Suite (drafts)
 
-These are **drafts for Matt to read**. They are not in WorkWork and have no Change ID. WorkWork's own rules apply (`governance/CHANGE_CONTROL.md`):
+These were the drafts. **Submitted 2026-12-03** at Matt's request as PENDING records: SHULL-CHG-0149 (draft 01) and SHULL-CHG-0150 (draft 02), WorkWork pull request #24. The records in WorkWork are now the source; these drafts are kept for history. WorkWork's own rules apply (`governance/CHANGE_CONTROL.md`):
 - When Matt approves submitting one, the WorkWork Secretary writes it into `WorkWork/governance/proposals/` as PENDING, under the next free ID on a freshly fetched `origin/main`.
 - Matt then approves or rejects it there, and only the Secretary implements it.
 

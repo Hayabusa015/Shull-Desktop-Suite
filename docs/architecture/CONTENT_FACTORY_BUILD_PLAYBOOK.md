@@ -213,7 +213,7 @@ Paste: `Run playbook step E3.`
 
 | Step | Model | Status |
 |---|---|---|
-| A1 Phase 0 decisions | Opus | ◐ drafts ready 2026-12-02, waiting for Matt's approval |
+| A1 Phase 0 decisions | Opus | ☑ 2026-12-03: schemas and ADR-0022/0023 approved; SHULL-CHG-0149/0150 submitted (PENDING) |
 | A2 Live curriculum | Opus | ☐ |
 | A3 Ticket intake | Opus | ☐ |
 | A4 File command | Opus | ☐ |
