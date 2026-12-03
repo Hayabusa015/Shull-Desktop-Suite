@@ -83,6 +83,10 @@ jobs:
       - name: Typecheck and build the UI
         run: pnpm --filter @shull/file-butler build
 
+      # The Rust build output fills most of the runner's disk, and nothing after this needs it.
+      - name: Free disk space for the browser download
+        run: rm -rf target && df -h .
+
       - name: UI acceptance tests (Playwright, preview backend)
         run: |
           npm install -g playwright@1.63.0
