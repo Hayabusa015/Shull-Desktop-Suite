@@ -30,7 +30,7 @@ const REINDEX_EVERY: Duration = Duration::from_secs(1800);
 #[serde(rename_all = "camelCase")]
 pub struct EngineEvent {
     pub profile_id: String,
-    /// "filed" | "review" | "duplicate" | "failed" | "started" | "recovered" | "watch-error"
+    /// "filed" | "review" | "duplicate" | "failed" | "started" | "recovered" | "watch-error" | "job"
     pub kind: String,
     pub summary: String,
 }
@@ -80,6 +80,32 @@ fn snap(p: &Path) -> Option<Snap> {
     md.is_file().then(|| Snap {
         size: md.len(),
         mtime: index::mtime_ms(p),
+    })
+}
+
+/// A job folder is stable when its listing (names, sizes, times) stops changing.
+fn snap_job(dir: &Path) -> Option<Snap> {
+    use std::hash::{Hash, Hasher};
+    let mut entries: Vec<(String, u64, i64)> = fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .filter_map(|e| {
+            let md = e.metadata().ok()?;
+            md.is_file().then(|| {
+                (
+                    e.file_name().to_string_lossy().to_string(),
+                    md.len(),
+                    index::mtime_ms(&e.path()),
+                )
+            })
+        })
+        .collect();
+    entries.sort();
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    entries.hash(&mut h);
+    Some(Snap {
+        size: h.finish() | 1, // never 0: an empty listing is still a listing
+        mtime: entries.iter().map(|e| e.2).max().unwrap_or(0),
     })
 }
 
@@ -169,14 +195,21 @@ pub fn start(setup: EngineSetup, notify_ui: Notify) -> Engine {
                 }).max_by_key(|f| f.path.len())
             };
             let mut pending: HashMap<PathBuf, (Option<Snap>, Instant)> = HashMap::new();
+            let is_outbox = |f: &WatchedFolder| f.kind == crate::jobs::OUTBOX_KIND;
             let mut queue = |p: PathBuf, pending: &mut HashMap<PathBuf, (Option<Snap>, Instant)>| {
+                let Some(f) = owner(&p) else { return };
+                // Anything in a Content Factory job folder means: read that job folder again.
+                if is_outbox(f) {
+                    if let Some(dir) = crate::jobs::job_dir_of(Path::new(&f.path), &p) {
+                        pending.insert(dir, (None, Instant::now() + Duration::from_millis(f.stability_ms)));
+                    }
+                    return;
+                }
                 let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
                 if name.is_empty() || filters::is_ignored(&name) || p.starts_with(library.root()) {
                     return;
                 }
-                if let Some(f) = owner(&p) {
-                    pending.insert(p, (None, Instant::now() + Duration::from_millis(f.stability_ms)));
-                }
+                pending.insert(p, (None, Instant::now() + Duration::from_millis(f.stability_ms)));
             };
             let reconcile = |pending: &mut HashMap<PathBuf, (Option<Snap>, Instant)>, queue: &mut dyn FnMut(PathBuf, &mut HashMap<PathBuf, (Option<Snap>, Instant)>)| {
                 for f in &active {
@@ -218,6 +251,35 @@ pub fn start(setup: EngineSetup, notify_ui: Notify) -> Engine {
                         pending.remove(&p);
                         continue;
                     };
+                    if is_outbox(f) {
+                        let cur = snap_job(&p);
+                        let (prev, _) = pending[&p];
+                        match cur {
+                            None => {
+                                pending.remove(&p);
+                            }
+                            Some(s) if Some(s) == prev => {
+                                pending.remove(&p);
+                                match crate::jobs::intake(&ctx, &p) {
+                                    Ok(Some(j)) if j.receipt_written => {
+                                        let id = &j.job_id[j.job_id.len() - 6..];
+                                        let msg = match j.state.as_str() {
+                                            "ready" => format!("Content Factory job {id} is ready to file"),
+                                            "waiting" => format!("Content Factory job {id} is waiting for its documents"),
+                                            _ => format!("Content Factory job {id} needs a look: {}", j.problems.first().map(|x| x.message.as_str()).unwrap_or("")),
+                                        };
+                                        emit("job", msg);
+                                    }
+                                    Ok(_) => {}
+                                    Err(e) => emit("failed", format!("Content Factory job folder {}: {e}", p.display())),
+                                }
+                            }
+                            Some(s) => {
+                                pending.insert(p, (Some(s), now + Duration::from_millis(f.stability_ms)));
+                            }
+                        }
+                        continue;
+                    }
                     let cur = snap(&p);
                     let (prev, _) = pending[&p];
                     match cur {

@@ -111,7 +111,12 @@ impl AppState {
         let Ok(p) = self.store.open_profile(profile_id, &self.pack) else {
             return;
         };
-        let folders = ingest::watched::list(&p.db).unwrap_or_default();
+        let mut folders = ingest::watched::list(&p.db).unwrap_or_default();
+        if p.kind == ProfileKind::Teaching {
+            if let Some(outbox) = self.outbox_folder(profile_id, &p) {
+                folders.push(outbox);
+            }
+        }
         if !folders.iter().any(|f| f.enabled) {
             return;
         }
@@ -150,6 +155,35 @@ impl AppState {
             self.notify.clone(),
         );
         self.backups.insert(profile_id.to_string(), w);
+    }
+
+    /// The Content Factory outbox, watched like a watched folder (ADR-0022 §4). A teaching profile
+    /// with none set takes `Documents\Shull\Content Factory Outbox` once it exists, unless another
+    /// profile already watches it.
+    fn outbox_folder(
+        &self,
+        profile_id: &str,
+        p: &OpenProfile,
+    ) -> Option<ingest::pipeline::WatchedFolder> {
+        let (path, enabled) = match ingest::jobs::outbox(&p.db) {
+            Some(o) => o,
+            None => {
+                let d = ingest::jobs::default_outbox().filter(|d| d.is_dir())?;
+                self.store.claim_watch(&d, profile_id).ok()?;
+                let s = d.to_string_lossy().to_string();
+                ingest::jobs::set_outbox(&p.db, Some(&s)).ok()?;
+                (s, true)
+            }
+        };
+        Some(ingest::pipeline::WatchedFolder {
+            id: "content-factory-outbox".into(),
+            path,
+            kind: ingest::jobs::OUTBOX_KIND.into(),
+            enabled,
+            recursive: true,
+            stability_ms: 2000,
+            course_hint: None,
+        })
     }
 
     pub fn poke_backup(&self, profile_id: &str) {

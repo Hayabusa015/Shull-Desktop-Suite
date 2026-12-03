@@ -120,7 +120,7 @@ export function App() {
   useEffect(() => subscribe(onIngest((e) => {
       if (!active || e.profileId !== active.id) return;
       invalidate(); refreshStatus();
-      if (['filed', 'revised', 'review', 'duplicate', 'failed', 'watch-error', 'recovered', 'backup-stopped', 'search-rebuilt'].includes(e.kind)) notify(e.summary);
+      if (['filed', 'revised', 'review', 'duplicate', 'failed', 'watch-error', 'recovered', 'backup-stopped', 'search-rebuilt', 'job'].includes(e.kind)) notify(e.summary);
     })), [active?.id, refreshStatus, notify]); // eslint-disable-line react-hooks/exhaustive-deps
   // The rules in use (WorkWork clone or built in), shown in the status bar; reloaded live.
   const [rules, setRules] = useState<RulePackInfo | null>(null);

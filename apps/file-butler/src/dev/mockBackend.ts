@@ -297,6 +297,7 @@ function explain(m: RuleMatch, name: string, wf: string): string | null {
   return null;
 }
 
+let outbox: string | null = 'C:\\Users\\Preview\\Documents\\Shull\\Content Factory Outbox';
 let clonePath = 'C:\\Users\\Preview\\Documents\\Shull\\WorkWork';
 function rulePack() {
   return {
@@ -317,6 +318,9 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
     case 'app_info':
       return { version: '0.1.0-preview', deviceId: 'PREVIEW', dataDir: '(preview: in memory)', rulePack: rulePack() };
     case 'rules_reload': return rulePack();
+    case 'outbox_get': return { path: outbox, defaultPath: 'C:\\Users\\Preview\\Documents\\Shull\\Content Factory Outbox', teaching: active().kind === 'teaching' };
+    case 'outbox_set': outbox = a.path ?? null; return { path: outbox, defaultPath: 'C:\\Users\\Preview\\Documents\\Shull\\Content Factory Outbox', teaching: true };
+    case 'jobs_list': return [];
     case 'rules_set_clone': {
       if (a.path && !/workwork/i.test(a.path)) throw new Error(`${a.path} isn't a WorkWork clone: app/curriculum.mjs, templates/shull_name.cjs missing.`);
       clonePath = a.path ?? 'C:\\Users\\Preview\\Documents\\Shull\\WorkWork';

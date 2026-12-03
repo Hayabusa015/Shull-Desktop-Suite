@@ -2,7 +2,7 @@
  * browser, used for UI development and the Playwright tests) calls go to an in-memory preview backend
  * and the UI shows a "Preview data" banner, so preview content can never be mistaken for real files. */
 import type {
-  RulePackInfo,
+  RulePackInfo, OutboxInfo, GenerationJob,
   ActivityEvent, AppInfo, Catalog, DashboardStats, EngineEvent, Entry, FileTarget, InboxItem, IntakeStatus, IntegrityReport, Outcome,
   ProfileKind, ProfileSummary, Properties, Route, Thresholds, UserRule, WatchedFolder, OpResult, SearchHit, FolderSummary, NameInfo,
   ImportSource, ImportPlan, ImportReport, ImportProgress, ScanRoot, ExecuteRequest,
@@ -35,6 +35,9 @@ export const api = {
   appInfo: () => call<AppInfo>('app_info'),
   rulesSetClone: (path: string | null) => call<RulePackInfo>('rules_set_clone', { path }),
   rulesReload: () => call<RulePackInfo>('rules_reload'),
+  outboxGet: () => call<OutboxInfo>('outbox_get'),
+  outboxSet: (path: string | null) => call<OutboxInfo>('outbox_set', { path }),
+  jobsList: () => call<GenerationJob[]>('jobs_list'),
   searchRebuild: () => call<null>('search_rebuild'),
   updateStatus: () => call<UpdateStatus>('update_status'),
   updateCheck: () => call<UpdateStatus>('update_check'),

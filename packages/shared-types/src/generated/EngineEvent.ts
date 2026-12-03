@@ -2,6 +2,6 @@
 
 export type EngineEvent = { profileId: string, 
 /**
- * "filed" | "review" | "duplicate" | "failed" | "started" | "recovered" | "watch-error"
+ * "filed" | "review" | "duplicate" | "failed" | "started" | "recovered" | "watch-error" | "job"
  */
 kind: string, summary: string, };

@@ -4,6 +4,7 @@ mod commands;
 mod diagnostics_cmds;
 mod import_cmds;
 mod ingest_cmds;
+mod job_cmds;
 mod prefs;
 mod revision_cmds;
 mod rules_cmds;
@@ -75,6 +76,7 @@ pub fn run() {
         .setup(|app| {
             trace("setup");
             let data_dir = app.path().app_data_dir()?;
+            ingest::jobs::set_app_version(&app.package_info().version.to_string());
             // Background ingest events go to the UI as "ingest" events (the UI filters by profile).
             let handle = app.handle().clone();
             let notify: ingest::Notify = std::sync::Arc::new(move |ev: ingest::EngineEvent| {
@@ -138,6 +140,9 @@ pub fn run() {
             commands::app_info,
             rules_cmds::rules_set_clone,
             rules_cmds::rules_reload,
+            job_cmds::outbox_get,
+            job_cmds::outbox_set,
+            job_cmds::jobs_list,
             commands::search_rebuild,
             diagnostics_cmds::diagnostics_save,
             diagnostics_cmds::diagnostics_reveal,

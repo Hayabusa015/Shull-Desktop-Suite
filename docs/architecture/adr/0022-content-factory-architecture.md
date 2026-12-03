@@ -62,6 +62,13 @@ Documents\Shull\Content Factory Outbox\          (local to each PC; never inside
 
   **Correction to the plan, confirmed by Matt 2026-12-03 ("Variants are okay"):** plan §5 says variants get new linked IDs. ADR-0004, which File Butler already implements, makes keys, versions and modified forms **variants inside one resource**, never separate resources. This ADR follows ADR-0004 (a Modified form of the 1.2 Practice Set keeps the 1.2 Practice Set's ID). Only companions, which are different documents, get new IDs.
 
+**As built: intake (playbook A3, 2026-12-03).** `crates/ingest/src/jobs.rs`.
+- The outbox is watched by the same background watcher as the watched folders, but it is stored in its own table (`generation_outbox`, migration 0006), not as a new `watched_folders` kind: that column's CHECK constraint can't be widened without rebuilding the table, which would touch every Inbox item. A teaching profile takes `Documents\Shull\Content Factory Outbox` once the folder exists, unless another profile watches it.
+- Tickets and finished markers are checked against the schema files in `packages/generation-schema/schema/` themselves (embedded, validated with the `jsonschema` crate), so the contract has one home.
+- Beyond the schema: the type must be in NAMING.md, every section in the course's DECISIONS.md and in the ticket's unit (rules in use, live or built-in), and each expected name must read back, with the WorkWork-name reader, as its own line's course letter, section or unit, type, key and version. A short title that changed since the ticket was written is not a mismatch.
+- States: `rejected` (bad ticket, changed ticket, unknown section or type, name disagreeing with its line, unknown existing resource), `waiting` (no `finished.json`), `mismatch` (missing required output, empty file, unexpected file), `ready`. Unexpected files go to the Inbox once, pointing at the file where it is in the job folder; intake never moves, renames, deletes or edits anything there.
+- `receipt.json` is rewritten (temporary file, then rename) only when what it says changes, so its own write doesn't loop. Jobs are read when they change and whenever the watcher starts, so jobs that arrived while File Butler was closed are read on start. A revision-conflict check is left to the File command (A4), where it matters.
+
 ### 5. Statuses and sync
 Job records, review statuses, the unit map and lesson plans live in the artifact's `db`, synced by Claude between home and work. Filing, versions and backups stay in File Butler on each PC. Content Factory never reads or writes File Butler's database; it reads `receipt.json` and `library-index.json` only.
 

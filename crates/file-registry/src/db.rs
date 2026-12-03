@@ -62,6 +62,11 @@ pub const PROFILE_MIGRATIONS: &[Migration] = &[
         name: "0005_search",
         sql: include_str!("../migrations/0005_search.sql"),
     },
+    Migration {
+        version: 6,
+        name: "0006_generation_jobs",
+        sql: include_str!("../migrations/0006_generation_jobs.sql"),
+    },
 ];
 
 fn checksum(sql: &str) -> String {
@@ -181,7 +186,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("p.db");
         let db = open_profile_db(&p).unwrap();
-        assert_eq!(db.schema_version().unwrap(), 5);
+        assert_eq!(db.schema_version().unwrap(), 6);
         let fk: i64 = db
             .conn
             .query_row("PRAGMA foreign_keys", [], |r| r.get(0))
@@ -189,12 +194,12 @@ mod tests {
         assert_eq!(fk, 1);
         drop(db);
         let db = open_profile_db(&p).unwrap();
-        assert_eq!(db.schema_version().unwrap(), 5);
+        assert_eq!(db.schema_version().unwrap(), 6);
         let n: i64 = db
             .conn
             .query_row("SELECT COUNT(*) FROM schema_migrations", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(n, 5);
+        assert_eq!(n, 6);
     }
 
     #[test]
@@ -212,6 +217,7 @@ mod tests {
             PROFILE_MIGRATIONS[2].clone_static(),
             PROFILE_MIGRATIONS[3].clone_static(),
             PROFILE_MIGRATIONS[4].clone_static(),
+            PROFILE_MIGRATIONS[5].clone_static(),
         ];
         let err = open_with_migrations(&p, &edited).unwrap_err();
         assert!(
