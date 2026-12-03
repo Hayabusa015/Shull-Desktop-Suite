@@ -19,7 +19,7 @@ A step isn't done because code was written; it's done when its "Done when" is tr
 ### A1. Phase 0 decisions · **Opus**
 Paste: `Run playbook step A1.`
 - Read WorkWork's Overseer workflow, `app/curriculum.mjs`, `app/public/previews/catalog.json`, the builders, `config/drive.json` and the Drive layout standard.
-- Write the job-ticket and receipt schemas (`shull.generation/1`) as JSON Schema, plus example tickets for new, revision, companion and variant jobs.
+- Write the job-ticket and receipt schemas (`shull.generation/1`) as JSON Schema, plus example tickets for new, revision, companion and variant jobs. (Done: `packages/generation-schema/`, tested in CI.)
 - ADR-0022: Content Factory architecture (artifact desktop app, Claude Code, tickets).
 - ADR-0023: File Butler files into `SHULL Science/` (reverses Phase 0's rule; Matt, 2026-11-29). File Butler reads the curriculum live from the WorkWork clone.
 - Draft the two WorkWork change proposals: Content Factory jobs skip the Librarian's Drive shelving; how curriculum edits are applied. Don't submit them; show them to Matt.
@@ -160,15 +160,17 @@ Paste: `Run playbook step D1.`
 
 > **🔁 SWAP → Sonnet.**
 
-### D2. Week grid and cards · **Sonnet**
+### D2. Planner tab, week grid and cards · **Sonnet**
 Paste: `Run playbook step D2.`
+- The **Planner** tab (second, beside Create; sidebar icon; Today card on the dashboard), day, week and month views, lesson templates with custom fields, **Bump** (one lesson or a whole sequence), resources dropped onto cards, **Make it** for missing resources. (Plan §10.)
 
 ### D3. Talk to plan · **Sonnet**
 Paste: `Run playbook step D3.`
 - Dictation where available, Win+H everywhere; Claude fills the card fields; Matt reviews before saving; unclear fields are left blank and highlighted.
 
-### D4. Calendar, PDF, share, roll over · **Sonnet**
+### D4. Calendar, units, standards, PDF, share, roll over · **Sonnet**
 Paste: `Run playbook step D4.`
+- School calendar; unit timeline from `DECISIONS.md` (lengthen or shorten a unit and the lessons follow); standards coverage; pacing check; PDF of a day, week, month or unit through File Butler; read-only share link; roll over.
 
 > **🔁 SWAP → Opus** for review.
 
@@ -211,7 +213,7 @@ Paste: `Run playbook step E3.`
 
 | Step | Model | Status |
 |---|---|---|
-| A1 Phase 0 decisions | Opus | ☐ |
+| A1 Phase 0 decisions | Opus | ☑ 2026-12-03: schemas and ADR-0022/0023 approved; SHULL-CHG-0149/0150 submitted (PENDING) |
 | A2 Live curriculum | Opus | ☐ |
 | A3 Ticket intake | Opus | ☐ |
 | A4 File command | Opus | ☐ |

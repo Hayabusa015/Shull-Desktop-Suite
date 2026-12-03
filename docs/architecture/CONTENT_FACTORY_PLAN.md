@@ -36,7 +36,7 @@ Content Factory never invents curriculum, never stores its own copy of a rule, a
 | Build order | **1)** File Butler tickets plus the generator, **2)** lesson planner, **3)** curriculum editor, **4)** whole-unit generation. |
 | Filing | **A File button per document** (§6a). One click files it on the PC **and** in Google Drive `SHULL Science/`, with an animation, a checkmark, and a lasting **Filed** badge. Until then a generated document waits safely in its job folder. |
 | SHULL Science | **Yes, filed there too** (reverses the Phase 0 rule "backups never go into SHULL Science"; recorded as a new decision). File Butler's own versioned backup continues separately. |
-| Lesson plans | **Common Curriculum style:** a daily card per class with customizable fields, filled in by voice, exported as a PDF, rolled over each year (§10). |
+| Lesson plans | **A Planner tab inside Content Factory** (Matt, 2026-12-02), not a separate app, placed where it's easy to find. **Everything Common Curriculum does, and more**, with **talk to plan**: speak, and it's written up as a formatted lesson plan (§10). |
 | Curriculum editing | **Drag-and-drop in the app**, applied to `DECISIONS.md` through WorkWork's approval process (§11). |
 | Pacing | **Already in each course's `DECISIONS.md`.** Read from there. |
 | ClassOS | **Not used.** |
@@ -88,7 +88,7 @@ Content Factory never invents curriculum, never stores its own copy of a rule, a
 - make a companion worksheet
 - update outdated material
 
-The ticket keeps the **same resource ID** for a revision, and gives companions and variants **new linked IDs**.
+The ticket keeps the **same resource ID** for a revision and for a variant (a Modified form or a new version letter is a variant inside the same resource, as File Butler's ADR-0004 already does), and gives a companion a **new linked ID**. ADR-0022 §4 records this correction to draft 2, confirmed by Matt on 2026-12-03.
 
 ## 6. Working with File Butler: job tickets and receipts
 
@@ -204,7 +204,7 @@ These never claim to judge scientific accuracy or teaching quality. That's your 
 ## 9. Look and feel (same care as File Butler)
 
 - **The suite shell.** Same as File Butler: title bar, top tabs, collapsible icon-rail sidebar with the course tree, status bar, Phosphor icons, the same motion, buttons that press and load, Design-Armoury tokens, light and dark themes. It should feel like File Butler's sibling.
-- **Tabs:** Create · Unit map · Queue · Review · Library · Rules · Settings.
+- **Tabs:** Create · **Planner** · Unit map · Queue · Review · Library · Rules · Settings. Planner sits second, beside Create, with its own icon in the sidebar and a "Today" card on the dashboard, so it's never more than one click away.
 - **The sidebar** shows courses → units with small progress rings, plus the job queue and review count, the way File Butler shows the Inbox.
 - **The status bar** shows the WorkWork commit, Claude Code status, File Butler status ("filing", "waiting") and sync state.
 - **Course accents** tint selections, chips and progress: Lab Lime, Quantum Gold, Terra Teal.
@@ -214,27 +214,54 @@ These never claim to judge scientific accuracy or teaching quality. That's your 
   - side-by-side page previews in Review
 - **Calm and compact:** no oversized headings, no generic AI layouts. Visual QA uses real screenshots at each phase, as with File Butler.
 
-## 10. Lesson planner (Common Curriculum style)
+## 10. Lesson planner: the Planner tab
 
-- **A week grid per class:** days across, classes down, or one class per tab. Each day holds a **lesson card**. Its fields are customizable, starting with:
-  - objective
-  - standards
-  - unit and section, chosen from `DECISIONS.md`
-  - warm-up
-  - agenda and activities
-  - materials and resources
-  - assessment
-  - homework
-  - notes
-- **Talk to plan.** Press the mic and describe the lesson ("Monday chemistry, finish 2.3, lab on reaction rates, exit ticket…"):
-  - The app's own dictation works in the Claude desktop app's main window. Windows voice typing (Win+H) works everywhere else, including the installed app.
-  - Claude turns what you said into the card's fields, on your subscription. You check and edit before saving.
-  - It never invents a unit, section or standard: those come from `DECISIONS.md`, and anything unclear is left blank and highlighted.
-- **Link resources.** Drop a resource from the Library or unit map onto a card, such as the 2.3 Practice Set. In the PDF it appears as a name or link.
+**Decision (Matt, 2026-12-02):** the planner is a tab in Content Factory, not a separate app, and it must be easy to notice (§9: second tab, sidebar icon, Today card). It should do **everything Common Curriculum does, and more**. Being in Content Factory means it shares:
+- the curriculum, read live from `DECISIONS.md`
+- the resource library
+- the home and work sync
+
+It also opens in a plain browser (school computer, phone) with plans synced. Only generating documents needs the installed app.
+
+### Parity with Common Curriculum (now Common Planner)
+From its published feature list:
+
+| Common Curriculum | Planner |
+|---|---|
+| Week view of lesson cards per class, day by day | Week grid: days across, classes down, or one class per tab; also day and month views |
+| Customizable lesson templates (choose the sections of a lesson) | Lesson templates with fields Matt adds, removes, renames and reorders. One default per class, starting with the fields below |
+| Bump lessons: snow day, move everything forward a day | **Bump**: shift one lesson, or a class's whole sequence, forward or back by a day. The calendar skips days off |
+| Attach standards to lessons; track which have been taught | Standards attached to a card (Ohio science standards, from WorkWork when it lists them; never invented). A coverage view: taught, planned, not yet |
+| Unit plans built backward from goals, with a timeline to lengthen or shorten units | Unit view from `DECISIONS.md`: big idea, I-can statements and sections, then lessons laid over the weeks. Drag the unit's end to lengthen or shorten it, and the lessons after it move |
+| Print or download by day, week, month or unit | Shull-branded PDF of a day, week, month or unit, for one class or all, saved through File Butler |
+| Post to Google Classroom | **Later**, through the Google Classroom connector, when Matt asks for it. Version 1 copies a student-ready agenda to the clipboard |
+| Share with co-teachers and admins | A read-only link or a PDF for an admin |
+| Copy plans to next year | **Roll over** (below) |
+
+### More than Common Curriculum
+- **Talk to plan.** Press the mic and describe the lesson out loud, e.g. "Monday chemistry, finish 2.3, lab on reaction rates, exit ticket on rate laws, homework the 2.3 practice set":
+  - **Dictation.** The app's own dictation works in the Claude window. Windows voice typing (Win+H) works everywhere else, including the installed app.
+  - **The write-up.** Claude writes it up as a **formatted lesson plan**: objective, standards, warm-up, agenda with minutes, materials, assessment, homework, notes. It uses your subscription.
+  - **It never invents curriculum.** Units, sections and standards come only from `DECISIONS.md`. Anything it couldn't tell is left blank and highlighted, never guessed.
+  - **You check it first.** You see the transcript beside the formatted card, edit either, then save.
+  - **Several days at once.** One long dictation can be split into several days' cards.
+- **Linked to your resources.** Drop a resource from the Library or the unit map onto a card, such as the 2.3 Practice Set. A section with no resource yet shows a **Make it** button, which starts Content Factory's Create flow with that section and template already chosen.
+- **Pacing check.** Compares the week's plans against the pacing in `DECISIONS.md` and the calendar, and says when a unit is running long.
 - **Calendar.** School-year start and end, days off and shortened days. Cards follow the calendar and shift when a day is cancelled.
-- **Save as PDF / share.** A clean Shull-branded PDF of a day, a week or a unit for one class or all, saved through File Butler like any document. Share it with an admin as an email attachment or a Drive link.
-- **Years and roll over.** Each school year is kept. **Roll over** copies a year's plans into the next, following the order of units and sections rather than dates, then lays them onto the new calendar for you to adjust. Old years stay readable.
+- **Years and roll over.** Each school year is kept and stays readable. **Roll over** copies a year's plans into the next, following the order of units and sections rather than dates. It then lays them onto the new calendar for you to adjust.
 - **Privacy.** Lesson plans hold no student names or records.
+
+### Lesson card fields (the starting template)
+- objective
+- standards
+- unit and section, chosen from `DECISIONS.md`
+- warm-up
+- agenda and activities, with minutes
+- materials and resources
+- assessment
+- homework
+- differentiation
+- notes
 
 ## 11. Curriculum editor (drag and drop)
 
@@ -258,7 +285,7 @@ These never claim to judge scientific accuracy or teaching quality. That's your 
 | 4. Generate | Embedded Claude Code terminal, queue, tickets, receipts, resume | A real job runs end to end |
 | 5. Review, File and revise | Page previews, checks, approve, **the File button with animation and badge**, revision mode, companions | One click files to PC and SHULL Science and shows the badge |
 | 6. Unit map and dashboard | Progress grid and bars, what's missing | Grid reflects real statuses on both PCs |
-| 7. Lesson planner | Week grid, cards, voice filling, calendar, resource links, PDF, roll over | A week planned by voice exports to PDF; a year rolls over |
+| 7. Lesson planner | Planner tab: week grid, templates, bump, standards coverage, unit timeline, talk to plan, calendar, resource links, PDF, roll over | A week planned by voice exports to PDF; a snow day bumps a week; a year rolls over |
 | 8. Curriculum editor | Drag-and-drop board, change preview, Apply through WorkWork governance, refile affected documents | Moving a section updates `DECISIONS.md` and every tool follows |
 | 9. Whole units | Unit planner: required resources, order, checkpoints, pause, resume, retry | Later |
 

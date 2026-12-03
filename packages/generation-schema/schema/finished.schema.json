@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://shull.local/schema/shull.generation/1/finished.schema.json",
+  "title": "Content Factory job finished marker (shull.generation/1)",
+  "description": "Written by Content Factory as finished.json when the Claude Code run for the job has ended (any way). File Butler never matches outputs before this file exists, so it never files a half-written document. ADR-0022.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "kind", "jobId", "ticketSha256", "finishedAt", "outcome"],
+  "properties": {
+    "schema": {"const": "shull.generation/1"},
+    "kind": {"const": "finished"},
+    "jobId": {"type": "string", "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"},
+    "ticketSha256": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "SHA-256 of job.json's bytes. A mismatch means the ticket was changed after the run started: the job is refused."},
+    "finishedAt": {"type": "string", "format": "date-time"},
+    "outcome": {"enum": ["completed", "cancelled", "failed"], "description": "cancelled and failed jobs are still read: any finished files are kept and listed, and nothing is filed without the File button."},
+    "claudeExitCode": {"type": ["integer", "null"]},
+    "attempt": {"type": "integer", "minimum": 1, "default": 1, "description": "Retry and Resume write a new finished.json with a higher attempt; File Butler re-reads the folder."}
+  }
+}

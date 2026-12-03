@@ -1,0 +1,24 @@
+{
+  "schema": "shull.generation/1",
+  "kind": "ticket",
+  "jobId": "01M8VMDPJ02H0H86DRPQ9WFQWS",
+  "createdAt": "2026-12-02T15:02:00Z",
+  "createdBy": {"app": "content-factory", "version": "0.1.0", "device": "SHULL-HOME"},
+  "workwork": {"commit": "8c102fad0be879fd5ff42dc6956d842b77feccbb", "pulled": true},
+  "course": "physics",
+  "unit": 1,
+  "template": "worksheet",
+  "type": "Practice_Set",
+  "promptFile": "prompt.md",
+  "resources": [
+    {
+      "line": "r1", "intent": "companion", "scope": "section", "sections": ["1.4"],
+      "existing": {"resourceId": "01M8VMK6B04KGR4NG64T3K6H3B", "revisionId": "01M8VMRP40SSK6995F65NFZ5MW", "path": "Physics\\Unit 01 - 1D Motion\\Presentations + Guided Notes\\P1.4 Slides - Free Fall.pptx"},
+      "outputs": [
+        {"line": "r1.o1", "role": "student", "format": "docx", "expectedName": "P1.4 Practice Set - Free Fall.docx"},
+        {"line": "r1.o2", "role": "key", "format": "docx", "expectedName": "P1.4 Practice Set Key - Free Fall.docx"},
+        {"line": "r1.o3", "role": "student", "format": "pdf", "expectedName": "P1.4 Practice Set - Free Fall.pdf", "required": false}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://shull.local/schema/shull.generation/1/ticket.schema.json",
+  "title": "Content Factory job ticket (shull.generation/1)",
+  "description": "Written by Content Factory as job.json in Content Factory Outbox/<jobId>/ BEFORE Claude Code starts, and never changed afterwards. It tells File Butler exactly what each expected output is. It carries no routing: File Butler decides the folder from WorkWork's Drive layout (ADR-0012). It carries no document contents and no notes: the prompt is a separate file in the job folder. ADR-0022.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "kind", "jobId", "createdAt", "createdBy", "workwork", "course", "template", "type", "resources"],
+  "properties": {
+    "schema": {"const": "shull.generation/1"},
+    "kind": {"const": "ticket"},
+    "jobId": {"$ref": "#/$defs/ulid", "description": "Also the job folder's name."},
+    "createdAt": {"type": "string", "format": "date-time"},
+    "createdBy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["app", "version", "device"],
+      "properties": {
+        "app": {"const": "content-factory"},
+        "version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+"},
+        "device": {"type": "string", "minLength": 1, "maxLength": 63, "description": "Computer name, so home and work jobs can be told apart. Nothing else about the person."}
+      }
+    },
+    "workwork": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["commit", "pulled"],
+      "description": "The rule version the job was built against (git rev-parse HEAD of the clone).",
+      "properties": {
+        "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "pulled": {"type": "boolean", "description": "false when git pull --ff-only failed (offline) and the last pulled commit was used."},
+        "dirty": {"type": "boolean", "default": false, "description": "true when the clone had uncommitted changes. File Butler shows a warning; it does not refuse."}
+      }
+    },
+    "course": {"enum": ["chemistry", "physics", "geology"]},
+    "unit": {"type": "integer", "minimum": 0, "maximum": 99, "description": "Absent only for a course-level Reference."},
+    "template": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$", "description": "WorkWork template family id, as in app/public/previews/catalog.json (worksheet, notes, lab, practice, slide, ...)."},
+    "type": {"type": "string", "pattern": "^[A-Z][A-Za-z]*(_[A-Z][A-Za-z]*)*$", "description": "A Type from standards/NAMING.md §2, underscored as written there (Practice_Set, Guided_Notes, Quiz...)."},
+    "promptFile": {"type": "string", "const": "prompt.md", "description": "The prompt given to Claude Code, kept beside the ticket so a job can be re-run. File Butler never reads it."},
+    "resources": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 40,
+      "description": "One entry per teaching document. A combined multi-section job has one resource; a one-per-section job has one per section.",
+      "items": {"$ref": "#/$defs/resource"}
+    }
+  },
+  "allOf": [
+    {"if": {"properties": {"type": {"not": {"const": "Reference"}}}}, "then": {"required": ["unit"]}}
+  ],
+  "$defs": {
+    "ulid": {"type": "string", "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "sectionCode": {"type": "string", "pattern": "^(0|[1-9]\\d?)\\.\\d$", "description": "Exactly as the course DECISIONS.md writes it: 2.3, 10.4. Not padded."},
+    "resource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["line", "intent", "scope", "sections", "outputs"],
+      "properties": {
+        "line": {"type": "string", "pattern": "^r\\d{1,2}$"},
+        "intent": {"enum": ["new", "revision", "companion", "variant"]},
+        "scope": {"enum": ["section", "unit", "course"], "description": "section: one section code. unit: several sections, or a unit-wide type (Roadmap, Reading). course: whole-year Reference only (NAMING.md §2)."},
+        "sections": {"type": "array", "items": {"$ref": "#/$defs/sectionCode"}, "uniqueItems": true},
+        "existing": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["resourceId", "revisionId"],
+          "description": "revision and variant: the resource being changed (its ID is kept). companion: the parent the new resource is linked to.",
+          "properties": {
+            "resourceId": {"$ref": "#/$defs/ulid"},
+            "revisionId": {"$ref": "#/$defs/ulid", "description": "The revision Content Factory started from. If File Butler's current revision differs, the job goes to the Inbox as a conflict instead of filing."},
+            "path": {"type": "string", "description": "Where the file was when the job started, for display only."}
+          }
+        },
+        "objectives": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"enum": ["correct-errors", "improve-explanations", "update-branding", "improve-visual-design", "differentiate", "adjust-difficulty", "add-imagery", "make-answer-key", "make-companion", "update-outdated"]},
+          "description": "Revision mode only (plan §5). Shown in History; never used for routing."
+        },
+        "outputs": {"type": "array", "minItems": 1, "maxItems": 24, "items": {"$ref": "#/$defs/output"}}
+      },
+      "allOf": [
+        {"if": {"properties": {"intent": {"enum": ["revision", "companion", "variant"]}}}, "then": {"required": ["existing"]}, "else": {"not": {"required": ["existing"]}}},
+        {"if": {"properties": {"intent": {"not": {"const": "revision"}}}}, "then": {"not": {"required": ["objectives"]}}},
+        {"if": {"properties": {"scope": {"const": "section"}}}, "then": {"properties": {"sections": {"minItems": 1, "maxItems": 1}}}},
+        {"if": {"properties": {"scope": {"const": "course"}}}, "then": {"properties": {"sections": {"maxItems": 0}}}}
+      ]
+    },
+    "output": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["line", "role", "format", "expectedName"],
+      "description": "One file Claude Code must save into the job folder. The (role, version, differentiation) triple is the ADR-0004 variant; format is the ADR-0004 format of that variant.",
+      "properties": {
+        "line": {"type": "string", "pattern": "^r\\d{1,2}\\.o\\d{1,2}$"},
+        "role": {"enum": ["student", "key"]},
+        "version": {"type": "string", "pattern": "^[A-D]$", "description": "Parallel form letter, only when there is one."},
+        "differentiation": {"type": "string", "pattern": "^[A-Z][a-z]+$", "description": "Modified, Challenge, Extended..."},
+        "format": {"enum": ["docx", "pdf", "pptx", "xlsx", "html"]},
+        "expectedName": {"type": "string", "minLength": 5, "maxLength": 120, "pattern": "^[^:/\\\\*?\"<>|]+\\.(docx|pdf|pptx|xlsx|html)$", "description": "Computed by WorkWork's own documentName() (templates/shull_name.cjs) from the clone at workwork.commit. Never typed."},
+        "required": {"type": "boolean", "default": true, "description": "false for a file that is welcome but not needed (a PDF export when LibreOffice is missing). A missing required file blocks Ready to file."}
+      }
+    }
+  }
+}

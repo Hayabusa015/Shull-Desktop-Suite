@@ -1,0 +1,66 @@
+/* shull.generation/1 checks that JSON Schema can't express (ADR-0022).
+ *
+ * Pure functions, no dependencies, so the same file runs in Content Factory's page, in Node tests and
+ * (later) beside File Butler's Rust port of them. The schema is checked first; these run on a ticket
+ * that already passed it. Each problem is plain words, shown as is.
+ */
+
+/** Problems with a schema-valid ticket. An empty list means it's sound. */
+export function checkTicket(t) {
+  const problems = [];
+  const lines = new Set();
+  const names = new Map();
+  const say = (code, message, line) => problems.push(line ? { code, line, message } : { code, message });
+
+  if (t.type === 'Reference' && t.resources.some((r) => r.scope !== 'course' && t.unit === undefined)) {
+    say('schema', 'A unit or section Reference needs a unit.');
+  }
+  for (const r of t.resources) {
+    if (lines.has(r.line)) say('schema', `Resource line ${r.line} appears twice.`, r.line);
+    lines.add(r.line);
+    if (r.scope === 'course' && t.type !== 'Reference') {
+      say('unknown-type', `Only a Reference can be course-level, not a ${t.type.replace(/_/g, ' ')}.`, r.line);
+    }
+    if (r.scope === 'unit' && r.sections.length === 1) {
+      say('schema', 'A document for one section is section-level, not unit-level (NAMING.md §2).', r.line);
+    }
+    for (const code of r.sections) {
+      if (Number(code.split('.')[0]) !== t.unit) {
+        say('unknown-section', `Section ${code} isn't in Unit ${t.unit}.`, r.line);
+      }
+    }
+    const variants = new Set();
+    for (const o of r.outputs) {
+      if (!o.line.startsWith(`${r.line}.`)) say('schema', `Output ${o.line} is listed under ${r.line}.`, o.line);
+      if (lines.has(o.line)) say('schema', `Output line ${o.line} appears twice.`, o.line);
+      lines.add(o.line);
+      const lower = o.expectedName.toLowerCase(); // Windows and Drive names ignore case
+      if (names.has(lower)) say('duplicate-output', `Two outputs expect the same file, "${o.expectedName}".`, o.line);
+      names.set(lower, o.line);
+      const v = [o.role, o.version ?? '', o.differentiation ?? '', o.format].join('|');
+      if (variants.has(v)) say('duplicate-output', `${o.line} repeats another output's role, version and format.`, o.line);
+      variants.add(v);
+      if (o.format === 'pdf' && r.scope === 'course' && o.role === 'key') {
+        say('schema', 'A course-level Reference has no key (NAMING.md §2).', o.line);
+      }
+    }
+    if (r.intent === 'variant' && !r.outputs.every((o) => o.version || o.differentiation)) {
+      say('schema', 'A variant job adds a version or a differentiated form; each output needs one.', r.line);
+    }
+  }
+  return problems;
+}
+
+/** Problems with a receipt read against its ticket. */
+export function checkReceipt(receipt, ticket, ticketSha256) {
+  const problems = [];
+  if (receipt.jobId !== ticket.jobId) problems.push({ code: 'schema', message: 'The receipt is for a different job.' });
+  if (ticketSha256 && receipt.ticketSha256 !== ticketSha256) {
+    problems.push({ code: 'ticket-changed', message: 'The receipt was written for a different copy of the ticket.' });
+  }
+  const known = new Set(ticket.resources.flatMap((r) => r.outputs.map((o) => o.line)));
+  for (const o of receipt.outputs) {
+    if (!known.has(o.line)) problems.push({ code: 'schema', line: o.line, message: `The receipt lists ${o.line}, which isn't on the ticket.` });
+  }
+  return problems;
+}

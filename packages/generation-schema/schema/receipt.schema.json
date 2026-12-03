@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://shull.local/schema/shull.generation/1/receipt.schema.json",
+  "title": "File Butler receipt (shull.generation/1)",
+  "description": "Written only by File Butler, as receipt.json in the job folder, atomically (temp file then rename). Rewritten whole at every change of state. Content Factory reads it to drive statuses, the checkmark and the Filed badge. Paths and fingerprints only; no document contents. ADR-0022, ADR-0023.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "kind", "jobId", "ticketSha256", "writtenAt", "fileButler", "state", "outputs", "unexpected", "problems"],
+  "properties": {
+    "schema": {"const": "shull.generation/1"},
+    "kind": {"const": "receipt"},
+    "jobId": {"$ref": "#/$defs/ulid"},
+    "ticketSha256": {"$ref": "#/$defs/sha256"},
+    "writtenAt": {"type": "string", "format": "date-time"},
+    "sequence": {"type": "integer", "minimum": 1, "description": "Goes up by one at every rewrite, so a reader can ignore an older copy."},
+    "fileButler": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "rules"],
+      "properties": {
+        "version": {"type": "string"},
+        "rules": {"type": "string", "description": "The WorkWork commit File Butler checked names against (live clone or built-in pack, ADR-0023)."},
+        "rulesSource": {"enum": ["clone", "built-in"]}
+      }
+    },
+    "state": {
+      "enum": ["waiting", "rejected", "mismatch", "ready", "filing", "filed", "partly-filed", "failed"],
+      "description": "waiting: ticket read, no finished.json yet. rejected: the ticket itself is bad (schema, unknown section code, hash). mismatch: outputs don't match the ticket; the reasons are in problems and the files are in the Inbox. ready: every required output matched; waiting for the File button. filing / filed / partly-filed / failed: after File was pressed."
+    },
+    "problems": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "message"],
+        "properties": {
+          "code": {"enum": ["schema", "ticket-changed", "unknown-section", "unknown-type", "name-mismatch", "missing-output", "unexpected-file", "duplicate-output", "revision-conflict", "resource-not-found", "unreadable-file", "drive-folder-missing", "name-taken", "disk-full", "access-denied", "layout-stop", "other"]},
+          "line": {"type": "string"},
+          "file": {"type": "string"},
+          "message": {"type": "string", "maxLength": 400, "description": "Plain words, shown as is."}
+        }
+      }
+    },
+    "outputs": {"type": "array", "items": {"$ref": "#/$defs/output"}},
+    "unexpected": {
+      "type": "array",
+      "description": "Files in the job folder that match no ticket line. Sent to the Inbox with the reason; never filed on a guess.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["file", "sha256"],
+        "properties": {"file": {"type": "string"}, "sha256": {"$ref": "#/$defs/sha256"}, "inbox": {"type": "boolean"}}
+      }
+    }
+  },
+  "$defs": {
+    "ulid": {"type": "string", "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "copy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "verified"],
+      "properties": {
+        "path": {"type": "string"},
+        "verified": {"type": "boolean", "description": "true only when the copy was read back and its SHA-256 matched."}
+      }
+    },
+    "output": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["line", "status"],
+      "properties": {
+        "line": {"type": "string", "pattern": "^r\\d{1,2}\\.o\\d{1,2}$"},
+        "status": {"enum": ["missing", "matched", "filing", "filed", "failed"]},
+        "file": {"type": "string", "description": "The name found in the job folder."},
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "filed": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["at", "resourceId", "revisionId", "pc"],
+          "properties": {
+            "at": {"type": "string", "format": "date-time"},
+            "resourceId": {"$ref": "#/$defs/ulid"},
+            "revisionId": {"$ref": "#/$defs/ulid"},
+            "pc": {"$ref": "#/$defs/copy"},
+            "shullScience": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["path", "verified", "upload"],
+              "properties": {
+                "path": {"type": "string"},
+                "verified": {"type": "boolean"},
+                "upload": {"enum": ["in-drive-folder", "uploading", "uploaded", "unknown"], "description": "in-drive-folder: written into the Drive for Desktop folder; Drive uploads it on its own. uploaded only when File Butler could confirm it. The badge never says Uploaded otherwise (plan §6a.5)."}
+              }
+            }
+          }
+        },
+        "error": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["code", "message", "retryable"],
+          "properties": {"code": {"type": "string"}, "message": {"type": "string", "maxLength": 400}, "retryable": {"type": "boolean"}}
+        }
+      },
+      "allOf": [
+        {"if": {"properties": {"status": {"const": "filed"}}}, "then": {"required": ["file", "sha256", "filed"]}},
+        {"if": {"properties": {"status": {"const": "failed"}}}, "then": {"required": ["error"]}},
+        {"if": {"properties": {"status": {"const": "matched"}}}, "then": {"required": ["file", "sha256"]}}
+      ]
+    }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "schema": "shull.generation/1",
+  "kind": "finished",
+  "jobId": "01M8VMA1C0KNM84VN03R9EER30",
+  "ticketSha256": "9758da92e73743d13694aa11f07703d3df12595713bb96c092a51b746378782a",
+  "finishedAt": "2026-12-02T15:21:40Z",
+  "outcome": "completed",
+  "claudeExitCode": 0,
+  "attempt": 1
+}

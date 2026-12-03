@@ -1,0 +1,10 @@
+{
+  "name": "@shull/generation-schema",
+  "version": "1.0.0",
+  "private": true,
+  "description": "shull.generation/1: the Content Factory job ticket, finished marker and File Butler receipt (ADR-0022). The schemas are the contract; both apps check against them.",
+  "type": "module",
+  "exports": {"./check": "./check.mjs", "./schema/*": "./schema/*"},
+  "scripts": {"test": "node --test"},
+  "devDependencies": {"ajv": "^8.17.1", "ajv-formats": "^3.0.1"}
+}
