@@ -71,7 +71,7 @@ fn a_real_copier_scan_is_suggested_by_its_printed_heading() {
         .unwrap();
     assert_eq!(
         c.proposed_name.as_deref(),
-        Some("1.3 Lab - Motion Graphs.pdf"),
+        Some("P1.3 Lab - Motion Graphs.pdf"),
         "{c:?}"
     );
     assert_eq!(c.course.as_deref(), Some("physics"));
