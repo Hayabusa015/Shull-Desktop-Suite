@@ -216,7 +216,7 @@ Paste: `Run playbook step E3.`
 | A1 Phase 0 decisions | Opus | ☑ 2026-12-03: schemas and ADR-0022/0023 approved; SHULL-CHG-0149/0150 submitted (PENDING) |
 | A2 Live curriculum | Opus | ☑ 2026-12-03: live rules from the WorkWork clone (Boa), fallback to the built-in pack with the reason shown; course-letter names (SHULL-CHG-0148); Windows run 47148689780 passed |
 | A3 Ticket intake | Opus | ☑ 2026-12-03: Outbox watched for teaching profiles; tickets checked against the schemas and the rules in use, matched to their files, recorded (migration 6), receipts written atomically; unexpected files to the Inbox once; Windows run 47152320840 passed |
-| A4 File command | Opus | ☐ |
+| A4 File command | Opus | ☑ 2026-12-03: File and Try again file a Ready job on the PC (new, companion, variant, revision via the version store) and in SHULL Science (own layout, written in place, never deleted or replaced if not ours), both copies checked; library-index.json; Windows run 47212736084 passed |
 | B1 Badge and Ready view | Sonnet | ☐ |
 | B2 Release 0.7 | Sonnet | ☐ |
 | B3 Review | Opus | ☐ |
