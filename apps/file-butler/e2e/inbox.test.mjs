@@ -212,3 +212,24 @@ test('rules: the status bar and Settings say where the rules come from; a non-cl
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test('Content Factory: Settings shows the outbox and the SHULL Science folder; a folder that isn\'t SHULL Science is refused', async () => {
+  const { page, errors } = await open('Settings');
+  const card = page.locator('section', { hasText: 'Content Factory' }).filter({ has: page.locator('#s-cf') });
+  await card.getByText('Found automatically').waitFor();
+  assert.match(await card.textContent(), /G:\\My Drive\\SHULL Science/);
+  assert.match(await card.textContent(), /Content Factory Outbox/);
+  assert.match(await card.textContent(), /never replaces a file it didn't put there/);
+  page.once('dialog', (d) => d.accept('C:\\Users\\Preview\\Desktop'));
+  await card.getByRole('button', { name: 'Choose SHULL Science…' }).click();
+  await page.getByRole('status').filter({ hasText: "doesn't look like SHULL Science" }).waitFor();
+  page.once('dialog', (d) => d.accept('H:\\Shared drives\\SHULL Science'));
+  await card.getByRole('button', { name: 'Choose SHULL Science…' }).click();
+  await page.waitForFunction(() => document.querySelector('#s-cf')?.closest('section')?.textContent.includes('H:\\Shared drives\\SHULL Science'));
+  await card.getByRole('button', { name: 'Find it automatically' }).click();
+  await card.getByText('Found automatically').waitFor();
+  await page.waitForTimeout(1500); // let the button's done tick fade
+  await card.screenshot({ path: process.env.SHOT_CF ?? '/dev/null' }).catch(() => {});
+  assert.deepEqual(errors, []);
+  await page.close();
+});

@@ -1,10 +1,13 @@
-//! Content Factory jobs (ADR-0022, playbook A3): the outbox File Butler watches, and the jobs it has
-//! read. Filing a job (the File button) is playbook A4.
+//! Content Factory jobs (ADR-0022): the outbox File Butler watches and the jobs it has read
+//! (playbook A3), the File command and the SHULL Science folder it copies into (playbook A4,
+//! ADR-0023 Part 1).
 
 use crate::state::AppState;
+use ingest::jobs::filing::{self, Filing};
 use ingest::jobs::Job;
 use serde::Serialize;
 use settings::ProfileKind;
+use std::path::PathBuf;
 use std::sync::Mutex;
 use tauri::{AppHandle, State};
 use ts_rs::TS;
@@ -87,4 +90,70 @@ pub fn outbox_set(app: AppHandle, state: S, path: Option<String>) -> Cmd<OutboxI
 pub fn jobs_list(state: S) -> Cmd<Vec<Job>> {
     let s = lock(&state);
     ingest::jobs::list(&s.active()?.db).map_err(|e| e.to_string())
+}
+
+#[derive(Serialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct ShullScienceInfo {
+    /// The SHULL Science folder chosen in Settings.
+    pub path: Option<String>,
+    /// One found in a Google Drive for Desktop folder on this computer (used when none is chosen).
+    pub detected: Option<String>,
+    /// Why the folder in use can't be filed into right now, in plain words.
+    pub problem: Option<String>,
+    pub teaching: bool,
+}
+
+/// The SHULL Science folder filing uses: the one chosen in Settings, else one found automatically.
+fn shull_science_in_use(s: &AppState) -> Cmd<(Option<String>, Option<PathBuf>)> {
+    let p = s.active()?;
+    let chosen = filing::shull_science(&p.db);
+    let detected = filing::detect_shull_science(&s.pack);
+    let use_ = chosen.clone().map(PathBuf::from).or(detected);
+    Ok((chosen, use_))
+}
+
+#[tauri::command]
+pub fn shull_science_get(state: S) -> Cmd<ShullScienceInfo> {
+    let s = lock(&state);
+    let teaching = s.active()?.kind == ProfileKind::Teaching;
+    let (chosen, in_use) = shull_science_in_use(&s)?;
+    let detected = filing::detect_shull_science(&s.pack).map(|d| d.to_string_lossy().to_string());
+    let problem = match &in_use {
+        None => Some("No SHULL Science folder found. Is Google Drive for Desktop running? Choose the folder to file into.".to_string()),
+        Some(d) => filing::check_shull_science(d, &s.pack).err(),
+    };
+    Ok(ShullScienceInfo {
+        path: chosen,
+        detected,
+        problem,
+        teaching,
+    })
+}
+
+/// Choose the SHULL Science folder (None: find it automatically). It must hold `_Brand` and the three
+/// course folders.
+#[tauri::command]
+pub fn shull_science_set(state: S, path: Option<String>) -> Cmd<ShullScienceInfo> {
+    {
+        let s = lock(&state);
+        let p = s.active()?;
+        if p.kind != ProfileKind::Teaching {
+            return Err("Content Factory jobs are filed by a teaching profile.".into());
+        }
+        if let Some(d) = &path {
+            filing::check_shull_science(std::path::Path::new(d), &s.pack)?;
+        }
+        filing::set_shull_science(&p.db, path.as_deref()).map_err(|e| e.to_string())?;
+    }
+    shull_science_get(state)
+}
+
+/// The File button, and Try again: file a Ready job on this PC and in SHULL Science.
+#[tauri::command]
+pub fn jobs_file(state: S, job_id: String) -> Cmd<Filing> {
+    let s = lock(&state);
+    let (_, drive) = shull_science_in_use(&s)?;
+    crate::ingest_cmds::with_ctx(&s, |ctx| filing::file_job(ctx, drive.as_deref(), &job_id))
 }

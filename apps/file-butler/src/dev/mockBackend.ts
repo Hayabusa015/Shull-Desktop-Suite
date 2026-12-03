@@ -224,7 +224,7 @@ const W72 = 'Chemistry/Unit 07 - The Mole & Chemical Quantities/Worksheets/7.2 P
 const R7 = 'Chemistry/Unit 07 - The Mole & Chemical Quantities/Unit 7 Reading - The Mole.pdf';
 const iso = (daysAgo: number, h = 0) => new Date(now - daysAgo * DAY - h * 3_600_000).toISOString();
 const rev = (id: string, daysAgo: number, provenance: string, state: string, size: number, extra: Partial<RevisionInfo> = {}): RevisionInfo => ({
-  id, observedAt: iso(daysAgo, 2), docModifiedAt: iso(daysAgo, 3), size, provenance, state, pinned: false, fileName: null, restorable: state === 'archived', thisDevice: true, ...extra,
+  id, observedAt: iso(daysAgo, 2), docModifiedAt: iso(daysAgo, 3), size, provenance, state, pinned: false, fileName: null, restorable: state === 'archived', thisDevice: true, origin: null, ...extra,
 });
 const histories: Record<string, RevisionInfo[]> = {
   [W72]: [
@@ -299,6 +299,11 @@ function explain(m: RuleMatch, name: string, wf: string): string | null {
 
 let outbox: string | null = 'C:\\Users\\Preview\\Documents\\Shull\\Content Factory Outbox';
 let clonePath = 'C:\\Users\\Preview\\Documents\\Shull\\WorkWork';
+let shullScience: string | null = null;
+const SHULL_SCIENCE_FOUND = 'G:\\My Drive\\SHULL Science';
+function shullScienceInfo() {
+  return { path: shullScience, detected: SHULL_SCIENCE_FOUND, problem: null, teaching: active().kind === 'teaching' };
+}
 function rulePack() {
   return {
     source: 'Hayabusa015/WorkWork', commit: 'bfad000c5e2f4a1b9d8e7f6a5b4c3d2e1f0a9b8c', committedAt: '2026-12-03T00:00:00Z',
@@ -321,6 +326,13 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
     case 'outbox_get': return { path: outbox, defaultPath: 'C:\\Users\\Preview\\Documents\\Shull\\Content Factory Outbox', teaching: active().kind === 'teaching' };
     case 'outbox_set': outbox = a.path ?? null; return { path: outbox, defaultPath: 'C:\\Users\\Preview\\Documents\\Shull\\Content Factory Outbox', teaching: true };
     case 'jobs_list': return [];
+    case 'jobs_file': throw new Error("File Butler hasn't read this job.");
+    case 'shull_science_get': return shullScienceInfo();
+    case 'shull_science_set': {
+      if (a.path && !/shull science/i.test(a.path)) throw new Error(`${a.path} doesn't look like SHULL Science: it has no _Brand, Chemistry, Geology, Physics folder.`);
+      shullScience = a.path ?? null;
+      return shullScienceInfo();
+    }
     case 'rules_set_clone': {
       if (a.path && !/workwork/i.test(a.path)) throw new Error(`${a.path} isn't a WorkWork clone: app/curriculum.mjs, templates/shull_name.cjs missing.`);
       clonePath = a.path ?? 'C:\\Users\\Preview\\Documents\\Shull\\WorkWork';

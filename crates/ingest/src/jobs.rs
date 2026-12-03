@@ -9,7 +9,8 @@
 //!   document is never taken;
 //! - **mismatch**: a required output is missing, or a file matches no line (sent to the Inbox with
 //!   the reason, never filed on a guess);
-//! - **ready**: every required output is there. Filing waits for the File button (playbook A4).
+//! - **ready**: every required output is there. Filing waits for the File button: `filing`
+//!   (playbook A4) takes the job from there.
 //!
 //! It writes `receipt.json` back into the folder, atomically, and only when what it says changed.
 //! It never moves, renames or deletes anything in the job folder. Paths, names, codes and
@@ -190,6 +191,10 @@ struct ReceiptOutput {
     file: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    filed: Option<filing::ReceiptFiled>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    error: Option<filing::OutputError>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -359,15 +364,7 @@ pub fn intake(ctx: &Ctx, dir: &Path) -> Result<Option<Intake>, String> {
         ticket_sha256: ticket_sha,
         written_at: now(),
         sequence: 0,
-        file_butler: ReceiptFileButler {
-            version: app_version(),
-            rules: ctx.pack.map(|p| p.commit.clone()).unwrap_or_default(),
-            rules_source: if ctx.pack.is_some_and(|p| p.origin.live) {
-                "clone".into()
-            } else {
-                "built-in".into()
-            },
-        },
+        file_butler: filing::file_butler(ctx),
         state: state.into(),
         problems: problems.clone(),
         outputs,
@@ -837,6 +834,8 @@ fn match_outputs(
             status: "missing".into(),
             file: None,
             sha256: None,
+            filed: None,
+            error: None,
         };
         match idx {
             Some(i) => {
@@ -1158,6 +1157,8 @@ pub fn list(db: &file_registry::ProfileDb) -> rusqlite::Result<Vec<Job>> {
     })?;
     rows.collect()
 }
+
+pub mod filing;
 
 #[cfg(test)]
 mod tests;

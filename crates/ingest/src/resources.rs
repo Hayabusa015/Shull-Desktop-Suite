@@ -397,7 +397,7 @@ pub struct Incoming<'a> {
     pub identity: &'a Identity,
 }
 
-fn variant_id(
+pub(crate) fn variant_id(
     db: &ProfileDb,
     resource_id: &str,
     id: &Identity,
@@ -411,7 +411,7 @@ fn variant_id(
         .optional()
 }
 
-fn file_in_variant(
+pub(crate) fn file_in_variant(
     db: &ProfileDb,
     variant_id: &str,
     id: &Identity,
@@ -840,6 +840,9 @@ pub enum Provenance {
     Restore,
     /// Fetched from the backup because another computer has a newer revision.
     Refresh,
+    /// A Content Factory job's output, filed by the File command. Recorded as an ingest; the job's
+    /// copy is never released: it stays in the job folder (ADR-0022 §6).
+    Generated,
 }
 
 /// Make `src` (bytes `sha`) the current content of resource file `file_id`.
@@ -963,7 +966,7 @@ pub fn apply_as(
         .execute(
             "INSERT INTO revisions (id, resource_file_id, parent_revision_id, sha256, size, store_path, device_id, observed_at, doc_modified_at, provenance, pinned, state, file_name, claimed_parent, store_kind)
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,0,'current',?11,?12,'copy')",
-            params![rev_id, f.id, head.as_ref().map(|h| h.id.clone()), new_sha, size, srel, device_id(r.db), now(), modified, match prov { Provenance::Ingest => "ingest", Provenance::Restore => "restore", Provenance::Refresh => "refresh" }, name_of(&f.current_path), claimed],
+            params![rev_id, f.id, head.as_ref().map(|h| h.id.clone()), new_sha, size, srel, device_id(r.db), now(), modified, match prov { Provenance::Ingest | Provenance::Generated => "ingest", Provenance::Restore => "restore", Provenance::Refresh => "refresh" }, name_of(&f.current_path), claimed],
         )
         .map_err(e2s)?;
     r.db.conn.execute("UPDATE resource_files SET current_revision_id=?1, seen_size=?2, seen_mtime_ms=?3 WHERE id=?4", params![rev_id, size, mtime, f.id]).map_err(e2s)?;
@@ -1324,6 +1327,9 @@ pub struct RevisionInfo {
     /// Stored copy present and intact.
     pub restorable: bool,
     pub this_device: bool,
+    /// Where it came from, when that was a Content Factory job: "Content Factory job 9EER30,
+    /// WorkWork commit 8c102fa".
+    pub origin: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -1404,13 +1410,23 @@ pub fn history(r: &Revs, rel: &str) -> Result<Option<FileHistory>, String> {
     let mut q = r
         .db
         .conn
-        .prepare("SELECT id, observed_at, doc_modified_at, size, provenance, state, pinned, file_name, store_path, sha256, device_id FROM revisions WHERE resource_file_id=?1 ORDER BY observed_at DESC, id DESC")
+        .prepare("SELECT r.id, r.observed_at, r.doc_modified_at, r.size, r.provenance, r.state, r.pinned, r.file_name, r.store_path, r.sha256, r.device_id, o.job_id, o.workwork_commit
+                  FROM revisions r LEFT JOIN revision_origins o ON o.revision_id=r.id WHERE r.resource_file_id=?1 ORDER BY r.observed_at DESC, r.id DESC")
         .map_err(e2s)?;
     let revisions = q
         .query_map([&f.id], |x| {
             let store: Option<String> = x.get(8)?;
             let sha: String = x.get(9)?;
             let dev: String = x.get(10)?;
+            let job: Option<String> = x.get(11)?;
+            let commit: Option<String> = x.get(12)?;
+            let origin = job.map(|j| {
+                let short = &j[j.len().saturating_sub(6)..];
+                match commit.as_deref().filter(|c| !c.is_empty()) {
+                    Some(c) => format!("Content Factory job {short}, WorkWork commit {}", &c[..7.min(c.len())]),
+                    None => format!("Content Factory job {short}"),
+                }
+            });
             Ok((
                 RevisionInfo {
                     id: x.get(0)?,
@@ -1423,6 +1439,7 @@ pub fn history(r: &Revs, rel: &str) -> Result<Option<FileHistory>, String> {
                     file_name: x.get(7)?,
                     restorable: false,
                     this_device: dev == me,
+                    origin,
                 },
                 store,
                 sha,

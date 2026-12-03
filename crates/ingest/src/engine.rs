@@ -232,6 +232,17 @@ pub fn start(setup: EngineSetup, notify_ui: Notify) -> Engine {
                 }
             };
             reconcile(&mut pending, &mut queue);
+            // The outbox's library-index.json: what's in the library, for Content Factory. Rewritten
+            // only when what it lists changed (playbook A4).
+            let outboxes: Vec<PathBuf> = active.iter().filter(|f| is_outbox(f)).map(|f| PathBuf::from(&f.path)).collect();
+            let refresh_index = || {
+                for o in &outboxes {
+                    if let Err(e) = crate::jobs::filing::write_library_index(&ctx, o) {
+                        let _ = db.log_activity("job.warning", &format!("Couldn't update {}: {e}", crate::jobs::filing::LIBRARY_INDEX), None);
+                    }
+                }
+            };
+            refresh_index();
             let (mut last_reconcile, mut last_index) = (Instant::now(), Instant::now());
 
             while !stop2.load(Ordering::SeqCst) {
@@ -290,6 +301,9 @@ pub fn start(setup: EngineSetup, notify_ui: Notify) -> Engine {
                             pending.remove(&p);
                             let outcome = process(&ctx, f, &p);
                             let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                            if matches!(outcome, Outcome::Filed { .. } | Outcome::Revised { .. }) {
+                                refresh_index();
+                            }
                             match outcome {
                                 Outcome::Filed { dest, .. } => emit("filed", format!("Filed {name} → {dest}")),
                                 Outcome::Revised { dest, older: false, .. } => emit("revised", format!("New version of {dest} (previous kept)")),
@@ -307,6 +321,8 @@ pub fn start(setup: EngineSetup, notify_ui: Notify) -> Engine {
                 }
                 if last_reconcile.elapsed() >= RECONCILE_EVERY {
                     reconcile(&mut pending, &mut queue);
+                    // Catches what changed the library outside the watcher (the Inbox, renames, restores).
+                    refresh_index();
                     last_reconcile = Instant::now();
                 }
                 if last_index.elapsed() >= REINDEX_EVERY {

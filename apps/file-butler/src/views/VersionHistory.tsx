@@ -69,7 +69,7 @@ export function VersionHistory({ entry, history, reload, notify }: {
                   {r.pinned && <span className="vh-tag" title="Kept even beyond the five-version limit"><Pin size={11} weight="fill" /> Pinned</span>}
                 </div>
                 <div className="vh-sub">
-                  {HOW[r.provenance] ?? r.provenance}{r.state === 'current' ? ` · ${whenIso(r.observedAt)}` : ''} · {bytes(r.size)}
+                  {r.origin ?? HOW[r.provenance] ?? r.provenance}{r.state === 'current' ? ` · ${whenIso(r.observedAt)}` : ''} · {bytes(r.size)}
                   {r.fileName && r.fileName !== entry.name ? <> · from <span className="mono">{r.fileName}</span></> : null}
                 </div>
               </div>

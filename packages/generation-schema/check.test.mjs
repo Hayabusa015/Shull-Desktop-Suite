@@ -17,13 +17,14 @@ const validate = {
   ticket: ajv.compile(json('schema/ticket.schema.json')),
   finished: ajv.compile(json('schema/finished.schema.json')),
   receipt: ajv.compile(json('schema/receipt.schema.json')),
+  'library-index': ajv.compile(json('schema/library-index.schema.json')),
 };
 const examples = readdirSync(join(here, 'examples')).filter((f) => f.endsWith('.json'));
 const clone = (x) => structuredClone(x);
 const valid = (kind, doc) => validate[kind](doc) || assert.fail(ajv.errorsText(validate[kind].errors));
 
 test('every example passes its schema', () => {
-  assert.ok(examples.length >= 7);
+  assert.ok(examples.length >= 8);
   for (const f of examples) {
     const doc = json(`examples/${f}`);
     assert.ok(validate[doc.kind], `${f}: unknown kind`);

@@ -1,0 +1,1603 @@
+//! The File command for a Content Factory job (playbook A4; ADR-0022 §4, ADR-0023 Part 1).
+//!
+//! Pressing File on a Ready job puts every output in two places:
+//! - **the library on this PC**, under the WorkWork routing rules, with its resource identity:
+//!   `new` makes a new resource, `companion` a new resource linked `companion-of` the one it goes
+//!   with, `variant` adds variants to the existing resource, and `revision` makes a new revision of
+//!   the existing resource's file. A revision goes through `resources::apply`, so the bytes it
+//!   replaces are verified in the version store before the current file changes;
+//! - **Google Drive `SHULL Science/`**, through the Drive for Desktop folder, at the place WorkWork's
+//!   layout gives in *that* folder's own tree. A revision replaces File Butler's earlier copy by
+//!   writing into the same file (Drive keeps the file ID and its own history), and only after the
+//!   new revision is stored on the PC.
+//!
+//! Rules this module keeps:
+//! - Nothing in `SHULL Science/` is ever deleted, moved, renamed or trashed. A name already taken by
+//!   a file File Butler didn't write there stops that copy ("name taken"); nothing is replaced.
+//! - The job folder is only read. Its documents stay where they are.
+//! - Every Drive write is in History before it happens, and recorded as `pending` before its bytes
+//!   are written, so an interrupted write is recognised as File Butler's own on Try again.
+//! - Both copies are read back and compared by SHA-256 before they count.
+//! - The receipt is rewritten after every output, so a power cut leaves an honest receipt, and Try
+//!   again (the same command) finishes what's left.
+
+use super::*;
+use crate::resources::{self, Identity, Provenance, Revs};
+use classify::{classify, FileFacts};
+use file_registry::routing::{self, Route};
+use file_registry::Library;
+use std::collections::HashSet;
+use std::io::{self, Read, Write};
+use std::sync::Mutex;
+
+pub const LIBRARY_INDEX: &str = "library-index.json";
+const SHULL_SCIENCE_KEY: &str = "shull_science.path";
+pub const SHULL_SCIENCE: &str = "SHULL Science";
+
+#[cfg(test)]
+const LIBRARY_INDEX_SCHEMA: &str =
+    include_str!("../../../../packages/generation-schema/schema/library-index.schema.json");
+
+#[cfg(test)]
+pub(crate) fn library_index_validator() -> &'static jsonschema::Validator {
+    static V: OnceLock<jsonschema::Validator> = OnceLock::new();
+    V.get_or_init(|| compile(LIBRARY_INDEX_SCHEMA))
+}
+
+// ---------------------------------------------------------------------------------------------
+// What the receipt says about a filed output (receipt.schema.json, $defs/output).
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, rename = "JobOutputError")]
+#[serde(rename_all = "camelCase")]
+pub struct OutputError {
+    pub code: String,
+    pub message: String,
+    /// Try again can fix it (Drive for Desktop started, a folder added, disk space freed).
+    pub retryable: bool,
+}
+
+fn err(code: &str, message: impl Into<String>, retryable: bool) -> OutputError {
+    let mut message: String = message.into();
+    if message.chars().count() > 400 {
+        message = message.chars().take(399).collect::<String>() + "…";
+    }
+    OutputError {
+        code: code.into(),
+        message,
+        retryable,
+    }
+}
+
+/// An I/O failure as an output error, with the receipt's code for it.
+fn io_err(e: &io::Error, what: &str) -> OutputError {
+    let code = match e.kind() {
+        io::ErrorKind::StorageFull => "disk-full",
+        io::ErrorKind::PermissionDenied => "access-denied",
+        _ if e.raw_os_error() == Some(28) || e.raw_os_error() == Some(112) => "disk-full",
+        _ => "other",
+    };
+    err(code, format!("{what}: {}", crate::txn::explain_io(e)), true)
+}
+
+/// A failure reported as text by the shared filing code.
+fn text_err(e: String) -> OutputError {
+    let code = if e.starts_with("The disk is full") {
+        "disk-full"
+    } else {
+        "other"
+    };
+    err(code, e, true)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReceiptCopy {
+    pub path: String,
+    pub verified: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReceiptDriveCopy {
+    pub path: String,
+    pub verified: bool,
+    /// Always "in-drive-folder": File Butler can't see Drive for Desktop's upload (ADR-0023 §6).
+    pub upload: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReceiptFiled {
+    pub at: String,
+    pub resource_id: String,
+    pub revision_id: String,
+    pub pc: ReceiptCopy,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shull_science: Option<ReceiptDriveCopy>,
+}
+
+/// What the File command did, for the app (and the Ready view, playbook B1).
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export, rename = "JobFiling")]
+#[serde(rename_all = "camelCase")]
+pub struct Filing {
+    pub job_id: String,
+    /// filed | partly-filed | failed
+    pub state: String,
+    pub outputs: Vec<OutputFiling>,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export, rename = "JobOutputFiling")]
+#[serde(rename_all = "camelCase")]
+pub struct OutputFiling {
+    pub line: String,
+    pub file: Option<String>,
+    /// missing | matched | filed | failed
+    pub status: String,
+    /// Absolute path of the library copy, once stored and verified.
+    pub pc_path: Option<String>,
+    pub pc_verified: bool,
+    /// Absolute path of the SHULL Science copy, once written and verified.
+    pub shull_science_path: Option<String>,
+    pub shull_science_verified: bool,
+    pub error: Option<OutputError>,
+}
+
+// ---------------------------------------------------------------------------------------------
+// The SHULL Science folder (Drive for Desktop), per profile.
+
+/// The SHULL Science folder this profile files into, if set.
+pub fn shull_science(db: &file_registry::ProfileDb) -> Option<String> {
+    db.conn
+        .query_row(
+            "SELECT value_json FROM profile_settings WHERE key=?1",
+            [SHULL_SCIENCE_KEY],
+            |r| r.get::<_, String>(0),
+        )
+        .ok()
+        .and_then(|j| serde_json::from_str(&j).ok())
+}
+
+pub fn set_shull_science(
+    db: &file_registry::ProfileDb,
+    path: Option<&str>,
+) -> rusqlite::Result<()> {
+    match path {
+        Some(p) => db.conn.execute(
+            "INSERT INTO profile_settings (key, value_json) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json",
+            params![SHULL_SCIENCE_KEY, serde_json::to_string(p).unwrap()],
+        ),
+        None => db.conn.execute(
+            "DELETE FROM profile_settings WHERE key=?1",
+            [SHULL_SCIENCE_KEY],
+        ),
+    }
+    .map(|_| ())
+}
+
+/// Is `dir` the real SHULL Science folder? It must exist and hold `_Brand` and the three course
+/// folders (ADR-0023 §2). `Err` says what's wrong, in plain words.
+pub fn check_shull_science(dir: &Path, pack: &RulePack) -> Result<(), String> {
+    if !dir.is_dir() {
+        return Err(format!(
+            "The SHULL Science folder isn't there ({}). Is Google Drive for Desktop running and signed in?",
+            dir.display()
+        ));
+    }
+    let kids: Vec<String> = fs::read_dir(dir)
+        .map_err(|e| {
+            format!(
+                "Can't read the SHULL Science folder: {}",
+                crate::txn::explain_io(&e)
+            )
+        })?
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .collect();
+    let mut courses: Vec<String> = pack.courses.values().map(|c| c.name.clone()).collect();
+    courses.sort();
+    let mut need: Vec<String> = vec!["_Brand".into()];
+    need.extend(courses);
+    let missing: Vec<String> = need
+        .into_iter()
+        .filter(|n| !kids.iter().any(|k| k.eq_ignore_ascii_case(n)))
+        .collect();
+    if missing.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "{} doesn't look like SHULL Science: it has no {} folder.",
+            dir.display(),
+            missing.join(", ")
+        ))
+    }
+}
+
+/// `SHULL Science` inside a Drive for Desktop folder on this computer, if one checks out.
+pub fn detect_shull_science(pack: &RulePack) -> Option<PathBuf> {
+    drive_provider::detect_drive_roots()
+        .into_iter()
+        .map(|r| r.join(SHULL_SCIENCE))
+        .find(|p| check_shull_science(p, pack).is_ok())
+}
+
+// ---------------------------------------------------------------------------------------------
+// Test-only power cuts.
+
+#[cfg(test)]
+thread_local! {
+    pub(super) static CRASH_AT: std::cell::RefCell<Option<&'static str>> = const { std::cell::RefCell::new(None) };
+}
+#[cfg(test)]
+pub(super) const CRASHED: &str = "power cut (test)";
+
+/// In tests, stop dead at `point`, as a power cut would: no clean-up, no final receipt.
+fn power_cut(point: &'static str) -> Result<(), String> {
+    #[cfg(test)]
+    {
+        let hit = CRASH_AT.with(|c| {
+            let mut c = c.borrow_mut();
+            if *c == Some(point) {
+                *c = None;
+                true
+            } else {
+                false
+            }
+        });
+        if hit {
+            return Err(CRASHED.into());
+        }
+    }
+    let _ = point;
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------------------------
+// One output line, as recorded.
+
+#[derive(Debug, Clone)]
+struct Row {
+    line: String,
+    status: String,
+    file_name: Option<String>,
+    sha256: Option<String>,
+    resource_id: Option<String>,
+    revision_id: Option<String>,
+    pc_path: Option<String>,
+    pc_sha256: Option<String>,
+    pc_verified: bool,
+    drive_path: Option<String>,
+    drive_verified: bool,
+    filed_at: Option<String>,
+    error: Option<OutputError>,
+}
+
+fn rows(db: &file_registry::ProfileDb, job_id: &str) -> Result<Vec<Row>, String> {
+    let mut st = db
+        .conn
+        .prepare(
+            "SELECT line, status, file_name, sha256, resource_id, revision_id, pc_path, pc_sha256, pc_verified,
+                    drive_path, drive_verified, filed_at, error_json
+             FROM generation_job_files WHERE job_id=?1 AND line IS NOT NULL ORDER BY id",
+        )
+        .map_err(|e| e.to_string())?;
+    let v = st
+        .query_map([job_id], |r| {
+            let ej: Option<String> = r.get(12)?;
+            Ok(Row {
+                line: r.get(0)?,
+                status: r.get(1)?,
+                file_name: r.get(2)?,
+                sha256: r.get(3)?,
+                resource_id: r.get(4)?,
+                revision_id: r.get(5)?,
+                pc_path: r.get(6)?,
+                pc_sha256: r.get(7)?,
+                pc_verified: r.get(8)?,
+                drive_path: r.get(9)?,
+                drive_verified: r.get(10)?,
+                filed_at: r.get(11)?,
+                error: ej.and_then(|j| serde_json::from_str(&j).ok()),
+            })
+        })
+        .map_err(|e| e.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
+    Ok(v)
+}
+
+fn save(db: &file_registry::ProfileDb, job_id: &str, r: &Row) -> Result<(), String> {
+    db.conn
+        .execute(
+            "UPDATE generation_job_files SET status=?1, resource_id=?2, revision_id=?3, pc_path=?4, pc_sha256=?5, pc_verified=?6,
+                drive_path=?7, drive_verified=?8, filed_at=?9, error_json=?10 WHERE job_id=?11 AND line=?12",
+            params![
+                r.status,
+                r.resource_id,
+                r.revision_id,
+                r.pc_path,
+                r.pc_sha256,
+                r.pc_verified,
+                r.drive_path,
+                r.drive_verified,
+                r.filed_at,
+                r.error.as_ref().map(|e| serde_json::to_string(e).unwrap()),
+                job_id,
+                r.line
+            ],
+        )
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+/// Lines being filed: every matched output. An optional output that wasn't made stays "missing".
+fn to_file(r: &Row) -> bool {
+    r.status != "missing" || r.pc_verified
+}
+
+// ---------------------------------------------------------------------------------------------
+
+/// Jobs being filed right now in this process (by profile database and job ID): File twice at
+/// once files once.
+static RUNNING: Mutex<Option<HashSet<String>>> = Mutex::new(None);
+
+struct Claim(String);
+impl Claim {
+    fn take(job_id: &str) -> Option<Claim> {
+        let mut g = RUNNING.lock().unwrap_or_else(|p| p.into_inner());
+        g.get_or_insert_with(HashSet::new)
+            .insert(job_id.to_string())
+            .then(|| Claim(job_id.to_string()))
+    }
+}
+impl Drop for Claim {
+    fn drop(&mut self) {
+        let mut g = RUNNING.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(s) = g.as_mut() {
+            s.remove(&self.0);
+        }
+    }
+}
+
+struct Job<'a> {
+    ctx: &'a Ctx<'a>,
+    pack: &'a RulePack,
+    job_id: String,
+    dir: PathBuf,
+    ticket: Ticket,
+    ticket_sha: String,
+    /// The SHULL Science folder, checked; or why there's no Drive copy.
+    drive: Result<Library, OutputError>,
+}
+
+/// File a job: the File button, and Try again. `shull_science` is the Drive for Desktop folder
+/// (`None` when it isn't set up: the PC copies are still made, and the receipt says Drive is missing).
+pub fn file_job(ctx: &Ctx, shull_science: Option<&Path>, job_id: &str) -> Result<Filing, String> {
+    let pack = ctx
+        .pack
+        .ok_or("Content Factory jobs are filed by a teaching profile; this one isn't.")?;
+    let _claim = Claim::take(&format!("{}|{job_id}", ctx.db.path.display()))
+        .ok_or("This job is already being filed.")?;
+    let (folder, state, ticket_sha): (String, String, Option<String>) = ctx
+        .db
+        .conn
+        .query_row(
+            "SELECT folder, state, ticket_sha256 FROM generation_jobs WHERE job_id=?1",
+            [job_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?
+        .ok_or("File Butler hasn't read this job.")?;
+    let dir = PathBuf::from(&folder);
+    match state.as_str() {
+        // Read it once more: the folder may have changed since it was found ready.
+        "ready" => {
+            let now = intake(ctx, &dir)?.map(|i| i.state);
+            if now.as_deref() != Some("ready") {
+                return Err(format!(
+                    "This job isn't ready to file any more ({}).",
+                    now.as_deref().unwrap_or("its folder is gone")
+                ));
+            }
+        }
+        // Try again, or finishing after a power cut.
+        "filing" | "partly-filed" | "failed" => {}
+        "filed" => return Err("This job is already filed.".into()),
+        other => return Err(format!("This job isn't ready to file ({other}).")),
+    }
+    let ticket_sha = ticket_sha.ok_or("The job's ticket couldn't be read.")?;
+    let bytes = fs::read(dir.join(TICKET)).map_err(|e| format!("Can't read {TICKET}: {e}"))?;
+    if hex::encode(<sha2::Sha256 as sha2::Digest>::digest(&bytes)) != ticket_sha {
+        return Err(
+            "The job's ticket changed after File Butler read it; nothing was filed.".into(),
+        );
+    }
+    let ticket: Ticket = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    let drive = match shull_science {
+        None => Err(err(
+            "drive-folder-missing",
+            "The SHULL Science folder isn't set up in File Butler's Settings.",
+            true,
+        )),
+        Some(d) => check_shull_science(d, pack)
+            .map_err(|m| err("drive-folder-missing", m, true))
+            .and_then(|_| {
+                Library::new(d)
+                    .map(|l| {
+                        l.with_courses(
+                            pack.courses
+                                .values()
+                                .map(|c| (c.name.clone(), c.slug.clone())),
+                        )
+                    })
+                    .map_err(|e| err("drive-folder-missing", e.to_string(), true))
+            }),
+    };
+    let job = Job {
+        ctx,
+        pack,
+        job_id: job_id.to_string(),
+        dir,
+        ticket,
+        ticket_sha,
+        drive,
+    };
+    job.run()
+}
+
+impl Job<'_> {
+    fn revs(&self) -> Revs<'_> {
+        Revs {
+            db: self.ctx.db,
+            lib: self.ctx.lib,
+            pack: Some(self.pack),
+            release: self.ctx.release,
+        }
+    }
+
+    fn run(&self) -> Result<Filing, String> {
+        let db = self.ctx.db;
+        db.conn
+            .execute(
+                "UPDATE generation_jobs SET state='filing', updated_at=?1 WHERE job_id=?2",
+                params![now(), self.job_id],
+            )
+            .map_err(|e| e.to_string())?;
+        let mut all = rows(db, &self.job_id)?;
+        for r in all.iter_mut().filter(|r| to_file(r) && r.status != "filed") {
+            r.status = "filing".into();
+            r.error = None;
+            save(db, &self.job_id, r)?;
+        }
+        self.receipt("filing", &all)?;
+
+        for res in &self.ticket.resources {
+            // A revision is refused if the document changed since the job started from it. Checked
+            // until this job's first revision of the resource is stored (which itself moves it on).
+            let started = all
+                .iter()
+                .any(|r| r.line.starts_with(&format!("{}.", res.line)) && r.revision_id.is_some());
+            let conflict = if res.intent == "revision" && !started {
+                self.revision_conflict(res)?
+            } else {
+                None
+            };
+            // The resource the line's outputs belong to: the existing one, or the one its first
+            // output created on an earlier try.
+            let mut resource_id: Option<String> = match res.intent.as_str() {
+                "revision" | "variant" => res.existing.as_ref().map(|e| e.resource_id.clone()),
+                _ => all
+                    .iter()
+                    .filter(|r| r.line.starts_with(&format!("{}.", res.line)))
+                    .find_map(|r| r.resource_id.clone()),
+            };
+            for o in &res.outputs {
+                let Some(i) = all.iter().position(|r| r.line == o.line) else {
+                    continue;
+                };
+                if !to_file(&all[i]) || all[i].status == "filed" {
+                    continue;
+                }
+                let mut row = all[i].clone();
+                if let Some(c) = &conflict {
+                    row.status = "failed".into();
+                    row.error = Some(c.clone());
+                } else {
+                    self.file_output(res, o, &mut row, &mut resource_id)?;
+                }
+                save(db, &self.job_id, &row)?;
+                all[i] = row;
+                self.receipt("filing", &all)?;
+            }
+        }
+
+        let filing: Vec<&Row> = all.iter().filter(|r| to_file(r)).collect();
+        let state = if !filing.is_empty() && filing.iter().all(|r| r.status == "filed") {
+            "filed"
+        } else if filing.iter().any(|r| r.pc_verified) {
+            "partly-filed"
+        } else {
+            "failed"
+        };
+        let problems: Vec<Problem> = filing
+            .iter()
+            .filter_map(|r| {
+                r.error.as_ref().map(|e| {
+                    problem(
+                        receipt_code(&e.code),
+                        Some(&r.line),
+                        r.file_name.as_deref(),
+                        e.message.clone(),
+                    )
+                })
+            })
+            .collect();
+        db.conn
+            .execute(
+                "UPDATE generation_jobs SET state=?1, problems_json=?2, updated_at=?3 WHERE job_id=?4",
+                params![
+                    state,
+                    serde_json::to_string(&problems).unwrap(),
+                    now(),
+                    self.job_id
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+        self.receipt(state, &all)?;
+        let n = filing.len();
+        let msg = match state {
+            "filed" => format!(
+                "Filed Content Factory job {}: {n} document{} on this PC and in SHULL Science",
+                short(&self.job_id),
+                if n == 1 { "" } else { "s" }
+            ),
+            _ => format!(
+                "Content Factory job {} {}: {}",
+                short(&self.job_id),
+                if state == "failed" {
+                    "couldn't be filed"
+                } else {
+                    "is partly filed"
+                },
+                problems.first().map(|p| p.message.as_str()).unwrap_or("")
+            ),
+        };
+        let _ = db.log_activity(&format!("job.{state}"), &msg, Some(&self.job_id));
+        if let Some(outbox) = self.dir.parent() {
+            if let Err(e) = write_library_index(self.ctx, outbox) {
+                let _ = db.log_activity(
+                    "job.warning",
+                    &format!("Couldn't update {LIBRARY_INDEX}: {e}"),
+                    None,
+                );
+            }
+        }
+        Ok(Filing {
+            job_id: self.job_id.clone(),
+            state: state.into(),
+            outputs: all.iter().map(|r| self.outcome(r)).collect(),
+        })
+    }
+
+    fn outcome(&self, r: &Row) -> OutputFiling {
+        OutputFiling {
+            line: r.line.clone(),
+            file: r.file_name.clone(),
+            status: r.status.clone(),
+            pc_path: r
+                .pc_path
+                .as_ref()
+                .filter(|_| r.pc_verified)
+                .and_then(|p| self.ctx.lib.resolve(p).ok())
+                .map(|p| p.to_string_lossy().to_string()),
+            pc_verified: r.pc_verified,
+            shull_science_path: r
+                .drive_path
+                .as_ref()
+                .filter(|_| r.drive_verified)
+                .and_then(|p| self.drive.as_ref().ok()?.resolve(p).ok())
+                .map(|p| p.to_string_lossy().to_string()),
+            shull_science_verified: r.drive_verified,
+            error: r.error.clone(),
+        }
+    }
+
+    /// The revision the job started from must still be the current one.
+    fn revision_conflict(&self, res: &TicketResource) -> Result<Option<OutputError>, String> {
+        let Some(e) = &res.existing else {
+            return Ok(None);
+        };
+        let st: Option<(String, String)> = self
+            .ctx
+            .db
+            .conn
+            .query_row(
+                "SELECT rv.state, v.resource_id FROM revisions rv JOIN resource_files f ON f.id=rv.resource_file_id
+                 JOIN variants v ON v.id=f.variant_id WHERE rv.id=?1",
+                [&e.revision_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        Ok(match st {
+            Some((s, rid)) if s == "current" && rid == e.resource_id => None,
+            _ => Some(err(
+                "revision-conflict",
+                "This document changed after the job started from it, so the job's version would overwrite newer work. Nothing was filed for it; start a new revision from the current version.",
+                false,
+            )),
+        })
+    }
+
+    /// File one output: the PC copy (unless an earlier try stored it), then the Drive copy.
+    fn file_output(
+        &self,
+        res: &TicketResource,
+        o: &TicketOutput,
+        row: &mut Row,
+        resource_id: &mut Option<String>,
+    ) -> Result<(), String> {
+        row.error = None;
+        if !row.pc_verified {
+            match self.file_pc(res, o, row, resource_id) {
+                Ok(()) => {}
+                Err(e) => {
+                    row.status = "failed".into();
+                    row.error = Some(e);
+                    return Ok(());
+                }
+            }
+            save(self.ctx.db, &self.job_id, row)?;
+            // The receipt says "on this PC" as soon as it's true.
+            self.receipt("filing", &rows(self.ctx.db, &self.job_id)?)?;
+        }
+        power_cut("after-pc")?;
+        if !row.drive_verified {
+            match self.file_drive(o, row) {
+                Ok(()) => {}
+                Err(e) if e.code == "crash" => return Err(e.message),
+                Err(e) => {
+                    row.status = "failed".into();
+                    row.error = Some(e);
+                    return Ok(());
+                }
+            }
+        }
+        row.status = "filed".into();
+        Ok(())
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // The PC copy
+
+    fn identity(&self, rel: &str) -> Identity {
+        resources::identity(Some(self.pack), rel, Some(&self.ticket.course))
+    }
+
+    /// Where the ticket line goes: its WorkWork classification, from the ticket (already checked
+    /// against DECISIONS.md and NAMING.md at intake), routed by `file_registry::routing`.
+    fn classification(&self, res: &TicketResource, o: &TicketOutput) -> classify::Classification {
+        let t = &self.ticket;
+        let mut c = classify(
+            &FileFacts {
+                file_name: o.expected_name.clone(),
+                folder_course_hint: Some(t.course.clone()),
+                ..Default::default()
+            },
+            self.pack,
+            self.ctx.thresholds,
+        );
+        c.course = Some(t.course.clone());
+        c.doc_type = Some(t.doc_type.clone());
+        c.scope = Some(res.scope.clone());
+        c.unit = t.unit;
+        c.section = (res.sections.len() == 1).then(|| res.sections[0].clone());
+        c.key = o.role == "key";
+        c.version = o.version.clone();
+        c
+    }
+
+    fn file_pc(
+        &self,
+        res: &TicketResource,
+        o: &TicketOutput,
+        row: &mut Row,
+        resource_id: &mut Option<String>,
+    ) -> Result<(), OutputError> {
+        let db = self.ctx.db;
+        let name = row
+            .file_name
+            .clone()
+            .ok_or_else(|| err("missing-output", "This output wasn't made.", false))?;
+        let sha = row.sha256.clone().unwrap_or_default();
+        let src = self.dir.join(&name);
+        // The job's document must still be what intake matched.
+        match sha256_file(&src) {
+            Ok(h) if h == sha => {}
+            Ok(_) => {
+                return Err(err(
+                    "unreadable-file",
+                    format!("{name} changed in the job folder after it was checked; nothing was filed for it."),
+                    false,
+                ))
+            }
+            Err(e) => {
+                return Err(err(
+                    "unreadable-file",
+                    format!("{name} can't be read: {e}"),
+                    true,
+                ))
+            }
+        }
+
+        if res.intent == "revision" {
+            let rid = res
+                .existing
+                .as_ref()
+                .map(|e| e.resource_id.clone())
+                .unwrap_or_default();
+            if let Some(file_id) = self.revision_target(&rid, o)? {
+                return self.revise(&file_id, &src, &sha, o, row);
+            }
+            // The resource has no file of this variant and format yet (a key added in a revision):
+            // it joins the resource as a new one.
+            *resource_id = Some(rid);
+        }
+        // variant and revision: the existing resource. new and companion: the one the line's first
+        // output made (none yet for the first).
+        let attach = resource_id.clone();
+
+        let route = routing::route(
+            self.ctx.lib,
+            self.pack,
+            &self.classification(res, o),
+            &o.expected_name,
+        );
+        let p = match route {
+            Route::Place(p) => p,
+            Route::Stop { reason } => return Err(err("layout-stop", reason, true)),
+        };
+        let folder = self
+            .ctx
+            .lib
+            .resolve(&p.folder)
+            .map_err(|e| err("other", e.to_string(), false))?;
+        let dst = folder.join(&o.expected_name);
+        let rel = index::rel_path(self.ctx.lib, &dst);
+        let id = self.identity(&rel);
+        if let Some(a) = &attach {
+            // An existing resource can't take a second file of the same variant and format.
+            if let Some(v) =
+                resources::variant_id(db, a, &id).map_err(|e| err("other", e.to_string(), false))?
+            {
+                if let Some(f) = resources::file_in_variant(db, &v, &id)
+                    .map_err(|e| err("other", e.to_string(), false))?
+                {
+                    let done = resources::file_by_id(db, &f)
+                        .ok()
+                        .flatten()
+                        .filter(|f| f.current_path == rel && self.holds(f, &sha));
+                    if done.is_none() {
+                        return Err(err(
+                            "name-taken",
+                            format!(
+                                "{} already has a {} file of this kind; nothing was replaced.",
+                                self.title(a),
+                                id.extension.to_uppercase()
+                            ),
+                            false,
+                        ));
+                    }
+                }
+            }
+        }
+
+        for c in &p.create {
+            let abs = self
+                .ctx
+                .lib
+                .resolve(c)
+                .map_err(|e| err("other", e.to_string(), false))?;
+            fs::create_dir_all(&abs).map_err(|e| io_err(&e, "Can't make the folder"))?;
+        }
+
+        // Already there from an earlier try?
+        if let Some(f) =
+            resources::file_by_path(db, &rel).map_err(|e| err("other", e.to_string(), false))?
+        {
+            if self.holds(&f, &sha) {
+                return self.record_pc(
+                    row,
+                    &f.resource_id,
+                    f.head.map(|h| h.id),
+                    &rel,
+                    res,
+                    resource_id,
+                );
+            }
+            return Err(err(
+                "name-taken",
+                format!("{rel} is already in the library and isn't this document; nothing was replaced."),
+                true,
+            ));
+        }
+        if dst.exists() {
+            if sha256_file(&dst).map(|h| h != sha).unwrap_or(true) {
+                return Err(err(
+                    "name-taken",
+                    format!("{rel} is already in the library and isn't this document; nothing was replaced."),
+                    true,
+                ));
+            }
+        } else {
+            copy_no_clobber(&src, &dst, &sha).map_err(|e| match e {
+                CopyFail::Taken => err(
+                    "name-taken",
+                    format!("{rel} appeared while filing; nothing was replaced."),
+                    true,
+                ),
+                CopyFail::Io(e) => io_err(&e, "Couldn't copy it into the library"),
+                CopyFail::Mismatch => err(
+                    "other",
+                    "The library copy didn't match the job's document.",
+                    true,
+                ),
+            })?;
+        }
+        let stamp = resources::stamping_enabled(db);
+        let reg = resources::register(
+            &self.revs(),
+            &rel,
+            &sha,
+            &id,
+            attach.as_deref(),
+            stamp,
+            false,
+        )
+        .map_err(text_err)?;
+        self.record_pc(
+            row,
+            &reg.resource_id,
+            Some(reg.revision_id),
+            &rel,
+            res,
+            resource_id,
+        )
+    }
+
+    /// Whether library file `f` already holds this job document (an earlier try filed it).
+    fn holds(&self, f: &resources::FileRow, sha: &str) -> bool {
+        let Some(h) = &f.head else { return false };
+        if h.sha == sha {
+            return true;
+        }
+        // Stamped on filing: the job document's hash points at the revision made from it.
+        self.ctx
+            .db
+            .conn
+            .query_row(
+                "SELECT first_revision_id FROM file_hashes WHERE sha256=?1",
+                [sha],
+                |r| r.get::<_, Option<String>>(0),
+            )
+            .ok()
+            .flatten()
+            .is_some_and(|rid| rid == h.id)
+    }
+
+    fn title(&self, resource_id: &str) -> String {
+        self.ctx
+            .db
+            .conn
+            .query_row(
+                "SELECT title FROM resources WHERE id=?1",
+                [resource_id],
+                |r| r.get(0),
+            )
+            .unwrap_or_else(|_| "That document".into())
+    }
+
+    /// The existing file a revision output replaces: same variant and format in the resource.
+    fn revision_target(
+        &self,
+        resource_id: &str,
+        o: &TicketOutput,
+    ) -> Result<Option<String>, OutputError> {
+        let id = self.identity(&o.expected_name);
+        let db = self.ctx.db;
+        if let Some(v) = resources::variant_id(db, resource_id, &id)
+            .map_err(|e| err("other", e.to_string(), false))?
+        {
+            if let Some(f) = resources::file_in_variant(db, &v, &id)
+                .map_err(|e| err("other", e.to_string(), false))?
+            {
+                return Ok(Some(f));
+            }
+        }
+        // The short title (part of the variant's name) may have changed since: fall back to the one
+        // file with the same key, version and format.
+        let mut st = db
+            .conn
+            .prepare(
+                "SELECT f.id FROM resource_files f JOIN variants v ON v.id=f.variant_id
+                 WHERE v.resource_id=?1 AND v.is_key=?2 AND v.version_letter=?3 AND f.extension=?4",
+            )
+            .map_err(|e| err("other", e.to_string(), false))?;
+        let found: Vec<String> = st
+            .query_map(
+                params![resource_id, id.is_key as i64, id.version, id.extension],
+                |r| r.get(0),
+            )
+            .map_err(|e| err("other", e.to_string(), false))?
+            .flatten()
+            .collect();
+        match found.len() {
+            0 => Ok(None),
+            1 => Ok(Some(found[0].clone())),
+            n => Err(err(
+                "revision-conflict",
+                format!("{} has {n} files this could be a new version of; File Butler won't guess which.", self.title(resource_id)),
+                false,
+            )),
+        }
+    }
+
+    /// A new revision of an existing library file. `resources::apply` stores the bytes being
+    /// replaced (verified) before it replaces the current file.
+    fn revise(
+        &self,
+        file_id: &str,
+        src: &Path,
+        sha: &str,
+        o: &TicketOutput,
+        row: &mut Row,
+    ) -> Result<(), OutputError> {
+        let db = self.ctx.db;
+        let f = resources::file_by_id(db, file_id)
+            .map_err(|e| err("other", e.to_string(), false))?
+            .ok_or_else(|| {
+                err(
+                    "resource-not-found",
+                    "That document is no longer in the library.",
+                    false,
+                )
+            })?;
+        // An earlier try may have stored it already (a power cut before it was recorded here).
+        let rev_id = match self.origin_of(&o.line).filter(|_| self.holds(&f, sha)) {
+            Some(r) => r,
+            None if self.holds(&f, sha) => {
+                f.head.as_ref().map(|h| h.id.clone()).unwrap_or_default()
+            }
+            None => {
+                let stamp = resources::stamping_enabled(db);
+                resources::apply(
+                    &self.revs(),
+                    file_id,
+                    src,
+                    sha,
+                    Provenance::Generated,
+                    stamp,
+                )
+                .map_err(text_err)?
+            }
+        };
+        let f = resources::file_by_id(db, file_id)
+            .map_err(|e| err("other", e.to_string(), false))?
+            .ok_or_else(|| {
+                err(
+                    "resource-not-found",
+                    "That document is no longer in the library.",
+                    false,
+                )
+            })?;
+        let rel = f.current_path.clone();
+        self.verify_pc(row, &f.resource_id, &rel, &rev_id)?;
+        self.note_origin(&rev_id, &o.line);
+        Ok(())
+    }
+
+    fn origin_of(&self, line: &str) -> Option<String> {
+        self.ctx
+            .db
+            .conn
+            .query_row(
+                "SELECT revision_id FROM revision_origins WHERE job_id=?1 AND line=?2",
+                params![self.job_id, line],
+                |r| r.get(0),
+            )
+            .ok()
+    }
+
+    fn note_origin(&self, rev_id: &str, line: &str) {
+        let _ = self.ctx.db.conn.execute(
+            "INSERT OR IGNORE INTO revision_origins (revision_id, job_id, line, workwork_commit) VALUES (?1,?2,?3,?4)",
+            params![rev_id, self.job_id, line, self.ticket.workwork.commit],
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn record_pc(
+        &self,
+        row: &mut Row,
+        resource: &str,
+        rev_id: Option<String>,
+        rel: &str,
+        res: &TicketResource,
+        resource_id: &mut Option<String>,
+    ) -> Result<(), OutputError> {
+        let rev_id =
+            rev_id.ok_or_else(|| err("other", "The library copy has no version yet.", true))?;
+        if resource_id.is_none() && res.intent == "companion" {
+            if let Some(e) = &res.existing {
+                let _ = self.ctx.db.conn.execute(
+                    "INSERT OR IGNORE INTO resource_relationships (id, from_resource_id, to_resource_id, kind) VALUES (?1,?2,?3,'companion-of')",
+                    params![ulid::Ulid::new().to_string(), resource, e.resource_id],
+                );
+            }
+        }
+        *resource_id = Some(resource.to_string());
+        self.verify_pc(row, resource, rel, &rev_id)?;
+        self.note_origin(&rev_id, &row.line);
+        Ok(())
+    }
+
+    /// Read the library copy back and compare it with the stored revision's fingerprint.
+    fn verify_pc(
+        &self,
+        row: &mut Row,
+        resource: &str,
+        rel: &str,
+        rev_id: &str,
+    ) -> Result<(), OutputError> {
+        let want: String = self
+            .ctx
+            .db
+            .conn
+            .query_row("SELECT sha256 FROM revisions WHERE id=?1", [rev_id], |r| {
+                r.get(0)
+            })
+            .map_err(|e| err("other", e.to_string(), true))?;
+        let abs = self
+            .ctx
+            .lib
+            .resolve(rel)
+            .map_err(|e| err("other", e.to_string(), false))?;
+        let got = sha256_file(&abs).map_err(|e| err("unreadable-file", e.to_string(), true))?;
+        if got != want {
+            return Err(err(
+                "other",
+                format!("The library copy of {rel} didn't match when read back."),
+                true,
+            ));
+        }
+        row.resource_id = Some(resource.to_string());
+        row.revision_id = Some(rev_id.to_string());
+        row.pc_path = Some(rel.to_string());
+        row.pc_sha256 = Some(got);
+        row.pc_verified = true;
+        row.filed_at.get_or_insert_with(now);
+        Ok(())
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // The SHULL Science copy
+
+    fn file_drive(&self, o: &TicketOutput, row: &mut Row) -> Result<(), OutputError> {
+        let dl = self.drive.as_ref().map_err(|e| e.clone())?;
+        let db = self.ctx.db;
+        let rel_pc = row.pc_path.clone().unwrap_or_default();
+        let src = self
+            .ctx
+            .lib
+            .resolve(&rel_pc)
+            .map_err(|e| err("other", e.to_string(), false))?;
+        let sha = row.pc_sha256.clone().unwrap_or_default();
+        let file_id = resources::file_by_path(db, &rel_pc)
+            .ok()
+            .flatten()
+            .map(|f| f.id);
+
+        // A document File Butler has put in SHULL Science before keeps its place (and its Drive
+        // file): a revision replaces that copy. Otherwise WorkWork's layout, in the Drive tree.
+        let earlier: Option<String> = file_id.as_ref().and_then(|fid| {
+            db.conn
+                .query_row(
+                    "SELECT path FROM shull_science_copies WHERE resource_file_id=?1 ORDER BY written_at DESC LIMIT 1",
+                    [fid],
+                    |r| r.get(0),
+                )
+                .ok()
+        });
+        let drive_rel = match earlier.or_else(|| row.drive_path.clone()) {
+            Some(p) => p,
+            None => {
+                let res = self
+                    .ticket
+                    .resources
+                    .iter()
+                    .find(|r| r.outputs.iter().any(|x| x.line == o.line))
+                    .ok_or_else(|| err("other", "line not on the ticket", false))?;
+                let name = rel_pc
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or(&o.expected_name)
+                    .to_string();
+                let p = match routing::route(dl, self.pack, &self.classification(res, o), &name) {
+                    Route::Place(p) => p,
+                    Route::Stop { reason } => {
+                        return Err(err(
+                            "layout-stop",
+                            format!("Not copied to SHULL Science: {reason}"),
+                            true,
+                        ))
+                    }
+                };
+                for c in &p.create {
+                    let abs = dl
+                        .resolve(c)
+                        .map_err(|e| err("other", e.to_string(), false))?;
+                    if !abs.exists() {
+                        let _ = db.log_activity(
+                            "drive.folder",
+                            &format!(
+                                "Making the folder SHULL Science/{c} (Content Factory job {})",
+                                short(&self.job_id)
+                            ),
+                            Some(&self.job_id),
+                        );
+                        fs::create_dir_all(&abs)
+                            .map_err(|e| io_err(&e, "Can't make the SHULL Science folder"))?;
+                    }
+                }
+                if p.folder.is_empty() {
+                    name
+                } else {
+                    format!("{}/{name}", p.folder)
+                }
+            }
+        };
+        row.drive_path = Some(drive_rel.clone());
+        let dst = dl
+            .resolve(&drive_rel)
+            .map_err(|e| err("other", e.to_string(), false))?;
+        let entry: Option<(String, Option<String>, String)> = db
+            .conn
+            .query_row(
+                "SELECT sha256, previous_sha256, state FROM shull_science_copies WHERE path=?1",
+                [&drive_rel],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()
+            .map_err(|e| err("other", e.to_string(), true))?;
+
+        let record = |state: &str, previous: Option<&str>| -> Result<(), OutputError> {
+            db.conn
+                .execute(
+                    "INSERT INTO shull_science_copies (path, resource_file_id, revision_id, sha256, previous_sha256, state, job_id, written_at)
+                     VALUES (?1,?2,?3,?4,?5,?6,?7,?8)
+                     ON CONFLICT(path) DO UPDATE SET resource_file_id=excluded.resource_file_id, revision_id=excluded.revision_id,
+                        sha256=excluded.sha256, previous_sha256=excluded.previous_sha256, state=excluded.state,
+                        job_id=excluded.job_id, written_at=excluded.written_at",
+                    params![drive_rel, file_id, row.revision_id, sha, previous, state, self.job_id, now()],
+                )
+                .map(|_| ())
+                .map_err(|e| err("other", e.to_string(), true))
+        };
+
+        if dst.exists() {
+            let cur = sha256_file(&dst).map_err(|e| err("unreadable-file", e.to_string(), true))?;
+            if cur != sha {
+                // Replace only File Butler's own copy: the exact bytes it wrote last, or a write of
+                // its own that was cut off.
+                let ours = match &entry {
+                    Some((s, _, st)) if st == "done" => *s == cur,
+                    Some((_, _, st)) => st == "pending",
+                    None => false,
+                };
+                if !ours {
+                    return Err(err(
+                        "name-taken",
+                        format!("SHULL Science/{drive_rel} is already there and File Butler didn't put it there, so it wasn't replaced. Rename one of them, then Try again."),
+                        true,
+                    ));
+                }
+                let previous = match &entry {
+                    Some((_, p, st)) if st == "pending" => p.clone(),
+                    _ => Some(cur.clone()),
+                };
+                let _ = db.log_activity(
+                    "drive.replace",
+                    &format!("Replacing SHULL Science/{drive_rel} with the new version (Content Factory job {}, WorkWork commit {})", short(&self.job_id), &self.ticket.workwork.commit[..7.min(self.ticket.workwork.commit.len())]),
+                    Some(&self.job_id),
+                );
+                record("pending", previous.as_deref())?;
+                write_into(&src, &dst, false).map_err(|e| match e {
+                    WriteFail::Io(e) => io_err(&e, "Couldn't write into SHULL Science"),
+                    WriteFail::Crash => err("crash", CRASH_MSG, false),
+                })?;
+            }
+        } else {
+            let _ = db.log_activity(
+                "drive.write",
+                &format!("Copying {} into SHULL Science/{drive_rel} (Content Factory job {}, WorkWork commit {})", o.expected_name, short(&self.job_id), &self.ticket.workwork.commit[..7.min(self.ticket.workwork.commit.len())]),
+                Some(&self.job_id),
+            );
+            record("pending", None)?;
+            write_into(&src, &dst, true).map_err(|e| match e {
+                WriteFail::Io(e) if e.kind() == io::ErrorKind::AlreadyExists => err(
+                    "name-taken",
+                    format!(
+                        "SHULL Science/{drive_rel} appeared while filing; nothing was replaced."
+                    ),
+                    true,
+                ),
+                WriteFail::Io(e) => io_err(&e, "Couldn't write into SHULL Science"),
+                WriteFail::Crash => err("crash", CRASH_MSG, false),
+            })?;
+        }
+        let got = sha256_file(&dst).map_err(|e| err("unreadable-file", e.to_string(), true))?;
+        if got != sha {
+            return Err(err(
+                "other",
+                format!(
+                    "The SHULL Science copy of {} didn't match when read back. Try again.",
+                    o.expected_name
+                ),
+                true,
+            ));
+        }
+        record("done", None)?;
+        row.drive_verified = true;
+        Ok(())
+    }
+
+    // -----------------------------------------------------------------------------------------
+
+    fn receipt(&self, state: &str, all: &[Row]) -> Result<(), String> {
+        let pc_abs = |rel: &str| {
+            self.ctx
+                .lib
+                .resolve(rel)
+                .map(|p| p.to_string_lossy().to_string())
+                .unwrap_or_else(|_| rel.to_string())
+        };
+        let outputs =
+            all.iter()
+                .map(|r| {
+                    let filed = match (&r.resource_id, &r.revision_id, &r.pc_path) {
+                        (Some(res), Some(rev), Some(pc)) if r.pc_verified => Some(ReceiptFiled {
+                            at: r.filed_at.clone().unwrap_or_else(now),
+                            resource_id: res.clone(),
+                            revision_id: rev.clone(),
+                            pc: ReceiptCopy {
+                                path: pc_abs(pc),
+                                verified: true,
+                            },
+                            shull_science: r.drive_path.as_ref().filter(|_| r.drive_verified).map(
+                                |d| ReceiptDriveCopy {
+                                    path: self
+                                        .drive
+                                        .as_ref()
+                                        .ok()
+                                        .and_then(|l| l.resolve(d).ok())
+                                        .map(|p| p.to_string_lossy().to_string())
+                                        .unwrap_or_else(|| d.clone()),
+                                    verified: true,
+                                    upload: "in-drive-folder".into(),
+                                },
+                            ),
+                        }),
+                        _ => None,
+                    };
+                    let status = match r.status.as_str() {
+                        "filing" | "filed" | "failed" | "matched" | "missing" => r.status.clone(),
+                        _ => "missing".into(),
+                    };
+                    ReceiptOutput {
+                        line: r.line.clone(),
+                        status: status.clone(),
+                        file: r.file_name.clone().filter(|_| status != "missing"),
+                        sha256: r.sha256.clone().filter(|_| status != "missing"),
+                        filed,
+                        error: r.error.clone().or_else(|| {
+                            (status == "failed").then(|| err("other", "Not filed.", true))
+                        }),
+                    }
+                })
+                .collect();
+        let unexpected: Vec<Unexpected> = {
+            let mut st = self
+                .ctx
+                .db
+                .conn
+                .prepare("SELECT file_name, sha256 FROM generation_job_files WHERE job_id=?1 AND status='unexpected'")
+                .map_err(|e| e.to_string())?;
+            let v = st
+                .query_map([&self.job_id], |r| {
+                    Ok(Unexpected {
+                        file: r.get(0)?,
+                        sha256: r.get(1)?,
+                        inbox: true,
+                    })
+                })
+                .map_err(|e| e.to_string())?
+                .flatten()
+                .collect();
+            v
+        };
+        let problems = all
+            .iter()
+            .filter_map(|r| {
+                r.error.as_ref().map(|e| {
+                    problem(
+                        receipt_code(&e.code),
+                        Some(&r.line),
+                        r.file_name.as_deref(),
+                        e.message.clone(),
+                    )
+                })
+            })
+            .collect();
+        let receipt = Receipt {
+            schema: "shull.generation/1".into(),
+            kind: "receipt".into(),
+            job_id: self.job_id.clone(),
+            ticket_sha256: self.ticket_sha.clone(),
+            written_at: now(),
+            sequence: 0,
+            file_butler: file_butler(self.ctx),
+            state: state.into(),
+            problems,
+            outputs,
+            unexpected,
+        };
+        write_receipt(self.ctx, &self.dir, &self.job_id, receipt).map(|_| ())
+    }
+}
+
+const CRASH_MSG: &str = "power cut";
+
+/// The receipt's problem codes are a fixed list; anything else is "other".
+fn receipt_code(code: &str) -> &str {
+    match code {
+        "schema"
+        | "ticket-changed"
+        | "unknown-section"
+        | "unknown-type"
+        | "name-mismatch"
+        | "missing-output"
+        | "unexpected-file"
+        | "duplicate-output"
+        | "revision-conflict"
+        | "resource-not-found"
+        | "unreadable-file"
+        | "drive-folder-missing"
+        | "name-taken"
+        | "disk-full"
+        | "access-denied"
+        | "layout-stop" => code,
+        _ => "other",
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Copies
+
+enum CopyFail {
+    Taken,
+    Io(io::Error),
+    Mismatch,
+}
+
+/// Copy into the library without ever replacing a file: a temporary file beside the destination,
+/// flushed and verified, then committed with a hard link (fails if the name exists).
+fn copy_no_clobber(src: &Path, dst: &Path, sha: &str) -> Result<(), CopyFail> {
+    let mut tmp = dst.as_os_str().to_os_string();
+    tmp.push(".butler-tmp");
+    let tmp = PathBuf::from(tmp);
+    let _ = fs::remove_file(&tmp); // File Butler's own leftover from a cut-off try, never anything else
+    fs::copy(src, &tmp).map_err(CopyFail::Io)?;
+    let res = (|| {
+        fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&tmp)
+            .and_then(|f| f.sync_all())
+            .map_err(CopyFail::Io)?;
+        if sha256_file(&tmp).map(|h| h != sha).unwrap_or(true) {
+            return Err(CopyFail::Mismatch);
+        }
+        crate::txn::commit_no_clobber(&tmp, dst).map_err(|e| match e {
+            crate::txn::TxnError::Collision(_) => CopyFail::Taken,
+            other => CopyFail::Io(io::Error::other(other.to_string())),
+        })
+    })();
+    if res.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    res
+}
+
+enum WriteFail {
+    Io(io::Error),
+    Crash,
+}
+
+/// Write `src`'s bytes into `dst` in SHULL Science. `create`: a new file (refused if the name is
+/// taken). Otherwise the existing file is written over in place: same file, so Drive keeps its ID,
+/// links and its own version history. No temporary files, renames or deletions in SHULL Science.
+fn write_into(src: &Path, dst: &Path, create: bool) -> Result<(), WriteFail> {
+    let mut input = fs::File::open(src).map_err(WriteFail::Io)?;
+    let mut out = if create {
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(dst)
+    } else {
+        fs::OpenOptions::new().write(true).truncate(true).open(dst)
+    }
+    .map_err(WriteFail::Io)?;
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        let n = input.read(&mut buf).map_err(WriteFail::Io)?;
+        if n == 0 {
+            break;
+        }
+        if power_cut("mid-drive").is_err() {
+            // Half a chunk reaches the disk, then the power goes.
+            let _ = out.write_all(&buf[..n / 2]);
+            let _ = out.sync_all();
+            return Err(WriteFail::Crash);
+        }
+        out.write_all(&buf[..n]).map_err(WriteFail::Io)?;
+    }
+    out.sync_all().map_err(WriteFail::Io)?;
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------------------------
+// library-index.json (schema: packages/generation-schema/schema/library-index.schema.json)
+
+pub(super) fn file_butler(ctx: &Ctx) -> ReceiptFileButler {
+    ReceiptFileButler {
+        version: app_version(),
+        rules: ctx.pack.map(|p| p.commit.clone()).unwrap_or_default(),
+        rules_source: if ctx.pack.is_some_and(|p| p.origin.live) {
+            "clone".into()
+        } else {
+            "built-in".into()
+        },
+    }
+}
+
+/// Write the outbox's `library-index.json`: what's in this profile's library, so Content Factory can
+/// show what exists and pick a resource to revise without reading File Butler's database. Written
+/// atomically, and only when what it lists changed. Teaching resources only.
+pub fn write_library_index(ctx: &Ctx, outbox: &Path) -> Result<bool, String> {
+    let db = ctx.db;
+    let mut st = db
+        .conn
+        .prepare(
+            "SELECT r.id, r.title, r.doc_type, r.ident_key, v.is_key, v.version_letter, v.differentiation,
+                    f.extension, f.current_path, f.current_revision_id, rv.sha256
+             FROM resources r JOIN variants v ON v.resource_id=r.id JOIN resource_files f ON f.variant_id=v.id
+             LEFT JOIN revisions rv ON rv.id=f.current_revision_id
+             WHERE r.archived=0 AND r.ident_key LIKE 't|%'
+             ORDER BY r.ident_key, r.id, v.is_key, v.version_letter, v.differentiation, f.extension",
+        )
+        .map_err(|e| e.to_string())?;
+    type Line = (
+        String,
+        String,
+        Option<String>,
+        String,
+        bool,
+        String,
+        String,
+        String,
+        String,
+        Option<String>,
+        Option<String>,
+    );
+    let lines: Vec<Line> = st
+        .query_map([], |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get::<_, i64>(4)? != 0,
+                r.get(5)?,
+                r.get(6)?,
+                r.get(7)?,
+                r.get(8)?,
+                r.get(9)?,
+                r.get(10)?,
+            ))
+        })
+        .map_err(|e| e.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
+    let sep = std::path::MAIN_SEPARATOR.to_string();
+    let mut resources: Vec<serde_json::Value> = Vec::new();
+    for l in lines {
+        let (id, title, doc_type, key, is_key, version, topic, ext, path, rev, sha) = l;
+        let file = serde_json::json!({
+            "role": if is_key { "key" } else { "student" },
+            "version": version,
+            "topic": topic,
+            "format": ext,
+            "path": path.replace('/', &sep),
+            "revisionId": rev,
+            "sha256": sha,
+        });
+        if let Some(last) = resources.last_mut().filter(|x| x["resourceId"] == id) {
+            last["files"].as_array_mut().unwrap().push(file);
+            continue;
+        }
+        // ident_key: t|<course>|<scope>|<code or unit>|<type>
+        let parts: Vec<&str> = key.split('|').collect();
+        let course = parts.get(1).copied().unwrap_or("");
+        let scope = parts.get(2).copied().unwrap_or("course");
+        let code = parts.get(3).copied().unwrap_or("");
+        let unit: Option<u32> = match scope {
+            "section" => code.split('.').next().and_then(|u| u.parse().ok()),
+            "unit" => code.parse().ok(),
+            _ => None,
+        };
+        resources.push(serde_json::json!({
+            "resourceId": id,
+            "title": title,
+            "course": course,
+            "scope": scope,
+            "unit": unit,
+            "sections": if scope == "section" { vec![code.to_string()] } else { vec![] },
+            "type": doc_type,
+            "files": [file],
+        }));
+    }
+    let body = serde_json::json!({
+        "schema": "shull.generation/1",
+        "kind": "library-index",
+        "writtenAt": now(),
+        "fileButler": file_butler(ctx),
+        "libraryRoot": ctx.lib.root().to_string_lossy(),
+        "resources": resources,
+    });
+    let path = outbox.join(LIBRARY_INDEX);
+    let same = fs::read(&path)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .is_some_and(|mut old| {
+            let mut new = body.clone();
+            old.as_object_mut().map(|o| o.remove("writtenAt"));
+            new.as_object_mut().map(|o| o.remove("writtenAt"));
+            old == new
+        });
+    if same {
+        return Ok(false);
+    }
+    let tmp = outbox.join(format!(".{LIBRARY_INDEX}.{}.tmp", ulid::Ulid::new()));
+    let bytes = serde_json::to_vec_pretty(&body).unwrap();
+    let res = (|| -> io::Result<()> {
+        let mut f = fs::File::create(&tmp)?;
+        f.write_all(&bytes)?;
+        f.sync_all()?;
+        drop(f);
+        fs::rename(&tmp, &path)
+    })();
+    if let Err(e) = res {
+        let _ = fs::remove_file(&tmp); // our own temporary file
+        return Err(crate::txn::explain_io(&e));
+    }
+    Ok(true)
+}
+
+#[cfg(test)]
+#[path = "filing_tests.rs"]
+mod tests;

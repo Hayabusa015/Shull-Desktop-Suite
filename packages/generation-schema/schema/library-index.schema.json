@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://shull.local/schema/shull.generation/1/library-index.schema.json",
+  "title": "File Butler library index (shull.generation/1)",
+  "description": "Written only by File Butler, as library-index.json at the top of the Content Factory Outbox, atomically (temp file then rename), whenever what it lists changes. Content Factory reads it to show what exists and to pick a resource to revise; it never reads File Butler's database. Teaching resources only. Paths and fingerprints only; no document contents. ADR-0022 §4.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "kind", "writtenAt", "fileButler", "libraryRoot", "resources"],
+  "properties": {
+    "schema": {"const": "shull.generation/1"},
+    "kind": {"const": "library-index"},
+    "writtenAt": {"type": "string", "format": "date-time"},
+    "fileButler": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "rules"],
+      "properties": {
+        "version": {"type": "string"},
+        "rules": {"type": "string"},
+        "rulesSource": {"enum": ["clone", "built-in"]}
+      }
+    },
+    "libraryRoot": {"type": "string", "description": "The library folder on this PC. Each file's path is relative to it."},
+    "resources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["resourceId", "title", "course", "scope", "unit", "sections", "type", "files"],
+        "properties": {
+          "resourceId": {"$ref": "#/$defs/ulid"},
+          "title": {"type": "string"},
+          "course": {"type": "string"},
+          "scope": {"enum": ["section", "unit", "course"]},
+          "unit": {"type": ["integer", "null"], "minimum": 0},
+          "sections": {"type": "array", "items": {"type": "string", "pattern": "^\\d+\\.\\d+$"}},
+          "type": {"type": ["string", "null"]},
+          "files": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["role", "version", "topic", "format", "path", "revisionId", "sha256"],
+              "properties": {
+                "role": {"enum": ["student", "key"]},
+                "version": {"type": "string", "description": "A, B, … or empty."},
+                "topic": {"type": "string", "description": "The name's text after the type, lower case (the short title, plus Modified or Day 2 where present). Separates variants."},
+                "format": {"type": "string"},
+                "path": {"type": "string"},
+                "revisionId": {"anyOf": [{"$ref": "#/$defs/ulid"}, {"type": "null"}], "description": "The current revision: what a revision ticket's existing.revisionId must say."},
+                "sha256": {"anyOf": [{"$ref": "#/$defs/sha256"}, {"type": "null"}]}
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "ulid": {"type": "string", "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  }
+}

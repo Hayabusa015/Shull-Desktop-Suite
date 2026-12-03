@@ -11,15 +11,15 @@ use serde_json::{json, Value};
 const TICKET_NEW: &str =
     include_str!("../../../../packages/generation-schema/examples/ticket-new.json");
 
-struct Env {
-    d: tempfile::TempDir,
-    db: ProfileDb,
-    lib: Library,
-    pack: RulePack,
-    outbox: PathBuf,
+pub(super) struct Env {
+    pub(super) d: tempfile::TempDir,
+    pub(super) db: ProfileDb,
+    pub(super) lib: Library,
+    pub(super) pack: RulePack,
+    pub(super) outbox: PathBuf,
 }
 
-fn env() -> Env {
+pub(super) fn env() -> Env {
     let d = tempfile::tempdir().unwrap();
     let mut db = open_profile_db(&d.path().join("t.db")).unwrap();
     let pack = RulePack::embedded();
@@ -37,7 +37,7 @@ fn env() -> Env {
 }
 
 impl Env {
-    fn ctx(&self, teaching: bool) -> Ctx<'_> {
+    pub(super) fn ctx(&self, teaching: bool) -> Ctx<'_> {
         Ctx {
             db: &self.db,
             lib: &self.lib,
@@ -47,16 +47,16 @@ impl Env {
             opts: Options::default(),
         }
     }
-    fn intake(&self, dir: &Path) -> Intake {
+    pub(super) fn intake(&self, dir: &Path) -> Intake {
         intake(&self.ctx(true), dir).unwrap().expect("a job")
     }
 }
 
-fn ticket() -> Value {
+pub(super) fn ticket() -> Value {
     serde_json::from_str(TICKET_NEW).unwrap()
 }
 
-fn names(t: &Value) -> Vec<String> {
+pub(super) fn names(t: &Value) -> Vec<String> {
     t["resources"]
         .as_array()
         .unwrap()
@@ -68,7 +68,7 @@ fn names(t: &Value) -> Vec<String> {
 
 /// A job folder as Content Factory leaves it: ticket, prompt, the given outputs, and (optionally)
 /// finished.json carrying the ticket's SHA-256.
-fn job(e: &Env, t: &Value, outputs: &[String], finished: bool) -> PathBuf {
+pub(super) fn job(e: &Env, t: &Value, outputs: &[String], finished: bool) -> PathBuf {
     let id = t["jobId"].as_str().unwrap_or("01M8VMA1C0KNM84VN03R9EER30");
     let dir = e.outbox.join(id);
     fs::create_dir_all(&dir).unwrap();
@@ -84,7 +84,7 @@ fn job(e: &Env, t: &Value, outputs: &[String], finished: bool) -> PathBuf {
     dir
 }
 
-fn finish(dir: &Path, id: &str, ticket_bytes: &[u8]) {
+pub(super) fn finish(dir: &Path, id: &str, ticket_bytes: &[u8]) {
     let sha = hex::encode(<sha2::Sha256 as sha2::Digest>::digest(ticket_bytes));
     let f = json!({"schema": "shull.generation/1", "kind": "finished", "jobId": id, "ticketSha256": sha,
         "finishedAt": "2026-12-03T15:21:40Z", "outcome": "completed", "claudeExitCode": 0, "attempt": 1});
@@ -92,7 +92,7 @@ fn finish(dir: &Path, id: &str, ticket_bytes: &[u8]) {
 }
 
 /// The receipt in the folder; it must follow the receipt schema.
-fn receipt(dir: &Path) -> Value {
+pub(super) fn receipt(dir: &Path) -> Value {
     let v: Value = serde_json::from_slice(&fs::read(dir.join(RECEIPT)).unwrap()).unwrap();
     let errs = schema_errors(receipt_validator(), &v);
     assert!(
@@ -106,7 +106,7 @@ fn codes(i: &Intake) -> Vec<&str> {
     i.problems.iter().map(|p| p.code.as_str()).collect()
 }
 
-fn listing(dir: &Path) -> Vec<(String, Vec<u8>)> {
+pub(super) fn listing(dir: &Path) -> Vec<(String, Vec<u8>)> {
     let mut v: Vec<_> = fs::read_dir(dir)
         .unwrap()
         .flatten()
@@ -512,6 +512,11 @@ fn jobs_that_arrive_while_file_butler_is_closed_are_read_when_it_starts() {
         }
     };
     wait_for(&dir, "ready");
+    // The library index is there for Content Factory from the start (empty library: no resources).
+    let idx: Value =
+        serde_json::from_slice(&fs::read(e.outbox.join(filing::LIBRARY_INDEX)).unwrap()).unwrap();
+    assert!(schema_errors(filing::library_index_validator(), &idx).is_empty());
+    assert_eq!(idx["resources"], json!([]));
 
     // And one that arrives while it runs: the ticket first, the documents, then finished.json.
     let mut t2 = ticket();

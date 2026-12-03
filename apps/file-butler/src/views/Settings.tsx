@@ -5,6 +5,7 @@ import { api, isTauri, onlySearchIndex, onRules, pickFolder, subscribe } from '.
 import { rulesLabel } from '../lib/rules';
 import { ProfileForm } from './ProfileForm';
 import { IntakeSettings } from './IntakeSettings';
+import { ContentFactorySettings } from './ContentFactorySettings';
 import { AsyncButton } from '../components/AsyncButton';
 import { UpdatesCard } from '../components/UpdatesCard';
 
@@ -45,6 +46,7 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify }: {
       <h1 className="page-title">Settings</h1>
       <div className="settings-grid">
         {active && <IntakeSettings key={active.id} profile={active} notify={notify} />}
+        {active?.kind === 'teaching' && <ContentFactorySettings key={`cf-${active.id}`} notify={notify} />}
         <section className="card" aria-labelledby="s-profiles">
           <h2 className="section" id="s-profiles" style={{ marginTop: 0 }}>Profiles</h2>
           {profiles.map((p) => (

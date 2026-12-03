@@ -1,0 +1,705 @@
+//! Playbook A4: the File command. Every test files into a stand-in SHULL Science folder and checks,
+//! by a scan before and after, that nothing there was deleted, moved or renamed, and that a file
+//! that changed was written in place (the same file, so Drive keeps its ID).
+
+use super::super::tests::{env, finish, job, listing, names, receipt, ticket, Env};
+use super::*;
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+
+const TICKET_VARIANT: &str =
+    include_str!("../../../../packages/generation-schema/examples/ticket-variant.json");
+const TICKET_COMPANION: &str =
+    include_str!("../../../../packages/generation-schema/examples/ticket-companion.json");
+
+/// A stand-in Drive for Desktop SHULL Science folder: `_Brand` and the three course folders.
+fn drive(e: &Env) -> PathBuf {
+    let d = e.d.path().join("My Drive").join(SHULL_SCIENCE);
+    for f in ["_Brand", "Chemistry", "Physics", "Geology"] {
+        fs::create_dir_all(d.join(f)).unwrap();
+    }
+    d
+}
+
+/// One file in the Drive folder: its bytes' hash and its identity (inode, creation time).
+#[derive(Debug, Clone, PartialEq)]
+struct Seen {
+    sha: String,
+    id: Option<u64>,
+    created: Option<std::time::SystemTime>,
+}
+
+fn scan(root: &Path) -> BTreeMap<String, Seen> {
+    let mut m = BTreeMap::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        let Ok(rd) = fs::read_dir(&d) else { continue };
+        for e in rd.flatten() {
+            let p = e.path();
+            let rel = p
+                .strip_prefix(root)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
+            if p.is_dir() {
+                m.insert(
+                    format!("{rel}/"),
+                    Seen {
+                        sha: String::new(),
+                        id: None,
+                        created: None,
+                    },
+                );
+                stack.push(p);
+            } else {
+                let md = fs::metadata(&p).unwrap();
+                #[cfg(unix)]
+                let id = {
+                    use std::os::unix::fs::MetadataExt;
+                    Some(md.ino())
+                };
+                #[cfg(not(unix))]
+                let id = None;
+                m.insert(
+                    rel,
+                    Seen {
+                        sha: sha256_file(&p).unwrap(),
+                        id,
+                        created: md.created().ok(),
+                    },
+                );
+            }
+        }
+    }
+    m
+}
+
+/// Nothing that was in SHULL Science before is gone, and anything whose bytes changed is still the
+/// same file (written in place, never replaced by another). Returns the paths that changed.
+fn nothing_lost(before: &BTreeMap<String, Seen>, after: &BTreeMap<String, Seen>) -> Vec<String> {
+    let mut changed = vec![];
+    for (p, b) in before {
+        let a = after
+            .get(p)
+            .unwrap_or_else(|| panic!("{p} was deleted, moved or renamed in SHULL Science"));
+        if a.sha != b.sha {
+            assert_eq!(a.id, b.id, "{p} was replaced by a different file");
+            if let (Some(x), Some(y)) = (a.created, b.created) {
+                assert_eq!(x, y, "{p} was replaced by a different file");
+            }
+            changed.push(p.clone());
+        }
+    }
+    changed
+}
+
+fn file(e: &Env, drive: Option<&Path>, id: &str) -> Result<Filing, String> {
+    file_job(&e.ctx(true), drive, id)
+}
+
+fn job_id(t: &Value) -> String {
+    t["jobId"].as_str().unwrap().to_string()
+}
+
+fn state(e: &Env, id: &str) -> String {
+    e.db.conn
+        .query_row(
+            "SELECT state FROM generation_jobs WHERE job_id=?1",
+            [id],
+            |r| r.get(0),
+        )
+        .unwrap()
+}
+
+fn count(e: &Env, sql: &str) -> i64 {
+    e.db.conn.query_row(sql, [], |r| r.get(0)).unwrap()
+}
+
+/// File the contract's example "new" job (two practice sets, each student and key, Word and PDF).
+fn file_new(e: &Env, drive: &Path) -> (Value, PathBuf, Filing) {
+    let t = ticket();
+    let dir = job(e, &t, &names(&t), true);
+    assert_eq!(e.intake(&dir).state, "ready");
+    let f = file(e, Some(drive), &job_id(&t)).unwrap();
+    (t, dir, f)
+}
+
+/// The current library file, revision and resource for a name filed earlier.
+fn current(e: &Env, name: &str) -> (String, String, String) {
+    e.db.conn
+        .query_row(
+            "SELECT f.current_path, f.current_revision_id, v.resource_id FROM resource_files f JOIN variants v ON v.id=f.variant_id
+             WHERE f.current_path LIKE '%/' || ?1",
+            [name],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap()
+}
+
+/// A job folder with its own document contents (`text` per expected name).
+fn job_with(e: &Env, t: &Value, text: &str) -> PathBuf {
+    let dir = job(e, t, &[], false);
+    for n in names(t) {
+        fs::write(dir.join(&n), format!("{text}: {n}")).unwrap();
+    }
+    finish(&dir, &job_id(t), &fs::read(dir.join(TICKET)).unwrap());
+    dir
+}
+
+fn revision_ticket(e: &Env) -> Value {
+    let (_, rev, res) = current(e, "P1.2 Practice Set - Acceleration.docx");
+    json!({
+        "schema": "shull.generation/1", "kind": "ticket", "jobId": "01M8VMBVZ04S1YT4S2B1D9CQWN",
+        "createdAt": "2026-12-03T15:01:00Z",
+        "createdBy": {"app": "content-factory", "version": "0.1.0", "device": "SHULL-WORK"},
+        "workwork": {"commit": "8c102fad0be879fd5ff42dc6956d842b77feccbb", "pulled": true},
+        "course": "physics", "unit": 1, "template": "worksheet", "type": "Practice_Set", "promptFile": "prompt.md",
+        "resources": [{
+            "line": "r1", "intent": "revision", "scope": "section", "sections": ["1.2"],
+            "existing": {"resourceId": res, "revisionId": rev},
+            "outputs": [
+                {"line": "r1.o1", "role": "student", "format": "docx", "expectedName": "P1.2 Practice Set - Acceleration.docx"},
+                {"line": "r1.o2", "role": "key", "format": "docx", "expectedName": "P1.2 Practice Set Key - Acceleration.docx"}
+            ]
+        }]
+    })
+}
+
+#[test]
+fn a_new_job_is_filed_on_the_pc_and_in_shull_science_and_checked() {
+    let e = env();
+    let d = drive(&e);
+    let before = scan(&d);
+    let (t, dir, f) = file_new(&e, &d);
+    let job_before = listing(&dir);
+    assert_eq!(f.state, "filed", "{f:#?}");
+    assert_eq!(f.outputs.len(), 8);
+    for o in &f.outputs {
+        assert_eq!(o.status, "filed", "{o:#?}");
+        assert!(o.pc_verified && o.shull_science_verified);
+        let pc = PathBuf::from(o.pc_path.as_ref().unwrap());
+        let gd = PathBuf::from(o.shull_science_path.as_ref().unwrap());
+        assert_eq!(sha256_file(&pc).unwrap(), sha256_file(&gd).unwrap());
+        // WorkWork's layout, the same in both trees here: a new unit's practice sets → Worksheets.
+        let rel_pc = pc.strip_prefix(e.lib.root()).unwrap();
+        let rel_gd = gd.strip_prefix(dunce(&d)).unwrap();
+        assert_eq!(rel_pc, rel_gd);
+        assert!(
+            rel_pc
+                .to_string_lossy()
+                .replace('\\', "/")
+                .starts_with("Physics/Unit 01 - "),
+            "{rel_pc:?}"
+        );
+        assert!(rel_pc.to_string_lossy().contains("Worksheets"));
+    }
+    // Two resources (one per section), each with a student and a key variant in Word and PDF.
+    assert_eq!(count(&e, "SELECT COUNT(*) FROM resources"), 2);
+    assert_eq!(count(&e, "SELECT COUNT(*) FROM variants"), 4);
+    assert_eq!(count(&e, "SELECT COUNT(*) FROM resource_files"), 8);
+    // The origin is in History.
+    let (rel, _, _) = current(&e, "P1.2 Practice Set Key - Acceleration.pdf");
+    let r = Revs {
+        db: &e.db,
+        lib: &e.lib,
+        pack: Some(&e.pack),
+        release: &crate::txn::RecycleBin,
+    };
+    let h = resources::history(&r, &rel).unwrap().unwrap();
+    assert_eq!(
+        h.revisions[0].origin.as_deref(),
+        Some("Content Factory job 9EER30, WorkWork commit 8c102fa")
+    );
+    // The receipt says so, and follows its schema.
+    let rc = receipt(&dir);
+    assert_eq!(rc["state"], "filed");
+    for o in rc["outputs"].as_array().unwrap() {
+        assert_eq!(o["status"], "filed");
+        assert_eq!(o["filed"]["pc"]["verified"], true);
+        assert_eq!(o["filed"]["shullScience"]["verified"], true);
+        assert_eq!(o["filed"]["shullScience"]["upload"], "in-drive-folder");
+    }
+    // The job folder is only read.
+    assert_eq!(listing(&dir), job_before);
+    for n in names(&t) {
+        assert!(dir.join(&n).is_file(), "{n} left the job folder");
+    }
+    // The library index lists both resources, by the contract's schema.
+    let idx: Value =
+        serde_json::from_slice(&fs::read(e.outbox.join(LIBRARY_INDEX)).unwrap()).unwrap();
+    let errs = schema_errors(library_index_validator(), &idx);
+    assert!(errs.is_empty(), "{errs:?}\n{idx:#}");
+    let res = idx["resources"].as_array().unwrap();
+    assert_eq!(res.len(), 2);
+    assert_eq!(res[0]["files"].as_array().unwrap().len(), 4);
+    assert_eq!(res[0]["sections"], json!(["1.2"]));
+    assert_eq!(res[0]["unit"], 1);
+    // Filing twice files once.
+    assert!(file(&e, Some(&d), &job_id(&t))
+        .unwrap_err()
+        .contains("already filed"));
+    assert_eq!(count(&e, "SELECT COUNT(*) FROM resource_files"), 8);
+    // History records each Drive write before it happened.
+    assert_eq!(
+        count(
+            &e,
+            "SELECT COUNT(*) FROM activity_events WHERE kind='drive.write'"
+        ),
+        8
+    );
+    assert!(nothing_lost(&before, &scan(&d)).is_empty());
+}
+
+/// The canonical form of a path, as `Library` holds it (so prefixes compare on every platform).
+fn dunce(p: &Path) -> PathBuf {
+    file_registry::paths::canonical(p).unwrap()
+}
+
+#[test]
+fn a_revision_replaces_the_drive_copy_in_place_only_after_the_new_version_is_stored() {
+    let e = env();
+    let d = drive(&e);
+    file_new(&e, &d);
+    let (rel, old_rev, res) = current(&e, "P1.2 Practice Set - Acceleration.docx");
+    let pc = e.lib.resolve(&rel).unwrap();
+    let old_sha = sha256_file(&pc).unwrap();
+    let before = scan(&d);
+
+    let t = revision_ticket(&e);
+    let dir = job_with(&e, &t, "second draft");
+    assert_eq!(e.intake(&dir).state, "ready");
+    // Power cut once the PC has the new version: SHULL Science still has the old one.
+    CRASH_AT.with(|c| *c.borrow_mut() = Some("after-pc"));
+    assert!(file(&e, Some(&d), &job_id(&t))
+        .unwrap_err()
+        .contains("power cut"));
+    assert_eq!(state(&e, &job_id(&t)), "filing");
+    let (_, new_rev, res2) = current(&e, "P1.2 Practice Set - Acceleration.docx");
+    assert_eq!(res2, res, "a revision keeps the resource");
+    assert_ne!(new_rev, old_rev);
+    let new_sha = sha256_file(&pc).unwrap();
+    assert_ne!(new_sha, old_sha);
+    // The old version is in the store, verified, before anything in Drive changed.
+    let r = Revs {
+        db: &e.db,
+        lib: &e.lib,
+        pack: Some(&e.pack),
+        release: &crate::txn::RecycleBin,
+    };
+    let h = resources::history(&r, &rel).unwrap().unwrap();
+    assert!(h
+        .revisions
+        .iter()
+        .any(|x| x.id == old_rev && x.state == "archived" && x.restorable));
+    assert!(
+        nothing_lost(&before, &scan(&d)).is_empty(),
+        "Drive untouched so far"
+    );
+    let rc = receipt(&dir);
+    assert_eq!(rc["outputs"][0]["filed"]["pc"]["verified"], true);
+    assert!(rc["outputs"][0]["filed"].get("shullScience").is_none());
+
+    // Try again finishes it: the same Drive file, new bytes.
+    let f = file(&e, Some(&d), &job_id(&t)).unwrap();
+    assert_eq!(f.state, "filed", "{f:#?}");
+    let after = scan(&d);
+    let changed = nothing_lost(&before, &after);
+    assert_eq!(changed.len(), 2, "{changed:?}"); // student and key, both written in place
+    let drive_rel = changed
+        .iter()
+        .find(|p| p.ends_with("P1.2 Practice Set - Acceleration.docx"))
+        .unwrap();
+    assert_eq!(after[drive_rel].sha, new_sha);
+    assert_eq!(
+        count(
+            &e,
+            "SELECT COUNT(*) FROM activity_events WHERE kind='drive.replace'"
+        ),
+        2
+    );
+    // Still one resource per section: nothing new was made for a revision.
+    assert_eq!(count(&e, "SELECT COUNT(*) FROM resources"), 2);
+    assert_eq!(count(&e, "SELECT COUNT(*) FROM resource_files"), 8);
+    let h = resources::history(&r, &rel).unwrap().unwrap();
+    assert_eq!(h.revisions.len(), 2);
+    assert_eq!(
+        h.revisions[0].origin.as_deref(),
+        Some("Content Factory job D9CQWN, WorkWork commit 8c102fa")
+    );
+}
+
+#[test]
+fn a_revision_of_a_document_that_moved_on_is_refused() {
+    let e = env();
+    let d = drive(&e);
+    file_new(&e, &d);
+    let t = revision_ticket(&e);
+    // Someone saves a newer version after the job started from the old one.
+    let (rel, _, _) = current(&e, "P1.2 Practice Set - Acceleration.docx");
+    let pc = e.lib.resolve(&rel).unwrap();
+    let edit = e.d.path().join("edit.docx");
+    fs::write(&edit, "edited by hand").unwrap();
+    let sha = sha256_file(&edit).unwrap();
+    let file_id = resources::file_by_path(&e.db, &rel).unwrap().unwrap().id;
+    let r = Revs {
+        db: &e.db,
+        lib: &e.lib,
+        pack: Some(&e.pack),
+        release: &crate::txn::RecycleBin,
+    };
+    resources::apply(&r, &file_id, &edit, &sha, Provenance::Restore, false).unwrap();
+    let before = scan(&d);
+
+    let dir = job_with(&e, &t, "second draft");
+    assert_eq!(e.intake(&dir).state, "ready");
+    let f = file(&e, Some(&d), &job_id(&t)).unwrap();
+    assert_eq!(f.state, "failed");
+    for o in &f.outputs {
+        assert_eq!(o.error.as_ref().unwrap().code, "revision-conflict");
+        assert!(!o.error.as_ref().unwrap().retryable);
+    }
+    assert_eq!(fs::read_to_string(&pc).unwrap(), "edited by hand");
+    assert!(nothing_lost(&before, &scan(&d)).is_empty());
+    assert_eq!(receipt(&dir)["problems"][0]["code"], "revision-conflict");
+}
+
+#[test]
+fn with_no_drive_folder_the_pc_copies_are_made_and_try_again_finishes() {
+    let e = env();
+    let t = ticket();
+    let dir = job(&e, &t, &names(&t), true);
+    assert_eq!(e.intake(&dir).state, "ready");
+    // Drive for Desktop not running: the folder isn't there.
+    let gone = e.d.path().join("G").join(SHULL_SCIENCE);
+    let f = file(&e, Some(&gone), &job_id(&t)).unwrap();
+    assert_eq!(f.state, "partly-filed");
+    for o in &f.outputs {
+        assert!(o.pc_verified && !o.shull_science_verified);
+        let er = o.error.as_ref().unwrap();
+        assert_eq!(
+            (er.code.as_str(), er.retryable),
+            ("drive-folder-missing", true)
+        );
+    }
+    let rc = receipt(&dir);
+    assert_eq!(rc["state"], "partly-filed");
+    assert_eq!(rc["outputs"][0]["status"], "failed");
+    assert_eq!(rc["outputs"][0]["filed"]["pc"]["verified"], true);
+    assert_eq!(rc["problems"][0]["code"], "drive-folder-missing");
+    // Not set up at all: the same, and it says where to set it.
+    let f = file(&e, None, &job_id(&t)).unwrap();
+    assert_eq!(f.state, "partly-filed");
+    assert!(f.outputs[0]
+        .error
+        .as_ref()
+        .unwrap()
+        .message
+        .contains("Settings"));
+    // A folder that isn't SHULL Science (no course folders) is refused, not filled.
+    let wrong = e.d.path().join("Wrong");
+    fs::create_dir_all(wrong.join("_Brand")).unwrap();
+    let f = file(&e, Some(&wrong), &job_id(&t)).unwrap();
+    assert!(f.outputs[0]
+        .error
+        .as_ref()
+        .unwrap()
+        .message
+        .contains("doesn't look like SHULL Science"));
+    assert_eq!(
+        scan(&wrong).len(),
+        1,
+        "nothing written into a folder that isn't SHULL Science"
+    );
+    // Drive comes back: Try again copies them, without filing anything on the PC twice.
+    let d = drive(&e);
+    let f = file(&e, Some(&d), &job_id(&t)).unwrap();
+    assert_eq!(f.state, "filed", "{f:#?}");
+    assert_eq!(count(&e, "SELECT COUNT(*) FROM resource_files"), 8);
+    assert_eq!(count(&e, "SELECT COUNT(*) FROM revisions"), 8);
+}
+
+#[test]
+fn a_name_taken_by_someone_elses_file_is_never_replaced() {
+    let e = env();
+    let d = drive(&e);
+    // Where the 1.2 student copy would go in Drive, a file File Butler didn't put there.
+    let dl = Library::new(&d).unwrap();
+    let t = ticket();
+    let res = &serde_json::from_value::<Ticket>(t.clone()).unwrap();
+    let c = {
+        let mut c = classify(
+            &FileFacts {
+                file_name: "P1.2 Practice Set - Acceleration.docx".into(),
+                folder_course_hint: Some("physics".into()),
+                ..Default::default()
+            },
+            &e.pack,
+            classify::Thresholds::default(),
+        );
+        c.course = Some("physics".into());
+        c.scope = Some(res.resources[0].scope.clone());
+        c
+    };
+    let Route::Place(p) = routing::route(&dl, &e.pack, &c, "P1.2 Practice Set - Acceleration.docx")
+    else {
+        panic!("no place")
+    };
+    let folder = dl.resolve(&p.folder).unwrap();
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(
+        folder.join("P1.2 Practice Set - Acceleration.docx"),
+        "the Librarian's copy",
+    )
+    .unwrap();
+    // And on the PC, a different document already at the 1.3 key's name.
+    let before = scan(&d);
+    let dir = job(&e, &t, &names(&t), true);
+    assert_eq!(e.intake(&dir).state, "ready");
+    let lib_folder = e.lib.root().join(&p.folder);
+    fs::create_dir_all(&lib_folder).unwrap();
+    fs::write(
+        lib_folder.join("P1.3 Practice Set Key - Motion Graphs.pdf"),
+        "someone else's",
+    )
+    .unwrap();
+
+    let f = file(&e, Some(&d), &job_id(&t)).unwrap();
+    assert_eq!(f.state, "partly-filed", "{f:#?}");
+    let by = |n: &str| {
+        f.outputs
+            .iter()
+            .find(|o| o.file.as_deref() == Some(n))
+            .unwrap()
+    };
+    let s12 = by("P1.2 Practice Set - Acceleration.docx");
+    assert!(s12.pc_verified && !s12.shull_science_verified);
+    assert_eq!(s12.error.as_ref().unwrap().code, "name-taken");
+    let k13 = by("P1.3 Practice Set Key - Motion Graphs.pdf");
+    assert!(!k13.pc_verified);
+    assert_eq!(k13.error.as_ref().unwrap().code, "name-taken");
+    assert_eq!(
+        fs::read_to_string(folder.join("P1.2 Practice Set - Acceleration.docx")).unwrap(),
+        "the Librarian's copy"
+    );
+    assert_eq!(
+        fs::read_to_string(lib_folder.join("P1.3 Practice Set Key - Motion Graphs.pdf")).unwrap(),
+        "someone else's"
+    );
+    assert_eq!(f.outputs.iter().filter(|o| o.status == "filed").count(), 6);
+    assert!(nothing_lost(&before, &scan(&d)).is_empty());
+    assert_eq!(receipt(&dir)["state"], "partly-filed");
+}
+
+#[test]
+fn a_power_cut_mid_filing_leaves_an_honest_receipt_and_try_again_finishes() {
+    let e = env();
+    let d = drive(&e);
+    let before = scan(&d);
+    let t = ticket();
+    let dir = job(&e, &t, &names(&t), true);
+    assert_eq!(e.intake(&dir).state, "ready");
+    // Cut between the two copies of the first document.
+    CRASH_AT.with(|c| *c.borrow_mut() = Some("after-pc"));
+    assert!(file(&e, Some(&d), &job_id(&t))
+        .unwrap_err()
+        .contains("power cut"));
+    let rc = receipt(&dir);
+    assert_eq!(rc["state"], "filing");
+    assert_eq!(rc["outputs"][0]["filed"]["pc"]["verified"], true);
+    assert!(rc["outputs"][0]["filed"].get("shullScience").is_none());
+    // The engine doesn't take a job back while it's being filed.
+    assert!(intake(&e.ctx(true), &dir).unwrap().is_none());
+    // Cut again, half-way through writing the next document into Drive.
+    CRASH_AT.with(|c| *c.borrow_mut() = Some("mid-drive"));
+    assert!(file(&e, Some(&d), &job_id(&t))
+        .unwrap_err()
+        .contains("power cut"));
+    let half: Vec<_> = scan(&d)
+        .into_iter()
+        .filter(|(p, _)| !p.ends_with('/'))
+        .collect();
+    assert_eq!(half.len(), 1, "one cut-off copy: {half:?}");
+    assert_eq!(
+        count(
+            &e,
+            "SELECT COUNT(*) FROM shull_science_copies WHERE state='pending'"
+        ),
+        1
+    );
+    // Try again: the cut-off copy is File Butler's own, so it's written over in place.
+    let mid = scan(&d);
+    let f = file(&e, Some(&d), &job_id(&t)).unwrap();
+    assert_eq!(f.state, "filed", "{f:#?}");
+    assert_eq!(nothing_lost(&mid, &scan(&d)).len(), 1);
+    assert!(nothing_lost(&before, &scan(&d)).is_empty());
+    for o in &f.outputs {
+        let pc = sha256_file(Path::new(o.pc_path.as_ref().unwrap())).unwrap();
+        let gd = sha256_file(Path::new(o.shull_science_path.as_ref().unwrap())).unwrap();
+        assert_eq!(pc, gd);
+    }
+    // Nothing was filed twice.
+    assert_eq!(count(&e, "SELECT COUNT(*) FROM resources"), 2);
+    assert_eq!(count(&e, "SELECT COUNT(*) FROM revisions"), 8);
+    assert_eq!(
+        count(
+            &e,
+            "SELECT COUNT(*) FROM shull_science_copies WHERE state='done'"
+        ),
+        8
+    );
+    assert_eq!(receipt(&dir)["state"], "filed");
+}
+
+#[test]
+fn variants_join_the_resource_and_companions_get_their_own_linked_id() {
+    let e = env();
+    let d = drive(&e);
+    file_new(&e, &d);
+    let (_, rev, res) = current(&e, "P1.2 Practice Set - Acceleration.docx");
+    let before = scan(&d);
+
+    // Variant: a Modified student copy and key, inside the same resource.
+    let mut v: Value = serde_json::from_str(TICKET_VARIANT).unwrap();
+    v["resources"][0]["existing"] = json!({"resourceId": res, "revisionId": rev});
+    let dir = job_with(&e, &v, "modified");
+    assert_eq!(
+        e.intake(&dir).state,
+        "ready",
+        "{:?}",
+        e.intake(&dir).problems
+    );
+    let f = file(&e, Some(&d), &job_id(&v)).unwrap();
+    assert_eq!(f.state, "filed", "{f:#?}");
+    let (_, _, vres) = current(&e, "P1.2 Practice Set - Acceleration Modified.docx");
+    assert_eq!(vres, res, "a variant keeps the resource ID");
+    assert_eq!(count(&e, "SELECT COUNT(*) FROM resources"), 2);
+    assert_eq!(count(&e, "SELECT COUNT(*) FROM resource_files"), 10);
+    // The same variant again is refused, not doubled.
+    let mut again = v.clone();
+    again["jobId"] = json!("01M8VMFH508ZMW8AS7SPJT95AT");
+    let dir2 = job_with(&e, &again, "modified again");
+    assert_eq!(e.intake(&dir2).state, "ready");
+    let f = file(&e, Some(&d), &job_id(&again)).unwrap();
+    assert_eq!(f.state, "failed");
+    assert_eq!(f.outputs[0].error.as_ref().unwrap().code, "name-taken");
+
+    // Companion: a new resource, linked to the one it goes with.
+    let mut c: Value = serde_json::from_str(TICKET_COMPANION).unwrap();
+    c["resources"][0]["existing"] = json!({"resourceId": res, "revisionId": rev});
+    c["resources"][0].as_object_mut().unwrap().remove("path");
+    let dir = job_with(&e, &c, "companion");
+    assert_eq!(
+        e.intake(&dir).state,
+        "ready",
+        "{:?}",
+        e.intake(&dir).problems
+    );
+    let f = file(&e, Some(&d), &job_id(&c)).unwrap();
+    assert_eq!(f.state, "filed", "{f:#?}");
+    let (_, _, cres) = current(&e, "P1.4 Practice Set - Free Fall.docx");
+    assert_ne!(cres, res);
+    let (_, _, cres_key) = current(&e, "P1.4 Practice Set Key - Free Fall.docx");
+    assert_eq!(cres_key, cres, "a companion's outputs share its one new ID");
+    let link: (String, String) = e
+        .db
+        .conn
+        .query_row(
+            "SELECT from_resource_id, to_resource_id FROM resource_relationships WHERE kind='companion-of'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(link, (cres, res));
+    assert!(nothing_lost(&before, &scan(&d)).is_empty());
+}
+
+#[test]
+fn the_drive_copy_follows_the_drive_folders_own_layout() {
+    let e = env();
+    let d = drive(&e);
+    // In Drive, Physics Unit 1 is a legacy unit (it has a Homework folder); on the PC it's new.
+    let unit = d.join("Physics").join("Unit 01 - 1D Motion");
+    fs::create_dir_all(unit.join("Homework")).unwrap();
+    let before = scan(&d);
+    let (_, _, f) = file_new(&e, &d);
+    assert_eq!(f.state, "filed", "{f:#?}");
+    let o = &f.outputs[0];
+    let pc = o.pc_path.as_ref().unwrap().replace('\\', "/");
+    let gd = o.shull_science_path.as_ref().unwrap().replace('\\', "/");
+    assert!(pc.contains("/Worksheets/"), "{pc}");
+    assert!(!gd.contains("/Worksheets/"), "{gd}");
+    assert!(gd.contains("Unit 01 - 1D Motion/Section 01.2"), "{gd}");
+    assert!(nothing_lost(&before, &scan(&d)).is_empty());
+}
+
+#[test]
+fn a_layout_stop_in_drive_skips_only_the_drive_copy() {
+    let e = env();
+    let d = drive(&e);
+    // A file in the Drive unit whose name the layout test can't read: WorkWork says stop and ask.
+    let unit = d.join("Physics").join("Unit 01 - 1D Motion");
+    fs::create_dir_all(&unit).unwrap();
+    fs::write(unit.join("notes from 2019.txt"), "?").unwrap();
+    let before = scan(&d);
+    let (_, dir, f) = file_new(&e, &d);
+    assert_eq!(f.state, "partly-filed");
+    for o in &f.outputs {
+        assert!(o.pc_verified && !o.shull_science_verified);
+        assert_eq!(o.error.as_ref().unwrap().code, "layout-stop");
+    }
+    assert_eq!(receipt(&dir)["problems"][0]["code"], "layout-stop");
+    assert_eq!(scan(&d), before, "nothing written to Drive");
+}
+
+#[test]
+fn only_a_teaching_profile_files_and_only_ready_jobs() {
+    let e = env();
+    let d = drive(&e);
+    let t = ticket();
+    let dir = job(&e, &t, &names(&t)[..3], true);
+    assert_eq!(e.intake(&dir).state, "mismatch");
+    assert!(file(&e, Some(&d), &job_id(&t))
+        .unwrap_err()
+        .contains("isn't ready"));
+    assert!(file_job(&e.ctx(false), Some(&d), &job_id(&t))
+        .unwrap_err()
+        .contains("teaching profile"));
+    assert!(file(&e, Some(&d), "01M8VMA1C0KNM84VN03R9EER31")
+        .unwrap_err()
+        .contains("hasn't read"));
+    // A ticket edited after it was read is refused.
+    let t = ticket();
+    let dir = job(&e, &t, &names(&t), true);
+    assert_eq!(e.intake(&dir).state, "ready");
+    let mut edited = t.clone();
+    edited["template"] = json!("other");
+    fs::write(
+        dir.join(TICKET),
+        serde_json::to_vec_pretty(&edited).unwrap(),
+    )
+    .unwrap();
+    assert!(file(&e, Some(&d), &job_id(&t)).is_err());
+    assert_eq!(count(&e, "SELECT COUNT(*) FROM resource_files"), 0);
+}
+
+#[test]
+fn shull_science_is_recognised_by_its_folders() {
+    let e = env();
+    let d = drive(&e);
+    assert!(check_shull_science(&d, &e.pack).is_ok());
+    let wrong = e.d.path().join("Elsewhere");
+    fs::create_dir_all(wrong.join("Physics")).unwrap();
+    let m = check_shull_science(&wrong, &e.pack).unwrap_err();
+    assert!(
+        m.contains("_Brand") && m.contains("Chemistry") && m.contains("Geology"),
+        "{m}"
+    );
+    assert!(check_shull_science(&e.d.path().join("nope"), &e.pack)
+        .unwrap_err()
+        .contains("Drive for Desktop"));
+    assert_eq!(shull_science(&e.db), None);
+    set_shull_science(&e.db, Some(&d.to_string_lossy())).unwrap();
+    assert_eq!(shull_science(&e.db), Some(d.to_string_lossy().to_string()));
+    set_shull_science(&e.db, None).unwrap();
+    assert_eq!(shull_science(&e.db), None);
+}

@@ -137,7 +137,7 @@ fn now() -> String {
 }
 
 /// Commit `tmp` to `dst` without ever replacing an existing `dst`.
-fn commit_no_clobber(tmp: &Path, dst: &Path) -> Result<(), TxnError> {
+pub(crate) fn commit_no_clobber(tmp: &Path, dst: &Path) -> Result<(), TxnError> {
     match fs::hard_link(tmp, dst) {
         Ok(()) => {
             fs::remove_file(tmp)?;

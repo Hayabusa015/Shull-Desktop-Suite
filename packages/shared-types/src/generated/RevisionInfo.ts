@@ -12,4 +12,9 @@ state: string, pinned: boolean, fileName: string | null,
 /**
  * Stored copy present and intact.
  */
-restorable: boolean, thisDevice: boolean, };
+restorable: boolean, thisDevice: boolean, 
+/**
+ * Where it came from, when that was a Content Factory job: "Content Factory job 9EER30,
+ * WorkWork commit 8c102fa".
+ */
+origin: string | null, };
