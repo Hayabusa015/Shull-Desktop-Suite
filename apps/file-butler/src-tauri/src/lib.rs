@@ -6,6 +6,7 @@ mod import_cmds;
 mod ingest_cmds;
 mod prefs;
 mod revision_cmds;
+mod rules_cmds;
 mod state;
 mod tray;
 mod ui_cmds;
@@ -100,6 +101,7 @@ pub fn run() {
 
             commands::allow_assets(app.handle(), &state);
             app.manage(Mutex::new(state));
+            rules_cmds::watch(app.handle().clone());
             tray::install(app.handle())?;
             app.manage(updates::Updates::default());
             updates::start_background(app.handle().clone());
@@ -134,6 +136,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
+            rules_cmds::rules_set_clone,
+            rules_cmds::rules_reload,
             commands::search_rebuild,
             diagnostics_cmds::diagnostics_save,
             diagnostics_cmds::diagnostics_reveal,

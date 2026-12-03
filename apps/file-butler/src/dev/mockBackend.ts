@@ -297,22 +297,31 @@ function explain(m: RuleMatch, name: string, wf: string): string | null {
   return null;
 }
 
+let clonePath = 'C:\\Users\\Preview\\Documents\\Shull\\WorkWork';
+function rulePack() {
+  return {
+    source: 'Hayabusa015/WorkWork', commit: 'bfad000c5e2f4a1b9d8e7f6a5b4c3d2e1f0a9b8c', committedAt: '2026-12-03T00:00:00Z',
+    types: ['Slides', 'Guided_Notes', 'Practice_Set', 'Quiz', 'Test', 'Lab', 'Study_Guide', 'Reference', 'Key', 'Rubric', 'Activity', 'Organizer', 'Roadmap', 'Reading'],
+    courses: [
+      { slug: 'chemistry', name: 'Chemistry', letter: 'C', units: 12, sections: 66, unmappedCodes: ['1.1', '1.2'] },
+      { slug: 'geology', name: 'Geology', letter: 'G', units: 10, sections: 54, unmappedCodes: [] },
+      { slug: 'physics', name: 'Physics', letter: 'P', units: 11, sections: 47, unmappedCodes: [] },
+    ],
+    origin: { live: true, clonePath, localChanges: false, fallbackReason: null, namingDrift: null },
+  };
+}
+
 export async function mockCall(cmd: string, a: Record<string, any> = {}): Promise<unknown> {
   await new Promise((r) => setTimeout(r, 30));
   switch (cmd) {
     case 'app_info':
-      return {
-        version: '0.1.0-preview', deviceId: 'PREVIEW', dataDir: '(preview: in memory)',
-        rulePack: {
-          source: 'Hayabusa015/WorkWork', commit: '28497f7d68b6265c7382d0491f7d3d2f0c0efc49', committedAt: '2026-11-26T00:00:00Z',
-          types: ['Slides', 'Guided_Notes', 'Practice_Set', 'Quiz', 'Test', 'Lab', 'Study_Guide', 'Reference', 'Key', 'Rubric', 'Activity', 'Organizer', 'Roadmap', 'Reading'],
-          courses: [
-            { slug: 'chemistry', name: 'Chemistry', units: 12, sections: 66, unmappedCodes: ['1.1', '1.2'] },
-            { slug: 'geology', name: 'Geology', units: 10, sections: 54, unmappedCodes: [] },
-            { slug: 'physics', name: 'Physics', units: 11, sections: 47, unmappedCodes: [] },
-          ],
-        },
-      };
+      return { version: '0.1.0-preview', deviceId: 'PREVIEW', dataDir: '(preview: in memory)', rulePack: rulePack() };
+    case 'rules_reload': return rulePack();
+    case 'rules_set_clone': {
+      if (a.path && !/workwork/i.test(a.path)) throw new Error(`${a.path} isn't a WorkWork clone: app/curriculum.mjs, templates/shull_name.cjs missing.`);
+      clonePath = a.path ?? 'C:\\Users\\Preview\\Documents\\Shull\\WorkWork';
+      return rulePack();
+    }
     case 'list_profiles': return profiles;
     case 'switch_profile': profiles = profiles.map((p) => ({ ...p, active: p.id === a.id })); return profiles;
     case 'create_profile': {

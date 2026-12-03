@@ -134,7 +134,7 @@ fn at1_download_is_organised_and_renamed_through_the_real_watcher() {
         .lib
         .root()
         .join(e.unit1())
-        .join("1.3 Lab - Motion Graphs.pdf");
+        .join("P1.3 Lab - Motion Graphs.pdf");
     let deadline = Instant::now() + Duration::from_secs(15);
     while !want.exists() && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(100));
@@ -168,7 +168,7 @@ fn at1_download_is_organised_and_renamed_through_the_real_watcher() {
                 |r| r.get(0),
             )
             .unwrap();
-    assert!(filed.contains("as 1.3 Lab - Motion Graphs.pdf"), "{filed}");
+    assert!(filed.contains("as P1.3 Lab - Motion Graphs.pdf"), "{filed}");
 }
 
 #[test]
@@ -317,7 +317,7 @@ fn never_overwrites_a_different_file_with_the_same_name() {
         .lib
         .root()
         .join(e.unit1())
-        .join("1.3 Lab - Motion Graphs.pdf");
+        .join("P1.3 Lab - Motion Graphs.pdf");
     fs::create_dir_all(dst.parent().unwrap()).unwrap();
     fs::write(&dst, b"placed by hand").unwrap();
     let second = e.drop_file("1.3 Lab - Motion Graphs.pdf", b"a different document");
@@ -344,7 +344,7 @@ fn at12_a_newer_download_becomes_the_current_version_and_history_is_kept() {
     let second = e.drop_file("1.3 Lab - Motion Graphs (1).pdf", b"version two");
     let o = process(&ctx, &e.folder, &second);
     assert!(matches!(o, Outcome::Revised { older: false, .. }), "{o:?}");
-    let rel = format!("{}/1.3 Lab - Motion Graphs.pdf", e.unit1());
+    let rel = format!("{}/P1.3 Lab - Motion Graphs.pdf", e.unit1());
     assert_eq!(fs::read(e.lib.root().join(&rel)).unwrap(), b"version two");
     assert!(!second.exists(), "the download went to the Recycle Bin");
     let r = ingest::resources::Revs {
@@ -649,7 +649,7 @@ fn a_download_with_a_meaningless_name_is_filed_by_its_heading() {
         z.finish().unwrap();
     }
     let o = process(&ctx, &e.folder, &p);
-    let want = format!("{}/1.3 Lab - Motion Graphs.docx", e.unit1());
+    let want = format!("{}/P1.3 Lab - Motion Graphs.docx", e.unit1());
     assert!(
         matches!(o, Outcome::Filed { ref dest, .. } if *dest == want),
         "{o:?}"

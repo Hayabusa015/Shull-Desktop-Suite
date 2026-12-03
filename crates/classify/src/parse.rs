@@ -2,7 +2,9 @@
 //!
 //! Grammar authority: WorkWork `standards/NAMING.md` §2 (document names) and §3 (image names).
 //! Legacy `SHULL_`/`CHEM_U1_S1.2_...` names (pre-SHULL-CHG-0024) are recognised as weaker evidence.
-//! A WorkWork name deliberately carries no course; `engine` decides the course from other evidence.
+//! Since SHULL-CHG-0148 a WorkWork name starts with a course letter (`P1.3 Lab`, `C Unit 2 Test`,
+//! `G Reference - Rock Cycle.pdf`). Names from before 0148 have none; they are still read, and
+//! `engine` decides their course from other evidence.
 
 use crate::RulePack;
 use serde::Serialize;
@@ -27,7 +29,8 @@ pub struct ParsedName {
     /// Text after " - " (topic plus any descriptor), as written.
     pub topic: Option<String>,
     pub extension: String,
-    /// A course stated by the name itself (legacy prefix or image prefix). Current names have none.
+    /// A course stated by the name itself: the C/P/G letter, a legacy prefix or an image prefix.
+    /// Names from before SHULL-CHG-0148 have none.
     pub course: Option<String>,
     pub legacy: bool,
     pub image: bool,
@@ -60,6 +63,14 @@ const COURSE_PREFIX: &[(&str, &str)] = &[
     ("phys", "physics"),
     ("geo", "geology"),
 ];
+fn letter_course(l: Option<regex::Match>) -> Option<String> {
+    match l?.as_str().to_ascii_uppercase().as_str() {
+        "C" => Some("chemistry".into()),
+        "P" => Some("physics".into()),
+        "G" => Some("geology".into()),
+        _ => None,
+    }
+}
 const IMAGE_EXT: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "svg"];
 
 pub fn parse_name(file_name: &str, pack: &RulePack) -> Option<ParsedName> {
@@ -85,7 +96,7 @@ pub fn parse_name(file_name: &str, pack: &RulePack) -> Option<ParsedName> {
     let tail = r"(?:\s+([A-D]))?(?:\s+(Key))?(?:\s+-\s+(.+))?$";
 
     // Course-level: "Reference - Topic.pdf" (SHULL-CHG-0069).
-    let course_re = crate::re(r"(?i)^Reference\s+-\s+(.+)$");
+    let course_re = crate::re(r"(?i)^(?:([CPG])\s+)?Reference\s+-\s+(.+)$");
     if ext == "pdf" {
         if let Some(c) = course_re.captures(&stem) {
             return Some(ParsedName {
@@ -93,44 +104,46 @@ pub fn parse_name(file_name: &str, pack: &RulePack) -> Option<ParsedName> {
                 doc_type: "Reference".into(),
                 version: None,
                 key: false,
-                topic: Some(c[1].trim().to_string()),
+                topic: Some(c[2].trim().to_string()),
                 extension: ext,
-                course: None,
+                course: letter_course(c.get(1)),
                 legacy: false,
                 image: false,
             });
         }
     }
     // Section-level: "1.3 Lab A Key - Topic".
-    let section_re = crate::re(&format!(r"(?i)^(\d{{1,2}}\.\d)\s+({alt}){tail}"));
+    let section_re = crate::re(&format!(r"(?i)^([CPG])?(\d{{1,2}}\.\d)\s+({alt}){tail}"));
     if let Some(c) = section_re.captures(&stem) {
         return Some(ParsedName {
             scope: NameScope::Section {
-                code: normalise_code(&c[1]),
+                code: normalise_code(&c[2]),
             },
-            doc_type: canon(&c[2]),
-            version: c.get(3).map(|m| m.as_str().to_uppercase()),
-            key: c.get(4).is_some(),
-            topic: c.get(5).map(|m| m.as_str().trim().to_string()),
+            doc_type: canon(&c[3]),
+            version: c.get(4).map(|m| m.as_str().to_uppercase()),
+            key: c.get(5).is_some(),
+            topic: c.get(6).map(|m| m.as_str().trim().to_string()),
             extension: ext,
-            course: None,
+            course: letter_course(c.get(1)),
             legacy: false,
             image: false,
         });
     }
     // Unit-level: "Unit 1 Test B Key - Title".
-    let unit_re = crate::re(&format!(r"(?i)^Unit\s+0*(\d{{1,2}})\s+({alt}){tail}"));
+    let unit_re = crate::re(&format!(
+        r"(?i)^(?:([CPG])\s+)?Unit\s+0*(\d{{1,2}})\s+({alt}){tail}"
+    ));
     if let Some(c) = unit_re.captures(&stem) {
         return Some(ParsedName {
             scope: NameScope::Unit {
-                number: c[1].parse().ok()?,
+                number: c[2].parse().ok()?,
             },
-            doc_type: canon(&c[2]),
-            version: c.get(3).map(|m| m.as_str().to_uppercase()),
-            key: c.get(4).is_some(),
-            topic: c.get(5).map(|m| m.as_str().trim().to_string()),
+            doc_type: canon(&c[3]),
+            version: c.get(4).map(|m| m.as_str().to_uppercase()),
+            key: c.get(5).is_some(),
+            topic: c.get(6).map(|m| m.as_str().trim().to_string()),
             extension: ext,
-            course: None,
+            course: letter_course(c.get(1)),
             legacy: false,
             image: false,
         });
@@ -239,6 +252,13 @@ mod tests {
             let got = p(&name).unwrap_or_else(|| panic!("could not parse a WorkWork name: {name}"));
             assert_eq!(got.doc_type, v.input.doc_type, "{name}");
             assert_eq!(got.key, v.input.key, "{name}");
+            let want = match v.input.course.as_deref() {
+                Some("chem") => Some("chemistry"),
+                Some("phys") => Some("physics"),
+                Some("geo") => Some("geology"),
+                c => c,
+            };
+            assert_eq!(got.course.as_deref(), want, "{name}");
             assert_eq!(
                 got.version.as_deref(),
                 v.input.version.as_deref().filter(|s| !s.is_empty()),
@@ -252,6 +272,31 @@ mod tests {
             n += 1;
         }
         assert!(n > 150);
+    }
+
+    #[test]
+    fn course_letters_and_names_from_before_the_letter() {
+        let a = p("P1.3 Lab - Motion Graphs.pdf").unwrap();
+        assert_eq!(a.course.as_deref(), Some("physics"));
+        assert_eq!(a.scope, NameScope::Section { code: "1.3".into() });
+        let u = p("C Unit 2 Test B Key - Atoms.docx").unwrap();
+        assert_eq!(u.course.as_deref(), Some("chemistry"));
+        assert_eq!(u.scope, NameScope::Unit { number: 2 });
+        assert!(u.key);
+        let r = p("G Reference - Rock Cycle.pdf").unwrap();
+        assert_eq!(r.course.as_deref(), Some("geology"));
+        assert_eq!(r.topic.as_deref(), Some("Rock Cycle"));
+        let old = p("1.3 Lab - Motion Graphs.pdf").unwrap();
+        assert_eq!(old.course, None);
+        assert!(
+            !old.legacy,
+            "a pre-0148 WorkWork name is not a legacy SHULL name"
+        );
+        assert_eq!(p("Unit 2 Test.docx").unwrap().course, None);
+        assert!(
+            p("X1.3 Lab.pdf").is_none(),
+            "only C, P and G are course letters"
+        );
     }
 
     #[test]

@@ -43,6 +43,15 @@ File Butler uses a rule pack built into it at compile time (ADR-0002). It's alre
 
 The engine choice (Boa, pure Rust, or QuickJS) is left to playbook A2, which must show both run `curriculum.mjs` unchanged on Windows.
 
+### As built (playbook A2, 2026-12-03)
+- **Engine: Boa 0.22** (pure Rust, no C toolchain), in `crates/live-rules`. QuickJS wasn't needed: Boa runs `curriculum.mjs` and `shull_name.cjs` unchanged, and its pack matches the one Node builds at the same commit (test `live_rules_equal_the_built_in_pack_at_the_same_commit`, run on Linux and Windows CI). About 0.3 s per load in a release build.
+- **One builder.** `packages/rule-pack/build.mjs` holds `buildPack` and `buildVectors`; `compile.mjs` (Node, CI) and File Butler (Boa) both run it. The only shim is `node:module`'s `createRequire`, which hands back `shull_name.cjs`, evaluated from the clone.
+- **Reload:** File Butler checks every 5 seconds for a change to the six rule files or to the clone's commit (read from `.git`, so git needn't be installed), then rebuilds outside its lock, brings each teaching profile's course list up to date and restarts the watchers and backups. Settings has **Choose folder…**, **Reload rules** and **Find it automatically**.
+- **Fallback** to the built-in pack, with the reason shown: no clone, a folder that isn't one, a syntax or runtime error in WorkWork's code, or code that runs too long (a loop limit and a 30-second limit).
+- **Names.** File Butler's names still come from its Rust port of `shull_name.cjs`, now with the course letter (SHULL-CHG-0148). On every live load the port is checked against the clone's own `shull_name.cjs` over the 239 naming vectors; any difference is shown in Settings and the status bar as "File names may be out of date" (WorkWork is right; the port needs an update). Moving every name through the JavaScript engine is left for later, if a difference ever appears.
+- **Shown:** the status bar reads "Rules: WorkWork clone @ bfad000" or "Rules: built-in @ bfad000 (no WorkWork clone)", plus "+ local edits" when the clone has uncommitted rule edits.
+- The built-in pack and the CI drift check now pin WorkWork **bfad000** (after SHULL-CHG-0148).
+
 ## Answered questions (Matt, 2026-12-03)
 - **Q1. Keys and PDFs in the same folder as the student copy?** Yes: "keys and PDFs should go in the same folder as the student copies so I can access them real quick. I don't want to have to navigate folder to folder." Every output of a job goes in one folder, beside the student copy, as WorkWork files them. Every version (A, B, …) and every key is kept.
 - **Q2. Show "Uploaded"?** No new permission: "if it's not uploaded, it wouldn't be there. So that works." The badge says the file is in your Drive folder, and Drive for Desktop's own icon shows the upload.

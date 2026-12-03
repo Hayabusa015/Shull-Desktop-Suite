@@ -667,6 +667,7 @@ pub fn manual_classification(
         other => return Err(format!("unknown scope {other}")),
     };
     let input = classify::NameInput {
+        course: Some(course.clone()),
         doc_type: doc_type.clone(),
         sections: sections.clone(),
         unit: unit_n,

@@ -90,7 +90,7 @@ fn scans_are_filed_by_their_heading_and_searchable_but_student_work_is_not_kept(
     let c = p.classification.unwrap();
     assert_eq!(
         c.proposed_name.as_deref(),
-        Some("1.3 Lab - Motion Graphs.pdf")
+        Some("P1.3 Lab - Motion Graphs.pdf")
     );
     assert_eq!(
         c.reason.as_deref(),

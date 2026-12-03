@@ -4,12 +4,19 @@ use settings::{AppStore, OpenProfile, ProfileKind};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+/// Settings key for the WorkWork clone folder Matt chose. Unset: `Documents\Shull\WorkWork` if it's
+/// a clone (ADR-0023 Part 2).
+pub const CLONE_KEY: &str = "workwork.clone";
+
 /// Everything the commands touch. Exactly one profile is open for the UI at a time; the commands only
 /// reach profile data through `active` (ADR-0008, acceptance test 14). Background ingest engines run
 /// for every profile that watches folders, each on its own connection, and never serve the UI.
 pub struct AppState {
     pub store: AppStore,
+    /// The rules in use: live from the WorkWork clone, or built in (`pack.origin` says which).
     pub pack: RulePack,
+    /// Fingerprint of the clone's rule files and commit when `pack` was loaded.
+    pub rules_fingerprint: Option<String>,
     pub data_dir: PathBuf,
     pub active: Option<OpenProfile>,
     /// The last Find & Import plan, waiting for the user to confirm it.
@@ -22,10 +29,13 @@ pub struct AppState {
 impl AppState {
     pub fn new(data_dir: PathBuf, notify: Notify) -> Result<Self, String> {
         let store = AppStore::open(&data_dir).map_err(|e| e.to_string())?;
-        let pack = RulePack::embedded();
+        let dir = clone_dir(&store);
+        let rules_fingerprint = dir.as_deref().and_then(live_rules::fingerprint);
+        let pack = live_rules::load(dir.as_deref());
         let mut s = AppState {
             store,
             pack,
+            rules_fingerprint,
             data_dir,
             active: None,
             import_plan: None,
@@ -36,11 +46,43 @@ impl AppState {
         if let Some(id) = s.store.active_profile_id().map_err(|e| e.to_string())? {
             s.activate(&id)?;
         }
+        s.reseed();
         for id in s.store.profile_ids().map_err(|e| e.to_string())? {
             s.restart_engine(&id);
             s.restart_backup(&id);
         }
         Ok(s)
+    }
+
+    /// Put newly loaded rules into use: every teaching profile's course list is brought up to date
+    /// and every background worker restarts with them.
+    pub fn apply_rules(&mut self, pack: RulePack, fingerprint: Option<String>) {
+        self.pack = pack;
+        self.rules_fingerprint = fingerprint;
+        self.reseed();
+        for id in self.store.profile_ids().unwrap_or_default() {
+            self.restart_engine(&id);
+            self.restart_backup(&id);
+        }
+    }
+
+    /// Load the rules again from the clone now (Settings: Reload rules, or a new clone folder).
+    pub fn reload_rules(&mut self) {
+        let dir = clone_dir(&self.store);
+        let fp = dir.as_deref().and_then(live_rules::fingerprint);
+        let pack = live_rules::load(dir.as_deref());
+        self.apply_rules(pack, fp);
+    }
+
+    /// Courses, units and short titles in each teaching profile follow the rules in use.
+    fn reseed(&mut self) {
+        for id in self.store.profile_ids().unwrap_or_default() {
+            if let Ok(mut p) = self.store.open_profile(&id, &self.pack) {
+                if p.kind == ProfileKind::Teaching {
+                    let _ = p.db.seed_from_rule_pack(&self.pack);
+                }
+            }
+        }
     }
 
     pub fn activate(&mut self, id: &str) -> Result<(), String> {
@@ -118,5 +160,13 @@ impl AppState {
 
     pub fn watching(&self, profile_id: &str) -> bool {
         self.engines.contains_key(profile_id)
+    }
+}
+
+/// The WorkWork clone to read rules from: the folder chosen in Settings, else the usual place.
+pub fn clone_dir(store: &AppStore) -> Option<PathBuf> {
+    match store.get(CLONE_KEY).ok().flatten() {
+        Some(serde_json::Value::String(p)) if !p.is_empty() => Some(PathBuf::from(p)),
+        _ => live_rules::default_clone_dir(),
     }
 }

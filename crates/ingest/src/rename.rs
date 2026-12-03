@@ -284,7 +284,7 @@ mod tests {
         assert_eq!(rows.len(), 2, "folders are skipped");
         assert_eq!(
             (rows[0].to.as_str(), rows[0].status.as_str()),
-            ("1.3 Lab - Motion Graphs.pdf", "rename")
+            ("P1.3 Lab - Motion Graphs.pdf", "rename")
         );
         assert_eq!(rows[1].status, "unknown");
         assert!(rows[1].reason.is_some());
@@ -422,7 +422,7 @@ mod tests {
                 to: rows[0].to.clone(),
             }],
         );
-        let after = resources::file_by_path(&db, "Physics/1.3 Lab - Motion Graphs.pdf")
+        let after = resources::file_by_path(&db, "Physics/P1.3 Lab - Motion Graphs.pdf")
             .unwrap()
             .unwrap()
             .id;

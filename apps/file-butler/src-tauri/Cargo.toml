@@ -27,6 +27,7 @@ ts-rs.workspace = true
 file-registry.workspace = true
 settings.workspace = true
 classify.workspace = true
+live-rules.workspace = true
 ingest.workspace = true
 drive-provider.workspace = true
 drive-api.workspace = true

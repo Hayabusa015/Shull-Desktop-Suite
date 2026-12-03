@@ -4,6 +4,7 @@ members = [
   "crates/file-registry",
   "crates/settings",
   "crates/classify",
+  "crates/live-rules",
   "crates/ingest",
   "crates/drive-provider",
   "crates/drive-api",
@@ -38,6 +39,7 @@ ingest = { path = "crates/ingest" }
 file-registry = { path = "crates/file-registry" }
 settings = { path = "crates/settings" }
 classify = { path = "crates/classify" }
+live-rules = { path = "crates/live-rules" }
 drive-provider = { path = "crates/drive-provider" }
 ocr = { path = "crates/ocr" }
 drive-api = { path = "crates/drive-api" }

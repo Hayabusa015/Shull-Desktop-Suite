@@ -2,6 +2,7 @@
  * browser, used for UI development and the Playwright tests) calls go to an in-memory preview backend
  * and the UI shows a "Preview data" banner, so preview content can never be mistaken for real files. */
 import type {
+  RulePackInfo,
   ActivityEvent, AppInfo, Catalog, DashboardStats, EngineEvent, Entry, FileTarget, InboxItem, IntakeStatus, IntegrityReport, Outcome,
   ProfileKind, ProfileSummary, Properties, Route, Thresholds, UserRule, WatchedFolder, OpResult, SearchHit, FolderSummary, NameInfo,
   ImportSource, ImportPlan, ImportReport, ImportProgress, ScanRoot, ExecuteRequest,
@@ -32,6 +33,8 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
 
 export const api = {
   appInfo: () => call<AppInfo>('app_info'),
+  rulesSetClone: (path: string | null) => call<RulePackInfo>('rules_set_clone', { path }),
+  rulesReload: () => call<RulePackInfo>('rules_reload'),
   searchRebuild: () => call<null>('search_rebuild'),
   updateStatus: () => call<UpdateStatus>('update_status'),
   updateCheck: () => call<UpdateStatus>('update_check'),
@@ -190,6 +193,13 @@ export async function pickFolder(): Promise<string | null> {
   const { open } = await import('@tauri-apps/plugin-dialog');
   const r = await open({ directory: true, multiple: false });
   return typeof r === 'string' ? r : null;
+}
+
+/** The rules were reloaded from the WorkWork clone (an edit, a new commit, or Settings). */
+export async function onRules(cb: (r: RulePackInfo) => void): Promise<() => void> {
+  if (!isTauri) return () => {};
+  const { listen } = await import('@tauri-apps/api/event');
+  return listen<RulePackInfo>('rules', (e) => cb(e.payload));
 }
 
 export async function onProfileChanged(cb: () => void): Promise<() => void> {

@@ -22,6 +22,6 @@ pub(crate) fn re(pattern: &str) -> regex::Regex {
 }
 
 pub use engine::{classify, Classification, Evidence, FileFacts, Status, Thresholds};
-pub use naming::{document_name, NameError, NameInput};
+pub use naming::{course_letter, document_name, NameError, NameInput};
 pub use parse::{parse_name, NameScope, ParsedName};
-pub use rule_pack::{RulePack, RulePackInfo};
+pub use rule_pack::{RulePack, RulePackInfo, RulesOrigin};

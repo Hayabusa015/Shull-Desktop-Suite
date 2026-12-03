@@ -70,6 +70,7 @@ export type { Route } from './generated/Route';
 export type { RuleMatch } from './generated/RuleMatch';
 export type { RulePackInfo } from './generated/RulePackInfo';
 export type { RuleSuggestion } from './generated/RuleSuggestion';
+export type { RulesOrigin } from './generated/RulesOrigin';
 export type { RunStats } from './generated/RunStats';
 export type { Sample } from './generated/Sample';
 export type { SampleResult } from './generated/SampleResult';

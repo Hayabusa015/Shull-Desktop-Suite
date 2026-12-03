@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Moon, ShieldCheck, Sun, TriangleAlert } from '../lib/icons';
 import type { AppInfo, IntegrityReport, OAuthInfo, Preferences, ProfileSummary } from '@shull/shared-types';
-import { api, onlySearchIndex } from '../api';
+import { api, isTauri, onlySearchIndex, onRules, pickFolder, subscribe } from '../api';
+import { rulesLabel } from '../lib/rules';
 import { ProfileForm } from './ProfileForm';
 import { IntakeSettings } from './IntakeSettings';
 import { AsyncButton } from '../components/AsyncButton';
@@ -29,7 +30,16 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify }: {
   const [csec, setCsec] = useState('');
   useEffect(() => { api.oauthGet().then((o) => { setOauth(o); setCid(o.builtIn ? '' : o.clientId ?? ''); }).catch(() => {}); }, []);
   useEffect(() => { api.appInfo().then(setInfo).catch(() => {}); api.stamping().then(setStamp).catch(() => {}); }, [active?.id]);
+  useEffect(() => subscribe(onRules((r) => setInfo((i) => (i ? { ...i, rulePack: r } : i)))), []);
+  const setRules = (r: AppInfo['rulePack']) => setInfo((i) => (i ? { ...i, rulePack: r } : i));
+  const chooseClone = async () => {
+    // The preview backend has no folder picker: it asks for the path instead.
+    const dir = isTauri ? await pickFolder() : window.prompt('WorkWork folder');
+    if (!dir) return;
+    try { const r = await api.rulesSetClone(dir); setRules(r); notify(rulesLabel(r)); } catch (x) { notify(String(x)); }
+  };
   const gaps = info?.rulePack.courses.filter((c) => c.unmappedCodes.length) ?? [];
+  const origin = info?.rulePack.origin;
   return (
     <div>
       <h1 className="page-title">Settings</h1>
@@ -62,13 +72,32 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify }: {
           <h2 className="section">Rules from WorkWork</h2>
           {info ? (
             <>
+              <p style={{ margin: "0 0 8px" }}><strong>{rulesLabel(info.rulePack)}</strong></p>
               <dl className="kv">
-                <dt>Source</dt><dd>{info.rulePack.source}</dd>
-                <dt>Commit</dt><dd className="mono">{info.rulePack.commit.slice(0, 12)}</dd>
-                <dt>Committed</dt><dd>{new Date(info.rulePack.committedAt).toLocaleString()}</dd>
-                <dt>Courses</dt><dd>{info.rulePack.courses.map((c) => `${c.name} ${c.units} units / ${c.sections} sections`).join(' · ')}</dd>
-                <dt>Document types</dt><dd>{info.rulePack.types.map((t) => t.replace('_', ' ')).join(', ')}</dd>
+                <dt>WorkWork folder</dt><dd className="mono" title={origin?.clonePath ?? undefined}>{origin?.clonePath ?? 'None found (looked in Documents\\Shull\\WorkWork)'}</dd>
+                <dt>Commit</dt><dd className="mono">{info.rulePack.commit ? info.rulePack.commit.slice(0, 12) : 'not a git clone'}{origin?.localChanges ? ' · with edits not yet committed' : ''}</dd>
+                {info.rulePack.committedAt && <><dt>Committed</dt><dd>{new Date(info.rulePack.committedAt).toLocaleString()}</dd></>}
+                <dt>Courses</dt><dd className="wrap-words">{info.rulePack.courses.map((c) => <div key={c.slug}>{c.letter ? `${c.letter} · ` : ''}{c.name}: {c.units} units, {c.sections} sections</div>)}</dd>
+                <dt>Document types</dt><dd className="wrap-words">{info.rulePack.types.map((t) => t.replace('_', ' ')).join(', ')}</dd>
               </dl>
+              <div className="pactions" style={{ marginTop: 10 }}>
+                <AsyncButton onRun={chooseClone}>Choose folder…</AsyncButton>
+                <AsyncButton onRun={async () => { const r = await api.rulesReload(); setRules(r); notify(rulesLabel(r)); }}>Reload rules</AsyncButton>
+                {origin?.clonePath && <AsyncButton onRun={async () => { const r = await api.rulesSetClone(null); setRules(r); notify(rulesLabel(r)); }}>Find it automatically</AsyncButton>}
+              </div>
+              <p className="route-note" style={{ marginTop: 10 }}>File Butler reads the curriculum and file names from your WorkWork folder, using WorkWork's own code, and reloads them a few seconds after a decisions file changes or you pull. With no WorkWork folder it uses the rules built into this version.</p>
+              {origin?.fallbackReason && (
+                <div className="notice" style={{ marginTop: 12 }}>
+                  <TriangleAlert size={18} aria-hidden />
+                  <span><strong>Using the built-in rules.</strong> {origin.fallbackReason}</span>
+                </div>
+              )}
+              {origin?.namingDrift && (
+                <div className="notice" style={{ marginTop: 12 }}>
+                  <TriangleAlert size={18} aria-hidden />
+                  <span><strong>File names may be out of date.</strong> {origin.namingDrift}</span>
+                </div>
+              )}
               {gaps.length > 0 && (
                 <div className="notice" style={{ marginTop: 12 }}>
                   <TriangleAlert size={18} aria-hidden />

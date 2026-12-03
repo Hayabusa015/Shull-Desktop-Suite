@@ -192,3 +192,23 @@ test('Inbox: a big import is sorted in groups, one decision per group', async ()
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test('rules: the status bar and Settings say where the rules come from; a non-clone folder is refused', async () => {
+  const { page, errors } = await open('Settings');
+  const bar = page.locator('.statusbar');
+  await bar.getByRole('button', { name: /^Rules: WorkWork clone @ bfad000$/ }).waitFor();
+  const card = page.locator('section', { hasText: 'Rules from WorkWork' });
+  await card.getByText('Rules: WorkWork clone @ bfad000').waitFor();
+  assert.match(await card.textContent(), /Documents\\Shull\\WorkWork/);
+  assert.match(await card.textContent(), /P · Physics/);
+  page.once('dialog', (d) => d.accept('C:\\Users\\Preview\\Desktop'));
+  await card.getByRole('button', { name: 'Choose folder…' }).click();
+  await page.getByRole('status').filter({ hasText: "isn't a WorkWork clone" }).waitFor();
+  page.once('dialog', (d) => d.accept('D:\\Shull\\WorkWork'));
+  await card.getByRole('button', { name: 'Choose folder…' }).click();
+  await page.waitForFunction(() => document.querySelector('.settings-grid')?.textContent.includes('D:\\Shull\\WorkWork'));
+  await card.getByRole('button', { name: 'Reload rules' }).click();
+  await page.getByRole('status').filter({ hasText: 'Rules: WorkWork clone @ bfad000' }).waitFor();
+  assert.deepEqual(errors, []);
+  await page.close();
+});

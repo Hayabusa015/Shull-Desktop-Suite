@@ -301,8 +301,17 @@ pub fn classify(facts: &FileFacts, pack: &RulePack, t: Thresholds) -> Classifica
     let topic_n = parsed.topic.as_deref().map(norm);
 
     // Candidate courses: those whose DECISIONS.md maps this code / unit / reference topic.
+    // A current WorkWork name's C/P/G letter names the course outright (SHULL-CHG-0148).
+    let lettered = if parsed.legacy {
+        None
+    } else {
+        parsed.course.as_deref()
+    };
     let mut cands: Vec<Candidate> = Vec::new();
     for c in pack.courses.values() {
+        if lettered.is_some_and(|l| l != c.slug) {
+            continue;
+        }
         let (unit, short) = match &parsed.scope {
             NameScope::Section { code } => match pack.section(&c.slug, code) {
                 Some((u, s)) => (u.number, s.short.clone()),
@@ -341,7 +350,13 @@ pub fn classify(facts: &FileFacts, pack: &RulePack, t: Thresholds) -> Classifica
                 ));
             }
         }
-        if parsed.course.as_deref() == Some(c.slug.as_str()) {
+        if lettered == Some(c.slug.as_str()) {
+            cand.score += 0.45;
+            cand.notes.push(ev(
+                "course letter",
+                format!("name starts with {}'s course letter", c.name),
+            ));
+        } else if parsed.course.as_deref() == Some(c.slug.as_str()) {
             cand.score += 0.45;
             cand.notes.push(ev(
                 "legacy prefix",
@@ -391,7 +406,12 @@ pub fn classify(facts: &FileFacts, pack: &RulePack, t: Thresholds) -> Classifica
                 .collect(),
             _ => vec![],
         };
-        let reason = if unmapped.is_empty() {
+        let lettered_name = lettered
+            .and_then(|l| pack.courses.get(l))
+            .map(|c| c.name.clone());
+        let reason = if let Some(n) = lettered_name.filter(|_| unmapped.is_empty()) {
+            format!("{what} isn't in {n}'s DECISIONS.md, so it can't be filed automatically.")
+        } else if unmapped.is_empty() {
             format!(
                 "{what} isn't in any course's DECISIONS.md, so it can't be filed automatically."
             )
@@ -457,6 +477,7 @@ pub fn classify(facts: &FileFacts, pack: &RulePack, t: Thresholds) -> Classifica
         .map(strip_decorations)
         .and_then(|tp| leftover(&tp, best.short.as_deref()));
     let input = NameInput {
+        course: Some(best.slug.clone()),
         doc_type: parsed.doc_type.clone(),
         sections: section.clone().into_iter().collect(),
         unit,
@@ -579,7 +600,7 @@ mod tests {
         assert_eq!(r.course.as_deref(), Some("physics"));
         assert_eq!(
             r.proposed_name.as_deref(),
-            Some("1.3 Lab - Motion Graphs.pdf")
+            Some("P1.3 Lab - Motion Graphs.pdf")
         );
         assert!(r.evidence.iter().any(|e| e.signal == "short title"));
     }
@@ -593,6 +614,27 @@ mod tests {
     }
 
     #[test]
+    fn the_course_letter_settles_a_shared_code() {
+        let r = c("G2.3 Lab.pdf");
+        assert_eq!(r.course.as_deref(), Some("geology"), "{r:?}");
+        assert!(r.evidence.iter().any(|e| e.signal == "course letter"));
+        assert!(r.proposed_name.unwrap().starts_with("G2.3 Lab"));
+        // A letter for a course that doesn't have the code is refused, not moved to another course.
+        let pack = RulePack::embedded();
+        if pack.section("physics", "9.8").is_none() && pack.section("geology", "9.8").is_some() {
+            let x = c("P9.8 Lab.pdf");
+            assert_eq!(x.status, Status::Unresolved, "{x:?}");
+            assert!(x.reason.unwrap().contains("Physics"));
+        }
+        let u = c("P Unit 4 Reading Key - Work & Energy.pdf");
+        assert_eq!(u.course.as_deref(), Some("physics"));
+        assert_eq!(
+            u.proposed_name.as_deref(),
+            Some("P Unit 4 Reading Key - Work & Energy.pdf")
+        );
+    }
+
+    #[test]
     fn folder_hint_resolves_the_course_but_never_invents_a_title() {
         let r = with("2.3 Lab.pdf", |f| {
             f.folder_course_hint = Some("geology".into())
@@ -603,8 +645,8 @@ mod tests {
         assert_eq!(
             r.proposed_name.unwrap(),
             match short {
-                Some(s) => format!("2.3 Lab - {s}.pdf"),
-                None => "2.3 Lab.pdf".into(),
+                Some(s) => format!("G2.3 Lab - {s}.pdf"),
+                None => "G2.3 Lab.pdf".into(),
             }
         );
     }
@@ -629,14 +671,14 @@ mod tests {
         let r = c("1.3 Lab B Key - Motion Graphs Day 2.pdf");
         assert_eq!(
             r.proposed_name.as_deref(),
-            Some("1.3 Lab B Key - Motion Graphs Day 2.pdf")
+            Some("P1.3 Lab B Key - Motion Graphs Day 2.pdf")
         );
         assert!(r.key);
         let u = c("Unit 4 Reading Key - Work & Energy.pdf");
         assert_eq!(u.course.as_deref(), Some("physics"));
         assert_eq!(
             u.proposed_name.as_deref(),
-            Some("Unit 4 Reading Key - Work & Energy.pdf")
+            Some("P Unit 4 Reading Key - Work & Energy.pdf")
         );
     }
 
@@ -668,7 +710,7 @@ mod tests {
         assert_eq!(r.course.as_deref(), Some("physics"), "{r:?}");
         assert_eq!(
             r.proposed_name.as_deref(),
-            Some("1.3 Lab - Motion Graphs.pdf")
+            Some("P1.3 Lab - Motion Graphs.pdf")
         );
         assert_eq!(r.status, Status::Auto, "{r:?}");
         assert!(r.evidence.iter().any(|e| e.signal == "document heading"));
@@ -677,7 +719,7 @@ mod tests {
         assert_eq!(u.course.as_deref(), Some("physics"));
         assert_eq!(
             u.proposed_name.as_deref(),
-            Some("Unit 4 Reading Key - Work & Energy.pdf")
+            Some("P Unit 4 Reading Key - Work & Energy.pdf")
         );
     }
 
@@ -690,7 +732,7 @@ mod tests {
         assert_eq!(r.course.as_deref(), Some("physics"), "{r:?}");
         assert_eq!(
             r.proposed_name.as_deref(),
-            Some("1.3 Lab - Motion Graphs.docx")
+            Some("P1.3 Lab - Motion Graphs.docx")
         );
         assert_eq!(
             r.status,
@@ -756,7 +798,7 @@ mod tests {
         );
         assert_eq!(
             scan.proposed_name.as_deref(),
-            Some("1.3 Lab - Motion Graphs.pdf"),
+            Some("P1.3 Lab - Motion Graphs.pdf"),
             "{scan:?}"
         );
         assert_eq!(scan.status, Status::Suggest, "{scan:?}");

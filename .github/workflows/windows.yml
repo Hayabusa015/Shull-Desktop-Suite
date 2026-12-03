@@ -39,6 +39,23 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - run: pnpm install --frozen-lockfile
+
+      # ADR-0023: the live-rules tests run WorkWork's own curriculum code from a clone, at the commit
+      # the built-in pack was made from. Git on Windows checks it out with CRLF line endings, as on
+      # Matt's PCs.
+      - name: Read the pinned WorkWork commit from the rule pack
+        id: ww
+        shell: bash
+        run: echo "commit=$(node -p "require('./packages/rule-pack/rule-pack.json').commit")" >> "$GITHUB_OUTPUT"
+      - name: Check out WorkWork at the pinned commit
+        uses: actions/checkout@v4
+        with:
+          repository: Hayabusa015/WorkWork
+          ref: ${{ steps.ww.outputs.commit }}
+          path: .workwork
+          fetch-depth: 1
+          token: ${{ secrets.WORKWORK_READ_TOKEN || github.token }}
+
       # Windows' own text recognition (ADR-0021) needs an OCR language. Install English on the
       # runner so the real engine is tested; the OCR tests are mandatory when it's there.
       - name: Windows text recognition (English)

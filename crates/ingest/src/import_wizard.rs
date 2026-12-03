@@ -741,7 +741,7 @@ mod tests {
         assert_eq!(ready[0].file_name, "1.3 Lab - Motion Graphs (3).pdf");
         assert_eq!(
             ready[0].dest_name.as_deref(),
-            Some("1.3 Lab - Motion Graphs.pdf")
+            Some("P1.3 Lab - Motion Graphs.pdf")
         );
         assert!(ready[0]
             .dest_folder
@@ -796,7 +796,7 @@ mod tests {
             .path();
         let found: Vec<_> = walk(&lab)
             .into_iter()
-            .filter(|p| p.ends_with("1.3 Lab - Motion Graphs.pdf"))
+            .filter(|p| p.ends_with("P1.3 Lab - Motion Graphs.pdf"))
             .collect();
         assert_eq!(fs::read(&found[0]).unwrap(), b"v2 edited");
         // Unresolved files wait in the Inbox, as copies inside the library.
