@@ -38,10 +38,13 @@ function Card({ job, onFile }: { job: GenerationJob; onFile: (id: string) => Pro
   const [state, setState] = useState<'idle' | 'lifting' | 'done'>('idle');
   const bad = needsAttention(job);
   const err = job.lines.find((l) => l.error)?.error ?? job.problems[0];
+  // A mismatched or rejected job can't be filed: Content Factory has to make it again.
+  const fileable = job.state === 'ready' || job.state === 'filing' || job.state === 'partly-filed' || job.state === 'failed';
   const press = async () => {
     if (state !== 'idle') return;
     setState('lifting');
     try { await onFile(job.jobId); setState('done'); await new Promise((r) => setTimeout(r, 700)); }
+    catch (x) { window.dispatchEvent(new CustomEvent('app-error', { detail: x instanceof Error ? x.message : String(x) })); }
     finally { setState('idle'); }
   };
   return (
@@ -52,16 +55,16 @@ function Card({ job, onFile }: { job: GenerationJob; onFile: (id: string) => Pro
           <div className="ready-title">{title(job)}</div>
           <div className="ready-sub">{sub(job)}{job.finishedAt && ` · made ${whenIso(job.finishedAt)}`}</div>
         </div>
-        <button type="button" className="btn primary press async ready-file" data-state={state === 'lifting' ? 'busy' : state} disabled={state !== 'idle'} onClick={press} aria-label={`${bad ? 'Try again' : 'File'} ${title(job)}`}>
+        {fileable && <button type="button" className="btn primary press async ready-file" data-state={state === 'lifting' ? 'busy' : state} disabled={state !== 'idle'} onClick={press} aria-label={`${bad ? 'Try again' : 'File'} ${title(job)}`}>
           <span className="async-label">{bad ? 'Try again' : 'File'}</span>
           <span className="async-spin" aria-hidden />
           <svg className="async-check" viewBox="0 0 24 24" aria-hidden><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
-        </button>
+        </button>}
       </div>
       <div className="ready-groups">
         {groups(job).map((g, i) => <div key={i} className="ready-group">{g.map((l) => <Pill key={l.line} l={l} />)}</div>)}
       </div>
-      {bad && <div className="notice"><CircleAlert size={16} aria-hidden /><span>{err ? ('message' in err ? err.message : '') : 'Not everything was filed.'}</span></div>}
+      {bad && <div className="notice"><CircleAlert size={16} aria-hidden /><span>{err?.message ?? 'Not everything was filed.'}{!fileable && ' Make it again in Content Factory.'}</span></div>}
     </motion.li>
   );
 }

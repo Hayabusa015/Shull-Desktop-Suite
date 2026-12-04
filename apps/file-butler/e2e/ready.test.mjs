@@ -80,6 +80,10 @@ test('a failed copy says why and Try again finishes it', async () => {
   assert.ok(await attention.locator('.pill.ok').count() >= 1, 'the PC copy is kept');
   assert.ok(await attention.locator('.pill.bad').count() >= 1);
   await shot(page, 'ready-failed');
+  // A mismatched job says why and offers no button: Content Factory makes it again.
+  const mm = page.locator('[data-testid="attention-list"] [data-job="M1SM4T"]');
+  assert.match(await mm.locator('.notice').textContent(), /doesn't have the name the ticket asked for.*Make it again in Content Factory/);
+  assert.equal(await mm.locator('button').count(), 0);
   await attention.getByRole('button', { name: /Try again/ }).click();
   await page.waitForFunction(() => !document.querySelector('[data-testid="attention-list"] [data-job="4KQ7M2"]'), null, { timeout: 5000 });
   assert.equal(await page.locator('[data-testid="filed-list"] [data-job="4KQ7M2"]').count(), 1);

@@ -253,6 +253,9 @@ let jobs: GenerationJob[] = [
   { jobId: 'B71XTD', folder: 'jobs/B71XTD', state: 'filed', course: 'chemistry', unit: 7, docType: 'Practice Set', createdAt: mins(1500), finishedAt: mins(1499), problems: [], outputs: 2, matched: 2,
     lines: [jline('B71XTD', 'o1', { expectedName: '7.2 Practice Set.docx', status: 'filed', pcVerified: true, shullScienceVerified: true, filedAt: mins(1490) }),
             jline('B71XTD', 'o2', { role: 'key', expectedName: '7.2 Practice Set Key.docx', status: 'filed', pcVerified: true, shullScienceVerified: true, filedAt: mins(1490) })] },
+  { jobId: 'M1SM4T', folder: 'jobs/M1SM4T', state: 'mismatch', course: 'geology', unit: 2, docType: 'Lab', createdAt: mins(40), finishedAt: mins(39), outputs: 1, matched: 0,
+    problems: [{ code: 'name-mismatch', message: "2.4 Lab.docx doesn't have the name the ticket asked for (2.4 Lab - Rock Cycle.docx)." }],
+    lines: [jline('M1SM4T', 'o1', { sections: ['2.4'], expectedName: '2.4 Lab - Rock Cycle.docx', status: 'missing' })] },
   { jobId: 'W0N5CC', folder: 'jobs/W0N5CC', state: 'waiting', course: 'geology', unit: 2, docType: 'Activity', createdAt: mins(2), finishedAt: null, problems: [], outputs: 1, matched: 0,
     lines: [jline('W0N5CC', 'o1', { sections: ['2.3'], expectedName: '2.3 Activity.docx', status: 'missing' })] },
 ];

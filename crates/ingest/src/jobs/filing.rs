@@ -1258,14 +1258,29 @@ impl Job<'_> {
                 .map_err(|e| err("other", e.to_string(), true))
         };
 
+        // Put the record back as it was before a write that never started.
+        let forget = |before: &Option<(String, Option<String>, String)>| {
+            let _ = match before {
+                None => db.conn.execute("DELETE FROM shull_science_copies WHERE path=?1", [&drive_rel]),
+                Some((s, p, st)) => db.conn.execute(
+                    "UPDATE shull_science_copies SET sha256=?1, previous_sha256=?2, state=?3 WHERE path=?4",
+                    params![s, p, st, drive_rel],
+                ),
+            };
+        };
+
         if dst.exists() {
             let cur = sha256_file(&dst).map_err(|e| err("unreadable-file", e.to_string(), true))?;
             if cur != sha {
                 // Replace only File Butler's own copy: the exact bytes it wrote last, or a write of
-                // its own that was cut off.
+                // its own that was cut off. A cut-off write is recognised by its bytes (still the old
+                // version, or the start of these bytes), never by the pending record alone: a file
+                // someone else put there after a failed try is theirs.
                 let ours = match &entry {
                     Some((s, _, st)) if st == "done" => *s == cur,
-                    Some((_, _, st)) => st == "pending",
+                    Some((s, prev, _)) => {
+                        prev.as_deref() == Some(cur.as_str()) || (*s == sha && cut_off_copy(&dst, &src))
+                    }
                     None => false,
                 };
                 if !ours {
@@ -1286,6 +1301,10 @@ impl Job<'_> {
                 );
                 record("pending", previous.as_deref())?;
                 write_into(&src, &dst, false).map_err(|e| match e {
+                    WriteFail::Open(e) => {
+                        forget(&entry);
+                        io_err(&e, "Couldn't write into SHULL Science")
+                    }
                     WriteFail::Io(e) => io_err(&e, "Couldn't write into SHULL Science"),
                     WriteFail::Crash => err("crash", CRASH_MSG, false),
                 })?;
@@ -1298,6 +1317,16 @@ impl Job<'_> {
             );
             record("pending", None)?;
             write_into(&src, &dst, true).map_err(|e| match e {
+                // The file was never opened, so nothing of File Butler's is there: forget the pending
+                // record, or a file someone else puts at this name would later look like ours.
+                WriteFail::Open(e) => {
+                    forget(&entry);
+                    if e.kind() == io::ErrorKind::AlreadyExists {
+                        err("name-taken", format!("SHULL Science/{drive_rel} appeared while filing; nothing was replaced."), true)
+                    } else {
+                        io_err(&e, "Couldn't write into SHULL Science")
+                    }
+                }
                 WriteFail::Io(e) if e.kind() == io::ErrorKind::AlreadyExists => err(
                     "name-taken",
                     format!(
@@ -1493,15 +1522,30 @@ fn copy_no_clobber(src: &Path, dst: &Path, sha: &str) -> Result<(), CopyFail> {
 }
 
 enum WriteFail {
+    /// The destination couldn't be opened: nothing was written.
+    Open(io::Error),
     Io(io::Error),
     Crash,
+}
+
+/// Is `dst` what a cut-off write of `src` leaves: the start of `src`'s bytes, possibly followed by
+/// zeros (space the file system allocated before the power went), and no longer than `src`?
+fn cut_off_copy(dst: &Path, src: &Path) -> bool {
+    let (Ok(d), Ok(s)) = (fs::read(dst), fs::read(src)) else {
+        return false;
+    };
+    if d.len() > s.len() {
+        return false;
+    }
+    let same = d.iter().zip(&s).take_while(|(a, b)| a == b).count();
+    d[same..].iter().all(|&b| b == 0)
 }
 
 /// Write `src`'s bytes into `dst` in SHULL Science. `create`: a new file (refused if the name is
 /// taken). Otherwise the existing file is written over in place: same file, so Drive keeps its ID,
 /// links and its own version history. No temporary files, renames or deletions in SHULL Science.
 fn write_into(src: &Path, dst: &Path, create: bool) -> Result<(), WriteFail> {
-    let mut input = fs::File::open(src).map_err(WriteFail::Io)?;
+    let mut input = fs::File::open(src).map_err(WriteFail::Open)?;
     let mut out = if create {
         fs::OpenOptions::new()
             .write(true)
@@ -1510,7 +1554,7 @@ fn write_into(src: &Path, dst: &Path, create: bool) -> Result<(), WriteFail> {
     } else {
         fs::OpenOptions::new().write(true).truncate(true).open(dst)
     }
-    .map_err(WriteFail::Io)?;
+    .map_err(WriteFail::Open)?;
     let mut buf = vec![0u8; 64 * 1024];
     loop {
         let n = input.read(&mut buf).map_err(WriteFail::Io)?;

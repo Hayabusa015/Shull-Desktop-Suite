@@ -552,6 +552,59 @@ fn a_power_cut_mid_filing_leaves_an_honest_receipt_and_try_again_finishes() {
 }
 
 #[test]
+fn a_file_someone_else_puts_where_a_write_was_cut_off_is_not_replaced() {
+    let e = env();
+    let d = drive(&e);
+    let t = ticket();
+    let dir = job(&e, &t, &names(&t), true);
+    assert_eq!(e.intake(&dir).state, "ready");
+    CRASH_AT.with(|c| *c.borrow_mut() = Some("mid-drive"));
+    assert!(file(&e, Some(&d), &job_id(&t)).unwrap_err().contains("power cut"));
+    let (half, _) = scan(&d)
+        .into_iter()
+        .find(|(p, _)| !p.ends_with('/'))
+        .expect("one cut-off copy");
+    // Before Try again, someone saves their own document at that name.
+    let at = d.join(half.replace('/', std::path::MAIN_SEPARATOR_STR));
+    fs::write(&at, "Matt's own document, saved over the half-written one").unwrap();
+    let before = scan(&d);
+    let f = file(&e, Some(&d), &job_id(&t)).unwrap();
+    assert_eq!(f.state, "partly-filed", "{f:#?}");
+    let hit = f
+        .outputs
+        .iter()
+        .find(|o| !o.shull_science_verified)
+        .unwrap();
+    assert_eq!(hit.error.as_ref().unwrap().code, "name-taken");
+    assert_eq!(
+        fs::read_to_string(&at).unwrap(),
+        "Matt's own document, saved over the half-written one"
+    );
+    assert!(nothing_lost(&before, &scan(&d)).is_empty());
+    assert_eq!(f.outputs.iter().filter(|o| o.status == "filed").count(), 7);
+}
+
+#[test]
+fn a_cut_off_copy_is_the_start_of_the_bytes_possibly_followed_by_zeros() {
+    let e = env();
+    let src = e.d.path().join("src.bin");
+    let dst = e.d.path().join("dst.bin");
+    fs::write(&src, b"abcdefgh").unwrap();
+    for (got, ours) in [
+        (&b""[..], true),
+        (b"abc", true),
+        (b"abc\0\0\0", true),
+        (b"abcdefgh", true),
+        (b"abcdefghi", false),
+        (b"abX", false),
+        (b"abc\0x", false),
+    ] {
+        fs::write(&dst, got).unwrap();
+        assert_eq!(super::cut_off_copy(&dst, &src), ours, "{got:?}");
+    }
+}
+
+#[test]
 fn variants_join_the_resource_and_companions_get_their_own_linked_id() {
     let e = env();
     let d = drive(&e);
