@@ -239,7 +239,7 @@ Paste: `Run playbook step E3.`
 | A5 File requests (File Butler 0.7.1) | Opus | ☐ built 2026-12-04, CI green (request handler, refusals in the receipt, acted on at start); tick when File in Content Factory files a Ready job on the PC |
 | C7 Revision mode | Sonnet | ☐ built 2026-12-04 (Library tab, objectives, revision ticket and prompt, Needs revision → Revise); tick when CI is green and Matt has revised a real document |
 | C8 Unit map | Sonnet | ☐ built 2026-12-04 (grid, course bars, unit rings, what is missing; this PC only, no cross-PC sync yet); tick when CI is green and Matt has checked it against his real work |
-| C9 Review | Opus | ☐ |
+| C9 Review | Opus | ☐ reviewed 2026-12-04 (`docs/security/CONTENT_FACTORY_V1_REVIEW.md`): revisions now work on copies in the job folder, never the filed originals; revision files found through the index's library folder; one job at a time holds under quick Generates; no pull under a running job or from an unknown origin; tick when Matt has used it for a real job |
 | D1 Planner model | Opus | ☐ |
 | D2 Week grid | Sonnet | ☐ |
 | D3 Talk to plan | Sonnet | ☐ |

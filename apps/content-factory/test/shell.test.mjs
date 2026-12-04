@@ -5,7 +5,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
-import { readFileSync, mkdtempSync, mkdirSync, existsSync, promises as fs } from 'node:fs';
+import { readFileSync, mkdtempSync, mkdirSync, existsSync, writeFileSync, promises as fs } from 'node:fs';
 import { exec as execCb, spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
@@ -47,6 +47,7 @@ async function open({ home, permission = 'granted', fake = {}, theme = 'dark', i
       case 'read': return fs.readFile(a, b === 'base64' ? 'base64' : 'utf8');
       case 'write': writes.push(a); return fs.writeFile(a, b, 'utf8');
       case 'rename': writes.push(b); return fs.rename(a, b);
+      case 'copy': writes.push(b); return fs.copyFile(a, b);
       case 'readdir': return (await fs.readdir(a, { withFileTypes: true })).map((d) => ({ name: d.name, isFile: d.isFile(), isDirectory: d.isDirectory(), isSymbolicLink: false }));
       case 'mkdir': writes.push(a); return fs.mkdir(a, { recursive: true });
       case 'exec': {
@@ -82,7 +83,7 @@ async function open({ home, permission = 'granted', fake = {}, theme = 'dark', i
       app: { dock: { setIcon: async (d) => { window.__icon = d; return { written: true }; } } },
       window: { setOptions: async () => ({ applied: 'now' }) },
       fs: {
-        exists: (p) => n('exists', p), readFile: (p, enc) => n('read', p, enc), writeFile: (p, t) => n('write', p, t), rename: (a, b) => n('rename', a, b),
+        exists: (p) => n('exists', p), readFile: (p, enc) => n('read', p, enc), writeFile: (p, t) => n('write', p, t), rename: (a, b) => n('rename', a, b), copyFile: (a, b) => n('copy', a, b),
         readdir: (p) => n('readdir', p), mkdir: (p) => n('mkdir', p),
       },
       childProcess: { exec: (c, o) => n('exec', c, o) },
@@ -543,7 +544,12 @@ test('Library and Revision mode: pick a filed document, say what to change, and 
   await fs.writeFile(join(settingsDir, 'settings.json'), JSON.stringify({ workwork: ww, setupDone: true, claude: join(here, 'fixtures', 'fake-claude.mjs') }));
   const RID = '01M8VMHBR0W5BJ7QTCDTF1WCM9', REV = '01M8VMPVH0WT67G4QRED9CZZGC';
   const file = (role, format, name) => ({ role, version: '', topic: 'acceleration', format, path: `Physics\\Unit 01 - 1D Motion\\Worksheets\\${name}`, revisionId: REV, sha256: null });
-  await fs.writeFile(join(outbox, 'library-index.json'), JSON.stringify({ schema: 'shull.generation/1', kind: 'library-index', writtenAt: '2026-12-04T12:11:00Z', resources: [
+  // The index's paths are relative to the library folder, with File Butler's separators (C9).
+  const libRoot = join(home, 'Library');
+  const original = join(libRoot, 'Physics', 'Unit 01 - 1D Motion', 'Worksheets', 'P1.2 Practice Set - Acceleration.pdf');
+  mkdirSync(dirname(original), { recursive: true });
+  writeFileSync(original, '%PDF-1.4 the filed original');
+  await fs.writeFile(join(outbox, 'library-index.json'), JSON.stringify({ schema: 'shull.generation/1', kind: 'library-index', writtenAt: '2026-12-04T12:11:00Z', libraryRoot: libRoot, resources: [
     { resourceId: RID, title: 'P1.2 Practice Set - Acceleration', course: 'physics', scope: 'section', unit: 1, sections: ['1.2'], type: 'Practice_Set', files: [file('student', 'pdf', 'P1.2 Practice Set - Acceleration.pdf')] },
     { resourceId: '01M8VMHBR0W5BJ7QTCDTF1WCMA', title: 'P1.3 Quiz - Graphs', course: 'physics', scope: 'section', unit: 1, sections: ['1.3'], type: 'Quiz', files: [file('student', 'pdf', 'P1.3 Quiz - Graphs.pdf')] },
   ] }));
@@ -586,7 +592,12 @@ test('Library and Revision mode: pick a filed document, say what to change, and 
   assert.doesNotMatch(JSON.stringify(t), /wrong unit/, 'notes stay in the prompt');
   const prompt = readFileSync(join(dir, 'prompt.md'), 'utf8');
   assert.match(prompt, /Question 3 has the wrong unit\./);
-  assert.ok(prompt.includes('P1.2 Practice Set - Acceleration.pdf'));
+  // Claude Code gets a copy in the job folder, never the filed original's path; the original is untouched.
+  const copy = join(dir, 'current', 'P1.2 Practice Set - Acceleration.pdf');
+  assert.ok(prompt.includes(copy));
+  assert.ok(!prompt.includes(original) && !prompt.includes(libRoot));
+  assert.equal(readFileSync(copy, 'utf8'), '%PDF-1.4 the filed original');
+  assert.equal(readFileSync(original, 'utf8'), '%PDF-1.4 the filed original');
   // End the run, so the stand-in Claude Code doesn't wait for /exit after the test.
   await page.getByRole('button', { name: /Finished – hand to File Butler/ }).click();
   await page.locator('.qdetail .st.big', { hasText: 'waiting for File Butler' }).waitFor();

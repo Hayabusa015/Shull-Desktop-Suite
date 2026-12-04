@@ -38,6 +38,22 @@ test('the job folder holds job.json then prompt.md; its fingerprint is the bytes
   await assert.rejects(createJobFolder(sys, o, { ...t, jobId: '../x' }, 'p'), /Not a job id/);
 });
 
+test('a revision\'s starting files are copied into current/; the originals are left exactly as they were', async () => {
+  const sys = nodeSys(), o = outbox(), lib = mkdtempSync(join(tmpdir(), 'cf-lib-'));
+  const a = join(lib, 'PS_1.1_Speed.docx'), b = join(lib, 'PS_1.1_Speed.pdf');
+  writeFileSync(a, 'docx bytes'); writeFileSync(b, 'pdf bytes');
+  const { dir } = await createJobFolder(sys, o, ticket(), 'p', { copies: [{ from: a, name: 'PS_1.1_Speed.docx' }, { from: b, name: 'PS_1.1_Speed.pdf' }] });
+  assert.deepEqual(readdirSync(join(dir, 'current')).sort(), ['PS_1.1_Speed.docx', 'PS_1.1_Speed.pdf']);
+  assert.equal(readFileSync(join(dir, 'current', 'PS_1.1_Speed.docx'), 'utf8'), 'docx bytes');
+  assert.equal(readFileSync(a, 'utf8'), 'docx bytes');
+  assert.deepEqual(readdirSync(lib).sort(), ['PS_1.1_Speed.docx', 'PS_1.1_Speed.pdf'], 'nothing in the library moved');
+  assert.deepEqual(readdirSync(dir).sort(), ['current', 'job.json', 'prompt.md']);
+  const t2 = { ...ticket(), jobId: '01JDZZZZZZZZZZZZZZZZZZZZZZ' };
+  await assert.rejects(createJobFolder(sys, o, t2, 'p', { copies: [{ from: a, name: 'x.docx' }, { from: b, name: 'x.docx' }] }), /both called/);
+  await assert.rejects(createJobFolder(sys, o, t2, 'p', { copies: [{ from: join(lib, 'gone.docx'), name: 'gone.docx' }] }), /isn't where File Butler's library index says/);
+  assert.equal(existsSync(join(o, t2.jobId)), false, 'no half-made job folder');
+});
+
 test('finished.json follows the schema; a retry sets the old one aside as a dot-file, nothing deleted', async () => {
   const sys = nodeSys(), o = outbox(), t = ticket();
   const { dir, ticketSha256 } = await createJobFolder(sys, o, t, 'p');

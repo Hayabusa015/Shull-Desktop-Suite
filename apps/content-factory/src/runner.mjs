@@ -24,18 +24,35 @@ async function writeAtomic(sys, dir, name, text) {
 /** The job's text form, exactly as written (its SHA-256 is the ticket's fingerprint). */
 export const ticketText = (ticket) => `${JSON.stringify(ticket, null, 2)}\n`;
 
+/** The sub-folder a revision's starting files are copied into. File Butler ignores sub-folders. */
+export const CURRENT = 'current';
+
 /**
- * Make the job folder: job.json, then prompt.md. Refuses a folder that already exists, so a ticket is
- * never written twice. @returns {{dir, ticketSha256}}
+ * Make the job folder: job.json, then prompt.md, then any `copies` ({from, name}) into current/.
+ * A revision works on those copies, so Claude Code is never pointed at the filed originals.
+ * Refuses a folder that already exists, so a ticket is never written twice, and never replaces a file.
+ * @returns {{dir, ticketSha256}}
  */
-export async function createJobFolder(sys, outboxDir, ticket, prompt) {
+export async function createJobFolder(sys, outboxDir, ticket, prompt, { copies = [] } = {}) {
   if (!ULID.test(ticket.jobId)) throw new Error(`Not a job id: ${ticket.jobId}`);
   const dir = sys.join(outboxDir, ticket.jobId);
   if (await sys.exists(dir)) throw new Error(`A job folder ${ticket.jobId} already exists.`);
+  // Checked before anything is written, so a missing file leaves no half-made job behind.
+  const names = new Set();
+  for (const c of copies) {
+    if (names.has(c.name.toLowerCase())) throw new Error(`Two starting files are both called ${c.name}.`);
+    names.add(c.name.toLowerCase());
+    if (!(await sys.exists(c.from))) throw new Error(`${c.name} isn't where File Butler's library index says (${c.from}). Open File Butler so it writes the index again.`);
+  }
   await sys.mkdir(dir);
   const text = ticketText(ticket);
   await writeAtomic(sys, dir, FILES.ticket, text);
   await writeAtomic(sys, dir, FILES.prompt, prompt.endsWith('\n') ? prompt : `${prompt}\n`);
+  if (copies.length) {
+    const cur = sys.join(dir, CURRENT);
+    await sys.mkdir(cur);
+    for (const c of copies) await sys.copy(c.from, sys.join(cur, c.name));
+  }
   return { dir, ticketSha256: await sha256Hex(text) };
 }
 

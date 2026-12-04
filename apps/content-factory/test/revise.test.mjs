@@ -99,7 +99,11 @@ test('the prompt names the document, what to change, the notes, the current file
   assert.ok(p.includes(resource.title));
   assert.ok(p.includes('Correct errors'));
   assert.ok(p.includes('Question 3 has the wrong unit.'));
-  for (const f of resource.files) assert.ok(p.includes(f.path));
+  // Claude Code works on copies in the job folder; the filed originals are never named (C9).
+  for (const f of resource.files) {
+    assert.ok(!p.includes(f.path), `the original ${f.path} isn't in the prompt`);
+    assert.ok(p.includes(`/outbox/<job-id>/current/${f.path.split(/[\\/]/).pop()}`));
+  }
   for (const o of plan.outputs) assert.ok(p.includes(o.expectedName));
   assert.ok(p.includes('/outbox/<job-id>'));
 });

@@ -37,9 +37,9 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
   }
 
   /** Write the job folder (ticket before anything runs), queue it, and start it if nothing is running. */
-  async function submit(ticket, prompt) {
+  async function submit(ticket, prompt, opts = {}) {
     const { outbox } = where();
-    const { dir } = await createJobFolder(sys, outbox, ticket, prompt);
+    const { dir } = await createJobFolder(sys, outbox, ticket, prompt, opts);
     q = enqueue(q, ticket.jobId);
     await persist();
     await refresh();
@@ -47,9 +47,14 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     return dir;
   }
 
+  // One job at a time: a start in progress (still writing the queue, before the run exists) counts.
+  let starting = null;
   async function kick() {
+    if (starting) return starting;
     const id = nextJob(q, run?.jobId);
-    if (id) await start(id);
+    if (!id) return;
+    starting = start(id);
+    try { await starting; } finally { starting = null; }
   }
 
   async function start(jobId) {
@@ -66,11 +71,16 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     await persist();
     const attempt = q.runs[jobId].attempt;
     const line = claudeCommandLine({ platform: sys.platform, claude, jobDir: dir, promptPath: sys.join(dir, FILES.prompt), sessionId, resume });
+    // A job that waited in a paused queue can run on a newer WorkWork than its ticket records: say so.
+    const made = job.ticket.workwork?.commit;
+    const head = made && sys.exec ? await sys.exec('git rev-parse HEAD', { cwd: workwork, timeout: 15000 }).then((r) => (r.code === 0 ? r.stdout.trim() : null), () => null) : null;
+    const moved = head && head !== made ? `\x1b[33mWorkWork has moved on since this job was made (${made.slice(0, 7)} → ${head.slice(0, 7)}); it runs on ${head.slice(0, 7)}.\x1b[0m\r\n` : null;
     const { cols, rows } = size();
     const proc = pty.spawn(undefined, [], { cols, rows, cwd: workwork });
     run = { jobId, proc, attempt, ticketSha256: job.ticketSha256, dir, how: null };
     out.set(jobId, '');
     if (job.ticket.workwork?.commit && job.ticket.workwork.pulled === false) keepOut(jobId, '\x1b[33mWorkWork wasn\'t brought up to date for this job; it runs on the copy on this computer.\x1b[0m\r\n');
+    if (moved) keepOut(jobId, moved);
     proc.onData((d) => keepOut(jobId, d));
     proc.onError((e) => { keepOut(jobId, `\r\n\x1b[31m${String(e?.message ?? e)}\x1b[0m\r\n`); ended(jobId, null); });
     proc.onExit(({ exitCode }) => ended(jobId, exitCode));

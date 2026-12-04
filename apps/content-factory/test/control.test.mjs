@@ -159,6 +159,21 @@ test('paused: jobs wait; unpausing starts the first', async () => {
   await until(() => ctl.running === null);
 });
 
+test('two Generates at once still run one job at a time (C9)', async () => {
+  const { workwork, sys, ctl, pty } = setup();
+  await sys.mkdir(workwork);
+  const a = ticket(), b = ticket(Date.now() + 1);
+  await Promise.all([ctl.submit(a, 'p'), ctl.submit(b, 'p')]);
+  assert.equal(pty.spawned.length, 1, 'one terminal, not two');
+  const first = ctl.running;
+  assert.ok(first === a.jobId || first === b.jobId);
+  const second = first === a.jobId ? b.jobId : a.jobId;
+  await ctl.cancel(second);
+  await ctl.cancel(first);
+  await until(() => ctl.running === null);
+  assert.equal(pty.spawned.length, 1);
+});
+
 test('the copy-prompt fallback: a job run by hand is handed over as completed', async () => {
   const { outbox, sys, ctl } = setup();
   await ctl.setPaused(true);

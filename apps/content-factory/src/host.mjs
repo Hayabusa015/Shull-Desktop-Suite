@@ -15,6 +15,7 @@ export function makeSys(desktop, { platform, home }) {
     readBase64: (p) => fs.readFile(p, 'base64'),
     writeText: (p, text) => fs.writeFile(p, text, 'utf8'),
     rename: (a, b) => fs.rename(a, b),
+    copy: (a, b) => fs.copyFile(a, b),
     readdir: async (p) => (await fs.readdir(p)).map((e) => e.name),
     mkdir: (p) => fs.mkdir(p, { recursive: true }),
     exec: (cmd, opts = {}) => desktop.childProcess.exec(cmd, opts),

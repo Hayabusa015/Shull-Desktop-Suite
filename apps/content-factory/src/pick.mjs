@@ -18,7 +18,7 @@ export async function loadLibrary(sys, outboxDir) {
   try {
     const j = JSON.parse(await sys.readText(file));
     if (j?.kind !== 'library-index' || !Array.isArray(j.resources)) throw new Error('not an index');
-    return { ok: true, writtenAt: j.writtenAt, resources: j.resources };
+    return { ok: true, writtenAt: j.writtenAt, libraryRoot: typeof j.libraryRoot === 'string' && j.libraryRoot ? j.libraryRoot : null, resources: j.resources };
   } catch {
     return { ok: false, problem: "File Butler's library index couldn't be read." };
   }

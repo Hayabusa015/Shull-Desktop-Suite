@@ -144,10 +144,12 @@ export function buildRevisionPrompt({ resource, course, unit, plan, objectives, 
   if (fromJob) { L.push(''); L.push(`## Why`); L.push(`The last version was made by job ${fromJob} and sent back with Needs revision.`); }
   if (notes.trim()) { L.push(''); L.push('## Teacher notes'); L.push(notes.trim()); }
   L.push(''); L.push('## The current files');
-  L.push('Start from these. Read the documents before changing them; keep what is already right.');
-  for (const f of resource.files) L.push(`- ${f.path}`);
+  L.push('Start from these copies of the filed documents. Read them before changing anything; keep what is already right.');
+  L.push("They are copies: the filed originals stay where they are and are never opened, changed or replaced. Leave the `current` folder as it is.");
+  const sep = jobFolder.includes('\\') ? '\\' : '/';
+  for (const f of resource.files) L.push(`- ${jobFolder}${sep}current${sep}${base(f.path)}`);
   L.push(''); L.push('## Files to make');
-  L.push('Save every file into the job folder, with exactly these names (the same names the document already has):');
+  L.push('Save every file into the job folder itself (not into `current`), with exactly these names (the same names the document already has):');
   L.push(`\`${jobFolder}\``);
   for (const o of plan.outputs) L.push(`- ${o.expectedName}${o.required === false ? ' (optional)' : ''}${o.existing ? '' : ' (new)'}`);
   L.push(''); L.push('## Done when');

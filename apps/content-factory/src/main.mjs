@@ -527,7 +527,8 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     state.generating = true; redraw();
     try {
       let pulled = false;
-      if (!ctl.running) {
+      // Only a clone of Hayabusa015/WorkWork is pulled (as Settings' Update button), and never under a running job.
+      if (!ctl.running && state.checks?.workwork?.canPull) {
         const before = state.pack.commit;
         const r = await pullWorkWork(state.sys, state.checks.workwork.dir);
         pulled = r.ok;
@@ -540,10 +541,10 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
         }
       }
       const jobId = newJobId();
-      const { ticket, prompt } = make({ pulled, jobId, createdAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z') });
+      const { ticket, prompt, copies } = make({ pulled, jobId, createdAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z') });
       const bad = checkTicket(ticket);
       if (bad.length) throw new Error(bad.map((p) => p.message).join(' '));
-      await ctl.submit(ticket, prompt.split('<job-id>').join(jobId));
+      await ctl.submit(ticket, prompt.split('<job-id>').join(jobId), { copies });
       state.promptEdit = null;
       state.viewJob = jobId; keep('viewJob', jobId);
       $('.tab[data-tab="queue"]').click();
@@ -911,6 +912,8 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     if (!course || !unit) return { resource, problems: [`This document's course or unit isn't in WorkWork's decisions any more (${resource.course}, unit ${resource.unit ?? '?'}).`] };
     const plan = planRevision({ resource, pack: state.pack, course, unit, objectives: rv.objectives, libreoffice: !!state.checks?.libreoffice?.ok });
     const problems = [...plan.problems];
+    // The index's paths are relative to File Butler's library folder; the copies need the real place.
+    if (!state.library?.libraryRoot) problems.push("File Butler's library index doesn't say where the library folder is. Open File Butler so it writes the index again.");
     if (!problems.length && !rv.objectives.filter((id) => !OBJECTIVES.find((o) => o.id === id)?.off).length && !rv.notes.trim()) problems.push('Choose what to change, or say it in the notes.');
     const outbox = state.checks?.outbox?.dir ?? '';
     const jobFolder = `${outbox}${state.sys?.sep ?? '/'}<job-id>`;
@@ -976,10 +979,13 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
 
   const redrawRevise = () => { if (state.tab === 'library' && state.revise) { const el = $('#revpreview'); if (el) el.innerHTML = revisePreview(reviseJob()); else renderMain(); } };
 
+  /** Where each of the document's files is on this PC (the index's paths are relative to the library folder). */
+  const startingCopies = (resource) => resource.files.map((f) => ({ from: state.sys.join(state.library.libraryRoot, ...String(f.path).split(/[\\/]/)), name: String(f.path).split(/[\\/]/).pop() }));
+
   const generateRevision = () => runGenerate(({ pulled, jobId, createdAt }) => {
     const j = reviseJob();
     if (j.problems.length) throw new Error(j.problems.join(' '));
-    return { ticket: j.make({ jobId, createdAt, pulled }), prompt: j.prompt };
+    return { ticket: j.make({ jobId, createdAt, pulled }), prompt: j.prompt, copies: startingCopies(j.resource) };
   }, () => { if (state.tab === 'library') renderMain(); });
 
   /** Needs revision, from a filed job: the document it filed is revised, with the reviewer's note. */
@@ -1189,6 +1195,8 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
         toast('WorkWork is on this computer.');
         await runChecks();
       } else if (act === 'pull') {
+        // Never change WorkWork's rules under a job Claude Code is running on them.
+        if (state.ctl?.running) { toast('A job is running on WorkWork now. Bring it up to date once the job ends.'); return; }
         const r = await busy('pull', () => pullWorkWork(state.sys, state.checks.workwork.dir));
         toast(r.ok ? `WorkWork is up to date. ${r.detail}` : r.problem);
         await readCourses();

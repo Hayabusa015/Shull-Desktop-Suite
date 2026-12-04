@@ -22,6 +22,7 @@ export function nodeSys({ home, platform = 'linux', fake = {} } = {}) {
     readBase64: (p) => fs.readFile(p, 'base64'),
     writeText: (p, t) => fs.writeFile(p, t, 'utf8'),
     rename: (a, b) => fs.rename(a, b),
+    copy: (a, b) => fs.copyFile(a, b),
     readdir: (p) => fs.readdir(p),
     mkdir: (p) => fs.mkdir(p, { recursive: true }),
     exec: (cmd, opts = {}) => {
