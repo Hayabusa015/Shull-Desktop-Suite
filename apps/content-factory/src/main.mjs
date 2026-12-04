@@ -6,6 +6,8 @@ import { checkAll, ready, cloneWorkWork, findOutbox, findClaude, findWorkWork, p
 import { loadCourses, courseList } from './workwork.mjs';
 import { loadSettings, saveSettings } from './settings.mjs';
 import { loadGallery, choosePreview, hasKeys, previewImage } from './gallery.mjs';
+import { checkTicket } from './check.mjs';
+import { TEMPLATES, planJob, buildTicket, buildPrompt, formsFor, optionsFor, canTicket } from './job.mjs';
 import { loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, validCodes, documentCount, summary } from './pick.mjs';
 
 {
@@ -42,6 +44,7 @@ import { loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, validCodes, 
     desktop: null, sys: null, settings: {}, checks: null, pack: null, packError: null,
     permission: null, tab: pref('tab', 'create'), sel: pref('sel', null), open: pref('open', {}),
     busy: {}, editing: null, installState: null,
+    notes: pref('notes', {}), options: pref('options', {}), forms: {}, promptEdit: null, device: 'this-computer',
     library: null, codes: pref('codes', {}), split: pref('split', null),
     gallery: null, variant: pref('variant', 'student'), template: pref('template', null), images: new Map(), pages: null,
   };
@@ -291,6 +294,7 @@ import { loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, validCodes, 
       ${galleryView(course)}
       ${unitView(course, unit)}
       ${sectionsView(course, unit)}
+      ${jobView(course, unit)}
       ${pickBar(course, unit)}
     </div>`;
   }
@@ -341,13 +345,108 @@ import { loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, validCodes, 
         <span class="muted">${state.split ? 'Your choice' : familyName() ? `${esc(familyName())} usually ${split === 'combined' ? 'covers them in one document' : 'makes one per section'}` : 'Choose a template for a sensible default'}</span></div>` : ''}`;
   }
 
+
+  /* ---------- notes, options, forms, then the preview (playbook C4) ---------- */
+  const notesKey = (course, unit) => `${course.slug}:${unit.number}`;
+  const notesFor = (course, unit) => state.notes[notesKey(course, unit)] ?? { overall: '', sections: {} };
+  const chosenFamily = () => state.gallery?.families?.find((f) => f.id === state.template) ?? null;
+
+  function jobView(course, unit) {
+    const family = chosenFamily();
+    const codes = codesFor(course, unit);
+    if (!family || !codes.length) return '';
+    if (!canTicket(family.id, state.pack)) {
+      return `<h2 class="sub">Notes and options</h2><div class="notice">${icon('warn')}<span><strong>${esc(family.name)} can't be set up here yet.</strong> There's no document type for it, so a job ticket can't be made. Pick another template.</span></div>`;
+    }
+    const n = notesFor(course, unit);
+    const opts = state.options[family.id] ?? {};
+    const sections = unit.sections.filter((s) => codes.includes(s.code));
+    const control = (d) => {
+      const v = opts[d.id];
+      if (d.kind === 'text') return `<label class="opt"><span>${esc(d.label)}</span><input type="text" data-opt="${d.id}" value="${esc(v ?? '')}" placeholder="${esc(d.placeholder ?? '')}" /></label>`;
+      if (d.kind === 'multi') return `<fieldset class="opt"><legend>${esc(d.label)}</legend><div class="checks">${d.choices.map((c) => `<label class="chk"><input type="checkbox" data-opt="${d.id}" value="${esc(c)}" ${(v ?? []).includes(c) ? 'checked' : ''} />${esc(c)}</label>`).join('')}</div></fieldset>`;
+      return `<label class="opt"><span>${esc(d.label)}</span><select data-opt="${d.id}">${d.choices.map((c) => `<option value="${esc(c)}" ${c === (v ?? '') ? 'selected' : ''}>${c ? esc(c) : 'No preference'}</option>`).join('')}</select></label>`;
+    };
+    return `<h2 class="sub">Notes and options</h2>
+      <p class="lede">Anything you write here goes to Claude Code in the prompt. WorkWork's own rules still decide what is allowed.</p>
+      <label class="opt wide"><span>Notes for the whole job</span><textarea data-note="overall" rows="3" placeholder="e.g. keep it to one page, tie it to last week's lab">${esc(n.overall)}</textarea></label>
+      <div class="secnotes">${sections.map((s) => `<label class="opt"><span><b>${esc(s.code)}</b> ${esc(s.title)}</span><textarea data-note="${esc(s.code)}" rows="2" placeholder="Notes for this section (optional)">${esc(n.sections?.[s.code] ?? '')}</textarea></label>`).join('')}</div>
+      ${optionsFor(family.id).length ? `<div class="optgrid">${optionsFor(family.id).map(control).join('')}</div>` : ''}
+      <fieldset class="opt forms"><legend>Also make</legend><div class="checks">${formsFor(family.id).map((f) => `<label class="chk"><input type="checkbox" data-form="${f.id}" ${state.forms[f.id] ? 'checked' : ''} /><span>${esc(f.label)}<small>${esc(f.hint)}</small></span></label>`).join('')}</div></fieldset>
+      <h2 class="sub">Preview</h2>
+      <div id="preview">${previewView(course, unit)}</div>`;
+  }
+
+  /** The job as it stands: plan, ticket, prompt. */
+  function currentJob(course, unit) {
+    const family = chosenFamily();
+    const codes = codesFor(course, unit);
+    const split = splitFor(state.template, state.split);
+    const plan = planJob({ pack: state.pack, course, unit, codes, split, familyId: family.id, forms: state.forms, libreoffice: !!state.checks?.libreoffice?.ok });
+    const outbox = state.checks?.outbox?.dir ?? '';
+    const jobFolder = `${outbox}${state.sys?.sep ?? '/'}<job-id>`;
+    const prompt = buildPrompt({ family, course, unit, plan, notes: notesFor(course, unit), options: state.options[family.id] ?? {}, optionDefs: optionsFor(family.id), jobFolder });
+    const real = buildTicket({ plan, pack: state.pack, course, unit, familyId: family.id, jobId: '0'.repeat(26), createdAt: new Date().toISOString(), pulled: true, device: state.device });
+    const shown = buildTicket({ plan, pack: state.pack, course, unit, familyId: family.id, jobId: '(assigned when you generate)', createdAt: '(set when you generate)', pulled: '(set when you generate)', device: state.device });
+    const problems = [...plan.problems, ...(plan.problems.length ? [] : checkTicket(real).map((p) => p.message))];
+    return { family, plan, prompt, shown, problems, split };
+  }
+
+  function previewView(course, unit) {
+    const j = currentJob(course, unit);
+    const edited = state.promptEdit;
+    const stale = edited && edited.base !== j.prompt;
+    const text = edited ? edited.text : j.prompt;
+    const files = j.plan.resources.map((r) => `<li><span class="rline">${r.sections.length === 1 ? `Section ${esc(r.sections[0])}` : `Sections ${esc(r.sections.join(', '))}`}</span><ul>${r.outputs.map((o) => `<li class="${o.error ? 'bad' : ''}"><code>${esc(o.expectedName ?? o.error)}</code>${o.required === false ? '<span class="opt-tag">optional</span>' : ''}<span class="role">${esc([o.role, o.version && `version ${o.version}`, o.differentiation].filter(Boolean).join(' · '))}</span></li>`).join('')}</ul></li>`).join('');
+    const dirty = state.pack.origin?.localChanges;
+    return `${j.problems.length ? `<div class="notice">${icon('warn')}<span><strong>This can't be generated yet.</strong> ${j.problems.map(esc).join(' ')}</span></div>` : `<div class="okline">${icon('check', { size: 16 })}Ready to generate. ${j.plan.resources.length} document${j.plan.resources.length === 1 ? '' : 's'}, ${j.plan.resources.reduce((n, r) => n + r.outputs.length, 0)} file${j.plan.resources.reduce((n, r) => n + r.outputs.length, 0) === 1 ? '' : 's'} expected.</div>`}
+      <h3 class="sub3">Files Claude Code will be asked for</h3>
+      <p class="muted">Names are made by WorkWork's own naming rules.</p>
+      <ul class="files">${files}</ul>
+      <p class="muted">Built against WorkWork <code>${esc(String(state.pack.commit).slice(0, 7))}</code>${dirty ? ' (this folder has changes that aren\'t committed)' : ''}. WorkWork is brought up to date when you generate.</p>
+      <h3 class="sub3">The prompt</h3>
+      <p class="muted">Edit it if you like. It starts at the Overseer and points at WorkWork's rules instead of copying them.</p>
+      ${stale ? `<div class="notice">${icon('warn')}<span>You edited the prompt, then changed the job. Your text is kept.</span><button class="btn" data-act="reset-prompt">Use the new prompt</button></div>` : ''}
+      <textarea id="prompt" class="prompt" rows="16" spellcheck="false" aria-label="The prompt for Claude Code">${esc(text)}</textarea>
+      <div class="selbtns"><button class="btn" data-act="copy-prompt">Copy prompt</button>${edited ? '<button class="btn" data-act="reset-prompt">Reset to the generated prompt</button>' : ''}</div>
+      <details class="ticket"><summary>The job ticket File Butler will read</summary><pre>${esc(JSON.stringify(j.shown, null, 2))}</pre></details>`;
+  }
+
+  function renderPreview() {
+    const el = $('#preview');
+    if (!el || !state.pack) return;
+    const { course, unit } = currentUnit();
+    const had = document.activeElement?.id === 'prompt';
+    el.innerHTML = previewView(course, unit);
+    if (had) $('#prompt')?.focus();
+  }
+
+  document.addEventListener('input', (e) => {
+    const t = e.target;
+    if (t.id === 'prompt') { const { course, unit } = currentUnit(); state.promptEdit = { text: t.value, base: currentJob(course, unit).prompt }; return; }
+    const { course, unit } = currentUnit();
+    if (t.dataset.note !== undefined) {
+      const k = notesKey(course, unit), cur = notesFor(course, unit);
+      state.notes = { ...state.notes, [k]: t.dataset.note === 'overall' ? { ...cur, overall: t.value } : { ...cur, sections: { ...cur.sections, [t.dataset.note]: t.value } } };
+      keep('notes', state.notes); renderPreview();
+    } else if (t.dataset.opt !== undefined) {
+      const fam = state.template;
+      const o = { ...(state.options[fam] ?? {}) };
+      if (t.type === 'checkbox') { const set = new Set(o[t.dataset.opt] ?? []); t.checked ? set.add(t.value) : set.delete(t.value); o[t.dataset.opt] = [...set]; }
+      else o[t.dataset.opt] = t.value;
+      state.options = { ...state.options, [fam]: o }; keep('options', state.options); renderPreview();
+    } else if (t.dataset.form !== undefined) {
+      state.forms = { ...state.forms, [t.dataset.form]: t.checked }; renderPreview();
+    }
+  });
+
   function pickBar(course, unit) {
     const codes = codesFor(course, unit);
     const sum = summary({ template: familyName(), course: course.name, unit: unit.number, codes, split: splitFor(state.template, state.split) });
     const missing = [!state.template && 'a template', !codes.length && 'at least one section'].filter(Boolean);
     return `<div class="pickbar${missing.length ? '' : ' ready'}" role="status" aria-live="polite">${
       missing.length ? `<span>Still to choose: ${missing.join(' and ')}.</span>` : `<span>${icon('check', { size: 16 })}${esc(sum.text)}</span>`
-    }<span class="muted">Notes, options and the prompt preview come next in the build.</span></div>`;
+    }<span class="muted">Generating arrives in the next step of the build.</span></div>`;
   }
 
   /* ---------- the template gallery (playbook C2): WorkWork's own rendered previews ---------- */
@@ -495,6 +594,7 @@ import { loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, validCodes, 
     state.permission = await desktop.permissions.state('full-access').catch(() => 'unavailable');
     if (state.permission !== 'granted') { state.mode = 'gate'; renderMain(); renderStatus(); return; }
     const home = await desktop.os.homedir();
+    state.device = String(await desktop.os.hostname().catch(() => 'this-computer')).replace(/[^\w .-]/g, '').slice(0, 63) || 'this-computer';
     state.sys = makeSys(desktop, { platform, home });
     state.settings = await loadSettings(state.sys);
     state.mode = state.settings.setupDone ? 'ready' : 'setup';
@@ -564,6 +664,10 @@ import { loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, validCodes, 
         keep('codes', state.codes); renderMain();
       } else if (act === 'split') {
         state.split = b.dataset.v; keep('split', state.split); renderMain();
+      } else if (act === 'reset-prompt') {
+        state.promptEdit = null; renderPreview();
+      } else if (act === 'copy-prompt') {
+        await navigator.clipboard.writeText($('#prompt').value).then(() => toast('Prompt copied.'), () => toast("Couldn't copy. Select the text and copy it."));
       } else if (act === 'pages') {
         await showPages(b.dataset.fam);
       } else if (act === 'close-pages') {

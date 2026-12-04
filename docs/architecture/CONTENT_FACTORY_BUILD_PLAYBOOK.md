@@ -223,7 +223,7 @@ Paste: `Run playbook step E3.`
 | C1 Skeleton and setup | Opus | ☐ |
 | C2 Template gallery | Sonnet | ☑ |
 | C3 Unit and section picker | Sonnet | ☑ |
-| C4 Notes, options, preview | Sonnet | ☐ |
+| C4 Notes, options, preview | Sonnet | ☑ |
 | C5 Generate | Opus | ☐ |
 | C6 Review center and File | Sonnet | ☐ |
 | C7 Revision mode | Sonnet | ☐ |

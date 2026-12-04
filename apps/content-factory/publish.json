@@ -43,12 +43,20 @@
       "path": "apps/content-factory/src/pick.mjs"
     },
     {
+      "as": "src/job.mjs",
+      "path": "apps/content-factory/src/job.mjs"
+    },
+    {
       "as": "src/icons.generated.mjs",
       "path": "apps/content-factory/src/icons.generated.mjs"
     },
     {
       "as": "src/build.mjs",
       "path": "packages/rule-pack/build.mjs"
+    },
+    {
+      "as": "src/check.mjs",
+      "path": "packages/generation-schema/check.mjs"
     }
   ]
 }

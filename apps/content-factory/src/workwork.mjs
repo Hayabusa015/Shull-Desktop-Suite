@@ -76,7 +76,10 @@ export async function loadCourses(sys, dir, toUrl) {
       commit: state.commit ?? 'unknown',
       committedAt: state.committedAt ?? new Date(0).toISOString(),
     });
-    return { ...pack, origin: { dir, localChanges: state.localChanges } };
+    const loaded = { ...pack, origin: { dir, localChanges: state.localChanges } };
+    // WorkWork's own naming module, for expected file names (documentName). Not part of the tree.
+    Object.defineProperty(loaded, 'naming', { value: naming, enumerable: false });
+    return loaded;
   } finally {
     delete globalThis[key];
   }

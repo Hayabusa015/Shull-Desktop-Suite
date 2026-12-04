@@ -61,7 +61,7 @@ async function open({ home, permission = 'granted', fake = {}, theme = 'dark', i
     const desktop = !installed ? { install: { state: async () => 'available', request: async () => 'installed' } } : {
       install: { state: async () => 'installed' },
       permissions: { state: async () => perm, request: async () => { perm = 'granted'; return { 'full-access': perm }; }, manage: async () => {} },
-      os: { platform: async () => 'linux', homedir: async () => home },
+      os: { platform: async () => 'linux', homedir: async () => home, hostname: async () => 'SHULL-TEST' },
       app: { dock: { setIcon: async (d) => { window.__icon = d; return { written: true }; } } },
       window: { setOptions: async () => ({ applied: 'now' }) },
       fs: {
@@ -261,6 +261,83 @@ test('without a library index the sections say why, and still work', { skip: ww 
   await page.waitForFunction(() => /hasn't written its library index yet/.test(document.querySelector('#main').textContent));
   await page.locator('.sec').first().click();
   assert.equal(await page.locator('.sec[aria-pressed=true]').count(), 1);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('notes, options and forms feed a preview of the names, the prompt and the ticket', { skip: ww ? false : 'no WorkWork checkout' }, async () => {
+  const home = freshHome();
+  const settingsDir = join(home, '.config', 'shull-content-factory');
+  mkdirSync(settingsDir, { recursive: true });
+  mkdirSync(join(home, 'Documents', 'Shull', 'Content Factory Outbox'), { recursive: true });
+  await fs.writeFile(join(settingsDir, 'settings.json'), JSON.stringify({ workwork: ww, setupDone: true }));
+  const { page, errors, writes } = await open({ home, fake: CLAUDE });
+  await page.locator('.cchip').first().waitFor();
+  assert.equal(await page.locator('#preview').count(), 0, 'nothing to preview before a template and a section');
+  await page.locator('.cchip', { hasText: 'Physics' }).click();
+  await page.locator('.ucard', { hasText: 'U1' }).first().click();
+  const tile = (code) => page.locator('.sec', { has: page.locator(`.code:text-is("${code}")`) });
+  await tile('1.2').click();
+  await tile('1.3').click();
+  assert.equal(await page.locator('#preview').count(), 0, 'still no template');
+  await page.locator('.tcard', { hasText: 'Worksheet / practice set' }).getByRole('button', { name: 'Choose' }).click();
+  await page.locator('#preview .files').waitFor();
+  // none of the extra forms is ticked by default; only worksheet options are shown
+  assert.equal(await page.locator('[data-form]:checked').count(), 0);
+  assert.equal(await page.locator('[data-opt=equipment]').count(), 0);
+  assert.ok(await page.locator('[data-opt=difficulty]').count());
+  assert.deepEqual(await page.locator('#preview .files code').allTextContents(),
+    ['P1.2 Practice Set - Acceleration.docx', 'P1.2 Practice Set - Acceleration.pdf', 'P1.3 Practice Set - Motion Graphs.docx', 'P1.3 Practice Set - Motion Graphs.pdf']);
+  // the key adds key files
+  await page.locator('[data-form=key]').check();
+  assert.ok((await page.locator('#preview .files code').allTextContents()).includes('P1.2 Practice Set Key - Acceleration.docx'));
+  // notes and options reach the prompt, as typed, without losing focus mid-word
+  await page.locator('[data-note=overall]').fill('Keep it to one page.');
+  await page.locator('[data-note="1.3"]').pressSequentially('Use a v-t graph.');
+  await page.locator('[data-opt=difficulty]').selectOption('Harder');
+  await page.locator('[data-opt=questions][value=Calculations]').check();
+  const prompt = () => page.locator('#prompt').inputValue();
+  const p = await prompt();
+  assert.match(p, /^Start with the Overseer/);
+  assert.match(p, /Keep it to one page\./);
+  assert.match(p, /- 1\.3 Position-Velocity-Acceleration Graphing: Use a v-t graph\./);
+  assert.match(p, /Difficulty: Harder/);
+  assert.match(p, /Question types: Calculations/);
+  assert.match(p, /P1\.3 Practice Set Key - Motion Graphs\.pdf/);
+  // editing the prompt is kept when the job changes, with a way back
+  await page.locator('#prompt').fill(p + '\nMy own line.');
+  await page.locator('[data-form=ab]').check();
+  assert.match(await prompt(), /My own line\./);
+  assert.match(await page.locator('#preview').textContent(), /You edited the prompt, then changed the job/);
+  await page.getByRole('button', { name: 'Use the new prompt' }).click();
+  assert.doesNotMatch(await prompt(), /My own line\./);
+  assert.match(await prompt(), /P1\.2 Practice Set A - Acceleration\.docx/);
+  await page.locator('[data-form=ab]').uncheck();
+  // the ticket, as File Butler will read it: no notes, WorkWork's commit, this computer's name
+  await page.locator('.ticket summary').click();
+  const ticket = await page.locator('.ticket pre').textContent();
+  assert.match(ticket, /"kind": "ticket"/);
+  assert.match(ticket, /"template": "worksheet"/);
+  assert.match(ticket, /"type": "Practice_Set"/);
+  assert.match(ticket, /"device": "SHULL-TEST"/);
+  assert.match(ticket, /"commit": "[0-9a-f]{40}"/);
+  assert.match(ticket, /"jobId": "\(assigned when you generate\)"/);
+  assert.doesNotMatch(ticket, /one page|v-t graph/);
+  // another template shows its own options only, and slides have no key
+  await page.locator('.tcard', { hasText: 'Lab handout' }).getByRole('button', { name: 'Choose' }).click();
+  await page.locator('[data-opt=equipment]').waitFor();
+  assert.equal(await page.locator('[data-opt=difficulty]').count(), 0);
+  await page.locator('.tcard', { hasText: 'Section slide deck' }).getByRole('button', { name: 'Choose' }).click();
+  await page.locator('#preview .files').waitFor();
+  assert.equal(await page.locator('[data-form=key]').count(), 0);
+  await page.locator('.tcard', { hasText: 'Worksheet / practice set' }).getByRole('button', { name: 'Choose' }).click();
+  await page.locator('[data-note=overall]').scrollIntoViewIfNeeded();
+  await page.waitForTimeout(400);
+  await shot(page, 'cf-notes');
+  await page.locator('#prompt').scrollIntoViewIfNeeded();
+  await page.waitForTimeout(400);
+  await shot(page, 'cf-preview');
+  assert.deepEqual(writes, [], 'planning a job writes nothing');
   assert.deepEqual(errors, []);
   await page.close();
 });
