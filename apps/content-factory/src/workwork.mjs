@@ -25,7 +25,10 @@ export async function checkWorkWork(sys, dir) {
 
 /** The clone's commit, and whether it has changes not yet committed (shown, never touched). */
 export async function cloneState(sys, dir) {
-  const run = (cmd) => sys.exec(cmd, { cwd: dir }).then((r) => (r.code === 0 ? r.stdout.trim() : null), () => null);
+  const run = (cmd) => Promise.race([
+    sys.exec(cmd, { cwd: dir, timeout: 15000 }),
+    new Promise((_, rej) => setTimeout(() => rej(new Error('timed out')), 15000)),
+  ]).then((r) => (r.code === 0 ? r.stdout.trim() : null), () => null);
   const commit = await run('git rev-parse HEAD');
   const at = await run('git log -1 --format=%ct');
   const dirty = await run('git status --porcelain');

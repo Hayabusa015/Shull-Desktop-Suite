@@ -141,15 +141,21 @@ export async function findFileButler(sys) {
 }
 
 /** Run every check. `settings` holds the folders the person chose. */
-export async function checkAll(sys, settings = {}) {
+export async function checkAll(sys, settings = {}, ms = 30000) {
+  // Each check gets a time limit and can't throw: one stuck or broken check reports itself in plain
+  // words instead of leaving the whole app waiting with nothing on screen.
+  const guard = (name, p) => Promise.race([
+    Promise.resolve().then(() => p).catch((e) => ({ ok: false, detail: null, problem: `The ${name} check failed: ${String(e?.message ?? e)}`, fix: 'Check again.' })),
+    new Promise((res) => setTimeout(() => res({ ok: false, detail: null, timedOut: true, problem: `The ${name} check didn't answer within ${ms / 1000} seconds.`, fix: 'Check again. If it keeps happening, the Claude desktop app may be holding back commands or file reads for this app.' }), ms)),
+  ]);
   const [claude, git, workwork, outbox, fileButler, python, libreoffice] = await Promise.all([
-    findClaude(sys, settings.claude),
-    findGit(sys),
-    findWorkWork(sys, settings.workwork),
-    findOutbox(sys, settings.outbox),
-    findFileButler(sys),
-    findPython(sys),
-    findLibreOffice(sys),
+    guard('Claude Code', findClaude(sys, settings.claude)),
+    guard('Git', findGit(sys)),
+    guard('WorkWork', findWorkWork(sys, settings.workwork)),
+    guard('outbox', findOutbox(sys, settings.outbox)),
+    guard('File Butler', findFileButler(sys)),
+    guard('Python', findPython(sys)),
+    guard('LibreOffice', findLibreOffice(sys)),
   ]);
   return { claude, git, workwork, outbox, fileButler, python, libreoffice };
 }

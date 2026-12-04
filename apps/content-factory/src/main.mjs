@@ -297,9 +297,21 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     return { course, unit };
   }
 
+  /** Why there's no course tree yet, in plain words. Never blank. */
+  function whyNoPack() {
+    if (state.packError) return state.packError;
+    const c = state.checks;
+    if (!c) return state.busy.check ? 'Still checking Claude Code, Git and WorkWork. This usually takes a few seconds.' : "The startup checks haven't run. Open Settings and choose Check again.";
+    if (!ready(c)) {
+      const probs = ['claude', 'workwork', 'outbox'].filter((k) => !c[k]?.ok).map((k) => c[k]?.problem).filter(Boolean);
+      return probs.length ? probs.join(' ') : 'A startup check failed. Open Settings to see which.';
+    }
+    return 'Reading the course files from WorkWork…';
+  }
+
   function createView() {
     if (!state.pack) {
-      return `<h1 class="page-title">Create</h1><div class="notice">${icon('warn')}<span><strong>The course tree couldn't be read.</strong> ${esc(state.packError ?? '')}</span></div>`;
+      return `<h1 class="page-title">Create</h1><div class="notice">${icon('warn')}<span><strong>The course tree couldn't be read.</strong> ${esc(whyNoPack())}</span></div>`;
     }
     const { course, unit } = currentUnit();
     if (!unit) return '<h1 class="page-title">Create</h1><p class="lede">No units were found in WorkWork.</p>';
@@ -832,7 +844,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
   }
 
   function mapView() {
-    if (!state.pack) return `<h1 class="page-title">Unit map</h1><div class="notice">${icon('warn')}<span><strong>The course tree couldn't be read.</strong> ${esc(state.packError ?? '')}</span></div>`;
+    if (!state.pack) return `<h1 class="page-title">Unit map</h1><div class="notice">${icon('warn')}<span><strong>The course tree couldn't be read.</strong> ${esc(whyNoPack())}</span></div>`;
     const { course, unit } = currentUnit();
     if (!unit) return '<h1 class="page-title">Unit map</h1><p class="lede">No units were found in WorkWork.</p>';
     const data = mapData();
@@ -908,7 +920,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
   }
 
   function libraryView() {
-    if (!state.pack) return `<h1 class="page-title">Library</h1><div class="notice">${icon('warn')}<span><strong>The course tree couldn't be read.</strong> ${esc(state.packError ?? '')}</span></div>`;
+    if (!state.pack) return `<h1 class="page-title">Library</h1><div class="notice">${icon('warn')}<span><strong>The course tree couldn't be read.</strong> ${esc(whyNoPack())}</span></div>`;
     if (state.revise) return reviseView();
     const lib = state.library;
     if (!lib?.ok) return `<h1 class="page-title">Library</h1><div class="card placeholder"><p class="lede" style="margin:0">${esc(lib?.problem ?? 'Looking for File Butler\'s library index…')}</p></div>`;
@@ -1082,14 +1094,15 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
   async function readCourses() {
     const dir = state.checks.workwork.dir;
     const u = urlMaker();
+    const limited = (p) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('reading the course files took longer than 45 seconds. Choose Check again in Settings.')), 45000))]);
     try {
       try {
-        state.pack = await loadCourses(state.sys, dir, u.toUrl);
+        state.pack = await limited(loadCourses(state.sys, dir, u.toUrl));
       } catch (e) {
         // Some windows refuse modules from blob: URLs. data: URLs work there.
         if (u.kind !== 'blob' || !/import|module|fetch|Content Security/i.test(String(e?.message ?? e))) throw e;
         u.useData();
-        state.pack = await loadCourses(state.sys, dir, u.toUrl);
+        state.pack = await limited(loadCourses(state.sys, dir, u.toUrl));
       }
       state.packError = null;
       if (!state.sel) {
@@ -1132,7 +1145,13 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     state.settings = await loadSettings(state.sys);
     state.mode = state.settings.setupDone ? 'ready' : 'setup';
     renderMain();
-    await runChecks();
+    try {
+      await runChecks();
+    } catch (e) {
+      state.packError = `Startup stopped: ${String(e?.message ?? e)}`;
+      renderMain(); renderStatus();
+      return;
+    }
     if (state.settings.setupDone && !ready(state.checks)) { state.mode = 'setup'; renderMain(); }
   }
 
