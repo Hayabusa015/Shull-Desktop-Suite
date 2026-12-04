@@ -1,5 +1,5 @@
 {
-  "$comment": "The files the Content Factory artifact is published from (as = served path, path = repo path). build.mjs and tokens.css come from their one home in packages/, never copied. The e2e server serves the same map. vendor/ is xterm.js from node_modules (exact versions in package.json); publish its real path, not the pnpm link.",
+  "$comment": "The files the Content Factory artifact is published from (as = served path, path = repo path). build.mjs and tokens.css come from their one home in packages/, never copied. The e2e server serves the same map. vendor/xterm.css is xterm.js's stylesheet from node_modules (publish its real path); the script itself loads from jsdelivr at the same pinned version.",
   "title": "Shull Content Factory",
   "files": [
     {
@@ -65,14 +65,6 @@
     {
       "as": "src/check.mjs",
       "path": "packages/generation-schema/check.mjs"
-    },
-    {
-      "as": "vendor/xterm.mjs",
-      "path": "apps/content-factory/node_modules/@xterm/xterm/lib/xterm.mjs"
-    },
-    {
-      "as": "vendor/addon-fit.mjs",
-      "path": "apps/content-factory/node_modules/@xterm/addon-fit/lib/addon-fit.mjs"
     },
     {
       "as": "vendor/xterm.css",

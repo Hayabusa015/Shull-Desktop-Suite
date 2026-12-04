@@ -102,6 +102,11 @@ async function open({ home, permission = 'granted', fake = {}, theme = 'dark', i
     if (desktop.app) desktop.app.dock.setBadge = async (t) => { window.__badge = t; return true; };
     window.claude = { use: async (name) => (name === 'desktop' ? desktop : null) };
   }, { home, permission, installed });
+  // xterm.js comes from jsdelivr in the app; here, from the same pinned versions in node_modules.
+  await page.route(/cdn\.jsdelivr\.net\/npm\/@xterm\//, (r) => {
+    const m = new URL(r.request().url()).pathname.match(/@xterm\/([a-z-]+)@[^/]+\/(.+)$/);
+    r.fulfill({ contentType: 'text/javascript', body: readFileSync(join(here, '../node_modules/@xterm', m[1], m[2])) });
+  });
   await page.goto(url);
   return { page, errors, writes };
 }

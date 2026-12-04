@@ -17,6 +17,9 @@ import { loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, validCodes, 
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const icon = (name, { size = 18, duo = false } = {}) =>
     `<svg class="i" viewBox="0 0 256 256" width="${size}" height="${size}" fill="currentColor" aria-hidden="true">${ICONS[name][duo ? 'duotone' : 'regular']}</svg>`;
+  // xterm.js, pinned to the versions in package.json (tests use those copies). Loaded from jsdelivr, which the
+  // artifact allows for scripts; only its small stylesheet is published with the app.
+  const XTERM = { js: 'https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.mjs', fit: 'https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.mjs' };
   const COURSE_ICON = { chemistry: 'flask', physics: 'atom', geology: 'mountains' };
 
   const TABS = [
@@ -588,7 +591,7 @@ import { loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, validCodes, 
     const NONE = Symbol('none');
     let xt = null, fit = null, el = null, shown = NONE, loading = null;
     const load = () => loading ??= (async () => {
-      const [{ Terminal }, { FitAddon }] = await Promise.all([import('../vendor/xterm.mjs'), import('../vendor/addon-fit.mjs')]);
+      const [{ Terminal }, { FitAddon }] = await Promise.all([import(XTERM.js), import(XTERM.fit)]);
       if (!document.querySelector('link[data-xterm]')) document.head.insertAdjacentHTML('beforeend', '<link rel="stylesheet" href="vendor/xterm.css" data-xterm>');
       el = document.createElement('div'); el.className = 'term'; el.id = 'term';
       const light = document.documentElement.dataset.theme === 'light';
