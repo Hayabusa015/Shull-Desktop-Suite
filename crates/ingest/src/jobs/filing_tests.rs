@@ -2,8 +2,8 @@
 //! by a scan before and after, that nothing there was deleted, moved or renamed, and that a file
 //! that changed was written in place (the same file, so Drive keeps its ID).
 
-use super::super::tests::{env, finish, job, listing, names, receipt, ticket, Env};
 use super::super::list;
+use super::super::tests::{env, finish, job, listing, names, receipt, ticket, Env};
 use super::*;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -14,7 +14,7 @@ const TICKET_COMPANION: &str =
     include_str!("../../../../packages/generation-schema/examples/ticket-companion.json");
 
 /// A stand-in Drive for Desktop SHULL Science folder: `_Brand` and the three course folders.
-fn drive(e: &Env) -> PathBuf {
+pub(crate) fn drive(e: &Env) -> PathBuf {
     let d = e.d.path().join("My Drive").join(SHULL_SCIENCE);
     for f in ["_Brand", "Chemistry", "Physics", "Geology"] {
         fs::create_dir_all(d.join(f)).unwrap();
@@ -24,13 +24,13 @@ fn drive(e: &Env) -> PathBuf {
 
 /// One file in the Drive folder: its bytes' hash and its identity (inode, creation time).
 #[derive(Debug, Clone, PartialEq)]
-struct Seen {
+pub(crate) struct Seen {
     sha: String,
     id: Option<u64>,
     created: Option<std::time::SystemTime>,
 }
 
-fn scan(root: &Path) -> BTreeMap<String, Seen> {
+pub(crate) fn scan(root: &Path) -> BTreeMap<String, Seen> {
     let mut m = BTreeMap::new();
     let mut stack = vec![root.to_path_buf()];
     while let Some(d) = stack.pop() {
@@ -77,7 +77,10 @@ fn scan(root: &Path) -> BTreeMap<String, Seen> {
 
 /// Nothing that was in SHULL Science before is gone, and anything whose bytes changed is still the
 /// same file (written in place, never replaced by another). Returns the paths that changed.
-fn nothing_lost(before: &BTreeMap<String, Seen>, after: &BTreeMap<String, Seen>) -> Vec<String> {
+pub(crate) fn nothing_lost(
+    before: &BTreeMap<String, Seen>,
+    after: &BTreeMap<String, Seen>,
+) -> Vec<String> {
     let mut changed = vec![];
     for (p, b) in before {
         let a = after
@@ -559,7 +562,9 @@ fn a_file_someone_else_puts_where_a_write_was_cut_off_is_not_replaced() {
     let dir = job(&e, &t, &names(&t), true);
     assert_eq!(e.intake(&dir).state, "ready");
     CRASH_AT.with(|c| *c.borrow_mut() = Some("mid-drive"));
-    assert!(file(&e, Some(&d), &job_id(&t)).unwrap_err().contains("power cut"));
+    assert!(file(&e, Some(&d), &job_id(&t))
+        .unwrap_err()
+        .contains("power cut"));
     let (half, _) = scan(&d)
         .into_iter()
         .find(|(p, _)| !p.ends_with('/'))
@@ -767,15 +772,26 @@ fn the_filed_badge_and_the_job_list_say_what_became_of_each_output() {
     assert_eq!(e.intake(&dir).state, "ready");
     // Ready: every output line is listed, matched, nothing filed, no badge yet.
     let j = &list(&e.db).unwrap()[0];
-    assert_eq!((j.state.as_str(), j.lines.len(), j.matched), ("ready", 8, 8));
-    assert!(j.lines.iter().all(|l| l.status == "matched" && !l.pc_verified));
+    assert_eq!(
+        (j.state.as_str(), j.lines.len(), j.matched),
+        ("ready", 8, 8)
+    );
+    assert!(j
+        .lines
+        .iter()
+        .all(|l| l.status == "matched" && !l.pc_verified));
     assert_eq!(j.lines[0].resource_line, "r1");
     assert_eq!(j.lines[0].sections, vec!["1.2".to_string()]);
-    assert!(filed_badge(&e.db, Some(&d), "Physics/anything.docx").unwrap().is_none());
+    assert!(filed_badge(&e.db, Some(&d), "Physics/anything.docx")
+        .unwrap()
+        .is_none());
 
     // Drive missing: the PC copy is there, the badge says so and why not Drive.
     let gone = e.d.path().join("G").join(SHULL_SCIENCE);
-    assert_eq!(file(&e, Some(&gone), &job_id(&t)).unwrap().state, "partly-filed");
+    assert_eq!(
+        file(&e, Some(&gone), &job_id(&t)).unwrap().state,
+        "partly-filed"
+    );
     let (rel, _, _) = current(&e, "P1.2 Practice Set - Acceleration.docx");
     let b = filed_badge(&e.db, Some(&gone), &rel).unwrap().unwrap();
     assert_eq!((b.pc_verified, b.shull_science_verified), (true, false));
@@ -784,17 +800,29 @@ fn the_filed_badge_and_the_job_list_say_what_became_of_each_output() {
     assert!(b.error.unwrap().retryable);
     assert!(b.filed_at.is_some() && b.shull_science_path.is_none());
     let j = &list(&e.db).unwrap()[0];
-    assert!(j.lines.iter().all(|l| l.pc_verified && !l.shull_science_verified && l.status == "failed"));
+    assert!(j
+        .lines
+        .iter()
+        .all(|l| l.pc_verified && !l.shull_science_verified && l.status == "failed"));
 
     // Try again: both copies, and the Drive path in the badge. Never "uploaded": File Butler can't see that.
     assert_eq!(file(&e, Some(&d), &job_id(&t)).unwrap().state, "filed");
     let b = filed_badge(&e.db, Some(&d), &rel).unwrap().unwrap();
     assert_eq!((b.pc_verified, b.shull_science_verified), (true, true));
-    assert_eq!((b.job_state.as_str(), b.upload.as_str()), ("filed", "in-drive-folder"));
+    assert_eq!(
+        (b.job_state.as_str(), b.upload.as_str()),
+        ("filed", "in-drive-folder")
+    );
     assert!(b.error.is_none());
     let gd = PathBuf::from(b.shull_science_path.unwrap());
-    assert_eq!(sha256_file(&gd).unwrap(), sha256_file(&e.lib.resolve(&rel).unwrap()).unwrap());
+    assert_eq!(
+        sha256_file(&gd).unwrap(),
+        sha256_file(&e.lib.resolve(&rel).unwrap()).unwrap()
+    );
     let j = &list(&e.db).unwrap()[0];
-    assert!(j.lines.iter().all(|l| l.status == "filed" && l.shull_science_verified && l.error.is_none()));
+    assert!(j
+        .lines
+        .iter()
+        .all(|l| l.status == "filed" && l.shull_science_verified && l.error.is_none()));
     assert!(j.finished_at.is_some());
 }

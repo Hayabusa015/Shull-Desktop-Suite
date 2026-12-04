@@ -12,7 +12,7 @@
     "jobId": {"$ref": "#/$defs/ulid"},
     "ticketSha256": {"$ref": "#/$defs/sha256"},
     "writtenAt": {"type": "string", "format": "date-time"},
-    "fileRequestId": {"$ref": "#/$defs/ulid", "description": "The requestId of the file-request.json this receipt's state answers (filing, filed, partly-filed or failed). A request whose requestId differs is a new one still to act on. Written by File Butler 0.7.1 and later."},
+    "fileRequestId": {"$ref": "#/$defs/ulid", "description": "The requestId of the last file-request.json File Butler acted on: it filed the job (the state says how that went), or refused it and said why in a file-request problem. A request whose requestId differs is a new one still to act on. Written at every state by File Butler 0.7.1 and later."},
     "sequence": {"type": "integer", "minimum": 1, "description": "Goes up by one at every rewrite, so a reader can ignore an older copy."},
     "fileButler": {
       "type": "object",
@@ -35,7 +35,7 @@
         "additionalProperties": false,
         "required": ["code", "message"],
         "properties": {
-          "code": {"enum": ["schema", "ticket-changed", "unknown-section", "unknown-type", "name-mismatch", "missing-output", "unexpected-file", "duplicate-output", "revision-conflict", "resource-not-found", "unreadable-file", "drive-folder-missing", "name-taken", "disk-full", "access-denied", "layout-stop", "other"]},
+          "code": {"enum": ["schema", "ticket-changed", "unknown-section", "unknown-type", "name-mismatch", "missing-output", "unexpected-file", "duplicate-output", "revision-conflict", "resource-not-found", "unreadable-file", "drive-folder-missing", "name-taken", "disk-full", "access-denied", "layout-stop", "file-request", "other"]},
           "line": {"type": "string"},
           "file": {"type": "string"},
           "message": {"type": "string", "maxLength": 400, "description": "Plain words, shown as is."}

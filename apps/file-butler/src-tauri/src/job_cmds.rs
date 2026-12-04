@@ -109,8 +109,7 @@ pub struct ShullScienceInfo {
 fn shull_science_in_use(s: &AppState) -> Cmd<(Option<String>, Option<PathBuf>)> {
     let p = s.active()?;
     let chosen = filing::shull_science(&p.db);
-    let detected = filing::detect_shull_science(&s.pack);
-    let use_ = chosen.clone().map(PathBuf::from).or(detected);
+    let use_ = filing::shull_science_in_use(&p.db, &s.pack);
     Ok((chosen, use_))
 }
 

@@ -236,7 +236,7 @@ Paste: `Run playbook step E3.`
 | C4 Notes, options, preview | Sonnet | ☑ |
 | C5 Generate | Opus | ☐ |
 | C6 Review center and File | Sonnet | ☐ built 2026-12-04 (Review, checks, decisions, File request, receipt-driven badge); tick when A5 lets File work end to end |
-| A5 File requests (File Butler 0.7.1) | Opus | ☐ |
+| A5 File requests (File Butler 0.7.1) | Opus | ☐ built 2026-12-04 (request handler, refusals in the receipt, acted on at start; Rust tests pass); tick when the Windows build passes and File in Content Factory files a Ready job on the PC |
 | C7 Revision mode | Sonnet | ☐ |
 | C8 Unit map | Sonnet | ☐ |
 | C9 Review | Opus | ☐ |

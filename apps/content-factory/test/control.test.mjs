@@ -92,7 +92,7 @@ test('a job runs end to end: ticket first, files made, /exit, finished.json, the
   await ctl.cancel(b.jobId);
   await until(() => existsSync(join(outbox, b.jobId, 'finished.json')));
   assert.equal(json(join(outbox, b.jobId, 'finished.json')).outcome, 'cancelled');
-  assert.equal(ctl.running, null);
+  await until(() => ctl.running === null);
 });
 
 test('a failed run, then Retry: the old marker is kept as a dot-file and attempt 2 gets a new session', async () => {

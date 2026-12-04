@@ -85,8 +85,10 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     ending = (async () => {
       const outcome = r.how === 'cancel' ? 'cancelled' : exitCode === 0 ? 'completed' : 'failed';
       await writeFinished(sys, r.dir, { jobId, ticketSha256: r.ticketSha256, outcome, exitCode: Number.isInteger(exitCode) ? exitCode : null, attempt: r.attempt, now: now() });
+      // Read the folder before letting go of the run, so the job never shows as Interrupted between.
+      jobs = await listJobs(sys, where().outbox);
       run = null;
-      await refresh();
+      changed('ended');
       await kick();
     })();
     try { await ending; } finally { ending = null; }

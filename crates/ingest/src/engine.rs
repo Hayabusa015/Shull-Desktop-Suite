@@ -284,6 +284,25 @@ pub fn start(setup: EngineSetup, notify_ui: Notify) -> Engine {
                                     Ok(_) => {}
                                     Err(e) => emit("failed", format!("Content Factory job folder {}: {e}", p.display())),
                                 }
+                                // Content Factory's File button (playbook A5): file the job if it asked.
+                                let drive = || ctx.pack.and_then(|pack| crate::jobs::filing::shull_science_in_use(ctx.db, pack));
+                                match crate::jobs::request::act(&ctx, &p, drive) {
+                                    Ok(Some(crate::jobs::request::Answer::Filed { state, .. })) => {
+                                        let id = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                                        let id = &id[id.len().saturating_sub(6)..];
+                                        emit("job", match state.as_str() {
+                                            "filed" => format!("Content Factory job {id} is filed"),
+                                            "partly-filed" => format!("Content Factory job {id} is partly filed"),
+                                            _ => format!("Content Factory job {id} couldn't be filed"),
+                                        });
+                                    }
+                                    Ok(Some(crate::jobs::request::Answer::Refused { reason, .. })) => {
+                                        let id = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                                        emit("job", format!("Content Factory job {}: {reason}", &id[id.len().saturating_sub(6)..]));
+                                    }
+                                    Ok(None) => {}
+                                    Err(e) => emit("failed", format!("Content Factory File request {}: {e}", p.display())),
+                                }
                             }
                             Some(s) => {
                                 pending.insert(p, (Some(s), now + Duration::from_millis(f.stability_ms)));

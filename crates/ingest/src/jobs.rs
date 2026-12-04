@@ -34,6 +34,8 @@ pub const TICKET: &str = "job.json";
 pub const FINISHED: &str = "finished.json";
 pub const RECEIPT: &str = "receipt.json";
 pub const PROMPT: &str = "prompt.md";
+/// Content Factory's File button (ADR-0022 addendum): see `request`.
+pub const FILE_REQUEST: &str = "file-request.json";
 /// The folder Content Factory writes into (ADR-0022 §4), under Documents.
 pub const OUTBOX_NAME: &str = "Content Factory Outbox";
 /// The kind the engine gives the outbox when it watches it alongside the watched folders.
@@ -43,6 +45,8 @@ const TICKET_SCHEMA: &str =
     include_str!("../../../packages/generation-schema/schema/ticket.schema.json");
 const FINISHED_SCHEMA: &str =
     include_str!("../../../packages/generation-schema/schema/finished.schema.json");
+const FILE_REQUEST_SCHEMA: &str =
+    include_str!("../../../packages/generation-schema/schema/file-request.schema.json");
 #[cfg(test)]
 pub(crate) const RECEIPT_SCHEMA: &str =
     include_str!("../../../packages/generation-schema/schema/receipt.schema.json");
@@ -74,6 +78,11 @@ fn ticket_validator() -> &'static jsonschema::Validator {
 fn finished_validator() -> &'static jsonschema::Validator {
     static V: OnceLock<jsonschema::Validator> = OnceLock::new();
     V.get_or_init(|| compile(FINISHED_SCHEMA))
+}
+
+fn file_request_validator() -> &'static jsonschema::Validator {
+    static V: OnceLock<jsonschema::Validator> = OnceLock::new();
+    V.get_or_init(|| compile(FILE_REQUEST_SCHEMA))
 }
 
 #[cfg(test)]
@@ -227,6 +236,9 @@ struct Receipt {
     problems: Vec<Problem>,
     outputs: Vec<ReceiptOutput>,
     unexpected: Vec<Unexpected>,
+    /// The last File request acted on (filled in by `write_receipt`, from the database).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    file_request_id: Option<String>,
 }
 
 impl Receipt {
@@ -369,6 +381,7 @@ pub fn intake(ctx: &Ctx, dir: &Path) -> Result<Option<Intake>, String> {
         problems: problems.clone(),
         outputs,
         unexpected,
+        file_request_id: None,
     };
     let written = write_receipt(ctx, dir, &job_id, receipt)?;
     if written && state_now.as_deref() != Some(state) {
@@ -808,7 +821,7 @@ fn match_outputs(
             continue; // a sub-folder is Claude Code's business, not an output
         }
         let name = e.file_name().to_string_lossy().to_string();
-        let reserved = [TICKET, FINISHED, RECEIPT, PROMPT]
+        let reserved = [TICKET, FINISHED, RECEIPT, PROMPT, FILE_REQUEST]
             .iter()
             .any(|r| r.eq_ignore_ascii_case(&name));
         if !reserved && !filters::is_ignored(&name) && !name.ends_with(".tmp") {
@@ -1032,6 +1045,25 @@ fn record(
 /// Write receipt.json atomically (a temporary file, then a rename), and only when what it says
 /// changed: so reading a folder twice doesn't rewrite it, and its own write doesn't loop.
 fn write_receipt(ctx: &Ctx, dir: &Path, job_id: &str, mut r: Receipt) -> Result<bool, String> {
+    // The File request this job last answered, at every state; and, while the job is still in the
+    // state it was in then, why a refused request filed nothing.
+    let (req_id, req_problem, req_state): (Option<String>, Option<String>, Option<String>) = ctx
+        .db
+        .conn
+        .query_row(
+            "SELECT file_request_id, file_request_problem, file_request_state FROM generation_jobs WHERE job_id=?1",
+            [job_id],
+            |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?)),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?
+        .unwrap_or((None, None, None));
+    r.file_request_id = req_id;
+    r.problems.retain(|p| p.code != "file-request");
+    if let Some(msg) = req_problem.filter(|_| req_state.as_deref() == Some(r.state.as_str())) {
+        r.problems
+            .push(problem("file-request", None, Some(FILE_REQUEST), msg));
+    }
     let path = dir.join(RECEIPT);
     let on_disk: Option<Receipt> = fs::read(&path)
         .ok()
@@ -1225,6 +1257,7 @@ pub fn list(db: &file_registry::ProfileDb) -> rusqlite::Result<Vec<Job>> {
 }
 
 pub mod filing;
+pub mod request;
 
 #[cfg(test)]
 mod tests;

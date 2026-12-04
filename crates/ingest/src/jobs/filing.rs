@@ -206,7 +206,9 @@ pub fn filed_badge(
         shull_science_verified: drive,
         shull_science_path: drive_path
             .filter(|_| drive)
-            .and_then(|d| shull_science.map(|s| s.join(d.replace('/', std::path::MAIN_SEPARATOR_STR))))
+            .and_then(|d| {
+                shull_science.map(|s| s.join(d.replace('/', std::path::MAIN_SEPARATOR_STR)))
+            })
             .map(|p| p.to_string_lossy().to_string()),
         upload: "in-drive-folder".into(),
         job_state,
@@ -284,6 +286,13 @@ pub fn check_shull_science(dir: &Path, pack: &RulePack) -> Result<(), String> {
             missing.join(", ")
         ))
     }
+}
+
+/// The SHULL Science folder filing uses: the one chosen in Settings, else one found automatically.
+pub fn shull_science_in_use(db: &file_registry::ProfileDb, pack: &RulePack) -> Option<PathBuf> {
+    shull_science(db)
+        .map(PathBuf::from)
+        .or_else(|| detect_shull_science(pack))
 }
 
 /// `SHULL Science` inside a Drive for Desktop folder on this computer, if one checks out.
@@ -1279,7 +1288,8 @@ impl Job<'_> {
                 let ours = match &entry {
                     Some((s, _, st)) if st == "done" => *s == cur,
                     Some((s, prev, _)) => {
-                        prev.as_deref() == Some(cur.as_str()) || (*s == sha && cut_off_copy(&dst, &src))
+                        prev.as_deref() == Some(cur.as_str())
+                            || (*s == sha && cut_off_copy(&dst, &src))
                     }
                     None => false,
                 };
@@ -1453,6 +1463,7 @@ impl Job<'_> {
             problems,
             outputs,
             unexpected,
+            file_request_id: None,
         };
         write_receipt(self.ctx, &self.dir, &self.job_id, receipt).map(|_| ())
     }
@@ -1478,7 +1489,8 @@ fn receipt_code(code: &str) -> &str {
         | "name-taken"
         | "disk-full"
         | "access-denied"
-        | "layout-stop" => code,
+        | "layout-stop"
+        | "file-request" => code,
         _ => "other",
     }
 }
@@ -1713,4 +1725,4 @@ pub fn write_library_index(ctx: &Ctx, outbox: &Path) -> Result<bool, String> {
 
 #[cfg(test)]
 #[path = "filing_tests.rs"]
-mod tests;
+pub(crate) mod tests;
