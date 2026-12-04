@@ -1,6 +1,17 @@
-# Shull File Butler: user guide (version 0.6.0)
+# Shull File Butler: user guide (version 0.7.0)
 
 File Butler keeps your teaching and personal files organized on your own computer. Your local files are the real copies. The backup goes to File Butler's own Google Drive folder, never into `SHULL Science/`.
+
+## New in 0.7: documents from Content Factory
+
+Teaching profile only. Content Factory writes finished documents to its outbox; File Butler reads them, checks them, and lists them under **Ready**.
+
+1. Open **Ready**. Each card is one finished job: the document, course and unit, and its student copies and keys. The number on the tab is how many are waiting.
+2. Press **File**. The document goes into your library and is copied into SHULL Science through Google Drive for Desktop. Both copies are checked.
+3. If something fails (usually Drive for Desktop isn't running), the card moves to **Needs attention** with the reason. Your library copy is already safe. Press **Try again** when it's fixed.
+4. Select the document later and the details panel shows the **Filed** badge: On PC, SHULL Science, when, and that Drive for Desktop uploads it.
+
+Set the folders in Settings › Content Factory. File Butler never deletes, moves or renames anything in SHULL Science, and never replaces a file it didn't put there.
 
 ## New in 0.6
 
