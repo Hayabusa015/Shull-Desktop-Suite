@@ -593,3 +593,64 @@ test('Library and Revision mode: pick a filed document, say what to change, and 
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test('Unit map: squares show real statuses, courses show progress, a click goes where the document is', { skip: ww ? false : 'no WorkWork checkout' }, async () => {
+  const home = freshHome();
+  const settingsDir = join(home, '.config', 'shull-content-factory');
+  const outbox = join(home, 'Documents', 'Shull', 'Content Factory Outbox');
+  mkdirSync(settingsDir, { recursive: true });
+  mkdirSync(outbox, { recursive: true });
+  await fs.writeFile(join(settingsDir, 'settings.json'), JSON.stringify({ workwork: ww, setupDone: true, claude: join(here, 'fixtures', 'fake-claude.mjs') }));
+  // A finished, filed job for 1.2 and 1.3 practice sets, which Matt has approved; and a library with 1.2 guided notes.
+  const crypto = await import('node:crypto');
+  const ticket = JSON.parse(readFileSync(join(here, '../../../packages/generation-schema/examples/ticket-new.json'), 'utf8'));
+  const dir = join(outbox, ticket.jobId);
+  mkdirSync(dir);
+  const text = `${JSON.stringify(ticket, null, 2)}\n`;
+  await fs.writeFile(join(dir, 'job.json'), text);
+  const sha = crypto.createHash('sha256').update(text).digest('hex');
+  await fs.writeFile(join(dir, 'finished.json'), JSON.stringify({ schema: 'shull.generation/1', kind: 'finished', jobId: ticket.jobId, ticketSha256: sha, finishedAt: '2026-12-04T10:00:00Z', outcome: 'completed', claudeExitCode: 0, attempt: 1 }));
+  await fs.writeFile(join(dir, 'receipt.json'), JSON.stringify({ schema: 'shull.generation/1', kind: 'receipt', jobId: ticket.jobId, ticketSha256: sha, writtenAt: '2026-12-04T10:05:00Z', sequence: 3, state: 'filed', problems: [], outputs: [], unexpected: [] }));
+  await fs.writeFile(join(settingsDir, 'reviews.json'), JSON.stringify({ [ticket.jobId]: { state: 'approved', note: '', at: '2026-12-04T11:00:00Z' } }));
+  await fs.writeFile(join(outbox, 'library-index.json'), JSON.stringify({ schema: 'shull.generation/1', kind: 'library-index', writtenAt: '2026-12-04T12:11:00Z', resources: [
+    { resourceId: '01M8VMHBR0W5BJ7QTCDTF1WCM9', title: 'P1.2 Guided Notes - Acceleration', course: 'physics', scope: 'section', unit: 1, sections: ['1.2'], type: 'Guided_Notes', files: [{ role: 'student', version: '', topic: 'acceleration', format: 'pdf', path: 'Physics\\U1\\P1.2 Guided Notes - Acceleration.pdf', revisionId: '01M8VMPVH0WT67G4QRED9CZZGC', sha256: null }] },
+  ] }));
+  const { page, errors } = await open({ home, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git pull': { stdout: 'Already up to date.' } } });
+  await page.locator('.cchip').first().waitFor();
+  await page.locator('.tab[data-tab="map"]').click();
+  await page.locator('.dcard').first().waitFor();
+  await page.locator('.dcard', { hasText: 'Physics' }).click();
+  await page.locator('table.map').waitFor();
+  const cell = (code, type) => page.locator(`.mcell[data-code="${code}"][data-type="${type}"]`);
+  await cell('1.2', 'Practice_Set').waitFor();
+  assert.equal(await cell('1.2', 'Practice_Set').getAttribute('data-key'), 'approved');
+  assert.equal(await cell('1.3', 'Practice_Set').getAttribute('data-key'), 'approved');
+  assert.equal(await cell('1.2', 'Guided_Notes').getAttribute('data-key'), 'filed');
+  assert.equal(await cell('1.3', 'Guided_Notes').getAttribute('data-key'), 'not-started');
+  assert.match(await page.locator('.dcard', { hasText: 'Physics' }).textContent(), /2 finished · 3 started/);
+  assert.equal(await page.locator('.dcard', { hasText: 'Chemistry' }).locator('.seg:not(.rest)').count(), 0, 'a course with nothing made has an empty bar');
+  assert.match(await page.locator('.gaps').textContent(), /1\.3.*no .*Guided Notes/);
+  // The sidebar ring for the unit shows the same work.
+  await page.locator('[data-unit="physics:1"] .ring').waitFor();
+  await page.waitForTimeout(300);
+  await shot(page, 'cf-unit-map');
+  // Hiding a column hides its squares and changes the counts.
+  await page.locator('[data-maptype=Slides]').uncheck();
+  assert.equal(await cell('1.2', 'Slides').count(), 0);
+  // Not started: Create opens with that section and template chosen.
+  await cell('1.3', 'Guided_Notes').click();
+  await page.locator('.sec[aria-pressed=true]').waitFor();
+  assert.equal(await page.locator('.sec[aria-pressed=true] .code').textContent(), '1.3');
+  assert.match(await page.locator(".pickbar").textContent(), /Guided \/ Cornell notes · Physics Unit 1 · 1\.3/);
+  // Filed with a library resource: Revise opens.
+  await page.locator('.tab[data-tab="map"]').click();
+  await cell('1.2', 'Guided_Notes').click();
+  await page.locator('h1', { hasText: 'Revise: P1.2 Guided Notes - Acceleration' }).waitFor();
+  // Approved: its review.
+  await page.locator('.tab[data-tab="map"]').click();
+  await cell('1.2', 'Practice_Set').click();
+  await page.locator('.rvdetail, #rv').first().waitFor();
+  assert.equal(await page.locator('.tab[data-tab="review"]').getAttribute('aria-current'), 'page');
+  assert.deepEqual(errors, []);
+  await page.close();
+});

@@ -63,6 +63,10 @@
       "path": "apps/content-factory/src/revise.mjs"
     },
     {
+      "as": "src/unitmap.mjs",
+      "path": "apps/content-factory/src/unitmap.mjs"
+    },
+    {
       "as": "src/pdfview.mjs",
       "path": "apps/content-factory/src/pdfview.mjs"
     },

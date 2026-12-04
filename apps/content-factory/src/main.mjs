@@ -13,7 +13,8 @@ import { CF_VERSION } from './job.mjs';
 import { loadGallery, choosePreview, hasKeys, previewImage } from './gallery.mjs';
 import { checkTicket } from './check.mjs';
 import { TEMPLATES, planJob, buildTicket, buildPrompt, formsFor, optionsFor, canTicket, newJobId } from './job.mjs';
-import { OBJECTIVES, listResources, planRevision, buildRevisionTicket, buildRevisionPrompt } from './revise.mjs';
+import { OBJECTIVES, familyOf, listResources, planRevision, buildRevisionTicket, buildRevisionPrompt } from './revise.mjs';
+import { STATUSES, statusInfo, COLUMNS, unitGrid, courseCells, progress, missing } from './unitmap.mjs';
 import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, validCodes, documentCount, summary } from './pick.mjs';
 
 {
@@ -39,7 +40,6 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
   // What each tab becomes, and when (playbook). Shown honestly until then.
   const LATER = {
     planner: ['The lesson planner', 'Plan days and weeks against the pacing in DECISIONS.md, and talk to plan.'],
-    map: ['The unit map', 'Sections down the side, resource types across the top, each square coloured by status.'],
   };
 
   const pref = (k, d) => { try { return JSON.parse(localStorage.getItem(`cf.${k}`)) ?? d; } catch { return d; } };
@@ -51,7 +51,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     permission: null, tab: pref('tab', 'create'), sel: pref('sel', null), open: pref('open', {}),
     busy: {}, editing: null, installState: null,
     notes: pref('notes', {}), options: pref('options', {}), forms: {}, promptEdit: null, device: 'this-computer',
-    revise: null, libFilter: { course: '', text: '' },
+    hiddenTypes: pref('hiddenTypes', []), revise: null, libFilter: { course: '', text: '' },
     library: null, codes: pref('codes', {}), split: pref('split', null),
     ctl: null, viewJob: pref('viewJob', null), generating: false,
     reviewCount: 0, fileKeys: new Map(), reviews: {}, reviewJob: pref('reviewJob', null), pdf: new Map(), reviewNote: {}, justFiled: new Set(),
@@ -165,7 +165,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
         ${open ? `<ul>${c.units.map((u) => {
           const on = state.sel?.course === c.slug && state.sel?.unit === u.number;
           return `<li><button type="button" class="tree-row press" data-unit="${c.slug}:${u.number}" ${on ? 'aria-current="true"' : ''} title="Unit ${u.number} · ${esc(u.title)}">
-            <span class="ucode">U${u.number}</span><span class="tname">${esc(u.title)}</span><span class="count">${u.sections.length}</span></button></li>`;
+            <span class="ucode">U${u.number}</span><span class="tname">${esc(u.title)}</span>${ring(unitProgress(c, u))}<span class="count">${u.sections.length}</span></button></li>`;
         }).join('')}</ul>` : ''}
       </li>`;
     }).join('');
@@ -220,6 +220,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     if (state.tab === 'queue') { m.innerHTML = queueView(); mountTerminal(); return; }
     if (state.tab === 'review') { m.innerHTML = reviewView(); loadReviewPdfs(); return; }
     if (state.tab === 'library') { m.innerHTML = libraryView(); return; }
+    if (state.tab === 'map') { m.innerHTML = mapView(); return; }
     const [title, what] = LATER[state.tab];
     m.innerHTML = `<h1 class="page-title">${esc(title)}</h1><div class="card placeholder"><p class="lede" style="margin:0">${esc(what)}</p><p class="next-note">Not built yet. It arrives in a later step of the build.</p></div>`;
   }
@@ -436,6 +437,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
   document.addEventListener('input', (e) => {
     const t = e.target;
     if (t.dataset.reviewNote !== undefined) { state.reviewNote[t.dataset.reviewNote] = t.value; return; }
+    if (t.dataset.maptype !== undefined) { const set = new Set(state.hiddenTypes); t.checked ? set.delete(t.dataset.maptype) : set.add(t.dataset.maptype); state.hiddenTypes = [...set]; keep('hiddenTypes', state.hiddenTypes); signature = ''; refreshMap(); return; }
     if (t.id === 'libtext') { state.libFilter = { ...state.libFilter, text: t.value }; const ul = $('#liblist'); if (ul && state.library?.ok) ul.innerHTML = libraryRows(); return; }
     if (t.dataset.obj !== undefined && state.revise) { const set = new Set(state.revise.objectives); t.checked ? set.add(t.dataset.obj) : set.delete(t.dataset.obj); state.revise.objectives = [...set]; redrawRevise(); return; }
     if (t.dataset.revnote !== undefined && state.revise) { state.revise.notes = t.value; redrawRevise(); return; }
@@ -486,7 +488,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
       where: () => ({ outbox: state.checks.outbox.dir, workwork: state.checks.workwork.dir, claude: state.checks.claude.path }),
       saveQueue: (q) => saveQueue(state.sys, q),
       size: () => term.size(),
-      onChange: () => { renderQueueParts(); badge(); renderReviewParts(); },
+      onChange: () => { renderQueueParts(); badge(); renderReviewParts(); refreshMap(); },
       onData: (id, d) => { if (state.viewJob === id) term.write(d); },
     });
     await state.ctl.refresh().catch(fail);
@@ -795,6 +797,95 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
       <details class="ticket"><summary>The job ticket</summary><pre>${esc(JSON.stringify(job.ticket, null, 2))}</pre></details>`;
   }
 
+  /* ---------- the unit map and dashboard (playbook C8) ---------- */
+  const mapColumns = () => COLUMNS.filter((c) => !state.hiddenTypes.includes(c.type));
+  /** Everything a square's status comes from, as it stands now on this computer. */
+  function mapData() {
+    const c = state.ctl;
+    const jobs = c ? c.jobs.map((j) => ({ ...j, statusKey: c.statusOf(j).key })) : [];
+    return { jobs, library: state.library?.ok ? state.library.resources : [], reviews: state.reviews ?? {} };
+  }
+  const unitProgress = (course, unit) => progress(unitGrid({ course, unit, columns: mapColumns(), ...mapData() }).flatMap((r) => r.cells));
+  /** A small ring: finished work in the course colour, work in progress lighter. */
+  function ring(p, size = 18) {
+    if (!p.total || !p.started) return '';
+    const r = 7, c = 2 * Math.PI * r;
+    const done = (p.done / p.total) * c, started = (p.started / p.total) * c;
+    return `<svg class="ring" viewBox="0 0 18 18" width="${size}" height="${size}" role="img" aria-label="${p.done} of ${p.total} finished, ${p.started} started"><circle cx="9" cy="9" r="${r}" class="rbg"/><circle cx="9" cy="9" r="${r}" class="rstart" stroke-dasharray="${started} ${c}"/><circle cx="9" cy="9" r="${r}" class="rdone" stroke-dasharray="${done} ${c}"/></svg>`;
+  }
+  /** A bar split by status, so what is finished and what is waiting can both be read at a glance. */
+  function bar(p) {
+    if (!p.total) return '<div class="pbar"></div>';
+    const segs = STATUSES.filter((x) => x.key !== 'not-started' && p.by[x.key]).map((x) => `<i class="seg ${x.key}" style="flex:${p.by[x.key]}" title="${p.by[x.key]} ${esc(x.label)}"></i>`).join('');
+    return `<div class="pbar" role="img" aria-label="${p.done} of ${p.total} finished, ${p.started} started">${segs}<i class="seg rest" style="flex:${p.total - p.started}"></i></div>`;
+  }
+  let signature = '';
+  /** Redraw the sidebar rings and the map only when what they show changed. */
+  function refreshMap() {
+    if (!state.pack || state.mode !== 'ready') return;
+    const d = mapData();
+    const sig = JSON.stringify([d.jobs.map((j) => [j.ticket.jobId, j.statusKey]), d.library.map((r) => [r.resourceId, r.files.length]), d.reviews, state.hiddenTypes]);
+    if (sig === signature) return;
+    signature = sig;
+    renderTree();
+    if (state.tab === 'map') { const y = $('#main').scrollTop; renderMain(); $('#main').scrollTop = y; }
+  }
+
+  function mapView() {
+    if (!state.pack) return `<h1 class="page-title">Unit map</h1><div class="notice">${icon('warn')}<span><strong>The course tree couldn't be read.</strong> ${esc(state.packError ?? '')}</span></div>`;
+    const { course, unit } = currentUnit();
+    if (!unit) return '<h1 class="page-title">Unit map</h1><p class="lede">No units were found in WorkWork.</p>';
+    const data = mapData();
+    const cols = mapColumns();
+    const dash = courseList(state.pack).map((c) => {
+      const p = progress(courseCells({ course: c, columns: cols, ...data }));
+      return `<button class="dcard" data-course="${c.slug}" data-act="map-course" data-c="${c.slug}" aria-pressed="${c.slug === course.slug}">
+        <span class="dtop">${icon(COURSE_ICON[c.slug], { size: 18, duo: true })}<strong>${esc(c.name)}</strong><span class="muted">${p.done} finished · ${p.started} started</span></span>${bar(p)}</button>`;
+    }).join('');
+    const units = course.units.filter((u) => u.sections.length).map((u) => `<button class="uchip" data-act="map-unit" data-c="${course.slug}" data-u="${u.number}" aria-pressed="${u.number === unit.number}" title="${esc(u.title)}">${ring(unitProgress(course, u))}<span>U${u.number}</span></button>`).join('');
+    const grid = unitGrid({ course, unit, columns: cols, ...data });
+    const p = progress(grid.flatMap((r) => r.cells));
+    const gaps = missing(grid);
+    const head = cols.map((c) => `<th scope="col">${esc(c.label)}</th>`).join('');
+    const rows = grid.map((r) => `<tr><th scope="row"><b>${esc(r.code)}</b><span>${esc(r.title)}</span></th>${r.cells.map((c) => {
+      const st = statusInfo(c.key);
+      return `<td><button class="mcell ${c.key} ${st.tone}" data-act="map-cell" data-code="${esc(r.code)}" data-type="${esc(c.type)}" data-job="${esc(c.jobId ?? '')}" data-res="${esc(c.resourceId ?? '')}" data-key="${c.key}" title="${esc(`${r.code} ${typeLabel(c.type)}: ${st.label}`)}" aria-label="${esc(`${r.code} ${typeLabel(c.type)}: ${st.label}`)}"><i></i><span>${esc(st.label)}</span></button></td>`;
+    }).join('')}</tr>`).join('');
+    const show = COLUMNS.map((c) => `<label class="chk"><input type="checkbox" data-maptype="${esc(c.type)}" ${state.hiddenTypes.includes(c.type) ? '' : 'checked'} />${esc(c.label)}</label>`).join('');
+    const legend = STATUSES.map((x) => `<span class="lg"><i class="seg ${x.key}"></i>${esc(x.label)}</span>`).join('');
+    return `<div data-course="${course.slug}"><h1 class="page-title">Unit map</h1>
+      <p class="lede">Where every document stands, from the jobs on this computer, your reviews and File Butler's library. Nothing counts as approved until you approve it.</p>
+      <div class="dash">${dash}</div>
+      <h2 class="sub">${esc(course.name)} · Unit ${unit.number}: ${esc(unit.title)}</h2>
+      <div class="uchips" role="group" aria-label="Unit">${units}</div>
+      <div class="mapwrap"><table class="map"><thead><tr><th></th>${head}</tr></thead><tbody>${rows}</tbody></table></div>
+      <div class="legend">${legend}</div>
+      <p class="muted">${p.started} of ${p.total} squares started · ${p.done} finished. A square is "not started" until a job or a filed document exists for it.</p>
+      <fieldset class="opt forms"><legend>Columns</legend><div class="checks">${show}</div></fieldset>
+      <h2 class="sub">What's missing in this unit</h2>
+      ${gaps.length ? `<ul class="gaps">${gaps.map((g) => `<li><b>${esc(g.code)}</b> ${esc(g.title)}<span class="muted"> · no ${g.types.map((t) => esc(typeLabel(t))).join(', ')}</span></li>`).join('')}</ul>` : '<p class="muted">Every square in these columns has been started.</p>'}
+      <p class="muted">"What's missing for the next two weeks" needs the pacing dates from the planner, which isn't built yet.</p></div>`;
+  }
+
+  /** A square was clicked: see it, review it, revise it or make it. */
+  function mapCell(b) {
+    const { course, unit } = currentUnit();
+    const { code, type, job, res, key } = b.dataset;
+    const familyId = familyOf(type)?.id;
+    if (job && ['generating'].includes(key)) { state.viewJob = job; keep('viewJob', job); $('.tab[data-tab="queue"]').click(); return; }
+    if (job && ['attention'].includes(key)) { state.viewJob = job; keep('viewJob', job); $('.tab[data-tab="queue"]').click(); return; }
+    if (job && ['generated', 'needs-review', 'needs-revision', 'approved', 'ready-for-class', 'filed'].includes(key)) {
+      if (key === 'generated') { state.viewJob = job; keep('viewJob', job); $('.tab[data-tab="queue"]').click(); return; }
+      state.reviewJob = job; keep('reviewJob', job); $('.tab[data-tab="review"]').click(); return;
+    }
+    if (res) { state.revise = { resourceId: res, objectives: [], notes: '', fromJob: null }; $('.tab[data-tab="library"]').click(); return; }
+    // Nothing yet: Create, with this section and template already chosen.
+    state.sel = { course: course.slug, unit: unit.number }; keep('sel', state.sel);
+    state.codes = { ...state.codes, [`${course.slug}:${unit.number}`]: [code] }; keep('codes', state.codes);
+    if (familyId) { state.template = familyId; keep('template', familyId); }
+    renderTree(); $('.tab[data-tab="create"]').click();
+  }
+
   /* ---------- the library and Revision mode (playbook C7) ---------- */
   const resourceById = (id) => state.library?.ok ? state.library.resources.find((r) => r.resourceId === id) ?? null : null;
 
@@ -1024,6 +1115,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     const lib = await loadLibrary(state.sys, state.checks.outbox.dir).catch(() => null);
     const changed = JSON.stringify(lib) !== JSON.stringify(state.library);
     state.library = lib;
+    refreshMap();
     if (changed && state.tab === 'create' && state.mode === 'ready' && state.pack && !state.pages) renderMain();
     if (changed && state.tab === 'library' && state.mode === 'ready' && state.pack && !state.revise && document.activeElement?.id !== 'libtext') renderMain();
   }
@@ -1117,7 +1209,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
         if (!a.can) throw new Error(a.why);
         state.reviews = decide(state.reviews, b.dataset.id, b.dataset.d, state.reviewNote[b.dataset.id] ?? state.reviews[b.dataset.id]?.note ?? '');
         await saveReviews(state.sys, state.reviews);
-        renderReviewParts(); rerenderReview(true);
+        renderReviewParts(); rerenderReview(true); refreshMap();
         toast(`${DECISIONS[b.dataset.d]}.`);
       } else if (act === 'file') {
         const job = state.ctl.jobs.find((j) => j.ticket.jobId === b.dataset.id);
@@ -1130,6 +1222,14 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
         await generate();
       } else if (act === 'generate-revision') {
         await generateRevision();
+      } else if (act === 'map-cell') {
+        mapCell(b);
+      } else if (act === 'map-course') {
+        const c = courseList(state.pack).find((x) => x.slug === b.dataset.c);
+        const u = c?.units.find((x) => x.number >= 1) ?? c?.units[0];
+        if (c && u) { state.sel = { course: c.slug, unit: u.number }; keep('sel', state.sel); renderTree(); renderMain(); }
+      } else if (act === 'map-unit') {
+        state.sel = { course: b.dataset.c, unit: Number(b.dataset.u) }; keep('sel', state.sel); renderTree(); renderMain();
       } else if (act === 'lib-course') {
         state.libFilter = { ...state.libFilter, course: b.dataset.c }; renderMain();
       } else if (act === 'revise') {

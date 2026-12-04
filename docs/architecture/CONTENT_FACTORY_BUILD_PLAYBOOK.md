@@ -238,7 +238,7 @@ Paste: `Run playbook step E3.`
 | C6 Review center and File | Sonnet | ☐ built 2026-12-04 (Review, checks, decisions, File request, receipt-driven badge); tick when A5 lets File work end to end |
 | A5 File requests (File Butler 0.7.1) | Opus | ☐ built 2026-12-04, CI green (request handler, refusals in the receipt, acted on at start); tick when File in Content Factory files a Ready job on the PC |
 | C7 Revision mode | Sonnet | ☐ built 2026-12-04 (Library tab, objectives, revision ticket and prompt, Needs revision → Revise); tick when CI is green and Matt has revised a real document |
-| C8 Unit map | Sonnet | ☐ |
+| C8 Unit map | Sonnet | ☐ built 2026-12-04 (grid, course bars, unit rings, what is missing; this PC only, no cross-PC sync yet); tick when CI is green and Matt has checked it against his real work |
 | C9 Review | Opus | ☐ |
 | D1 Planner model | Opus | ☐ |
 | D2 Week grid | Sonnet | ☐ |
