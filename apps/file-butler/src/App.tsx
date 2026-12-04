@@ -14,6 +14,7 @@ import { StatusBar } from './components/StatusBar';
 import { CommandPalette } from './components/CommandPalette';
 import { TipLayer } from './components/TipLayer';
 import { Files } from './views/Files';
+import { Ready } from './views/Ready';
 import { Inbox } from './views/Inbox';
 import { Settings } from './views/Settings';
 import { Activity } from './views/Activity';
@@ -78,6 +79,7 @@ export function App() {
   const [toast, setToast] = useState<Toast | null>(null);
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [inbox, setInbox] = useState(0);
+  const [ready, setReady] = useState(0);
   const [health, setHealth] = useState<{ ok: boolean; msg: string }>({ ok: true, msg: 'Checking…' });
   const [files, setFiles] = useState<number | null>(null);
   const [palette, setPalette] = useState(false);
@@ -106,6 +108,7 @@ export function App() {
         : onlySearchIndex(r) ? { ok: false, msg: 'Search index damaged: Settings › Database can rebuild it (your files are fine)' }
         : { ok: false, msg: 'Database check found problems (see Settings)' })).catch(() => {});
     }).catch(() => {});
+    if (active.kind === 'teaching') api.jobsList().then((j) => setReady(j.filter((x) => x.state === 'ready').length)).catch(() => {}); else setReady(0);
     api.summary('').then((x) => setFiles(x.files)).catch(() => {});
     api.duplicates().then((d) => setDupes(d.quarantined.length + d.groups.length)).catch(() => {});
     api.backupView().then((b) => setBackup(b.status)).catch(() => {});
@@ -194,11 +197,12 @@ export function App() {
     <DndProvider onDrop={onDrop}>
       <div className="app">
         {!isTauri && <div className="preview-banner" role="note">Preview data: running outside the desktop app</div>}
-        <TitleBar view={view} onView={setView} inbox={inbox} backupOn={backupSummary(backup).complete} onSearch={() => setPalette(true)} />
+        <TitleBar view={view} onView={setView} inbox={inbox} ready={ready} teaching={active.kind === 'teaching'} backupOn={backupSummary(backup).complete} onSearch={() => setPalette(true)} />
         <div className={`body${collapsed ? ' collapsed' : ''}`}>
           <Sidebar profiles={profiles} active={active} onSwitch={switchProfile} cwd={view === 'files' ? cwd : '\u0000'} go={go} view={view} onView={setView} duplicates={dupes} onImport={() => setImporting(true)} rail={collapsed} onToggleRail={() => setCollapsed((c) => !c)} backup={backup} />
           <main className="main" id="main">
             {view === 'files' && <><Files key={active.id} profile={active} cwd={cwd} go={go} notify={notify} onView={setView} filterText="" onImport={() => setImporting(true)} /><ExternalDropLayer enabled cwd={cwd} cwdName={cwdName} notify={notify} /></>}
+            {view === 'ready' && active.kind === 'teaching' && <Page k="ready"><Ready notify={notify} onCount={setReady} /></Page>}
             {view === 'inbox' && <Page k="inbox"><Inbox key={active.id} profile={active} notify={notify} onView={setView} onCount={setInbox} /></Page>}
             {view === 'activity' && <Page k="activity"><Activity profile={active} /></Page>}
             {view === 'settings' && <Page k="settings"><Settings profiles={profiles} onProfiles={reload} theme={theme} setTheme={chooseTheme} notify={notify} /></Page>}
@@ -206,7 +210,7 @@ export function App() {
             {view === 'duplicates' && <Page k="duplicates"><DuplicatesView notify={notify} onCount={setDupes} /></Page>}
             {view === 'backup' && <Page k="backup"><Backup notify={notify} onChanged={refreshStatus} /></Page>}
             {view === 'rules' && <Page k="rules"><Rules profile={active} notify={notify} /></Page>}
-            {!['files', 'inbox', 'activity', 'settings', 'revisions', 'duplicates', 'backup', 'rules'].includes(view) && <Page k={view}><Placeholder id={view} /></Page>}
+            {!['files', 'inbox', 'ready', 'activity', 'settings', 'revisions', 'duplicates', 'backup', 'rules'].includes(view) && <Page k={view}><Placeholder id={view} /></Page>}
             {view !== 'files' && <ExternalDropLayer enabled={false} cwd={cwd} cwdName={cwdName} notify={notify} />}
           </main>
         </div>

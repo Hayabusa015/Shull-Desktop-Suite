@@ -144,6 +144,7 @@ pub fn run() {
             job_cmds::outbox_set,
             job_cmds::jobs_list,
             job_cmds::jobs_file,
+            job_cmds::filed_badge,
             job_cmds::shull_science_get,
             job_cmds::shull_science_set,
             commands::search_rebuild,

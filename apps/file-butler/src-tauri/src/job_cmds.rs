@@ -3,7 +3,7 @@
 //! ADR-0023 Part 1).
 
 use crate::state::AppState;
-use ingest::jobs::filing::{self, Filing};
+use ingest::jobs::filing::{self, FiledBadge, Filing};
 use ingest::jobs::Job;
 use serde::Serialize;
 use settings::ProfileKind;
@@ -156,4 +156,12 @@ pub fn jobs_file(state: S, job_id: String) -> Cmd<Filing> {
     let s = lock(&state);
     let (_, drive) = shull_science_in_use(&s)?;
     crate::ingest_cmds::with_ctx(&s, |ctx| filing::file_job(ctx, drive.as_deref(), &job_id))
+}
+
+/// The Filed badge for a library file (None when no job filed it).
+#[tauri::command]
+pub fn filed_badge(state: S, path: String) -> Cmd<Option<FiledBadge>> {
+    let s = lock(&state);
+    let (_, drive) = shull_science_in_use(&s)?;
+    filing::filed_badge(&s.active()?.db, drive.as_deref(), &path)
 }

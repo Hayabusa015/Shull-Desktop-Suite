@@ -1116,7 +1116,7 @@ pub fn default_outbox() -> Option<PathBuf> {
     )
 }
 
-/// The jobs File Butler knows, newest first (for the Ready view, playbook B1).
+/// The jobs File Butler knows, newest first (for the Ready-to-file view, playbook B1).
 #[derive(Debug, Clone, Serialize, TS)]
 #[ts(export, rename = "GenerationJob")]
 #[serde(rename_all = "camelCase")]
@@ -1128,34 +1128,100 @@ pub struct Job {
     pub unit: Option<u32>,
     pub doc_type: Option<String>,
     pub created_at: Option<String>,
+    pub finished_at: Option<String>,
     pub problems: Vec<Problem>,
     pub outputs: u32,
     pub matched: u32,
+    /// One entry per output line on the ticket, in ticket order.
+    pub lines: Vec<JobLine>,
+}
+
+/// One output line of a job, with what became of it.
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export, rename = "JobLine")]
+#[serde(rename_all = "camelCase")]
+pub struct JobLine {
+    pub line: String,
+    /// The resource line it belongs to (r1): its outputs are one document's student copy, key, formats.
+    pub resource_line: String,
+    /// new | revision | companion | variant
+    pub intent: String,
+    pub sections: Vec<String>,
+    /// student | key
+    pub role: String,
+    pub version: Option<String>,
+    pub differentiation: Option<String>,
+    pub format: String,
+    pub expected_name: String,
+    pub required: bool,
+    /// missing | matched | filing | filed | failed
+    pub status: String,
+    pub pc_verified: bool,
+    pub shull_science_verified: bool,
+    pub filed_at: Option<String>,
+    pub error: Option<filing::OutputError>,
 }
 
 pub fn list(db: &file_registry::ProfileDb) -> rusqlite::Result<Vec<Job>> {
     let mut st = db.conn.prepare(
         "SELECT j.job_id, j.folder, j.state, j.course, j.unit, j.doc_type, j.created_at, j.problems_json,
                 (SELECT COUNT(*) FROM generation_job_files f WHERE f.job_id=j.job_id AND f.line IS NOT NULL),
-                (SELECT COUNT(*) FROM generation_job_files f WHERE f.job_id=j.job_id AND f.status='matched')
+                (SELECT COUNT(*) FROM generation_job_files f WHERE f.job_id=j.job_id AND f.status IN ('matched','filing','filed','failed')),
+                j.finished_at
          FROM generation_jobs j ORDER BY COALESCE(j.created_at, j.first_seen) DESC",
     )?;
-    let rows = st.query_map([], |r| {
-        let pj: String = r.get(7)?;
-        Ok(Job {
-            job_id: r.get(0)?,
-            folder: r.get(1)?,
-            state: r.get(2)?,
-            course: r.get(3)?,
-            unit: r.get(4)?,
-            doc_type: r.get(5)?,
-            created_at: r.get(6)?,
-            problems: serde_json::from_str(&pj).unwrap_or_default(),
-            outputs: r.get(8)?,
-            matched: r.get(9)?,
-        })
-    })?;
-    rows.collect()
+    let mut jobs = st
+        .query_map([], |r| {
+            let pj: String = r.get(7)?;
+            Ok(Job {
+                job_id: r.get(0)?,
+                folder: r.get(1)?,
+                state: r.get(2)?,
+                course: r.get(3)?,
+                unit: r.get(4)?,
+                doc_type: r.get(5)?,
+                created_at: r.get(6)?,
+                finished_at: r.get(10)?,
+                problems: serde_json::from_str(&pj).unwrap_or_default(),
+                outputs: r.get(8)?,
+                matched: r.get(9)?,
+                lines: Vec::new(),
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut ls = db.conn.prepare(
+        "SELECT line, resource_line, intent, sections_json, role, version, differentiation, format, expected_name, required, status,
+                pc_verified, drive_verified, filed_at, error_json
+         FROM generation_job_files WHERE job_id=?1 AND line IS NOT NULL ORDER BY id",
+    )?;
+    for j in &mut jobs {
+        j.lines = ls
+            .query_map([&j.job_id], |r| {
+                let sections: Option<String> = r.get(3)?;
+                let ej: Option<String> = r.get(14)?;
+                Ok(JobLine {
+                    line: r.get(0)?,
+                    resource_line: r.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                    intent: r.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                    sections: sections
+                        .and_then(|s| serde_json::from_str(&s).ok())
+                        .unwrap_or_default(),
+                    role: r.get::<_, Option<String>>(4)?.unwrap_or_default(),
+                    version: r.get(5)?,
+                    differentiation: r.get(6)?,
+                    format: r.get::<_, Option<String>>(7)?.unwrap_or_default(),
+                    expected_name: r.get::<_, Option<String>>(8)?.unwrap_or_default(),
+                    required: r.get(9)?,
+                    status: r.get(10)?,
+                    pc_verified: r.get(11)?,
+                    shull_science_verified: r.get(12)?,
+                    filed_at: r.get(13)?,
+                    error: ej.and_then(|j| serde_json::from_str(&j).ok()),
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+    }
+    Ok(jobs)
 }
 
 pub mod filing;

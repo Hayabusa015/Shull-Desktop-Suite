@@ -1,6 +1,6 @@
 /* PREVIEW BACKEND, used only outside Tauri (browser development and UI tests). It holds invented
  * sample entries in memory and never touches the filesystem. The UI labels this mode "Preview data". */
-import type { RuleMatch, Duplicates, FileHistory, RecentRevision, RevisionInfo, ImportPlan, ImportProgress, PlanItem, ActivityEvent, EngineEvent, Entry, EntryKind, FileTarget, InboxItem, ProfileSummary, Route, UserRule, WatchedFolder } from '@shull/shared-types';
+import type { GenerationJob, JobLine, FiledBadge, JobFiling, RuleMatch, Duplicates, FileHistory, RecentRevision, RevisionInfo, ImportPlan, ImportProgress, PlanItem, ActivityEvent, EngineEvent, Entry, EntryKind, FileTarget, InboxItem, ProfileSummary, Route, UserRule, WatchedFolder } from '@shull/shared-types';
 
 const DAY = 86_400_000;
 const now = Date.now();
@@ -235,6 +235,49 @@ const histories: Record<string, RevisionInfo[]> = {
   ],
   [R7]: [rev('q2', 0, 'ingest', 'current', 2_800_000), rev('q1', 3, 'ingest', 'archived', 2_750_000)],
 };
+
+/* ---- Content Factory jobs (preview): two ready, one that fails once, one filed, one waiting ---- */
+const mins = (m: number) => new Date(now - m * 60_000).toISOString();
+function jline(_job: string, line: string, o: Partial<JobLine>): JobLine {
+  return { line, resourceLine: 'r1', intent: 'new', sections: ['7.2'], role: 'student', version: null, differentiation: null, format: 'docx',
+    expectedName: '', required: true, status: 'matched', pcVerified: false, shullScienceVerified: false, filedAt: null, error: null, ...o };
+}
+let jobs: GenerationJob[] = [
+  { jobId: '9EER30', folder: 'jobs/9EER30', state: 'ready', course: 'chemistry', unit: 7, docType: 'Practice Set', createdAt: mins(6), finishedAt: mins(5), problems: [], outputs: 4, matched: 4,
+    lines: [
+      jline('9EER30', 'o1', { version: 'A', expectedName: '7.2 Practice Set A.docx' }), jline('9EER30', 'o2', { version: 'A', role: 'key', expectedName: '7.2 Practice Set A Key.docx' }),
+      jline('9EER30', 'o3', { version: 'B', resourceLine: 'r2', expectedName: '7.2 Practice Set B.docx' }), jline('9EER30', 'o4', { version: 'B', resourceLine: 'r2', role: 'key', expectedName: '7.2 Practice Set B Key.docx' }),
+    ] },
+  { jobId: '4KQ7M2', folder: 'jobs/4KQ7M2', state: 'ready', course: 'physics', unit: 4, docType: 'Quiz', createdAt: mins(22), finishedAt: mins(21), problems: [], outputs: 2, matched: 2,
+    lines: [jline('4KQ7M2', 'o1', { sections: ['4.3'], expectedName: '4.3 Quiz.docx' }), jline('4KQ7M2', 'o2', { sections: ['4.3'], role: 'key', expectedName: '4.3 Quiz Key.docx' })] },
+  { jobId: 'B71XTD', folder: 'jobs/B71XTD', state: 'filed', course: 'chemistry', unit: 7, docType: 'Practice Set', createdAt: mins(1500), finishedAt: mins(1499), problems: [], outputs: 2, matched: 2,
+    lines: [jline('B71XTD', 'o1', { expectedName: '7.2 Practice Set.docx', status: 'filed', pcVerified: true, shullScienceVerified: true, filedAt: mins(1490) }),
+            jline('B71XTD', 'o2', { role: 'key', expectedName: '7.2 Practice Set Key.docx', status: 'filed', pcVerified: true, shullScienceVerified: true, filedAt: mins(1490) })] },
+  { jobId: 'W0N5CC', folder: 'jobs/W0N5CC', state: 'waiting', course: 'geology', unit: 2, docType: 'Activity', createdAt: mins(2), finishedAt: null, problems: [], outputs: 1, matched: 0,
+    lines: [jline('W0N5CC', 'o1', { sections: ['2.3'], expectedName: '2.3 Activity.docx', status: 'missing' })] },
+];
+let flaky = true; // the Physics quiz fails once (Drive for Desktop isn't running), then Try again works
+function fileMock(jobId: string): JobFiling {
+  const j = jobs.find((x) => x.jobId === jobId);
+  if (!j) throw new Error("File Butler hasn't read this job.");
+  if (j.jobId === '4KQ7M2' && flaky) {
+    flaky = false;
+    j.state = 'partly-filed';
+    j.lines.forEach((l, i) => {
+      if (i === 0) Object.assign(l, { status: 'filed', pcVerified: true, shullScienceVerified: false, filedAt: mins(0), error: { code: 'drive-folder-missing', message: "Google Drive for Desktop isn't running, so SHULL Science couldn't be reached.", retryable: true } });
+      else Object.assign(l, { status: 'failed', error: { code: 'drive-folder-missing', message: "Google Drive for Desktop isn't running, so SHULL Science couldn't be reached.", retryable: true } });
+    });
+  } else {
+    j.state = 'filed';
+    j.lines.forEach((l) => Object.assign(l, { status: 'filed', pcVerified: true, shullScienceVerified: true, filedAt: mins(0), error: null }));
+  }
+  const ok = j.state === 'filed';
+  return { jobId, state: j.state, outputs: j.lines.map((l) => ({ line: l.line, file: l.expectedName, status: l.status, pcPath: `C:\\Preview\\${l.expectedName}`, pcVerified: l.pcVerified, shullSciencePath: ok ? `G:\\My Drive\\SHULL Science\\${l.expectedName}` : null, shullScienceVerified: l.shullScienceVerified, error: l.error })) } as JobFiling;
+}
+function badgeMock(path: string): FiledBadge | null {
+  if (path !== W72) return null;
+  return { jobId: 'B71XTD', filedAt: mins(1490), pcVerified: true, shullScienceVerified: true, shullSciencePath: 'G:\\My Drive\\SHULL Science\\Chemistry\\Unit 07\\7.2 Practice Set.docx', upload: 'in-drive-folder', jobState: 'filed', error: null };
+}
 const histFor = (path: string): FileHistory | null => {
   const n = (() => { try { return find(path); } catch { return null; } })();
   if (!n || n.dir) return null;
@@ -325,8 +368,9 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
     case 'rules_reload': return rulePack();
     case 'outbox_get': return { path: outbox, defaultPath: 'C:\\Users\\Preview\\Documents\\Shull\\Content Factory Outbox', teaching: active().kind === 'teaching' };
     case 'outbox_set': outbox = a.path ?? null; return { path: outbox, defaultPath: 'C:\\Users\\Preview\\Documents\\Shull\\Content Factory Outbox', teaching: true };
-    case 'jobs_list': return [];
-    case 'jobs_file': throw new Error("File Butler hasn't read this job.");
+    case 'jobs_list': return JSON.parse(JSON.stringify(jobs));
+    case 'filed_badge': return badgeMock(a.path);
+    case 'jobs_file': { await new Promise((r) => setTimeout(r, 450)); return fileMock(a.jobId); }
     case 'shull_science_get': return shullScienceInfo();
     case 'shull_science_set': {
       if (a.path && !/shull science/i.test(a.path)) throw new Error(`${a.path} doesn't look like SHULL Science: it has no _Brand, Chemistry, Geology, Physics folder.`);

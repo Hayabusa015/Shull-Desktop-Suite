@@ -3,6 +3,7 @@
 //! that changed was written in place (the same file, so Drive keeps its ID).
 
 use super::super::tests::{env, finish, job, listing, names, receipt, ticket, Env};
+use super::super::list;
 use super::*;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -702,4 +703,45 @@ fn shull_science_is_recognised_by_its_folders() {
     assert_eq!(shull_science(&e.db), Some(d.to_string_lossy().to_string()));
     set_shull_science(&e.db, None).unwrap();
     assert_eq!(shull_science(&e.db), None);
+}
+
+#[test]
+fn the_filed_badge_and_the_job_list_say_what_became_of_each_output() {
+    let e = env();
+    let d = drive(&e);
+    let t = ticket();
+    let dir = job(&e, &t, &names(&t), true);
+    assert_eq!(e.intake(&dir).state, "ready");
+    // Ready: every output line is listed, matched, nothing filed, no badge yet.
+    let j = &list(&e.db).unwrap()[0];
+    assert_eq!((j.state.as_str(), j.lines.len(), j.matched), ("ready", 8, 8));
+    assert!(j.lines.iter().all(|l| l.status == "matched" && !l.pc_verified));
+    assert_eq!(j.lines[0].resource_line, "r1");
+    assert_eq!(j.lines[0].sections, vec!["1.2".to_string()]);
+    assert!(filed_badge(&e.db, Some(&d), "Physics/anything.docx").unwrap().is_none());
+
+    // Drive missing: the PC copy is there, the badge says so and why not Drive.
+    let gone = e.d.path().join("G").join(SHULL_SCIENCE);
+    assert_eq!(file(&e, Some(&gone), &job_id(&t)).unwrap().state, "partly-filed");
+    let (rel, _, _) = current(&e, "P1.2 Practice Set - Acceleration.docx");
+    let b = filed_badge(&e.db, Some(&gone), &rel).unwrap().unwrap();
+    assert_eq!((b.pc_verified, b.shull_science_verified), (true, false));
+    assert_eq!(b.job_state, "partly-filed");
+    assert_eq!(b.error.as_ref().unwrap().code, "drive-folder-missing");
+    assert!(b.error.unwrap().retryable);
+    assert!(b.filed_at.is_some() && b.shull_science_path.is_none());
+    let j = &list(&e.db).unwrap()[0];
+    assert!(j.lines.iter().all(|l| l.pc_verified && !l.shull_science_verified && l.status == "failed"));
+
+    // Try again: both copies, and the Drive path in the badge. Never "uploaded": File Butler can't see that.
+    assert_eq!(file(&e, Some(&d), &job_id(&t)).unwrap().state, "filed");
+    let b = filed_badge(&e.db, Some(&d), &rel).unwrap().unwrap();
+    assert_eq!((b.pc_verified, b.shull_science_verified), (true, true));
+    assert_eq!((b.job_state.as_str(), b.upload.as_str()), ("filed", "in-drive-folder"));
+    assert!(b.error.is_none());
+    let gd = PathBuf::from(b.shull_science_path.unwrap());
+    assert_eq!(sha256_file(&gd).unwrap(), sha256_file(&e.lib.resolve(&rel).unwrap()).unwrap());
+    let j = &list(&e.db).unwrap()[0];
+    assert!(j.lines.iter().all(|l| l.status == "filed" && l.shull_science_verified && l.error.is_none()));
+    assert!(j.finished_at.is_some());
 }

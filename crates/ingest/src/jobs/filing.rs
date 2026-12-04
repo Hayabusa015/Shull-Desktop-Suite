@@ -146,6 +146,75 @@ pub struct OutputFiling {
 }
 
 // ---------------------------------------------------------------------------------------------
+// The Filed badge (playbook B1): what became of a library file that a job filed.
+
+/// What the details panel shows for a library file a Content Factory job filed.
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export, rename = "FiledBadge")]
+#[serde(rename_all = "camelCase")]
+pub struct FiledBadge {
+    pub job_id: String,
+    /// When File Butler stored the library copy.
+    pub filed_at: Option<String>,
+    pub pc_verified: bool,
+    pub shull_science_verified: bool,
+    /// Where the SHULL Science copy is (absolute), once it's there.
+    pub shull_science_path: Option<String>,
+    /// in-drive-folder | uploading | uploaded | unknown. File Butler can only see that the file is
+    /// in the Drive for Desktop folder (ADR-0023 §6), so it says "uploaded" only if a receipt does.
+    pub upload: String,
+    /// The job's state: filed | partly-filed | failed | filing
+    pub job_state: String,
+    pub error: Option<OutputError>,
+}
+
+/// The badge for the library file at `path` (library-relative), from the latest job that filed it.
+pub fn filed_badge(
+    db: &file_registry::ProfileDb,
+    shull_science: Option<&Path>,
+    path: &str,
+) -> Result<Option<FiledBadge>, String> {
+    let row: Option<(String, Option<String>, bool, bool, Option<String>, Option<String>, String)> = db
+        .conn
+        .query_row(
+            "SELECT f.job_id, f.filed_at, f.pc_verified, f.drive_verified, f.drive_path, f.error_json, j.state
+             FROM generation_job_files f JOIN generation_jobs j ON j.job_id=f.job_id
+             WHERE f.pc_path=?1 AND f.pc_verified=1
+             ORDER BY f.filed_at DESC, f.id DESC LIMIT 1",
+            [path],
+            |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                    r.get(6)?,
+                ))
+            },
+        )
+        .optional()
+        .map_err(|e| e.to_string())?;
+    let Some((job_id, filed_at, pc, drive, drive_path, error, job_state)) = row else {
+        return Ok(None);
+    };
+    Ok(Some(FiledBadge {
+        job_id,
+        filed_at,
+        pc_verified: pc,
+        shull_science_verified: drive,
+        shull_science_path: drive_path
+            .filter(|_| drive)
+            .and_then(|d| shull_science.map(|s| s.join(d.replace('/', std::path::MAIN_SEPARATOR_STR))))
+            .map(|p| p.to_string_lossy().to_string()),
+        upload: "in-drive-folder".into(),
+        job_state,
+        error: error.and_then(|j| serde_json::from_str(&j).ok()),
+    }))
+}
+
+// ---------------------------------------------------------------------------------------------
 // The SHULL Science folder (Drive for Desktop), per profile.
 
 /// The SHULL Science folder this profile files into, if set.

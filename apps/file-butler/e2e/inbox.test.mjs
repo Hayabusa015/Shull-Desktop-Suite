@@ -42,7 +42,7 @@ async function expectNames(page, want) {
 test('inbox lists waiting files with reasons and evidence; badge counts them', async () => {
   const { page, errors } = await open();
   await expectNames(page, ['2.3 Lab.pdf', 'SHULL_GEO_U02_S2.3_Activity.docx', 'scan0001.pdf']);
-  assert.equal(await page.locator('.tab .badge').textContent(), '3');
+  assert.equal(await page.locator('.tab', { hasText: 'Inbox' }).locator('.badge').textContent(), '3');
   const first = page.locator('.inbox-item').first();
   assert.match(await first.locator('.inbox-reason').textContent(), /Could be Chemistry or Geology or Physics/);
   assert.ok(await first.locator('.chips li').count() >= 2);

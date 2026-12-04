@@ -99,3 +99,5 @@ export const RefreshCw = mk(P.ArrowsClockwise, 'RefreshCw');
 export const Pin = mk(P.PushPin, 'Pin');
 export const Stack = mk(P.Stack, 'Stack');
 export const Link = mk(P.LinkSimple, 'Link');
+export const HardDrive = mk(P.HardDrive, 'HardDrive');
+export const Package = mk(P.Package, 'Package');

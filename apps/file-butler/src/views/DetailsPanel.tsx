@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Cloud, CloudOff, ExternalLink, FolderOpen, GitCompare, History, Link, MoreHorizontal, PenLine } from '../lib/icons';
+import { FiledBadge } from '../components/FiledBadge';
 import { useHistory, versionCount, VersionHistory } from './VersionHistory';
-import type { ActivityEvent, Entry, FolderSummary, NameInfo, ProfileSummary, Properties } from '@shull/shared-types';
+import type { ActivityEvent, FiledBadge as FiledBadgeT, Entry, FolderSummary, NameInfo, ProfileSummary, Properties } from '@shull/shared-types';
 import { api } from '../api';
 import { bytes, when, whenIso } from '../lib/format';
 import { previewFor } from '../lib/preview';
@@ -19,6 +20,9 @@ export function DetailsPanel({ entry, count, profile, summary, onOpen, onReveal,
   notify: (m: string, undo?: () => void) => void; go: (p: string) => void;
 }) {
   const [history, reloadHistory] = useHistory(entry);
+  const [filed, setFiled] = useState<FiledBadgeT | null>(null);
+  const loadFiled = useCallback(() => (!entry || entry.kind === 'folder' ? Promise.resolve(null) : api.filedBadge(entry.path)).then(setFiled).catch(() => setFiled(null)), [entry?.path, entry?.kind]);
+  useEffect(() => { setFiled(null); loadFiled(); }, [loadFiled]);
   const versions = versionCount(history);
   const [bk, setBk] = useState<string | undefined>(undefined);
   useEffect(() => {
@@ -101,6 +105,7 @@ export function DetailsPanel({ entry, count, profile, summary, onOpen, onReveal,
               </button>
             )}
           </div>
+          {filed && <FiledBadge badge={filed} onTryAgain={async () => { await api.jobsFile(filed.jobId); await loadFiled(); }} />}
           <dl className="props">
             {entry.course && (<><dt>Course</dt><dd>{COURSE[entry.course]}</dd></>)}
             {unit && (<><dt>Unit</dt><dd title={unit}>{unit}</dd></>)}

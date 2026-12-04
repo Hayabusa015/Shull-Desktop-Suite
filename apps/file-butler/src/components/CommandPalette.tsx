@@ -29,7 +29,7 @@ export function CommandPalette({ onClose, go, openFile, onView, teaching, onImpo
   const items = useMemo<Item[]>(() => {
     const ql = q.trim().toLowerCase();
     const out: Item[] = [];
-    const views: [View, string][] = [['files', 'Files'], ['inbox', 'Inbox'], ['activity', 'Activity'], ['settings', 'Settings'], ['revisions', 'Revisions'], ['backup', 'Backup']];
+    const views: [View, string][] = [['files', 'Files'], ['inbox', 'Inbox'], ['ready', 'Ready to file'], ['activity', 'Activity'], ['settings', 'Settings'], ['revisions', 'Revisions'], ['backup', 'Backup']];
     for (const [v, l] of views) if (!ql || l.toLowerCase().includes(ql)) out.push({ key: `v-${v}`, group: 'Go to', label: l, icon: <ArrowRight size={16} />, run: () => onView(v) });
     if (!ql || 'find import files downloads flash drive'.includes(ql) || ql.includes('import')) out.push({ key: 'a-import', group: 'Actions', label: 'Find & import files…', icon: <ArrowRight size={16} />, run: onImport });
     if (catalog && ql) {
