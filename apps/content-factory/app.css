@@ -309,3 +309,62 @@ svg.i { flex: 0 0 auto; }
 :root[data-theme="light"] .termwrap { background: #FBF8F3; }
 .term { height: min(48vh, 460px); }
 #qfoot p { margin: 0; }
+
+/* ---------- review (C6) ---------- */
+.tabcount { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; margin-left: 6px; border-radius: 999px; background: var(--sds-sand); color: var(--sds-ink); font-size: 11px; font-weight: 750; }
+.rvdetail { display: grid; gap: 14px; min-width: 0; }
+.rvdetail .sub { margin: 6px 0 0; }
+.checkscard { padding: 14px 16px; }
+.chkhead { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; margin-bottom: 8px; }
+.autochecks { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 6px 22px; }
+.ac { display: grid; grid-template-columns: 22px 1fr; gap: 8px; padding: 6px 0; border-top: 1px solid var(--hairline); }
+.ac .acl { font-weight: 650; }
+.ac .acd { font-size: 13px; color: var(--text-muted); }
+.ac .acs { display: grid; place-items: start center; padding-top: 2px; }
+.ac.pass .acs { color: var(--ok); } .ac.fail .acs { color: #E07A5F; } .ac.info .acs, .ac.wait .acs { color: var(--text-muted); }
+.ac.fail .acl { color: #E07A5F; }
+.dotwait { width: 10px; height: 10px; margin-top: 4px; border-radius: 50%; border: 2px solid var(--text-muted); border-top-color: transparent; animation: spin 1s linear infinite; }
+.docs { display: grid; gap: 16px; }
+.doccard { border: 1px solid var(--hairline); border-radius: var(--r-lg); background: var(--glass); padding: 12px 14px 14px; }
+.doccard .sub3 { margin: 0 0 8px; }
+.pair + .pair { margin-top: 14px; border-top: 1px solid var(--hairline); padding-top: 12px; }
+.pairhead { font-weight: 650; margin-bottom: 6px; }
+.pcols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
+@media (max-width: 1200px) { .pcols { grid-template-columns: 1fr; } }
+.pcol h4 { margin: 0 0 6px; font-size: 13px; font-family: var(--font-body); font-weight: 700; }
+.pcol h4 .muted { font-weight: 500; }
+.pcol.none { opacity: .8; }
+.pages { display: grid; gap: 10px; max-height: 72vh; overflow: auto; padding: 6px; border-radius: var(--r); background: color-mix(in srgb, var(--sds-ink) 14%, var(--bg)); }
+.pages img { width: 100%; height: auto; display: block; border-radius: 4px; background: #fff; box-shadow: 0 2px 10px rgba(0,0,0,.28); }
+.decrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.decrow .btn[disabled], .fact .btn[disabled] { opacity: .5; cursor: not-allowed; }
+.filecard { display: grid; grid-template-columns: 190px 1fr; gap: 18px; align-items: center; padding: 16px 18px; }
+@media (max-width: 760px) { .filecard { grid-template-columns: 1fr; } }
+.fstage { position: relative; height: 64px; display: flex; align-items: center; justify-content: space-between; color: var(--text-muted); }
+.ftrack { position: absolute; left: 36px; right: 40px; top: 50%; border-top: 2px dashed var(--hairline-strong); }
+.fdoc, .ffolder { position: relative; z-index: 1; display: grid; place-items: center; }
+.fdoc { transition: transform .5s var(--spring); }
+.filecard.ready .fdoc, .filecard.try-again .fdoc { color: var(--text); }
+.filecard.going .fdoc { animation: lift-travel 1.5s var(--ease) infinite; color: var(--sds-sand); }
+.filecard.going .ffolder { color: var(--sds-sand); }
+@keyframes lift-travel { 0% { transform: translate(0, 0) scale(1); opacity: 1; } 18% { transform: translate(0, -9px) scale(1.12); } 78% { transform: translate(104px, -2px) scale(.7); opacity: 1; } 100% { transform: translate(112px, 0) scale(.5); opacity: 0; } }
+.filecard.filed .ffolder { color: var(--ok); }
+.filecard.filed .fdoc { visibility: hidden; }
+.fcheck { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); color: var(--ok); background: var(--bg); border-radius: 50%; display: grid; }
+.tickdraw circle { stroke-dasharray: 145; stroke-dashoffset: 0; } .tickdraw path { stroke-dasharray: 40; stroke-dashoffset: 0; }
+.tickdraw.draw circle { animation: draw 0.55s var(--ease) both; } .tickdraw.draw path { animation: draw 0.4s .4s var(--ease) both; }
+@keyframes draw { from { stroke-dashoffset: 145; } to { stroke-dashoffset: 0; } }
+.tickdraw.draw { animation: pop .5s .85s var(--spring) both; }
+@keyframes pop { 0% { transform: scale(1); } 50% { transform: scale(1.18); } 100% { transform: scale(1); } }
+.fbody { display: grid; gap: 10px; min-width: 0; }
+.fbadges { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.fb { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 11px; border-radius: 999px; font-size: 12.5px; font-weight: 700; border: 1px solid var(--hairline-strong); }
+.filecard.just .fb { animation: pop .5s var(--spring) both; }
+.fb.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 55%, transparent); background: var(--ok-fill); }
+.fb.wait { color: var(--text-muted); border-style: dashed; }
+.fb.bad { color: #E07A5F; border-color: color-mix(in srgb, #E07A5F 55%, transparent); }
+.fprob { margin: 0; padding-left: 18px; color: #E07A5F; font-size: 13.5px; }
+.fwhy { margin: 0; }
+.fact { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (prefers-reduced-motion: reduce) { .filecard.going .fdoc, .tickdraw.draw, .tickdraw.draw circle, .tickdraw.draw path, .filecard.just .fb, .dotwait { animation: none; } }
+#rv .qlist { position: sticky; top: 0; }

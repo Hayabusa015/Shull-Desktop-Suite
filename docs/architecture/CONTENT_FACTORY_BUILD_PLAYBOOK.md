@@ -132,6 +132,16 @@ Paste: `Run playbook step C5.`
 Paste: `Run playbook step C6.`
 - Page previews (PDF, student and key side by side), the automatic checks shown separately, Approve / Needs revision / Ready for class, the File button with animation, checkmark and badge, all driven by File Butler's receipt.
 
+### A5. File Butler 0.7.1: file requests · **Opus**
+Paste: `Run playbook step A5.`
+- Read `file-request.json` (`packages/generation-schema/schema/file-request.schema.json`, ADR-0022 addendum): add it to the reserved names intake ignores; when a request matches a `ready` (or `failed` / `partly-filed`) job and its ticket, run the same File command as the File button, once per `requestId`, and write `fileRequestId` into the receipt at every state.
+- Tests: a request files a Ready job; a repeated request does nothing; a request for a changed ticket, a mismatched or rejected job, or an already filed job files nothing and says why in the receipt; a request left while File Butler is closed is acted on at the next start; the file never shows as an unexpected file; nothing in `SHULL Science/` is deleted.
+- Version 0.7.1 and its release (ask Matt first).
+
+**Done when:** tests and the Windows build pass, and pressing File in Content Factory files a Ready job.
+
+> **🔁 SWAP → Sonnet.**
+
 ### C7. Revision mode · **Sonnet**
 Paste: `Run playbook step C7.`
 - Start from a library resource, pick revision objectives; revisions keep the resource ID, companions get new linked IDs.
@@ -225,7 +235,8 @@ Paste: `Run playbook step E3.`
 | C3 Unit and section picker | Sonnet | ☑ |
 | C4 Notes, options, preview | Sonnet | ☑ |
 | C5 Generate | Opus | ☐ |
-| C6 Review center and File | Sonnet | ☐ |
+| C6 Review center and File | Sonnet | ☐ built 2026-12-04 (Review, checks, decisions, File request, receipt-driven badge); tick when A5 lets File work end to end |
+| A5 File requests (File Butler 0.7.1) | Opus | ☐ |
 | C7 Revision mode | Sonnet | ☐ |
 | C8 Unit map | Sonnet | ☐ |
 | C9 Review | Opus | ☐ |

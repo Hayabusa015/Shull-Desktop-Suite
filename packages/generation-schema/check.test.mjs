@@ -17,6 +17,7 @@ const validate = {
   ticket: ajv.compile(json('schema/ticket.schema.json')),
   finished: ajv.compile(json('schema/finished.schema.json')),
   receipt: ajv.compile(json('schema/receipt.schema.json')),
+  'file-request': ajv.compile(json('schema/file-request.schema.json')),
   'library-index': ajv.compile(json('schema/library-index.schema.json')),
 };
 const examples = readdirSync(join(here, 'examples')).filter((f) => f.endsWith('.json'));
@@ -24,7 +25,7 @@ const clone = (x) => structuredClone(x);
 const valid = (kind, doc) => validate[kind](doc) || assert.fail(ajv.errorsText(validate[kind].errors));
 
 test('every example passes its schema', () => {
-  assert.ok(examples.length >= 8);
+  assert.ok(examples.length >= 9);
   for (const f of examples) {
     const doc = json(`examples/${f}`);
     assert.ok(validate[doc.kind], `${f}: unknown kind`);
@@ -106,4 +107,15 @@ test('example names match WorkWork documentName()', { skip: !ww && `no WorkWork 
       }
     }
   }
+});
+
+test('a file request names the job, its ticket and one request; nothing else is allowed', () => {
+  const r = json('examples/file-request.json');
+  valid('file-request', r);
+  for (const bad of [{ ...r, requestId: 'x' }, { ...r, ticketSha256: 'abc' }, { ...r, extra: 1 }, { ...r, kind: 'receipt' }]) {
+    assert.equal(validate['file-request'](bad), false);
+  }
+  const rec = { ...json('examples/receipt-ready.json'), fileRequestId: r.requestId };
+  valid('receipt', rec);
+  assert.equal(validate.receipt({ ...rec, fileRequestId: 'nope' }), false);
 });

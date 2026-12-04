@@ -55,6 +55,14 @@
       "path": "apps/content-factory/src/control.mjs"
     },
     {
+      "as": "src/review.mjs",
+      "path": "apps/content-factory/src/review.mjs"
+    },
+    {
+      "as": "src/pdfview.mjs",
+      "path": "apps/content-factory/src/pdfview.mjs"
+    },
+    {
       "as": "src/icons.generated.mjs",
       "path": "apps/content-factory/src/icons.generated.mjs"
     },

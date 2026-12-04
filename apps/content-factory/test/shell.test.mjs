@@ -39,6 +39,7 @@ async function open({ home, permission = 'granted', fake = {}, theme = 'dark', i
   const page = await browser.newPage({ viewport: { width: 1360, height: 860 }, colorScheme: theme, deviceScaleFactor: SHOT ? 2 : 1 });
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
+  if (process.env.DEBUG_CF) page.on('console', (m) => console.log('[console]', m.type(), m.text().slice(0, 300)));
   const writes = [];
   await page.exposeFunction('__node', async (op, a, b) => {
     switch (op) {
@@ -103,6 +104,10 @@ async function open({ home, permission = 'granted', fake = {}, theme = 'dark', i
     window.claude = { use: async (name) => (name === 'desktop' ? desktop : null) };
   }, { home, permission, installed });
   // xterm.js comes from jsdelivr in the app; here, from the same pinned versions in node_modules.
+  await page.route(/cdn\.jsdelivr\.net\/npm\/pdfjs-dist@[^/]+\//, (r) => {
+    const m = new URL(r.request().url()).pathname.match(/pdfjs-dist@[^/]+\/(.+)$/);
+    r.fulfill({ contentType: m[1].endsWith('.mjs') ? 'text/javascript' : 'application/octet-stream', headers: { 'access-control-allow-origin': '*' }, body: readFileSync(join(here, '../node_modules/pdfjs-dist', m[1])) }).catch(() => {});
+  });
   await page.route(/cdn\.jsdelivr\.net\/npm\/@xterm\//, (r) => {
     const m = new URL(r.request().url()).pathname.match(/@xterm\/([a-z-]+)@[^/]+\/(.+)$/);
     r.fulfill({ contentType: 'text/javascript', body: readFileSync(join(here, '../node_modules/@xterm', m[1], m[2])) });
@@ -426,6 +431,96 @@ test('Generate: the ticket is written, Claude Code runs in the terminal, Finishe
   await page.getByRole('button', { name: 'Open folder' }).click();
   assert.equal(await page.evaluate(() => window.__opened), dir);
   await shot(page, 'cf-queue-ready');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('Review: pages side by side, the checks, your decision, then File asks File Butler and the receipt drives the badge', { skip: ww ? false : 'no WorkWork checkout' }, async () => {
+  const home = freshHome();
+  const settingsDir = join(home, '.config', 'shull-content-factory');
+  const outbox = join(home, 'Documents', 'Shull', 'Content Factory Outbox');
+  mkdirSync(settingsDir, { recursive: true });
+  mkdirSync(outbox, { recursive: true });
+  await fs.writeFile(join(settingsDir, 'settings.json'), JSON.stringify({ workwork: ww, setupDone: true, claude: join(here, 'fixtures', 'fake-claude.mjs') }));
+  const { page, errors } = await open({ home, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git pull': { stdout: 'Already up to date.' } } });
+  await page.locator('.cchip').first().waitFor();
+  await page.locator('.cchip', { hasText: 'Physics' }).click();
+  await page.locator('.ucard', { hasText: 'U1' }).first().click();
+  await page.locator('.sec', { has: page.locator('.code:text-is("1.2")') }).click();
+  await page.locator('.tcard', { hasText: 'Worksheet / practice set' }).getByRole('button', { name: 'Choose' }).click();
+  await page.locator('[data-form=key]').check();
+  await page.locator('[data-act=generate]').click();
+  await page.locator('.qitem[aria-current=true]').waitFor();
+  await page.waitForFunction(() => document.querySelector('#term')?.textContent.includes('Saved 4 files'), null, { timeout: 15000 });
+  await page.getByRole('button', { name: /Finished – hand to File Butler/ }).click();
+  await page.locator('.qdetail .st.big', { hasText: 'waiting for File Butler' }).waitFor();
+  const [jobId] = (await fs.readdir(outbox)).filter((n) => /^[0-9A-Z]{26}$/.test(n));
+  const dir = join(outbox, jobId);
+  const ticket = JSON.parse(readFileSync(join(dir, 'job.json'), 'utf8'));
+  const sha = (await import('node:crypto')).createHash('sha256').update(readFileSync(join(dir, 'job.json'))).digest('hex');
+  let seq = 0;
+  const receipt = async (state, over = {}, version = '0.7.1') => {
+    const outputs = ticket.resources.flatMap((r) => r.outputs.map((o) => ({ line: o.line, status: state === 'filed' ? 'filed' : 'matched', file: o.expectedName, sha256: 'a'.repeat(64), ...(state === 'filed' ? { filed: { at: '2026-12-04T12:10:00Z', resourceId: jobId, revisionId: jobId, pc: { path: `C:/Library/${o.expectedName}`, verified: true }, shullScience: { path: `G:/SHULL Science/${o.expectedName}`, verified: true, upload: 'in-drive-folder' } } } : {}) })));
+    await fs.writeFile(join(dir, 'receipt.json'), JSON.stringify({ schema: 'shull.generation/1', kind: 'receipt', jobId, ticketSha256: sha, writtenAt: new Date(Date.now() + 2000 + seq * 1000).toISOString(), sequence: ++seq, fileButler: { version, rules: 'b'.repeat(40) }, state, problems: [], outputs, unexpected: [], ...over }));
+  };
+  // File Butler 0.7.0 has marked it ready, but it can't be asked to file from here.
+  await receipt('ready', {}, '0.7.0');
+  await page.locator('.tab[data-tab="review"] .tabcount').waitFor({ timeout: 10000 });
+  assert.equal(await page.locator('.tab[data-tab="review"] .tabcount').textContent(), '1');
+  await page.locator('.tab[data-tab="review"]').click();
+  if (process.env.DEBUG_CF) { await page.waitForTimeout(6000); console.log('[rv]', (await page.locator('.pcol').allInnerTexts()).join(' // ').slice(0, 900), JSON.stringify(errors).slice(0, 300)); }
+  await page.waitForFunction(() => document.querySelectorAll('.pcol img').length === 4, null, { timeout: 25000 });
+  // Student and key pages sit side by side: two columns, two pages each (a practice set is two pages).
+  assert.deepEqual(await page.locator('.pcol h4').evaluateAll((h) => h.map((x) => x.firstChild.textContent)), ['Student', 'Key']);
+  assert.equal(await page.locator('.pcol').first().locator('img').count(), 2);
+  assert.equal(await page.locator('.pcol').nth(1).locator('img').count(), 2);
+  const checks = await page.locator('.autochecks .ac').evaluateAll((l) => l.map((x) => [x.className.replace('ac ', ''), x.querySelector('.acl').textContent]));
+  assert.deepEqual(checks.filter(([c]) => c === 'fail'), []);
+  assert.deepEqual(checks.map(([, l]) => l), ['The expected files exist', 'The formats are right', "The names follow WorkWork's naming rules", 'The key is there', 'The receipt is for this ticket', 'The documents open', 'The page count is within budget']);
+  await page.waitForFunction(() => [...document.querySelectorAll('.autochecks .ac')].every((x) => !x.classList.contains('wait')));
+  assert.match(await page.locator('.autochecks').textContent(), /2 pages each/);
+  assert.match(await page.locator('.filecard .fwhy').textContent(), /0\.7\.0.*0\.7\.1/);
+  assert.equal(await page.locator('[data-act=file]').isDisabled(), true);
+  // Decisions: Ready for class waits for Approve; Approve is saved on this computer.
+  assert.equal(await page.getByRole('button', { name: 'Ready for class' }).isDisabled(), true);
+  await page.locator('[data-review-note]').fill('Question 2 is a little long.');
+  await page.getByRole('button', { name: 'Approve' }).click();
+  await page.locator('.decrow .muted', { hasText: 'Approved' }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Ready for class' }).isDisabled(), false);
+  const saved = JSON.parse(readFileSync(join(settingsDir, 'reviews.json'), 'utf8'));
+  assert.deepEqual([saved[jobId].state, saved[jobId].note], ['approved', 'Question 2 is a little long.']);
+  assert.equal(await page.locator('.tab[data-tab="review"] .tabcount').count(), 0, 'reviewed jobs leave the count');
+  await page.locator('#main').evaluate((m) => { m.scrollTop = 0; });
+  await page.waitForTimeout(300);
+  await shot(page, 'cf-review-top');
+  await page.locator('.filecard').scrollIntoViewIfNeeded();
+  await shot(page, 'cf-review');
+  // File Butler 0.7.1: File writes a request and says it's waiting; nothing else is touched.
+  await receipt('ready', {}, '0.7.1');
+  await page.waitForFunction(() => !document.querySelector('[data-act=file]').disabled, null, { timeout: 10000 });
+  const before = (await fs.readdir(dir)).sort();
+  await page.locator('[data-act=file]').click();
+  await page.locator('.filecard.requested').waitFor();
+  assert.match(await page.locator('.filecard .fwhy').textContent(), /File Butler needs to be open/);
+  const request = JSON.parse(readFileSync(join(dir, 'file-request.json'), 'utf8'));
+  assert.deepEqual([request.kind, request.jobId, request.ticketSha256, request.requestedBy.app], ['file-request', jobId, sha, 'content-factory']);
+  assert.deepEqual((await fs.readdir(dir)).sort(), [...before, 'file-request.json'].sort());
+  await shot(page, 'cf-review-filing');
+  // File Butler answers: filing, then filed with both copies confirmed.
+  await receipt('filing', { fileRequestId: request.requestId });
+  await page.locator('.filecard.filing').waitFor({ timeout: 10000 });
+  await receipt('filed', { fileRequestId: request.requestId });
+  await page.locator('.filecard.filed .fbadges').waitFor({ timeout: 10000 });
+  const badge = await page.locator('.fbadges').textContent();
+  assert.match(badge, /On PC/);
+  assert.match(badge, /SHULL Science/);
+  assert.match(badge, /Drive is uploading/);
+  assert.doesNotMatch(badge, /Uploaded/);
+  assert.equal(await page.locator('[data-act=file]').isDisabled(), true);
+  await page.waitForTimeout(1600);
+  await shot(page, 'cf-review-filed');
+  await page.locator('.tab[data-tab="queue"]').click();
+  await page.locator('.qdetail .st.big', { hasText: 'Filed' }).waitFor();
   assert.deepEqual(errors, []);
   await page.close();
 });

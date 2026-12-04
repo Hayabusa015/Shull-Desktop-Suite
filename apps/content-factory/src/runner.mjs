@@ -75,7 +75,9 @@ export async function readJobFolder(sys, dir) {
   const fin = finished?.jobId === ticket.jobId ? finished : null;
   // A receipt from before this run finished (a retry or resume) says nothing about this run yet.
   if (receipt && !receipt.stale && fin && receipt.writtenAt && Date.parse(receipt.writtenAt) < Date.parse(fin.finishedAt)) receipt = { ...receipt, stale: true };
-  return { dir, ticket, ticketSha256, finished: fin, receipt };
+  let fileRequest = await readJson(sys, sys.join(dir, 'file-request.json'));
+  if (fileRequest && (fileRequest.jobId !== ticket.jobId || fileRequest.ticketSha256 !== ticketSha256)) fileRequest = null;
+  return { dir, ticket, ticketSha256, finished: fin, receipt, fileRequest };
 }
 
 /** Job folders in the outbox, newest first (ULIDs sort by time). */
@@ -92,7 +94,7 @@ export async function listJobs(sys, outboxDir) {
 
 /**
  * Where a job stands, from its folder, this window's queue and whether its process is running here.
- * @returns {{key: string, label: string, tone: 'wait'|'run'|'ok'|'bad'|'off', final: boolean}}
+ * @returns {{key: string, label: string, tone: 'wait'|'run'|'ok'|'bad'|'off', final: boolean}} final only once filed: File Butler may still rewrite the receipt (File pressed, Try again, a fixed file)
  */
 export function jobStatus(job, { running = false, queued = false, started = false } = {}) {
   const r = job.receipt && !job.receipt.stale ? job.receipt : null;
@@ -108,14 +110,17 @@ export function jobStatus(job, { running = false, queued = false, started = fals
     if (o === 'failed') return { key: 'failed', label: 'Claude Code stopped with an error · waiting for File Butler', tone: 'bad', final: false };
     return { key: 'generated', label: 'Generated · waiting for File Butler', tone: 'wait', final: false };
   }
+  if (['ready', 'partly-filed', 'failed'].includes(r.state) && job.fileRequest && job.fileRequest.requestId !== r.fileRequestId) {
+    return { key: 'file-requested', label: 'Asked File Butler to file · waiting for it', tone: 'run', final: false };
+  }
   switch (r.state) {
-    case 'ready': return { key: 'needs-review', label: 'Needs review · File Butler: ready to file', tone: 'ok', final: true };
-    case 'mismatch': return { key: 'mismatch', label: "File Butler: the files don't match the ticket", tone: 'bad', final: true };
-    case 'rejected': return { key: 'rejected', label: 'File Butler refused the ticket', tone: 'bad', final: true };
+    case 'ready': return { key: 'needs-review', label: 'Needs review · File Butler: ready to file', tone: 'ok', final: false };
+    case 'mismatch': return { key: 'mismatch', label: "File Butler: the files don't match the ticket", tone: 'bad', final: false };
+    case 'rejected': return { key: 'rejected', label: 'File Butler refused the ticket', tone: 'bad', final: false };
     case 'filing': return { key: 'filing', label: 'File Butler is filing', tone: 'run', final: false };
     case 'filed': return { key: 'filed', label: 'Filed', tone: 'ok', final: true };
-    case 'partly-filed': return { key: 'partly-filed', label: 'Partly filed', tone: 'bad', final: true };
-    case 'failed': return { key: 'filing-failed', label: 'Filing failed', tone: 'bad', final: true };
+    case 'partly-filed': return { key: 'partly-filed', label: 'Partly filed', tone: 'bad', final: false };
+    case 'failed': return { key: 'filing-failed', label: 'Filing failed', tone: 'bad', final: false };
     default: return { key: 'unknown', label: `File Butler: ${r.state}`, tone: 'wait', final: false };
   }
 }

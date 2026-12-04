@@ -43,3 +43,21 @@ export async function saveQueue(sys, q) {
   await sys.writeText(tmp, JSON.stringify(q, null, 2));
   await sys.rename(tmp, p);
 }
+
+/** Review decisions (Approved, Needs revision, Ready for class), on this computer for now. */
+export const reviewsPath = (sys) => sys.join(sys.dirname(settingsPath(sys)), 'reviews.json');
+
+export async function loadReviews(sys) {
+  try {
+    const r = JSON.parse(await sys.readText(reviewsPath(sys)));
+    return r && typeof r === 'object' && !Array.isArray(r) ? r : {};
+  } catch { return {}; }
+}
+
+export async function saveReviews(sys, reviews) {
+  const p = reviewsPath(sys);
+  await sys.mkdir(sys.dirname(p));
+  const tmp = `${p}.tmp`;
+  await sys.writeText(tmp, JSON.stringify(reviews, null, 2));
+  await sys.rename(tmp, p);
+}

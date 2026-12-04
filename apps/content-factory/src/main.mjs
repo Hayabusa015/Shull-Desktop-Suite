@@ -4,9 +4,12 @@ import { ICONS } from './icons.generated.mjs';
 import { makeSys, urlMaker } from './host.mjs';
 import { checkAll, ready, cloneWorkWork, findOutbox, findClaude, findWorkWork, pullWorkWork } from './setup.mjs';
 import { loadCourses, courseList } from './workwork.mjs';
-import { loadSettings, saveSettings, loadQueue, saveQueue } from './settings.mjs';
+import { loadSettings, saveSettings, loadQueue, saveQueue, loadReviews, saveReviews } from './settings.mjs';
 import { createControl } from './control.mjs';
 import { claudeCommandLine, shellQuote, FILES } from './runner.mjs';
+import { documents, pdfPairs, runChecks as autoChecks, fileState, filedBadge, writeFileRequest, decide, canDecide, needsReview, reviewable, DECISIONS } from './review.mjs';
+import { renderPdf } from './pdfview.mjs';
+import { CF_VERSION } from './job.mjs';
 import { loadGallery, choosePreview, hasKeys, previewImage } from './gallery.mjs';
 import { checkTicket } from './check.mjs';
 import { TEMPLATES, planJob, buildTicket, buildPrompt, formsFor, optionsFor, canTicket, newJobId } from './job.mjs';
@@ -36,7 +39,6 @@ import { loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, validCodes, 
   const LATER = {
     planner: ['The lesson planner', 'Plan days and weeks against the pacing in DECISIONS.md, and talk to plan.'],
     map: ['The unit map', 'Sections down the side, resource types across the top, each square coloured by status.'],
-    review: ['Review', 'Page previews of each generated document, student and key side by side, then Approve.'],
     library: ['The library', 'What File Butler has filed, from its library index.'],
   };
 
@@ -51,6 +53,7 @@ import { loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, validCodes, 
     notes: pref('notes', {}), options: pref('options', {}), forms: {}, promptEdit: null, device: 'this-computer',
     library: null, codes: pref('codes', {}), split: pref('split', null),
     ctl: null, viewJob: pref('viewJob', null), generating: false,
+    reviewCount: 0, fileKeys: new Map(), reviews: {}, reviewJob: pref('reviewJob', null), pdf: new Map(), reviewNote: {}, justFiled: new Set(),
     gallery: null, variant: pref('variant', 'student'), template: pref('template', null), images: new Map(), pages: null,
   };
 
@@ -113,7 +116,7 @@ import { loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, validCodes, 
     const nav = $('#tabs');
     nav.querySelectorAll('.tab').forEach((b) => b.remove());
     nav.insertAdjacentHTML('beforeend', TABS.map((t) =>
-      `<button type="button" class="tab press" data-tab="${t.id}" ${state.tab === t.id ? 'aria-current="page"' : ''}>${icon(t.icon, { duo: state.tab === t.id })}<span>${t.label}</span></button>`).join(''));
+      `<button type="button" class="tab press" data-tab="${t.id}" ${state.tab === t.id ? 'aria-current="page"' : ''}>${icon(t.icon, { duo: state.tab === t.id })}<span>${t.label}</span>${t.id === 'review' && state.reviewCount ? `<b class="tabcount" aria-label="${state.reviewCount} to review">${state.reviewCount}</b>` : ''}</button>`).join(''));
     requestAnimationFrame(moveGlow);
   }
   function moveGlow() {
@@ -214,6 +217,7 @@ import { loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, validCodes, 
     if (state.tab === 'rules') { m.innerHTML = rulesView(); return; }
     if (state.tab === 'create') { m.innerHTML = createView(); return; }
     if (state.tab === 'queue') { m.innerHTML = queueView(); mountTerminal(); return; }
+    if (state.tab === 'review') { m.innerHTML = reviewView(); loadReviewPdfs(); return; }
     const [title, what] = LATER[state.tab];
     m.innerHTML = `<h1 class="page-title">${esc(title)}</h1><div class="card placeholder"><p class="lede" style="margin:0">${esc(what)}</p><p class="next-note">Not built yet. It arrives in a later step of the build.</p></div>`;
   }
@@ -429,6 +433,7 @@ import { loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, validCodes, 
 
   document.addEventListener('input', (e) => {
     const t = e.target;
+    if (t.dataset.reviewNote !== undefined) { state.reviewNote[t.dataset.reviewNote] = t.value; return; }
     if (t.id === 'prompt') { const { course, unit } = currentUnit(); state.promptEdit = { text: t.value, base: currentJob(course, unit).prompt }; return; }
     const { course, unit } = currentUnit();
     if (t.dataset.note !== undefined) {
@@ -467,6 +472,7 @@ import { loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, validCodes, 
 
   async function startControl() {
     if (state.ctl || !ready(state.checks) || !state.desktop?.pty) return;
+    state.reviews = await loadReviews(state.sys);
     const queue = await loadQueue(state.sys);
     state.ctl = createControl({
       sys: state.sys,
@@ -475,7 +481,7 @@ import { loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, validCodes, 
       where: () => ({ outbox: state.checks.outbox.dir, workwork: state.checks.workwork.dir, claude: state.checks.claude.path }),
       saveQueue: (q) => saveQueue(state.sys, q),
       size: () => term.size(),
-      onChange: () => { renderQueueParts(); badge(); },
+      onChange: () => { renderQueueParts(); badge(); renderReviewParts(); },
       onData: (id, d) => { if (state.viewJob === id) term.write(d); },
     });
     await state.ctl.refresh().catch(fail);
@@ -633,8 +639,144 @@ import { loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, validCodes, 
   setInterval(() => {
     const c = state.ctl;
     if (!c || state.mode !== 'ready') return;
+    if (state.tab !== 'queue' && state.tab !== 'review' && !c.running) return;
     if (c.running || c.jobs.slice(0, 20).some((j) => !c.statusOf(j).final)) c.refresh().catch(() => {});
   }, 4000);
+
+  /* ---------- Review (playbook C6): the rendered pages, the checks, your decision, then File ---------- */
+  // pdf.js, pinned to the version in package.json (tests use that copy), from a CDN the artifact allows.
+  const PDFJS = { js: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/pdf.min.mjs', worker: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/pdf.worker.min.mjs', fonts: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/standard_fonts/' };
+  let pdfLoading = null;
+  const pdfLib = () => pdfLoading ??= (async () => {
+    const lib = await import(PDFJS.js);
+    try { // a real worker from a blob; if the window refuses, pdf.js falls back to loading the worker itself
+      const code = await (await fetch(PDFJS.worker)).text();
+      lib.GlobalWorkerOptions.workerPort = new Worker(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })), { type: 'module' });
+    } catch { lib.GlobalWorkerOptions.workerSrc = PDFJS.worker; }
+    return lib;
+  })();
+
+  const reviewJobs = () => (state.ctl ? reviewable(state.ctl.jobs) : []);
+  const currentReview = () => { const l = reviewJobs(); return l.find((j) => j.ticket.jobId === state.reviewJob) ?? l[0] ?? null; };
+  const pdfKey = (job, name) => `${job.dir}|${name}`;
+  const fileOf = (job, o) => o.receipt?.file ?? o.expectedName;
+  const pdfStatus = (job) => Object.fromEntries(documents(job).flatMap((d) => d.outputs).filter((o) => o.format === 'pdf').map((o) => [o.expectedName, state.pdf.get(pdfKey(job, o.expectedName)) ?? null]).filter(([, v]) => v).map(([k, v]) => [k, v.error ? { error: v.error } : { pages: v.pages }]));
+
+  async function loadReviewPdfs() {
+    const job = currentReview();
+    if (!job || !state.sys) return;
+    const todo = documents(job).flatMap((d) => d.outputs).filter((o) => o.format === 'pdf' && o.receipt && o.receipt.status !== 'missing' && !state.pdf.has(pdfKey(job, o.expectedName)));
+    if (!todo.length) return;
+    for (const o of todo) state.pdf.set(pdfKey(job, o.expectedName), { loading: true });
+    let lib;
+    try { lib = await pdfLib(); } catch (e) { for (const o of todo) state.pdf.set(pdfKey(job, o.expectedName), { error: `The PDF viewer couldn't load (${String(e?.message ?? e)}).` }); rerenderReview(); return; }
+    for (const o of todo) {
+      const k = pdfKey(job, o.expectedName);
+      try {
+        const b64 = await state.sys.readBase64(state.sys.join(job.dir, fileOf(job, o)));
+        state.pdf.set(k, await renderPdf(lib, b64, { standardFontDataUrl: PDFJS.fonts }));
+      } catch (e) { state.pdf.set(k, { error: String(e?.message ?? e).slice(0, 200) }); }
+      rerenderReview();
+    }
+  }
+
+  const reviewSig = () => JSON.stringify([state.reviewJob, reviewJobs().map((j) => [j.ticket.jobId, j.receipt?.state, j.receipt?.sequence, j.receipt?.stale, j.fileRequest?.requestId, j.receipt?.fileRequestId, !!j.finished]), state.reviews, state.justFiled.size, state.pdf.size, [...state.pdf.values()].filter((v) => !v.loading).length]);
+  let lastReviewSig = '';
+  function rerenderReview(force = false) {
+    if (state.tab !== 'review' || state.mode !== 'ready' || !$('#rv')) return;
+    const sig = reviewSig();
+    if (!force && sig === lastReviewSig) return;
+    if (document.activeElement?.closest?.('#rv textarea')) return; // never redraw under someone typing
+    lastReviewSig = sig;
+    const y = $('#main').scrollTop;
+    $('#rv').outerHTML = reviewBody();
+    $('#main').scrollTop = y;
+  }
+  function renderReviewParts() {
+    const n = state.ctl ? needsReview(state.ctl.jobs, state.reviews).length : 0;
+    if (n !== state.reviewCount) { state.reviewCount = n; renderTabs(); }
+    for (const j of state.ctl?.jobs ?? []) { // the checkmark draws once, when filing finishes while you're looking
+      const id = j.ticket.jobId, k = fileState(j).key, was = state.fileKeys.get(id);
+      if (k === 'filed' && was && was !== 'filed') { state.justFiled.add(id); setTimeout(() => state.justFiled.delete(id), 2500); }
+      state.fileKeys.set(id, k);
+    }
+    rerenderReview();
+  }
+
+  const tick = (cls = '') => `<svg class="tickdraw ${cls}" viewBox="0 0 52 52" width="44" height="44" aria-hidden="true"><circle cx="26" cy="26" r="23" fill="none" stroke="currentColor" stroke-width="3"/><path d="M15 27l8 8 15-17" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
+  function reviewView() {
+    if (!state.ctl) return `<h1 class="page-title">Review</h1><div class="card placeholder"><p class="lede" style="margin:0">Review opens once Claude Code, WorkWork and the outbox are set up and a job has finished.</p></div>`;
+    lastReviewSig = reviewSig();
+    return `<h1 class="page-title">Review</h1>${reviewBody()}`;
+  }
+
+  function reviewBody() {
+    const jobs = reviewJobs();
+    if (!jobs.length) return `<div id="rv"><div class="card placeholder"><p class="lede" style="margin:0">Nothing to review yet. Generated documents show up here once a job has finished and File Butler has checked it.</p></div></div>`;
+    const job = currentReview();
+    state.reviewJob = job.ticket.jobId;
+    const list = jobs.map((j) => {
+      const st = state.ctl.statusOf(j), t = jobTitle(j.ticket), d = state.reviews[j.ticket.jobId];
+      return `<li><button class="qitem press" data-act="view-review" data-id="${j.ticket.jobId}" aria-current="${j.ticket.jobId === job.ticket.jobId}">
+        <span class="qt">${esc(t.title)}</span><span class="qw">${esc(t.where)}</span>
+        <span class="qs"><span class="st ${st.tone}"><i></i>${esc(d ? DECISIONS[d.state] : st.label.split(' · ')[0])}</span><span class="muted">${esc(when(j.ticket.createdAt))}</span></span></button></li>`;
+    }).join('');
+    return `<div id="rv" class="qgrid"><ul class="qlist" aria-label="Jobs to review">${list}</ul><section class="rvdetail">${reviewDetail(job)}</section></div>`;
+  }
+
+  function pageColumn(job, o, label) {
+    if (!o) return `<div class="pcol none"><h4>${label}</h4><p class="muted">No ${label.toLowerCase()} PDF for this one.</p></div>`;
+    const v = state.pdf.get(pdfKey(job, o.expectedName));
+    const body = !o.receipt || o.receipt.status === 'missing' ? '<p class="muted">Not in the job folder.</p>'
+      : !v || v.loading ? '<p class="muted">Opening…</p>'
+      : v.error ? `<div class="notice">${icon('warn')}<span>Couldn't open this PDF. ${esc(v.error)}</span></div>`
+      : `<div class="pages">${v.images.map((src, i) => `<img src="${src}" alt="${esc(label)} page ${i + 1} of ${v.pages}" />`).join('')}</div>${v.truncated ? `<p class="muted">First ${v.images.length} of ${v.pages} pages.</p>` : ''}`;
+    return `<div class="pcol"><h4>${label}<span class="muted"> · ${esc(o.expectedName)}${v?.pages ? ` · ${v.pages} page${v.pages === 1 ? '' : 's'}` : ''}</span></h4>${body}</div>`;
+  }
+
+  function reviewDetail(job) {
+    const c = state.ctl, st = c.statusOf(job), t = jobTitle(job.ticket);
+    const checks = autoChecks(job, pdfStatus(job));
+    const docs = documents(job);
+    const fs = fileState(job);
+    const badge = filedBadge(job);
+    const dec = state.reviews[job.ticket.jobId];
+    const note = state.reviewNote[job.ticket.jobId] ?? dec?.note ?? '';
+    const r = job.receipt && !job.receipt.stale ? job.receipt : null;
+    const sym = { pass: icon('check', { size: 16 }), fail: icon('warn', { size: 16 }), wait: '<i class="dotwait"></i>', info: icon('info', { size: 16 }) };
+    const previews = docs.map((d) => {
+      const pairs = pdfPairs(d);
+      const head = `${d.sections.length === 1 ? `Section ${d.sections[0]}` : d.sections.length ? `Sections ${d.sections.join(', ')}` : 'Course reference'}`;
+      return `<div class="doccard"><h3 class="sub3">${esc(head)}</h3>${pairs.length ? pairs.map((p) => `<div class="pair">
+        ${(p.student?.version || p.key?.version) ? `<div class="pairhead">Version ${esc(p.student?.version ?? p.key?.version)}${p.student?.differentiation ? ` · ${esc(p.student.differentiation)}` : ''}</div>` : (p.student?.differentiation ? `<div class="pairhead">${esc(p.student.differentiation)}</div>` : '')}
+        <div class="pcols">${pageColumn(job, p.student, 'Student')}${pageColumn(job, p.key, 'Key')}</div></div>`).join('') : `<p class="muted">This document has no PDF to preview: ${d.outputs.map((o) => esc(o.expectedName)).join(', ')}.</p>`}</div>`;
+    }).join('');
+    const dbtn = (k, label) => { const a = canDecide(job, k, state.reviews); return `<button class="btn press${dec?.state === k ? ' primary' : ''}" data-act="decide" data-d="${k}" data-id="${job.ticket.jobId}" ${a.can ? '' : 'disabled'} ${a.why ? `title="${esc(a.why)}"` : ''}>${label}</button>`; };
+    const lastWhy = ['approved', 'ready-for-class'].map((k) => canDecide(job, k, state.reviews)).find((a) => !a.can)?.why;
+    const going = fs.key === 'filing' || fs.key === 'requested';
+    return `<div class="qjtop"><div><h2 class="sub" style="margin:0">${esc(t.title)}</h2><p class="muted" style="margin:2px 0 0">${esc(t.where)} · ${docs.flatMap((d) => d.outputs).length} files</p></div>
+        <span class="st big ${st.tone}"><i></i>${esc(st.label)}</span></div>
+      <div class="card checkscard"><div class="chkhead"><strong>Automatic checks</strong><span class="muted">They show the files are the ones asked for. They don't judge the science or the teaching: that's your review.</span></div>
+        <ul class="autochecks">${checks.map((k) => `<li class="ac ${k.state}"><span class="acs">${sym[k.state]}</span><div><div class="acl">${esc(k.label)}</div><div class="acd">${esc(k.detail)}</div></div></li>`).join('')}</ul></div>
+      <h2 class="sub">Pages</h2><div class="docs">${previews}</div>
+      <h2 class="sub">Your review</h2>
+      <div class="card"><div class="decrow">${dbtn('approved', `${icon('check', { size: 16 })}Approve`)}${dbtn('needs-revision', 'Needs revision')}${dbtn('ready-for-class', 'Ready for class')}
+        ${dec ? `<span class="muted">${esc(DECISIONS[dec.state])} · ${esc(when(dec.at))}</span>` : ''}</div>
+        ${lastWhy && !dec ? `<p class="muted" style="margin:8px 0 0">${esc(lastWhy)}</p>` : ''}
+        <label class="opt wide" style="margin-top:12px"><span>Notes for yourself or for the revision</span><textarea data-review-note="${job.ticket.jobId}" rows="2" placeholder="e.g. Question 4 is too hard; the key is missing units">${esc(note)}</textarea></label></div>
+      <h2 class="sub">Filing</h2>
+      <div class="card filecard ${fs.key}${going ? ' going' : ''}${state.justFiled.has(job.ticket.jobId) ? ' just' : ''}">
+        <div class="fstage" aria-hidden="true"><span class="fdoc">${icon('package', { size: 26, duo: true })}</span><span class="ftrack"></span><span class="ffolder">${icon('folder', { size: 30, duo: true })}</span>${fs.key === 'filed' ? `<span class="fcheck">${tick(state.justFiled.has(job.ticket.jobId) ? 'draw' : '')}</span>` : ''}</div>
+        <div class="fbody">
+          ${fs.key === 'filed' && badge ? `<div class="fbadges"><span class="fb ok">${icon('check', { size: 14 })}On PC</span>${badge.shullScience ? `<span class="fb ok">${icon('check', { size: 14 })}SHULL Science</span>` : '<span class="fb bad">SHULL Science: not confirmed</span>'}${badge.upload ? `<span class="fb ${badge.upload === 'Uploaded' ? 'ok' : 'wait'}">${esc(badge.upload)}</span>` : ''}<span class="muted">${esc(when(badge.at))}${badge.files < badge.of ? ` · ${badge.files} of ${badge.of} files` : ''}</span></div>` : ''}
+          ${r && ['partly-filed', 'failed', 'mismatch', 'rejected'].includes(r.state) && r.problems.length ? `<ul class="fprob">${r.problems.map((p) => `<li>${esc(p.message)}</li>`).join('')}</ul>` : ''}
+          ${r && ['partly-filed', 'failed'].includes(r.state) ? `<ul class="fprob">${r.outputs.filter((o) => o.error).map((o) => `<li><code>${esc(o.file ?? o.line)}</code>: ${esc(o.error.message)}</li>`).join('')}</ul>` : ''}
+          ${fs.why ? `<p class="muted fwhy">${esc(fs.why)}</p>` : ''}
+          <div class="fact"><button class="btn primary press" data-act="file" data-id="${job.ticket.jobId}" ${fs.can ? '' : 'disabled'}>${icon('folder', { size: 16 })}${esc(fs.label)}</button>
+            <button class="btn press" data-act="open-folder" data-id="${job.ticket.jobId}">Open job folder</button></div></div></div>
+      <details class="ticket"><summary>The job ticket</summary><pre>${esc(JSON.stringify(job.ticket, null, 2))}</pre></details>`;
+  }
 
   /* ---------- the template gallery (playbook C2): WorkWork's own rendered previews ---------- */
   function galleryView(course) {
@@ -856,6 +998,23 @@ import { loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, validCodes, 
         state.promptEdit = null; renderPreview();
       } else if (act === 'copy-prompt') {
         await navigator.clipboard.writeText($('#prompt').value).then(() => toast('Prompt copied.'), () => toast("Couldn't copy. Select the text and copy it."));
+      } else if (act === 'view-review') {
+        state.reviewJob = b.dataset.id; keep('reviewJob', state.reviewJob); renderMain();
+      } else if (act === 'decide') {
+        const job = state.ctl.jobs.find((j) => j.ticket.jobId === b.dataset.id);
+        const a = canDecide(job, b.dataset.d, state.reviews);
+        if (!a.can) throw new Error(a.why);
+        state.reviews = decide(state.reviews, b.dataset.id, b.dataset.d, state.reviewNote[b.dataset.id] ?? state.reviews[b.dataset.id]?.note ?? '');
+        await saveReviews(state.sys, state.reviews);
+        renderReviewParts(); rerenderReview(true);
+        toast(`${DECISIONS[b.dataset.d]}.`);
+      } else if (act === 'file') {
+        const job = state.ctl.jobs.find((j) => j.ticket.jobId === b.dataset.id);
+        const f = fileState(job);
+        if (!f.can) throw new Error(f.why);
+        await writeFileRequest(state.sys, job, { version: CF_VERSION });
+        await state.ctl.refresh();
+        toast('Asked File Butler to file it. It needs to be open.');
       } else if (act === 'generate') {
         await generate();
       } else if (act === 'view-job') {

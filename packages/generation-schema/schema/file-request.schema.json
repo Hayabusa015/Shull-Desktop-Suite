@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://shull.local/schema/shull.generation/1/file-request.schema.json",
+  "title": "Content Factory File request (shull.generation/1)",
+  "description": "Written by Content Factory as file-request.json in the job folder when Matt presses File on a job whose receipt says ready (or failed, or partly-filed, for Try again). It asks File Butler to run its File command for that job, exactly as pressing File in File Butler does; File Butler answers in receipt.json (fileRequestId, then filing, filed, partly-filed or failed). It is a request, never a command: File Butler files nothing whose ticket, fingerprint or outputs no longer match. File Butler 0.7.1 and later. ADR-0022 addendum.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "kind", "jobId", "ticketSha256", "requestId", "requestedAt"],
+  "properties": {
+    "schema": {"const": "shull.generation/1"},
+    "kind": {"const": "file-request"},
+    "jobId": {"type": "string", "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"},
+    "ticketSha256": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "SHA-256 of job.json's bytes, as in finished.json. A mismatch means the ticket changed: nothing is filed."},
+    "requestId": {"type": "string", "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$", "description": "A new ULID per press of File or Try again. File Butler acts once per requestId and records it as the receipt's fileRequestId."},
+    "requestedAt": {"type": "string", "format": "date-time"},
+    "requestedBy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["app", "version"],
+      "properties": {"app": {"const": "content-factory"}, "version": {"type": "string"}}
+    }
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "schema": "shull.generation/1",
+  "kind": "file-request",
+  "jobId": "01M8VMA1C0KNM84VN03R9EER30",
+  "ticketSha256": "9758da92e73743d13694aa11f07703d3df12595713bb96c092a51b746378782a",
+  "requestId": "01M8VMB4Z6X2T9QJ7C5R3D1A8F",
+  "requestedAt": "2026-12-02T15:30:10Z",
+  "requestedBy": {"app": "content-factory", "version": "0.1.0"}
+}

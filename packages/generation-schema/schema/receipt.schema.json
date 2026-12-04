@@ -12,6 +12,7 @@
     "jobId": {"$ref": "#/$defs/ulid"},
     "ticketSha256": {"$ref": "#/$defs/sha256"},
     "writtenAt": {"type": "string", "format": "date-time"},
+    "fileRequestId": {"$ref": "#/$defs/ulid", "description": "The requestId of the file-request.json this receipt's state answers (filing, filed, partly-filed or failed). A request whose requestId differs is a new one still to act on. Written by File Butler 0.7.1 and later."},
     "sequence": {"type": "integer", "minimum": 1, "description": "Goes up by one at every rewrite, so a reader can ignore an older copy."},
     "fileButler": {
       "type": "object",
