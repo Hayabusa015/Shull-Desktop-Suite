@@ -13,7 +13,8 @@ import { CF_VERSION } from './job.mjs';
 import { loadGallery, choosePreview, hasKeys, previewImage } from './gallery.mjs';
 import { checkTicket } from './check.mjs';
 import { TEMPLATES, planJob, buildTicket, buildPrompt, formsFor, optionsFor, canTicket, newJobId } from './job.mjs';
-import { loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, validCodes, documentCount, summary } from './pick.mjs';
+import { OBJECTIVES, listResources, planRevision, buildRevisionTicket, buildRevisionPrompt } from './revise.mjs';
+import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, validCodes, documentCount, summary } from './pick.mjs';
 
 {
   const $ = (s) => document.querySelector(s);
@@ -39,7 +40,6 @@ import { loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, validCodes, 
   const LATER = {
     planner: ['The lesson planner', 'Plan days and weeks against the pacing in DECISIONS.md, and talk to plan.'],
     map: ['The unit map', 'Sections down the side, resource types across the top, each square coloured by status.'],
-    library: ['The library', 'What File Butler has filed, from its library index.'],
   };
 
   const pref = (k, d) => { try { return JSON.parse(localStorage.getItem(`cf.${k}`)) ?? d; } catch { return d; } };
@@ -51,6 +51,7 @@ import { loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, validCodes, 
     permission: null, tab: pref('tab', 'create'), sel: pref('sel', null), open: pref('open', {}),
     busy: {}, editing: null, installState: null,
     notes: pref('notes', {}), options: pref('options', {}), forms: {}, promptEdit: null, device: 'this-computer',
+    revise: null, libFilter: { course: '', text: '' },
     library: null, codes: pref('codes', {}), split: pref('split', null),
     ctl: null, viewJob: pref('viewJob', null), generating: false,
     reviewCount: 0, fileKeys: new Map(), reviews: {}, reviewJob: pref('reviewJob', null), pdf: new Map(), reviewNote: {}, justFiled: new Set(),
@@ -218,6 +219,7 @@ import { loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, validCodes, 
     if (state.tab === 'create') { m.innerHTML = createView(); return; }
     if (state.tab === 'queue') { m.innerHTML = queueView(); mountTerminal(); return; }
     if (state.tab === 'review') { m.innerHTML = reviewView(); loadReviewPdfs(); return; }
+    if (state.tab === 'library') { m.innerHTML = libraryView(); return; }
     const [title, what] = LATER[state.tab];
     m.innerHTML = `<h1 class="page-title">${esc(title)}</h1><div class="card placeholder"><p class="lede" style="margin:0">${esc(what)}</p><p class="next-note">Not built yet. It arrives in a later step of the build.</p></div>`;
   }
@@ -434,6 +436,9 @@ import { loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, validCodes, 
   document.addEventListener('input', (e) => {
     const t = e.target;
     if (t.dataset.reviewNote !== undefined) { state.reviewNote[t.dataset.reviewNote] = t.value; return; }
+    if (t.id === 'libtext') { state.libFilter = { ...state.libFilter, text: t.value }; const ul = $('#liblist'); if (ul && state.library?.ok) ul.innerHTML = libraryRows(); return; }
+    if (t.dataset.obj !== undefined && state.revise) { const set = new Set(state.revise.objectives); t.checked ? set.add(t.dataset.obj) : set.delete(t.dataset.obj); state.revise.objectives = [...set]; redrawRevise(); return; }
+    if (t.dataset.revnote !== undefined && state.revise) { state.revise.notes = t.value; redrawRevise(); return; }
     if (t.id === 'prompt') { const { course, unit } = currentUnit(); state.promptEdit = { text: t.value, base: currentJob(course, unit).prompt }; return; }
     const { course, unit } = currentUnit();
     if (t.dataset.note !== undefined) {
@@ -496,12 +501,17 @@ import { loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, validCodes, 
     state.desktop?.app?.dock?.setBadge?.(n ? String(n) : '').catch(() => {});
   }
 
-  async function generate() {
+  /**
+   * Generate a job: bring WorkWork up to date (unless a job is running on it), then make the ticket and
+   * prompt with `make({pulled, jobId})`, check the ticket and queue it. Create and Revision mode share it.
+   * @param {(o: {pulled: boolean, jobId: string, createdAt: string}) => {ticket: object, prompt: string}} make
+   * @param {() => void} redraw
+   */
+  async function runGenerate(make, redraw) {
     const ctl = state.ctl;
     if (!ctl) throw new Error('Content Factory isn\'t set up on this computer yet.');
-    state.generating = true; renderMain();
+    state.generating = true; redraw();
     try {
-      // WorkWork is brought up to date first, unless a job is running on it now.
       let pulled = false;
       if (!ctl.running) {
         const before = state.pack.commit;
@@ -515,24 +525,30 @@ import { loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, validCodes, 
           return;
         }
       }
-      const { course, unit } = currentUnit();
-      const j = currentJob(course, unit);
-      if (j.problems.length) throw new Error(j.problems.join(' '));
       const jobId = newJobId();
-      const ticket = buildTicket({ plan: j.plan, pack: state.pack, course, unit, familyId: j.family.id, jobId, createdAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'), pulled, device: state.device });
+      const { ticket, prompt } = make({ pulled, jobId, createdAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z') });
       const bad = checkTicket(ticket);
       if (bad.length) throw new Error(bad.map((p) => p.message).join(' '));
-      const prompt = (state.promptEdit ? state.promptEdit.text : j.prompt).split('<job-id>').join(jobId);
-      await ctl.submit(ticket, prompt);
+      await ctl.submit(ticket, prompt.split('<job-id>').join(jobId));
       state.promptEdit = null;
       state.viewJob = jobId; keep('viewJob', jobId);
       $('.tab[data-tab="queue"]').click();
       toast(ctl.running === jobId ? 'Started. Claude Code is working in the terminal.' : 'Added to the queue.');
     } finally {
       state.generating = false;
-      if (state.tab === 'create') renderMain();
+      redraw();
     }
   }
+
+  const generate = () => runGenerate(({ pulled, jobId, createdAt }) => {
+    const { course, unit } = currentUnit();
+    const j = currentJob(course, unit);
+    if (j.problems.length) throw new Error(j.problems.join(' '));
+    return {
+      ticket: buildTicket({ plan: j.plan, pack: state.pack, course, unit, familyId: j.family.id, jobId, createdAt, pulled, device: state.device }),
+      prompt: state.promptEdit ? state.promptEdit.text : j.prompt,
+    };
+  }, () => { if (state.tab === 'create') renderMain(); });
 
   const courseName = (slug) => courseList(state.pack ?? { courses: [] }).find((c) => c.slug === slug)?.name ?? slug;
   function jobTitle(t) {
@@ -764,6 +780,7 @@ import { loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, validCodes, 
       <div class="card"><div class="decrow">${dbtn('approved', `${icon('check', { size: 16 })}Approve`)}${dbtn('needs-revision', 'Needs revision')}${dbtn('ready-for-class', 'Ready for class')}
         ${dec ? `<span class="muted">${esc(DECISIONS[dec.state])} · ${esc(when(dec.at))}</span>` : ''}</div>
         ${lastWhy && !dec ? `<p class="muted" style="margin:8px 0 0">${esc(lastWhy)}</p>` : ''}
+        ${(() => { const rid = job.receipt && !job.receipt.stale ? job.receipt.outputs?.find((o) => o.filed?.resourceId)?.filed.resourceId : null; return rid ? `<div class="decrow" style="margin-top:10px"><button class="btn press" data-act="revise-from-job" data-id="${job.ticket.jobId}">Revise this document</button><span class="muted">Starts a revision of the filed document with the notes below.</span></div>` : ''; })()}
         <label class="opt wide" style="margin-top:12px"><span>Notes for yourself or for the revision</span><textarea data-review-note="${job.ticket.jobId}" rows="2" placeholder="e.g. Question 4 is too hard; the key is missing units">${esc(note)}</textarea></label></div>
       <h2 class="sub">Filing</h2>
       <div class="card filecard ${fs.key}${going ? ' going' : ''}${state.justFiled.has(job.ticket.jobId) ? ' just' : ''}">
@@ -776,6 +793,99 @@ import { loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, validCodes, 
           <div class="fact"><button class="btn primary press" data-act="file" data-id="${job.ticket.jobId}" ${fs.can ? '' : 'disabled'}>${icon('folder', { size: 16 })}${esc(fs.label)}</button>
             <button class="btn press" data-act="open-folder" data-id="${job.ticket.jobId}">Open job folder</button></div></div></div>
       <details class="ticket"><summary>The job ticket</summary><pre>${esc(JSON.stringify(job.ticket, null, 2))}</pre></details>`;
+  }
+
+  /* ---------- the library and Revision mode (playbook C7) ---------- */
+  const resourceById = (id) => state.library?.ok ? state.library.resources.find((r) => r.resourceId === id) ?? null : null;
+
+  /** The revision as it stands: where it starts from, the files, the ticket and the prompt. */
+  function reviseJob() {
+    const rv = state.revise;
+    const resource = resourceById(rv.resourceId);
+    if (!resource) return { missing: true };
+    const course = courseList(state.pack).find((c) => c.slug === resource.course);
+    const unit = course?.units.find((u) => u.number === resource.unit);
+    if (!course || !unit) return { resource, problems: [`This document's course or unit isn't in WorkWork's decisions any more (${resource.course}, unit ${resource.unit ?? '?'}).`] };
+    const plan = planRevision({ resource, pack: state.pack, course, unit, objectives: rv.objectives, libreoffice: !!state.checks?.libreoffice?.ok });
+    const problems = [...plan.problems];
+    if (!problems.length && !rv.objectives.filter((id) => !OBJECTIVES.find((o) => o.id === id)?.off).length && !rv.notes.trim()) problems.push('Choose what to change, or say it in the notes.');
+    const outbox = state.checks?.outbox?.dir ?? '';
+    const jobFolder = `${outbox}${state.sys?.sep ?? '/'}<job-id>`;
+    const make = (o) => buildRevisionTicket({ resource, plan, pack: state.pack, course, unit, objectives: rv.objectives, version: CF_VERSION, device: state.device, ...o });
+    if (!problems.length) problems.push(...checkTicket(make({ jobId: '0'.repeat(26), createdAt: new Date().toISOString(), pulled: true })).map((p) => p.message));
+    return { resource, course, unit, plan, problems, make, prompt: plan.outputs.length ? buildRevisionPrompt({ resource, course, unit, plan, objectives: rv.objectives, notes: rv.notes, jobFolder, fromJob: rv.fromJob }) : '', shown: plan.outputs.length ? make({ jobId: '(assigned when you generate)', createdAt: '(set when you generate)', pulled: '(set when you generate)' }) : null };
+  }
+
+  function libraryView() {
+    if (!state.pack) return `<h1 class="page-title">Library</h1><div class="notice">${icon('warn')}<span><strong>The course tree couldn't be read.</strong> ${esc(state.packError ?? '')}</span></div>`;
+    if (state.revise) return reviseView();
+    const lib = state.library;
+    if (!lib?.ok) return `<h1 class="page-title">Library</h1><div class="card placeholder"><p class="lede" style="margin:0">${esc(lib?.problem ?? 'Looking for File Butler\'s library index…')}</p></div>`;
+    const f = state.libFilter;
+    const chips = [{ slug: '', name: 'All courses' }, ...courseList(state.pack)].map((c) => `<button class="cchip" ${c.slug ? `data-course="${c.slug}"` : ''} data-act="lib-course" data-c="${c.slug}" aria-pressed="${c.slug === f.course}">${c.slug ? icon(COURSE_ICON[c.slug], { size: 16, duo: true }) : ''}${esc(c.name)}</button>`).join('');
+    return `<h1 class="page-title">Library</h1>
+      <p class="lede">What File Butler has filed, as of ${esc(when(lib.writtenAt))}. Pick a document to revise it: it keeps its identity, and the old version stays in History.</p>
+      <div class="cchips" role="group" aria-label="Course">${chips}</div>
+      <label class="opt wide"><span>Search</span><input type="search" id="libtext" value="${esc(f.text)}" placeholder="e.g. acceleration, lab, 1.3" /></label>
+      <ul class="liblist" id="liblist">${libraryRows()}</ul>`;
+  }
+
+  function libraryRows() {
+    const list = listResources(state.library.resources, state.libFilter);
+    if (!list.length) return '<li class="muted">Nothing matches.</li>';
+    return list.map((r) => {
+      const roles = [...new Set(r.files.map((x) => x.role === 'key' ? 'key' : 'student'))];
+      return `<li class="libitem" data-course="${esc(r.course)}"><div class="libmain"><strong>${esc(r.title)}</strong>
+        <span class="muted">${esc(courseName(r.course))} · ${r.unit == null ? 'Course' : `Unit ${r.unit}`}${r.sections.length ? ` · ${r.sections.length === 1 ? 'Section' : 'Sections'} ${esc(r.sections.join(', '))}` : ''} · ${esc(r.typeLabel)} · ${r.files.length} file${r.files.length === 1 ? '' : 's'} (${roles.join(' + ')})</span></div>
+        <button class="btn press" data-act="revise" data-id="${esc(r.resourceId)}" ${r.canRevise ? '' : `disabled title="${esc(familyOfNote(r))}"`}>Revise</button></li>`;
+    }).join('');
+  }
+  const familyOfNote = (r) => (r.files.some((f) => !f.revisionId) ? 'File Butler has no current version of one of its files.' : `A ${r.typeLabel} can't be revised here yet: there's no template for it.`);
+
+  function reviseView() {
+    const rv = state.revise;
+    const j = reviseJob();
+    const back = `<button class="btn press" data-act="revise-back">← Back to the library</button>`;
+    if (j.missing) return `<h1 class="page-title">Revise</h1><div class="notice">${icon('warn')}<span>That document isn't in File Butler's library index now.</span></div>${back}`;
+    const r = j.resource;
+    const obj = OBJECTIVES.map((o) => `<label class="chk${o.off ? ' off' : ''}"><input type="checkbox" data-obj="${o.id}" ${rv.objectives.includes(o.id) ? 'checked' : ''} ${o.off ? 'disabled' : ''} /><span>${esc(o.label)}<small>${esc(o.off ?? o.hint)}</small></span></label>`).join('');
+    return `<div data-course="${esc(r.course)}"><div class="revhead">${back}</div><h1 class="page-title">Revise: ${esc(r.title)}</h1>
+      <p class="lede">${esc(courseName(r.course))} · ${r.unit == null ? 'Course' : `Unit ${r.unit}`}${r.sections.length ? ` · Section ${esc(r.sections.join(', '))}` : ''} · ${esc(typeLabel(r.type))}. The result is filed as a new version of this same document.</p>
+      ${rv.fromJob ? `<div class="okline">${icon('info', { size: 16 })}Started from the review of job ${esc(rv.fromJob.slice(-6))}. Your notes are below.</div>` : ''}
+      <h2 class="sub">What to change</h2>
+      <fieldset class="opt forms"><legend>Objectives</legend><div class="checks">${obj}</div></fieldset>
+      <label class="opt wide"><span>Notes</span><textarea data-revnote rows="4" placeholder="e.g. Question 3 has the wrong unit; make the graph larger">${esc(rv.notes)}</textarea></label>
+      <h2 class="sub">Preview</h2><div id="revpreview">${revisePreview(j)}</div></div>`;
+  }
+
+  function revisePreview(j) {
+    if (!j.plan) return `<div class="notice">${icon('warn')}<span><strong>This can't be revised yet.</strong> ${j.problems.map(esc).join(' ')}</span></div>`;
+    const busyNow = state.ctl?.running;
+    const files = j.plan.outputs.map((o) => `<li><code>${esc(o.expectedName)}</code>${o.existing ? '' : '<span class="opt-tag">new</span>'}${o.required === false ? '<span class="opt-tag">optional</span>' : ''}<span class="role">${esc([o.role, o.version && `version ${o.version}`, o.differentiation].filter(Boolean).join(' · '))}</span></li>`).join('');
+    return `${j.problems.length ? `<div class="notice">${icon('warn')}<span><strong>Not ready yet.</strong> ${j.problems.map(esc).join(' ')}</span></div>` : `<div class="okline">${icon('check', { size: 16 })}Ready to generate. ${j.plan.outputs.length} file${j.plan.outputs.length === 1 ? '' : 's'} expected.</div>`}
+      <h3 class="sub3">Files Claude Code will be asked for</h3>
+      <p class="muted">The same names the document has now, so File Butler stores each as a new version. Key files that are new are named by WorkWork's naming rules.</p>
+      <ul class="files"><li><span class="rline">${esc(j.resource.title)}</span><ul>${files}</ul></li></ul>
+      <details class="ticket"><summary>The prompt</summary><pre>${esc(j.prompt)}</pre></details>
+      <details class="ticket"><summary>The job ticket File Butler will read</summary><pre>${esc(JSON.stringify(j.shown, null, 2))}</pre></details>
+      <div class="pickbar${j.problems.length ? '' : ' ready'}"><span>${j.problems.length ? 'Fix what is above, then generate.' : esc(`Revision · ${j.resource.title}`)}</span>${j.problems.length ? '' : `<span class="genwrap">${busyNow ? '<span class="muted">A job is running; this one waits its turn.</span>' : ''}<button class="btn primary press${state.generating ? ' busy' : ''}" data-act="generate-revision" ${state.generating ? 'disabled' : ''}>${icon('sparkle', { size: 16 })}${busyNow ? 'Add to the queue' : 'Generate'}</button></span>`}</div>`;
+  }
+
+  const redrawRevise = () => { if (state.tab === 'library' && state.revise) { const el = $('#revpreview'); if (el) el.innerHTML = revisePreview(reviseJob()); else renderMain(); } };
+
+  const generateRevision = () => runGenerate(({ pulled, jobId, createdAt }) => {
+    const j = reviseJob();
+    if (j.problems.length) throw new Error(j.problems.join(' '));
+    return { ticket: j.make({ jobId, createdAt, pulled }), prompt: j.prompt };
+  }, () => { if (state.tab === 'library') renderMain(); });
+
+  /** Needs revision, from a filed job: the document it filed is revised, with the reviewer's note. */
+  function reviseFromJob(jobId) {
+    const job = state.ctl.jobs.find((x) => x.ticket.jobId === jobId);
+    const id = job?.receipt?.outputs?.find((o) => o.filed?.resourceId)?.filed.resourceId;
+    if (!id || !resourceById(id)) throw new Error("That document isn't in File Butler's library index yet. Open File Butler so it can write the index, then try again.");
+    state.revise = { resourceId: id, objectives: [], notes: state.reviewNote[jobId] ?? state.reviews[jobId]?.note ?? '', fromJob: jobId };
+    $('.tab[data-tab="library"]').click();
   }
 
   /* ---------- the template gallery (playbook C2): WorkWork's own rendered previews ---------- */
@@ -915,6 +1025,7 @@ import { loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, validCodes, 
     const changed = JSON.stringify(lib) !== JSON.stringify(state.library);
     state.library = lib;
     if (changed && state.tab === 'create' && state.mode === 'ready' && state.pack && !state.pages) renderMain();
+    if (changed && state.tab === 'library' && state.mode === 'ready' && state.pack && !state.revise && document.activeElement?.id !== 'libtext') renderMain();
   }
   addEventListener('focus', () => refreshLibrary());
 
@@ -1017,6 +1128,16 @@ import { loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, validCodes, 
         toast('Asked File Butler to file it. It needs to be open.');
       } else if (act === 'generate') {
         await generate();
+      } else if (act === 'generate-revision') {
+        await generateRevision();
+      } else if (act === 'lib-course') {
+        state.libFilter = { ...state.libFilter, course: b.dataset.c }; renderMain();
+      } else if (act === 'revise') {
+        state.revise = { resourceId: b.dataset.id, objectives: [], notes: '', fromJob: null }; renderMain();
+      } else if (act === 'revise-back') {
+        state.revise = null; renderMain();
+      } else if (act === 'revise-from-job') {
+        reviseFromJob(b.dataset.id);
       } else if (act === 'view-job') {
         state.viewJob = b.dataset.id; keep('viewJob', state.viewJob); renderQueueParts();
       } else if (act === 'finish-job') {

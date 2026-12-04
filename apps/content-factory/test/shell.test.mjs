@@ -519,8 +519,77 @@ test('Review: pages side by side, the checks, your decision, then File asks File
   assert.equal(await page.locator('[data-act=file]').isDisabled(), true);
   await page.waitForTimeout(1600);
   await shot(page, 'cf-review-filed');
+  // Needs revision, then "Revise this document": the library index (written by File Butler) has the filed document.
+  const filedFiles = ticket.resources.flatMap((r) => r.outputs).map((o) => ({ role: o.role, version: '', topic: 'acceleration', format: o.format, path: `Physics\\Unit 01\\${o.expectedName}`, revisionId: jobId, sha256: null }));
+  await fs.writeFile(join(outbox, 'library-index.json'), JSON.stringify({ schema: 'shull.generation/1', kind: 'library-index', writtenAt: '2026-12-04T12:11:00Z', resources: [{ resourceId: jobId, title: 'P1.2 Practice Set - Acceleration', course: 'physics', scope: 'section', unit: 1, sections: ['1.2'], type: 'Practice_Set', files: filedFiles }] }));
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await page.waitForTimeout(300);
+  await page.locator('[data-act=revise-from-job]').click();
+  await page.locator('h1', { hasText: 'Revise: P1.2 Practice Set - Acceleration' }).waitFor();
+  assert.equal(await page.locator('[data-revnote]').inputValue(), 'Question 2 is a little long.');
+  assert.match(await page.locator('.okline').first().textContent(), /Started from the review of job/);
   await page.locator('.tab[data-tab="queue"]').click();
   await page.locator('.qdetail .st.big', { hasText: 'Filed' }).waitFor();
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('Library and Revision mode: pick a filed document, say what to change, and the ticket keeps its identity', { skip: ww ? false : 'no WorkWork checkout' }, async () => {
+  const home = freshHome();
+  const settingsDir = join(home, '.config', 'shull-content-factory');
+  const outbox = join(home, 'Documents', 'Shull', 'Content Factory Outbox');
+  mkdirSync(settingsDir, { recursive: true });
+  mkdirSync(outbox, { recursive: true });
+  await fs.writeFile(join(settingsDir, 'settings.json'), JSON.stringify({ workwork: ww, setupDone: true, claude: join(here, 'fixtures', 'fake-claude.mjs') }));
+  const RID = '01M8VMHBR0W5BJ7QTCDTF1WCM9', REV = '01M8VMPVH0WT67G4QRED9CZZGC';
+  const file = (role, format, name) => ({ role, version: '', topic: 'acceleration', format, path: `Physics\\Unit 01 - 1D Motion\\Worksheets\\${name}`, revisionId: REV, sha256: null });
+  await fs.writeFile(join(outbox, 'library-index.json'), JSON.stringify({ schema: 'shull.generation/1', kind: 'library-index', writtenAt: '2026-12-04T12:11:00Z', resources: [
+    { resourceId: RID, title: 'P1.2 Practice Set - Acceleration', course: 'physics', scope: 'section', unit: 1, sections: ['1.2'], type: 'Practice_Set', files: [file('student', 'pdf', 'P1.2 Practice Set - Acceleration.pdf')] },
+    { resourceId: '01M8VMHBR0W5BJ7QTCDTF1WCMA', title: 'P1.3 Quiz - Graphs', course: 'physics', scope: 'section', unit: 1, sections: ['1.3'], type: 'Quiz', files: [file('student', 'pdf', 'P1.3 Quiz - Graphs.pdf')] },
+  ] }));
+  const { page, errors } = await open({ home, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git pull': { stdout: 'Already up to date.' } } });
+  await page.locator('.cchip').first().waitFor();
+  await page.locator('.tab[data-tab="library"]').click();
+  await page.locator('.libitem').first().waitFor();
+  assert.equal(await page.locator('.libitem').count(), 2);
+  // A type with no template can't be revised here, and says why.
+  assert.equal(await page.locator('.libitem', { hasText: 'Quiz' }).getByRole('button', { name: 'Revise' }).isDisabled(), true);
+  await page.locator('#libtext').fill('accel');
+  assert.equal(await page.locator('.libitem').count(), 1);
+  await shot(page, 'cf-library');
+  await page.getByRole('button', { name: 'Revise' }).click();
+  await page.locator('h1', { hasText: 'Revise: P1.2 Practice Set - Acceleration' }).waitFor();
+  // Nothing chosen yet: it says so and offers no Generate.
+  assert.match(await page.locator('#revpreview').textContent(), /Choose what to change/);
+  assert.equal(await page.locator('[data-act=generate-revision]').count(), 0);
+  // The companion objective is there but switched off.
+  assert.equal(await page.locator('[data-obj=make-companion]').isDisabled(), true);
+  await page.locator('[data-obj=correct-errors]').check();
+  await page.locator('[data-obj=make-answer-key]').check();
+  await page.locator('[data-revnote]').fill('Question 3 has the wrong unit.');
+  await page.locator('[data-act=generate-revision]').waitFor();
+  const names = await page.locator('#revpreview .files code').allInnerTexts();
+  assert.equal(names[0], 'P1.2 Practice Set - Acceleration.pdf');
+  assert.match(names[1], /Practice Set Key - Acceleration\.pdf/);
+  assert.equal(await page.locator('#revpreview .opt-tag', { hasText: 'new' }).count(), 1);
+  await shot(page, 'cf-revise');
+  await page.locator('[data-act=generate-revision]').click();
+  await page.locator('.qitem[aria-current=true]').waitFor();
+  await page.waitForFunction(() => document.querySelector('#term')?.textContent.includes('Saved 2 files'), null, { timeout: 15000 });
+  const [jobId] = (await fs.readdir(outbox)).filter((n) => /^[0-9A-Z]{26}$/.test(n));
+  const dir = join(outbox, jobId);
+  const t = JSON.parse(readFileSync(join(dir, 'job.json'), 'utf8'));
+  const r = t.resources[0];
+  assert.deepEqual([r.intent, r.existing.resourceId, r.existing.revisionId], ['revision', RID, REV]);
+  assert.deepEqual(r.objectives, ['correct-errors', 'make-answer-key']);
+  assert.deepEqual(r.outputs.map((o) => o.role), ['student', 'key']);
+  assert.doesNotMatch(JSON.stringify(t), /wrong unit/, 'notes stay in the prompt');
+  const prompt = readFileSync(join(dir, 'prompt.md'), 'utf8');
+  assert.match(prompt, /Question 3 has the wrong unit\./);
+  assert.ok(prompt.includes('P1.2 Practice Set - Acceleration.pdf'));
+  // End the run, so the stand-in Claude Code doesn't wait for /exit after the test.
+  await page.getByRole('button', { name: /Finished – hand to File Butler/ }).click();
+  await page.locator('.qdetail .st.big', { hasText: 'waiting for File Butler' }).waitFor();
   assert.deepEqual(errors, []);
   await page.close();
 });

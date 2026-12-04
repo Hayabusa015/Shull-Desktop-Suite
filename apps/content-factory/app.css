@@ -368,3 +368,13 @@ svg.i { flex: 0 0 auto; }
 .fact { display: flex; flex-wrap: wrap; gap: 8px; }
 @media (prefers-reduced-motion: reduce) { .filecard.going .fdoc, .tickdraw.draw, .tickdraw.draw circle, .tickdraw.draw path, .filecard.just .fb, .dotwait { animation: none; } }
 #rv .qlist { position: sticky; top: 0; }
+
+/* Library and Revision mode (playbook C7) */
+.liblist { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 8px; }
+.libitem { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 14px; background: var(--glass); border: 1px solid var(--hairline); border-left: 4px solid var(--course, var(--hairline-strong)); border-radius: var(--r); }
+.libmain { display: grid; gap: 2px; min-width: 0; }
+.libmain strong { overflow-wrap: anywhere; }
+.revhead { margin-bottom: 10px; }
+.chk.off { opacity: .55; cursor: not-allowed; }
+.chk.off input { cursor: not-allowed; }
+@media (prefers-reduced-motion: no-preference) { .libitem { transition: background .15s var(--ease), transform .15s var(--ease); } .libitem:hover { background: var(--hover); transform: translateY(-1px); } }

@@ -59,6 +59,10 @@
       "path": "apps/content-factory/src/review.mjs"
     },
     {
+      "as": "src/revise.mjs",
+      "path": "apps/content-factory/src/revise.mjs"
+    },
+    {
       "as": "src/pdfview.mjs",
       "path": "apps/content-factory/src/pdfview.mjs"
     },
