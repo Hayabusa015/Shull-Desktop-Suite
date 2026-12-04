@@ -219,7 +219,7 @@ Paste: `Run playbook step E3.`
 | A4 File command | Opus | ☑ 2026-12-03: File and Try again file a Ready job on the PC (new, companion, variant, revision via the version store) and in SHULL Science (own layout, written in place, never deleted or replaced if not ours), both copies checked; library-index.json; Windows run 47212736084 passed |
 | B1 Badge and Ready view | Sonnet | ☑ 2026-12-04: Ready tab (Ready to file, Needs attention, Filed recently), File button lift and check, Try again, Filed badge in the details panel; e2e tests and screenshots checked; Windows run 47236163439 and CI run 47236205713 passed |
 | B2 Release 0.7 | Sonnet | ☐ |
-| B3 Review | Opus | ☐ |
+| B3 Review | Opus | ☑ 2026-12-04: fixed a pending SHULL Science record making someone else's file look like File Butler's own (proved by a test against the old logic); Ready view no longer offers Try again on mismatched or rejected jobs; Windows run 47308535348 and CI run 47308536635 passed |
 | C1 Skeleton and setup | Opus | ☐ |
 | C2 Template gallery | Sonnet | ☐ |
 | C3 Unit and section picker | Sonnet | ☐ |
