@@ -4,10 +4,12 @@ import { ICONS } from './icons.generated.mjs';
 import { makeSys, urlMaker } from './host.mjs';
 import { checkAll, ready, cloneWorkWork, findOutbox, findClaude, findWorkWork, pullWorkWork } from './setup.mjs';
 import { loadCourses, courseList } from './workwork.mjs';
-import { loadSettings, saveSettings } from './settings.mjs';
+import { loadSettings, saveSettings, loadQueue, saveQueue } from './settings.mjs';
+import { createControl } from './control.mjs';
+import { claudeCommandLine, shellQuote, FILES } from './runner.mjs';
 import { loadGallery, choosePreview, hasKeys, previewImage } from './gallery.mjs';
 import { checkTicket } from './check.mjs';
-import { TEMPLATES, planJob, buildTicket, buildPrompt, formsFor, optionsFor, canTicket } from './job.mjs';
+import { TEMPLATES, planJob, buildTicket, buildPrompt, formsFor, optionsFor, canTicket, newJobId } from './job.mjs';
 import { loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, validCodes, documentCount, summary } from './pick.mjs';
 
 {
@@ -31,7 +33,6 @@ import { loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, validCodes, 
   const LATER = {
     planner: ['The lesson planner', 'Plan days and weeks against the pacing in DECISIONS.md, and talk to plan.'],
     map: ['The unit map', 'Sections down the side, resource types across the top, each square coloured by status.'],
-    queue: ['The job queue', 'One Claude Code job at a time, with Pause, Cancel and Retry.'],
     review: ['Review', 'Page previews of each generated document, student and key side by side, then Approve.'],
     library: ['The library', 'What File Butler has filed, from its library index.'],
   };
@@ -46,6 +47,7 @@ import { loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, validCodes, 
     busy: {}, editing: null, installState: null,
     notes: pref('notes', {}), options: pref('options', {}), forms: {}, promptEdit: null, device: 'this-computer',
     library: null, codes: pref('codes', {}), split: pref('split', null),
+    ctl: null, viewJob: pref('viewJob', null), generating: false,
     gallery: null, variant: pref('variant', 'student'), template: pref('template', null), images: new Map(), pages: null,
   };
 
@@ -208,6 +210,7 @@ import { loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, validCodes, 
     if (state.tab === 'settings' || state.mode === 'setup') { m.innerHTML = setupView(state.mode === 'setup'); return; }
     if (state.tab === 'rules') { m.innerHTML = rulesView(); return; }
     if (state.tab === 'create') { m.innerHTML = createView(); return; }
+    if (state.tab === 'queue') { m.innerHTML = queueView(); mountTerminal(); return; }
     const [title, what] = LATER[state.tab];
     m.innerHTML = `<h1 class="page-title">${esc(title)}</h1><div class="card placeholder"><p class="lede" style="margin:0">${esc(what)}</p><p class="next-note">Not built yet. It arrives in a later step of the build.</p></div>`;
   }
@@ -446,8 +449,189 @@ import { loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, validCodes, 
     const missing = [!state.template && 'a template', !codes.length && 'at least one section'].filter(Boolean);
     return `<div class="pickbar${missing.length ? '' : ' ready'}" role="status" aria-live="polite">${
       missing.length ? `<span>Still to choose: ${missing.join(' and ')}.</span>` : `<span>${icon('check', { size: 16 })}${esc(sum.text)}</span>`
-    }<span class="muted">Generating arrives in the next step of the build.</span></div>`;
+    }${missing.length ? '' : generateButton(course, unit)}</div>`;
   }
+
+  /* ---------- generate, the queue and the terminal (playbook C5) ---------- */
+  function generateButton(course, unit) {
+    const fam = chosenFamily();
+    if (!fam || !canTicket(fam.id, state.pack)) return '';
+    const j = currentJob(course, unit);
+    if (j.problems.length) return '<span class="muted">Fix what the preview says, then generate.</span>';
+    const busyNow = state.ctl?.running;
+    return `<span class="genwrap">${busyNow ? '<span class="muted">A job is running; this one waits its turn.</span>' : ''}<button class="btn primary press${state.generating ? ' busy' : ''}" data-act="generate" ${state.generating ? 'disabled' : ''}>${icon('sparkle', { size: 16 })}${busyNow ? 'Add to the queue' : 'Generate'}</button></span>`;
+  }
+
+  async function startControl() {
+    if (state.ctl || !ready(state.checks) || !state.desktop?.pty) return;
+    const queue = await loadQueue(state.sys);
+    state.ctl = createControl({
+      sys: state.sys,
+      pty: state.desktop.pty,
+      queue,
+      where: () => ({ outbox: state.checks.outbox.dir, workwork: state.checks.workwork.dir, claude: state.checks.claude.path }),
+      saveQueue: (q) => saveQueue(state.sys, q),
+      size: () => term.size(),
+      onChange: () => { renderQueueParts(); badge(); },
+      onData: (id, d) => { if (state.viewJob === id) term.write(d); },
+    });
+    await state.ctl.refresh().catch(fail);
+    await state.ctl.kick().catch(fail);
+  }
+
+  /** The dock badge: jobs running or waiting. */
+  function badge() {
+    const c = state.ctl;
+    if (!c) return;
+    const n = c.queue.order.length + (c.running ? 1 : 0);
+    state.desktop?.app?.dock?.setBadge?.(n ? String(n) : '').catch(() => {});
+  }
+
+  async function generate() {
+    const ctl = state.ctl;
+    if (!ctl) throw new Error('Content Factory isn\'t set up on this computer yet.');
+    state.generating = true; renderMain();
+    try {
+      // WorkWork is brought up to date first, unless a job is running on it now.
+      let pulled = false;
+      if (!ctl.running) {
+        const before = state.pack.commit;
+        const r = await pullWorkWork(state.sys, state.checks.workwork.dir);
+        pulled = r.ok;
+        if (!r.ok) toast(r.problem);
+        await readCourses();
+        if (!state.pack) throw new Error(state.packError ?? "WorkWork couldn't be read.");
+        if (state.pack.commit !== before) {
+          toast(`WorkWork changed (${before.slice(0, 7)} → ${state.pack.commit.slice(0, 7)}). Check the preview, then press Generate again.`);
+          return;
+        }
+      }
+      const { course, unit } = currentUnit();
+      const j = currentJob(course, unit);
+      if (j.problems.length) throw new Error(j.problems.join(' '));
+      const jobId = newJobId();
+      const ticket = buildTicket({ plan: j.plan, pack: state.pack, course, unit, familyId: j.family.id, jobId, createdAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'), pulled, device: state.device });
+      const bad = checkTicket(ticket);
+      if (bad.length) throw new Error(bad.map((p) => p.message).join(' '));
+      const prompt = (state.promptEdit ? state.promptEdit.text : j.prompt).split('<job-id>').join(jobId);
+      await ctl.submit(ticket, prompt);
+      state.promptEdit = null;
+      state.viewJob = jobId; keep('viewJob', jobId);
+      $('.tab[data-tab="queue"]').click();
+      toast(ctl.running === jobId ? 'Started. Claude Code is working in the terminal.' : 'Added to the queue.');
+    } finally {
+      state.generating = false;
+      if (state.tab === 'create') renderMain();
+    }
+  }
+
+  const courseName = (slug) => courseList(state.pack ?? { courses: [] }).find((c) => c.slug === slug)?.name ?? slug;
+  function jobTitle(t) {
+    const secs = [...new Set(t.resources.flatMap((r) => r.sections ?? []))];
+    return { title: `${String(t.type ?? '').replace(/_/g, ' ')}`, where: `${courseName(t.course)} · Unit ${t.unit}${secs.length ? ` · ${secs.length === 1 ? 'Section' : 'Sections'} ${secs.join(', ')}` : ''}` };
+  }
+  const when = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); };
+
+  function queueView() {
+    if (!state.ctl) {
+      return `<h1 class="page-title">Queue</h1><div class="card placeholder"><p class="lede" style="margin:0">${state.desktop?.pty ? 'The queue opens once Claude Code, WorkWork and the outbox are set up.' : "This window can't open a terminal, so jobs can't run here. Copy the prompt from Create and run Claude Code yourself."}</p></div>`;
+    }
+    return `<div class="qhead"><h1 class="page-title">Queue</h1><div id="qbar"></div></div>
+      <div class="qgrid"><ul class="qlist" id="qlist" aria-label="Jobs"></ul>
+        <section class="qdetail"><div id="qjob"></div><div class="termwrap"><div id="term-slot"></div></div><div id="qfoot"></div></section></div>`;
+  }
+
+  function renderQueueParts() {
+    if (state.tab !== 'queue' || state.mode !== 'ready' || !$('#qlist')) {
+      const bar = $('.pickbar');
+      if (bar && state.tab === 'create' && state.pack) { const { course, unit } = currentUnit(); bar.outerHTML = pickBar(course, unit); }
+      return;
+    }
+    const c = state.ctl;
+    const jobs = c.jobs;
+    if (!state.viewJob || !jobs.some((j) => j.ticket.jobId === state.viewJob)) state.viewJob = c.running ?? jobs[0]?.ticket.jobId ?? null;
+    const waiting = c.queue.order.length;
+    $('#qbar').innerHTML = `<span class="muted">${c.running ? 'One job running' : 'Nothing running'}${waiting ? ` · ${waiting} waiting` : ''}${c.queue.paused ? ' · paused' : ''}</span>
+      <button class="btn press" data-act="${c.queue.paused ? 'unpause' : 'pause'}">${c.queue.paused ? 'Resume the queue' : 'Pause the queue'}</button>`;
+    $('#qlist').innerHTML = jobs.length ? jobs.map((j) => {
+      const st = c.statusOf(j), t = jobTitle(j.ticket);
+      return `<li><button class="qitem press" data-act="view-job" data-id="${j.ticket.jobId}" aria-current="${state.viewJob === j.ticket.jobId}">
+        <span class="qt">${esc(t.title)}</span><span class="qw">${esc(t.where)}</span>
+        <span class="qs"><span class="st ${st.tone}"><i></i>${esc(st.label.split(' · ')[0])}</span><span class="muted">${esc(when(j.ticket.createdAt))}</span></span></button></li>`;
+    }).join('') : '<li class="qempty">No jobs yet. Choose a template and sections on Create, then press Generate.</li>';
+    const j = jobs.find((x) => x.ticket.jobId === state.viewJob);
+    if (!j) { $('#qjob').innerHTML = ''; $('#qfoot').innerHTML = ''; showTerm(null); return; }
+    const st = c.statusOf(j), a = c.actionsOf(j), t = jobTitle(j.ticket), run = c.queue.runs[j.ticket.jobId];
+    const outs = j.ticket.resources.flatMap((r) => r.outputs);
+    const btn = (act, label, cls = '') => `<button class="btn press ${cls}" data-act="${act}" data-id="${j.ticket.jobId}">${label}</button>`;
+    $('#qjob').innerHTML = `<div class="qjtop"><div><h2 class="sub" style="margin:0">${esc(t.title)}</h2><p class="muted" style="margin:2px 0 0">${esc(t.where)} · ${outs.length} file${outs.length === 1 ? '' : 's'} · ${run?.attempt ? `attempt ${run.attempt}` : 'not started'}</p></div>
+      <span class="st big ${st.tone}"><i></i>${esc(st.label)}</span></div>
+      <div class="qacts">
+        ${st.key === 'generating' ? btn('finish-job', `${icon('check', { size: 16 })}Finished – hand to File Butler`, 'primary') : ''}
+        ${a.resume ? btn('resume', 'Resume', st.key === 'interrupted' ? 'primary' : '') : ''}
+        ${a.retry ? btn('retry', a.resume ? 'Start again' : 'Start') : ''}
+        ${a.stop ? btn('stop', 'Stop') : ''}
+        ${a.done ? btn('done', 'I ran it myself – hand to File Butler') : ''}
+        ${a.cancel ? btn('cancel', `${icon('x', { size: 16 })}Cancel`) : ''}
+        ${btn('copy-job-prompt', 'Copy prompt')}${btn('copy-command', `${icon('terminal', { size: 16 })}Copy command`)}${btn('open-folder', `${icon('folder', { size: 16 })}Open folder`)}
+      </div>
+      ${st.key === 'interrupted' ? '<div class="notice">' + icon('warn') + '<span>This run stopped when the window closed. <strong>Resume</strong> picks up the same Claude Code conversation; <strong>Start again</strong> begins a fresh one; <strong>Stop</strong> hands what was made to File Butler as cancelled.</span></div>' : ''}
+      ${['mismatch', 'rejected', 'partly-filed', 'filing-failed'].includes(st.key) && j.receipt?.problems?.length ? `<div class="notice">${icon('warn')}<span>${j.receipt.problems.map((p) => esc(p.message)).join(' ')}</span></div>` : ''}`;
+    $('#qfoot').innerHTML = st.key === 'generating'
+      ? '<p class="muted">Claude Code works in the terminal above; you can type to it. When it says it\'s done, press <strong>Finished</strong> (or type <code>/exit</code>) and File Butler checks the files.</p>'
+      : `<p class="muted">${c.output(j.ticket.jobId) ? 'What the terminal showed in this window.' : 'No terminal output from this window.'} Files: <code>${esc(j.dir)}</code></p>`;
+    showTerm(j.ticket.jobId);
+  }
+
+  /* The terminal: one xterm, kept across redraws and moved into the Queue page's slot. */
+  const term = (() => {
+    const NONE = Symbol('none');
+    let xt = null, fit = null, el = null, shown = NONE, loading = null;
+    const load = () => loading ??= (async () => {
+      const [{ Terminal }, { FitAddon }] = await Promise.all([import('../vendor/xterm.mjs'), import('../vendor/addon-fit.mjs')]);
+      if (!document.querySelector('link[data-xterm]')) document.head.insertAdjacentHTML('beforeend', '<link rel="stylesheet" href="vendor/xterm.css" data-xterm>');
+      el = document.createElement('div'); el.className = 'term'; el.id = 'term';
+      const light = document.documentElement.dataset.theme === 'light';
+      xt = new Terminal({ fontFamily: "'Cascadia Mono', 'SF Mono', Consolas, 'DejaVu Sans Mono', monospace", fontSize: 13, lineHeight: 1.2, cursorBlink: true, scrollback: 5000, convertEol: false,
+        theme: light ? { background: '#FBF8F3', foreground: '#1C1C1C', cursor: '#1C1C1C', selectionBackground: '#E2D3BF' } : { background: '#151413', foreground: '#EFE8DD', cursor: '#EFE8DD', selectionBackground: '#4A4036' } });
+      fit = new FitAddon(); xt.loadAddon(fit);
+      xt.open(el);
+      xt.onData((d) => { if (state.ctl?.running && state.viewJob === state.ctl.running) state.ctl.write(d); });
+      new ResizeObserver(() => { try { fit.fit(); state.ctl?.resize(xt.cols, xt.rows); } catch { /* hidden */ } }).observe(el);
+    })();
+    return {
+      async mount(slot) { await load(); if (slot && el.parentNode !== slot) { slot.append(el); try { fit.fit(); } catch { /* fine */ } } },
+      write(d) { xt?.write(d); },
+      forget() { shown = NONE; },
+      size() { return xt ? { cols: Math.max(40, xt.cols), rows: Math.max(10, xt.rows) } : { cols: 120, rows: 32 }; },
+      show(id) {
+        if (!xt || shown === id) return;
+        shown = id;
+        xt.reset();
+        if (id) xt.write(state.ctl.output(id));
+        if (id && id === state.ctl?.running) xt.focus();
+      },
+    };
+  })();
+  function showTerm(id) { term.show(id); }
+  async function mountTerminal() {
+    if (!state.ctl) return;
+    renderQueueParts();
+    try {
+      await term.mount($('#term-slot'));
+      term.forget(); // redraw into the fresh slot
+      renderQueueParts();
+    } catch (e) {
+      const s = $('#term-slot');
+      if (s) s.innerHTML = `<div class="notice">${icon('warn')}<span>The terminal couldn't load (${esc(String(e?.message ?? e))}). Jobs still run; use Copy command to run one yourself.</span></div>`;
+    }
+  }
+  // File Butler's receipts arrive in the job folders: look again every few seconds while something is unsettled.
+  setInterval(() => {
+    const c = state.ctl;
+    if (!c || state.mode !== 'ready') return;
+    if (c.running || c.jobs.slice(0, 20).some((j) => !c.statusOf(j).final)) c.refresh().catch(() => {});
+  }, 4000);
 
   /* ---------- the template gallery (playbook C2): WorkWork's own rendered previews ---------- */
   function galleryView(course) {
@@ -576,6 +760,7 @@ import { loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, validCodes, 
     state.gallery = await loadGallery(state.sys, dir).catch((e) => ({ problem: `The template previews couldn't be read: ${String(e?.message ?? e)}`, families: [], unpreviewed: [] }));
     renderMain();
     loadPreviews();
+    await startControl();
     await refreshLibrary();
   }
 
@@ -668,6 +853,28 @@ import { loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, validCodes, 
         state.promptEdit = null; renderPreview();
       } else if (act === 'copy-prompt') {
         await navigator.clipboard.writeText($('#prompt').value).then(() => toast('Prompt copied.'), () => toast("Couldn't copy. Select the text and copy it."));
+      } else if (act === 'generate') {
+        await generate();
+      } else if (act === 'view-job') {
+        state.viewJob = b.dataset.id; keep('viewJob', state.viewJob); renderQueueParts();
+      } else if (act === 'finish-job') {
+        await state.ctl.finish();
+      } else if (act === 'cancel' || act === 'retry' || act === 'resume' || act === 'stop' || act === 'done') {
+        await state.ctl[act](b.dataset.id);
+        if (act === 'stop') toast('Marked as stopped. File Butler checks whatever was made.');
+        if (act === 'done') toast('Handed to File Butler. It checks the files now.');
+      } else if (act === 'pause' || act === 'unpause') {
+        await state.ctl.setPaused(act === 'pause');
+      } else if (act === 'copy-job-prompt' || act === 'copy-command') {
+        const dir = state.sys.join(state.checks.outbox.dir, b.dataset.id);
+        const text = act === 'copy-job-prompt'
+          ? await state.sys.readText(state.sys.join(dir, FILES.prompt))
+          : `cd ${shellQuote(state.sys.platform, state.checks.workwork.dir)}\n${claudeCommandLine({ platform: state.sys.platform, claude: state.checks.claude.path, jobDir: dir, promptPath: state.sys.join(dir, FILES.prompt), sessionId: crypto.randomUUID() }).replace(/; exit \$\S+$/, '')}`;
+        await navigator.clipboard.writeText(text).then(
+          () => toast(act === 'copy-job-prompt' ? 'Prompt copied.' : 'Command copied. Run it in a terminal; when Claude Code is done, press “I ran it myself” here.'),
+          () => toast("Couldn't copy."));
+      } else if (act === 'open-folder') {
+        await state.sys.open(state.sys.join(state.checks.outbox.dir, b.dataset.id));
       } else if (act === 'pages') {
         await showPages(b.dataset.fam);
       } else if (act === 'close-pages') {

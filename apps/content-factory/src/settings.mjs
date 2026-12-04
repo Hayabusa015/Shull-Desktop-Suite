@@ -24,3 +24,22 @@ export async function saveSettings(sys, settings) {
   await sys.writeText(tmp, JSON.stringify(settings, null, 2));
   await sys.rename(tmp, p);
 }
+
+/** The job queue on this computer (order, paused, attempts and sessions), beside the settings. */
+export const queuePath = (sys) => sys.join(sys.dirname(settingsPath(sys)), 'jobs.json');
+
+export async function loadQueue(sys) {
+  try {
+    const q = JSON.parse(await sys.readText(queuePath(sys)));
+    if (q && Array.isArray(q.order) && q.runs && typeof q.runs === 'object') return { order: q.order, paused: !!q.paused, runs: q.runs };
+  } catch { /* none yet */ }
+  return { order: [], paused: false, runs: {} };
+}
+
+export async function saveQueue(sys, q) {
+  const p = queuePath(sys);
+  await sys.mkdir(sys.dirname(p));
+  const tmp = `${p}.tmp`;
+  await sys.writeText(tmp, JSON.stringify(q, null, 2));
+  await sys.rename(tmp, p);
+}

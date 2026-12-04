@@ -1,0 +1,172 @@
+/* The queue at work against a real shell: the job folder is written first, the typed command line
+ * really runs (a stand-in Claude Code saves the files), /exit or Cancel ends the run, finished.json
+ * follows, and the next job starts. The terminal is a plain sh with \r turned into \n, as a tty would. */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, existsSync, readdirSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join, resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createControl } from '../src/control.mjs';
+import { emptyQueue } from '../src/runner.mjs';
+import { newJobId } from '../src/job.mjs';
+import { nodeSys } from './helpers.mjs';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const example = JSON.parse(readFileSync(resolve(here, '../../../packages/generation-schema/examples/ticket-new.json'), 'utf8'));
+const FAKE = join(here, 'fixtures/fake-claude.mjs');
+
+function shPty(env = {}) {
+  const spawned = [];
+  return {
+    spawned,
+    spawn(file, args, { cwd }) {
+      const c = spawn('sh', [], { cwd, env: { ...process.env, ...env } });
+      const h = { data: [], exit: [], error: [] };
+      c.stdout.on('data', (d) => h.data.forEach((f) => f(String(d))));
+      c.stderr.on('data', (d) => h.data.forEach((f) => f(String(d))));
+      c.on('exit', (code) => setTimeout(() => h.exit.forEach((f) => f({ exitCode: code ?? 1 })), 20));
+      const p = {
+        cwd, onData: (f) => h.data.push(f), onExit: (f) => h.exit.push(f), onError: (f) => h.error.push(f),
+        write: async (d) => { c.stdin.write(d.replace(/\r/g, '\n')); },
+        resize: async () => {}, kill: async () => { c.kill('SIGKILL'); },
+      };
+      spawned.push(p);
+      return p;
+    },
+  };
+}
+
+function setup(env) {
+  const root = mkdtempSync(join(tmpdir(), 'cf-ctl-'));
+  const outbox = join(root, 'outbox'), workwork = join(root, 'ww');
+  const sys = nodeSys({ home: root });
+  const saved = [];
+  const pty = shPty(env);
+  const waits = [];
+  const ctl = createControl({
+    sys, pty, queue: emptyQueue(),
+    where: () => ({ outbox, workwork, claude: FAKE }),
+    saveQueue: async (q) => { saved.push(structuredClone(q)); },
+    onChange: () => waits.splice(0).forEach((w) => w()),
+  });
+  return { root, outbox, workwork, sys, ctl, pty, saved };
+}
+const until = async (fn, ms = 8000) => { const t = Date.now(); const ok = async () => { try { return await fn(); } catch { return false; } }; while (!(await ok())) { if (Date.now() - t > ms) throw new Error('timed out'); await new Promise((r) => setTimeout(r, 25)); } };
+const ticket = (t) => ({ ...structuredClone(example), jobId: newJobId(t) });
+const json = (p) => JSON.parse(readFileSync(p, 'utf8'));
+
+test('a job runs end to end: ticket first, files made, /exit, finished.json, then the next job starts', async () => {
+  const { outbox, workwork, sys, ctl, pty } = setup();
+  await sys.mkdir(workwork);
+  const a = ticket(Date.UTC(2026, 11, 4, 9)), b = ticket(Date.UTC(2026, 11, 4, 10));
+  await ctl.submit(a, 'Prompt A');
+  await ctl.submit(b, 'Prompt B');
+  assert.equal(ctl.running, a.jobId);
+  assert.deepEqual(ctl.queue.order, [b.jobId], 'one at a time');
+  assert.equal(pty.spawned[0].cwd, workwork, 'Claude Code runs in the WorkWork clone');
+  const da = join(outbox, a.jobId);
+  const names = a.resources.flatMap((r) => r.outputs.map((o) => o.expectedName));
+  await until(() => ctl.output(a.jobId).includes('Saved'));
+  assert.ok(names.every((n) => existsSync(join(da, n))));
+  assert.equal(existsSync(join(da, 'finished.json')), false, 'nothing finished while Claude Code is still open');
+  const args = JSON.parse(readFileSync(join(da, '.fake-claude-args.log'), 'utf8'));
+  assert.equal(args[0], '--session-id');
+  assert.equal(args[1], ctl.queue.runs[a.jobId].sessionId);
+  assert.deepEqual(args.slice(2, 4), ['--add-dir', da]);
+  assert.match(args[4], /prompt\.md/);
+  await ctl.finish();
+  await until(() => existsSync(join(da, 'finished.json')));
+  const f = json(join(da, 'finished.json'));
+  assert.equal(f.outcome, 'completed');
+  assert.equal(f.claudeExitCode, 0);
+  assert.equal(f.attempt, 1);
+  assert.equal(f.ticketSha256, ctl.jobs.find((j) => j.ticket.jobId === a.jobId).ticketSha256);
+  await until(() => ctl.running === b.jobId);
+  assert.equal(ctl.statusOf(ctl.jobs.find((j) => j.ticket.jobId === a.jobId)).key, 'generated');
+  // File Butler's receipt arrives: the job needs review.
+  writeFileSync(join(da, 'receipt.json'), JSON.stringify({ jobId: a.jobId, ticketSha256: f.ticketSha256, writtenAt: new Date(Date.now() + 1000).toISOString(), state: 'ready' }));
+  await ctl.refresh();
+  assert.equal(ctl.statusOf(ctl.jobs.find((j) => j.ticket.jobId === a.jobId)).key, 'needs-review');
+  await ctl.cancel(b.jobId);
+  await until(() => existsSync(join(outbox, b.jobId, 'finished.json')));
+  assert.equal(json(join(outbox, b.jobId, 'finished.json')).outcome, 'cancelled');
+  assert.equal(ctl.running, null);
+});
+
+test('a failed run, then Retry: the old marker is kept as a dot-file and attempt 2 gets a new session', async () => {
+  const { outbox, workwork, sys, ctl } = setup({ FAKE_CLAUDE_EXIT: '2' });
+  await sys.mkdir(workwork);
+  const a = ticket();
+  await ctl.submit(a, 'p');
+  const d = join(outbox, a.jobId);
+  await until(() => existsSync(join(d, 'finished.json')));
+  assert.equal(json(join(d, 'finished.json')).outcome, 'failed');
+  assert.equal(json(join(d, 'finished.json')).claudeExitCode, 2);
+  await until(() => ctl.running === null);
+  const job = ctl.jobs[0];
+  assert.equal(ctl.statusOf(job).key, 'failed');
+  assert.deepEqual(ctl.actionsOf(job), { cancel: false, retry: true, resume: true, stop: false, done: false });
+  const s1 = ctl.queue.runs[a.jobId].sessionId;
+  await ctl.retry(a.jobId);
+  await until(() => json(join(d, 'finished.json')).attempt === 2);
+  assert.ok(readdirSync(d).includes('.finished-attempt-1.json'));
+  assert.notEqual(ctl.queue.runs[a.jobId].sessionId, s1);
+});
+
+test('after the window closed mid-run: Interrupted, then Resume uses the same session; Stop marks it cancelled', async () => {
+  const { outbox, workwork, sys, ctl, saved } = setup();
+  await sys.mkdir(workwork);
+  const a = ticket();
+  await ctl.submit(a, 'p');
+  await until(() => ctl.output(a.jobId).includes('Saved'));
+  // The window closes: the terminal dies with it and nothing writes finished.json.
+  const q = saved.at(-1);
+  const again = createControl({ sys, pty: shPty(), queue: q, where: () => ({ outbox, workwork, claude: FAKE }), saveQueue: async () => {} });
+  await again.refresh();
+  assert.equal(again.statusOf(again.jobs[0]).key, 'interrupted');
+  await again.resume(a.jobId);
+  await until(() => existsSync(join(outbox, a.jobId, '.fake-claude-args.log')) && readFileSync(join(outbox, a.jobId, '.fake-claude-args.log'), 'utf8').trim().split('\n').length === 2);
+  const second = JSON.parse(readFileSync(join(outbox, a.jobId, '.fake-claude-args.log'), 'utf8').trim().split('\n')[1]);
+  assert.deepEqual(second.slice(0, 2), ['--resume', q.runs[a.jobId].sessionId]);
+  await again.finish();
+  await until(() => existsSync(join(outbox, a.jobId, 'finished.json')));
+  assert.equal(json(join(outbox, a.jobId, 'finished.json')).attempt, 2);
+  await ctl.cancel(a.jobId); // the first window's terminal, still alive in this test
+  // Stop: a second job interrupted and not resumed.
+  const b = ticket();
+  const c3 = createControl({ sys, pty: shPty(), queue: { order: [], paused: false, runs: { [b.jobId]: { attempt: 1, sessionId: 'x', startedAt: new Date().toISOString() } } }, where: () => ({ outbox, workwork, claude: FAKE }), saveQueue: async () => {} });
+  const { createJobFolder } = await import('../src/runner.mjs');
+  await createJobFolder(sys, outbox, b, 'p');
+  await c3.refresh();
+  assert.equal(c3.statusOf(c3.jobs.find((j) => j.ticket.jobId === b.jobId)).key, 'interrupted');
+  await c3.stop(b.jobId);
+  assert.equal(json(join(outbox, b.jobId, 'finished.json')).outcome, 'cancelled');
+});
+
+test('paused: jobs wait; unpausing starts the first', async () => {
+  const { workwork, sys, ctl } = setup();
+  await sys.mkdir(workwork);
+  await ctl.setPaused(true);
+  const a = ticket();
+  await ctl.submit(a, 'p');
+  assert.equal(ctl.running, null);
+  assert.equal(ctl.statusOf(ctl.jobs[0]).key, 'queued');
+  await ctl.setPaused(false);
+  assert.equal(ctl.running, a.jobId);
+  await ctl.cancel(a.jobId);
+  await until(() => ctl.running === null);
+});
+
+test('the copy-prompt fallback: a job run by hand is handed over as completed', async () => {
+  const { outbox, sys, ctl } = setup();
+  await ctl.setPaused(true);
+  const a = ticket();
+  await ctl.submit(a, 'p');
+  await ctl.done(a.jobId);
+  const f = json(join(outbox, a.jobId, 'finished.json'));
+  assert.equal(f.outcome, 'completed');
+  assert.equal(f.claudeExitCode, null);
+  assert.deepEqual(ctl.queue.order, []);
+});

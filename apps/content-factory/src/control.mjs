@@ -1,0 +1,153 @@
+/* The job queue at work: one Claude Code run at a time, in a terminal the page shows (playbook C5).
+ *
+ * The folders in the outbox say where each job stands; the queue (order, pause, attempts, sessions) is
+ * this computer's, kept beside the settings. A run ends three ways: Claude Code exits by itself, Matt
+ * types /exit or presses "Finished", or Cancel ends the terminal. Each way writes finished.json, and
+ * File Butler takes it from there. Terminals end when the window closes, so a run that was going then
+ * shows as Interrupted, with Resume (the same Claude Code session), Start again, or Stop. */
+import { createJobFolder, writeFinished, setAsideFinished, readJobFolder, listJobs, jobStatus, jobActions, claudeCommandLine, newSessionId, enqueue, dequeue, nextJob, started, FILES } from './runner.mjs';
+
+/**
+ * @param {object} o
+ * @param {object} o.sys            files (see host.mjs)
+ * @param {{spawn: Function}} o.pty the desktop terminal
+ * @param {() => {outbox: string, workwork: string, claude: string}} o.where  read when a run starts
+ * @param {(q) => Promise<void>} o.saveQueue
+ * @param {object} o.queue          the saved queue
+ * @param {(why: string) => void} o.onChange   redraw
+ * @param {(jobId: string, data: string) => void} o.onData   terminal output
+ */
+export function createControl({ sys, pty, where, saveQueue, queue, onChange = () => {}, onData = () => {}, size = () => ({ cols: 120, rows: 32 }), now = () => new Date() }) {
+  let q = queue;
+  let jobs = [];
+  let run = null; // {jobId, proc, attempt, ticketSha256, dir, how: null|'cancel'}
+  const out = new Map(); // jobId -> terminal text this window has seen (capped)
+
+  const persist = async () => { await saveQueue(q); };
+  const changed = (why) => onChange(why);
+  const keepOut = (id, d) => { const t = (out.get(id) ?? '') + d; out.set(id, t.length > 400000 ? t.slice(-300000) : t); onData(id, d); };
+
+  const statusOf = (job) => jobStatus(job, { running: run?.jobId === job.ticket.jobId, queued: q.order.includes(job.ticket.jobId), started: !!q.runs[job.ticket.jobId]?.startedAt });
+
+  async function refresh() {
+    const { outbox } = where();
+    jobs = await listJobs(sys, outbox);
+    changed('refresh');
+    return jobs;
+  }
+
+  /** Write the job folder (ticket before anything runs), queue it, and start it if nothing is running. */
+  async function submit(ticket, prompt) {
+    const { outbox } = where();
+    const { dir } = await createJobFolder(sys, outbox, ticket, prompt);
+    q = enqueue(q, ticket.jobId);
+    await persist();
+    await refresh();
+    await kick();
+    return dir;
+  }
+
+  async function kick() {
+    const id = nextJob(q, run?.jobId);
+    if (id) await start(id);
+  }
+
+  async function start(jobId) {
+    const { outbox, workwork, claude } = where();
+    const dir = sys.join(outbox, jobId);
+    const job = await readJobFolder(sys, dir);
+    if (!job) { q = dequeue(q, jobId); await persist(); changed('missing'); return; }
+    const prev = q.runs[jobId] ?? { attempt: 0 };
+    const resume = !!prev.resume && !!prev.sessionId;
+    if (job.finished) await setAsideFinished(sys, dir, job.finished.attempt ?? prev.attempt ?? 1);
+    const sessionId = resume ? prev.sessionId : newSessionId();
+    q = started(q, jobId, sessionId, now());
+    q.runs[jobId] = { ...q.runs[jobId], resume: false };
+    await persist();
+    const attempt = q.runs[jobId].attempt;
+    const line = claudeCommandLine({ platform: sys.platform, claude, jobDir: dir, promptPath: sys.join(dir, FILES.prompt), sessionId, resume });
+    const { cols, rows } = size();
+    const proc = pty.spawn(undefined, [], { cols, rows, cwd: workwork });
+    run = { jobId, proc, attempt, ticketSha256: job.ticketSha256, dir, how: null };
+    out.set(jobId, '');
+    if (job.ticket.workwork?.commit && job.ticket.workwork.pulled === false) keepOut(jobId, '\x1b[33mWorkWork wasn\'t brought up to date for this job; it runs on the copy on this computer.\x1b[0m\r\n');
+    proc.onData((d) => keepOut(jobId, d));
+    proc.onError((e) => { keepOut(jobId, `\r\n\x1b[31m${String(e?.message ?? e)}\x1b[0m\r\n`); ended(jobId, null); });
+    proc.onExit(({ exitCode }) => ended(jobId, exitCode));
+    await proc.write(`${line}\r`);
+    changed('started');
+  }
+
+  let ending = null;
+  async function ended(jobId, exitCode) {
+    if (!run || run.jobId !== jobId || ending) return;
+    const r = run;
+    ending = (async () => {
+      const outcome = r.how === 'cancel' ? 'cancelled' : exitCode === 0 ? 'completed' : 'failed';
+      await writeFinished(sys, r.dir, { jobId, ticketSha256: r.ticketSha256, outcome, exitCode: Number.isInteger(exitCode) ? exitCode : null, attempt: r.attempt, now: now() });
+      run = null;
+      await refresh();
+      await kick();
+    })();
+    try { await ending; } finally { ending = null; }
+  }
+
+  /** Ask Claude Code to end the way it ends by hand, so the finished marker is written. */
+  async function finish() {
+    if (run) await run.proc.write('/exit\r');
+  }
+
+  async function cancel(jobId) {
+    if (run?.jobId === jobId) { run.how = 'cancel'; await run.proc.kill(); return; }
+    if (q.order.includes(jobId)) {
+      q = dequeue(q, jobId);
+      await persist();
+      const job = await readJobFolder(sys, sys.join(where().outbox, jobId));
+      // A job that never ran is marked cancelled too, so File Butler isn't left waiting on it.
+      if (job && !job.finished) await writeFinished(sys, job.dir, { jobId, ticketSha256: job.ticketSha256, outcome: 'cancelled', exitCode: null, attempt: Math.max(1, q.runs[jobId]?.attempt ?? 1), now: now() });
+      await refresh();
+    }
+  }
+
+  async function again(jobId, resume) {
+    q = enqueue(q, jobId);
+    q.runs[jobId] = { ...q.runs[jobId], resume };
+    await persist();
+    await refresh();
+    await kick();
+  }
+  const retry = (jobId) => again(jobId, false);
+  const resume = (jobId) => again(jobId, true);
+
+  async function mark(jobId, outcome) {
+    if (run?.jobId === jobId) return;
+    const job = await readJobFolder(sys, sys.join(where().outbox, jobId));
+    if (!job || job.finished) return;
+    if (q.order.includes(jobId)) { q = dequeue(q, jobId); await persist(); }
+    await writeFinished(sys, job.dir, { jobId, ticketSha256: job.ticketSha256, outcome, exitCode: null, attempt: Math.max(1, q.runs[jobId]?.attempt ?? 1), now: now() });
+    await refresh();
+  }
+  /** An interrupted run that won't be resumed: mark it cancelled; anything it made is kept. */
+  const stop = (jobId) => mark(jobId, 'cancelled');
+  /** The copy-prompt fallback: Matt ran Claude Code himself and it's done. */
+  const done = (jobId) => mark(jobId, 'completed');
+
+  async function setPaused(paused) {
+    q = { ...q, paused };
+    await persist();
+    changed('paused');
+    if (!paused) await kick();
+  }
+
+  return {
+    refresh, submit, kick, finish, cancel, retry, resume, stop, done, setPaused,
+    write: (d) => run?.proc.write(d),
+    resize: (cols, rows) => run?.proc.resize(cols, rows),
+    get queue() { return q; },
+    get jobs() { return jobs; },
+    get running() { return run?.jobId ?? null; },
+    output: (id) => out.get(id) ?? '',
+    statusOf,
+    actionsOf: (job) => jobActions(statusOf(job).key),
+  };
+}

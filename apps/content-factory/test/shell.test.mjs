@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { readFileSync, mkdtempSync, mkdirSync, existsSync, promises as fs } from 'node:fs';
-import { exec as execCb } from 'node:child_process';
+import { exec as execCb, spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -55,6 +55,22 @@ async function open({ home, permission = 'granted', fake = {}, theme = 'dark', i
     }
     throw new Error(`ENOSYS: ${op}`);
   });
+  // The terminal: a plain sh with \r turned into \n (as a tty would), its output pushed into the page.
+  const ptys = new Map();
+  await page.exposeFunction('__pty', async (op, id, a) => {
+    if (op === 'spawn') {
+      const c = spawn('sh', [], { cwd: a.cwd, env: process.env });
+      ptys.set(id, c);
+      const send = (d) => page.evaluate(([i, x]) => window.__ptyEvent(i, 'data', x), [id, String(d)]).catch(() => {});
+      c.stdout.on('data', send); c.stderr.on('data', send);
+      c.on('exit', (code) => setTimeout(() => page.evaluate(([i, x]) => window.__ptyEvent(i, 'exit', { exitCode: x }), [id, code ?? 1]).catch(() => {}), 30));
+      return true;
+    }
+    const c = ptys.get(id);
+    if (op === 'write') return void c?.stdin.write(a.replace(/\r/g, '\n'));
+    if (op === 'kill') return void c?.kill('SIGKILL');
+    return true;
+  });
   await page.addInitScript(({ home, permission, installed }) => {
     const n = (...a) => window.__node(...a);
     let perm = permission;
@@ -69,8 +85,21 @@ async function open({ home, permission = 'granted', fake = {}, theme = 'dark', i
         readdir: (p) => n('readdir', p), mkdir: (p) => n('mkdir', p),
       },
       childProcess: { exec: (c, o) => n('exec', c, o) },
-      shell: {},
+      pty: {
+        spawn(file, args, opts) {
+          const id = Math.random().toString(36).slice(2);
+          const h = { data: [], exit: [], error: [] };
+          (window.__ptyHandlers ??= {})[id] = h;
+          window.__ptyLast = { id, cwd: opts?.cwd, cols: opts?.cols };
+          window.__pty('spawn', id, { cwd: opts?.cwd });
+          return { pid: Promise.resolve(1), onData: (f) => h.data.push(f), onExit: (f) => h.exit.push(f), onError: (f) => h.error.push(f),
+            write: (d) => window.__pty('write', id, d), resize: async () => {}, kill: () => window.__pty('kill', id) };
+        },
+      },
+      shell: { openPath: async (p) => { window.__opened = p; } },
     };
+    window.__ptyEvent = (id, kind, x) => (window.__ptyHandlers?.[id]?.[kind] ?? []).forEach((f) => f(x));
+    if (desktop.app) desktop.app.dock.setBadge = async (t) => { window.__badge = t; return true; };
     window.claude = { use: async (name) => (name === 'desktop' ? desktop : null) };
   }, { home, permission, installed });
   await page.goto(url);
@@ -338,6 +367,60 @@ test('notes, options and forms feed a preview of the names, the prompt and the t
   await page.waitForTimeout(400);
   await shot(page, 'cf-preview');
   assert.deepEqual(writes, [], 'planning a job writes nothing');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('Generate: the ticket is written, Claude Code runs in the terminal, Finished hands it to File Butler', { skip: ww ? false : 'no WorkWork checkout' }, async () => {
+  const home = freshHome();
+  const settingsDir = join(home, '.config', 'shull-content-factory');
+  const outbox = join(home, 'Documents', 'Shull', 'Content Factory Outbox');
+  mkdirSync(settingsDir, { recursive: true });
+  mkdirSync(outbox, { recursive: true });
+  const fakeClaude = join(here, 'fixtures', 'fake-claude.mjs');
+  await fs.writeFile(join(settingsDir, 'settings.json'), JSON.stringify({ workwork: ww, setupDone: true, claude: fakeClaude }));
+  const { page, errors } = await open({ home, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git pull': { stdout: 'Already up to date.' } } });
+  await page.locator('.cchip').first().waitFor();
+  await page.locator('.cchip', { hasText: 'Physics' }).click();
+  await page.locator('.ucard', { hasText: 'U1' }).first().click();
+  await page.locator('.sec', { has: page.locator('.code:text-is("1.2")') }).click();
+  await page.locator('.tcard', { hasText: 'Worksheet / practice set' }).getByRole('button', { name: 'Choose' }).click();
+  await page.locator('[data-note=overall]').fill('Keep it to one page.');
+  await page.locator('.pickbar [data-act=generate]').waitFor();
+  await shot(page, 'cf-generate-bar');
+  await page.locator('[data-act=generate]').click();
+  // The Queue tab: the job is running in the terminal.
+  await page.locator('.qitem[aria-current=true]').waitFor();
+  await page.waitForFunction(() => document.querySelector('#term')?.textContent.includes('Saved 2 files'), null, { timeout: 15000 });
+  const [jobId] = (await fs.readdir(outbox)).filter((n) => /^[0-9A-Z]{26}$/.test(n));
+  const dir = join(outbox, jobId);
+  const ticket = JSON.parse(readFileSync(join(dir, 'job.json'), 'utf8'));
+  assert.equal(ticket.jobId, jobId);
+  assert.equal(ticket.workwork.pulled, true);
+  assert.equal(ticket.createdBy.device, 'SHULL-TEST');
+  assert.doesNotMatch(JSON.stringify(ticket), /one page/, 'notes stay in the prompt');
+  const prompt = readFileSync(join(dir, 'prompt.md'), 'utf8');
+  assert.match(prompt, /Keep it to one page\./);
+  assert.ok(prompt.includes(dir), 'the prompt names the real job folder');
+  assert.equal(await page.evaluate(() => window.__ptyLast.cwd), ww, 'Claude Code runs in the WorkWork clone');
+  assert.ok(existsSync(join(dir, 'P1.2 Practice Set - Acceleration.docx')));
+  assert.equal(existsSync(join(dir, 'finished.json')), false);
+  assert.match(await page.locator('.qdetail .st.big').textContent(), /Generating/);
+  assert.equal(await page.evaluate(() => window.__badge), '1');
+  await page.waitForTimeout(300);
+  await shot(page, 'cf-queue-running');
+  await page.getByRole('button', { name: /Finished – hand to File Butler/ }).click();
+  await page.locator('.qdetail .st.big', { hasText: 'waiting for File Butler' }).waitFor();
+  const fin = JSON.parse(readFileSync(join(dir, 'finished.json'), 'utf8'));
+  assert.deepEqual([fin.outcome, fin.claudeExitCode, fin.attempt], ['completed', 0, 1]);
+  // File Butler writes its receipt: the job shows as ready to file.
+  const sha = (await import('node:crypto')).createHash('sha256').update(readFileSync(join(dir, 'job.json'))).digest('hex');
+  await fs.writeFile(join(dir, 'receipt.json'), JSON.stringify({ schema: 'shull.generation/1', kind: 'receipt', jobId, ticketSha256: sha, writtenAt: new Date(Date.now() + 2000).toISOString(), state: 'ready', problems: [], outputs: [], unexpected: [] }));
+  await page.locator('.qdetail .st.big', { hasText: 'ready to file' }).waitFor({ timeout: 10000 });
+  assert.equal(await page.evaluate(() => window.__badge), '');
+  await page.getByRole('button', { name: 'Open folder' }).click();
+  assert.equal(await page.evaluate(() => window.__opened), dir);
+  await shot(page, 'cf-queue-ready');
   assert.deepEqual(errors, []);
   await page.close();
 });

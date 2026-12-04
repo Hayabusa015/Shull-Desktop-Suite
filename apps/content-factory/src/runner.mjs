@@ -1,0 +1,174 @@
+/* Running jobs: the job folder, the Claude Code command, the finished marker, receipts and the queue.
+ *
+ * The job folder is the contract with File Butler (ADR-0022 §4): Content Factory writes job.json and
+ * prompt.md before Claude Code starts and finished.json when the run ends; File Butler alone writes
+ * receipt.json. Every JSON file is written to a dot-named temporary file (File Butler ignores those)
+ * and renamed into place. Nothing here deletes anything. Playbook C5. */
+
+
+export const FILES = { ticket: 'job.json', prompt: 'prompt.md', finished: 'finished.json', receipt: 'receipt.json' };
+const ULID = /^[0-9A-HJKMNP-TV-Z]{26}$/;
+
+/** SHA-256 of text's UTF-8 bytes, as hex (File Butler hashes job.json's bytes). */
+export async function sha256Hex(text) {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function writeAtomic(sys, dir, name, text) {
+  const tmp = sys.join(dir, `.${name}.${Date.now().toString(36)}.tmp`);
+  await sys.writeText(tmp, text);
+  await sys.rename(tmp, sys.join(dir, name));
+}
+
+/** The job's text form, exactly as written (its SHA-256 is the ticket's fingerprint). */
+export const ticketText = (ticket) => `${JSON.stringify(ticket, null, 2)}\n`;
+
+/**
+ * Make the job folder: job.json, then prompt.md. Refuses a folder that already exists, so a ticket is
+ * never written twice. @returns {{dir, ticketSha256}}
+ */
+export async function createJobFolder(sys, outboxDir, ticket, prompt) {
+  if (!ULID.test(ticket.jobId)) throw new Error(`Not a job id: ${ticket.jobId}`);
+  const dir = sys.join(outboxDir, ticket.jobId);
+  if (await sys.exists(dir)) throw new Error(`A job folder ${ticket.jobId} already exists.`);
+  await sys.mkdir(dir);
+  const text = ticketText(ticket);
+  await writeAtomic(sys, dir, FILES.ticket, text);
+  await writeAtomic(sys, dir, FILES.prompt, prompt.endsWith('\n') ? prompt : `${prompt}\n`);
+  return { dir, ticketSha256: await sha256Hex(text) };
+}
+
+/** The run has ended: File Butler may now match the outputs. */
+export async function writeFinished(sys, dir, { jobId, ticketSha256, outcome, exitCode = null, attempt = 1, now = new Date() }) {
+  if (!['completed', 'cancelled', 'failed'].includes(outcome)) throw new Error(`Not an outcome: ${outcome}`);
+  const f = { schema: 'shull.generation/1', kind: 'finished', jobId, ticketSha256, finishedAt: now.toISOString().replace(/\.\d{3}Z$/, 'Z'), outcome, claudeExitCode: Number.isInteger(exitCode) ? exitCode : null, attempt };
+  await writeAtomic(sys, dir, FILES.finished, `${JSON.stringify(f, null, 2)}\n`);
+  return f;
+}
+
+/**
+ * Before a retry or resume: the old marker is renamed to a dot-file (kept, and ignored by File Butler),
+ * so File Butler waits for the new run instead of matching half-written documents.
+ */
+export async function setAsideFinished(sys, dir, attempt) {
+  const p = sys.join(dir, FILES.finished);
+  if (!(await sys.exists(p))) return false;
+  await sys.rename(p, sys.join(dir, `.finished-attempt-${attempt}.json`));
+  return true;
+}
+
+const readJson = async (sys, p) => {
+  try { return JSON.parse((await sys.readText(p)).replace(/^﻿/, '')); } catch { return null; }
+};
+
+/** Everything the folder says about a job. A receipt for another copy of the ticket is ignored. */
+export async function readJobFolder(sys, dir) {
+  const ticketRaw = await sys.readText(sys.join(dir, FILES.ticket)).catch(() => null);
+  if (ticketRaw == null) return null;
+  let ticket;
+  try { ticket = JSON.parse(ticketRaw); } catch { return null; }
+  const ticketSha256 = await sha256Hex(ticketRaw);
+  const finished = await readJson(sys, sys.join(dir, FILES.finished));
+  let receipt = await readJson(sys, sys.join(dir, FILES.receipt));
+  if (receipt && (receipt.jobId !== ticket.jobId || receipt.ticketSha256 !== ticketSha256)) receipt = { ...receipt, stale: true };
+  const fin = finished?.jobId === ticket.jobId ? finished : null;
+  // A receipt from before this run finished (a retry or resume) says nothing about this run yet.
+  if (receipt && !receipt.stale && fin && receipt.writtenAt && Date.parse(receipt.writtenAt) < Date.parse(fin.finishedAt)) receipt = { ...receipt, stale: true };
+  return { dir, ticket, ticketSha256, finished: fin, receipt };
+}
+
+/** Job folders in the outbox, newest first (ULIDs sort by time). */
+export async function listJobs(sys, outboxDir) {
+  let names = [];
+  try { names = await sys.readdir(outboxDir); } catch { return []; }
+  const jobs = [];
+  for (const n of names.filter((x) => ULID.test(x)).sort().reverse()) {
+    const j = await readJobFolder(sys, sys.join(outboxDir, n));
+    if (j) jobs.push(j);
+  }
+  return jobs;
+}
+
+/**
+ * Where a job stands, from its folder, this window's queue and whether its process is running here.
+ * @returns {{key: string, label: string, tone: 'wait'|'run'|'ok'|'bad'|'off', final: boolean}}
+ */
+export function jobStatus(job, { running = false, queued = false, started = false } = {}) {
+  const r = job.receipt && !job.receipt.stale ? job.receipt : null;
+  if (running) return { key: 'generating', label: 'Generating', tone: 'run', final: false };
+  if (!job.finished) {
+    if (queued) return { key: 'queued', label: 'Queued', tone: 'wait', final: false };
+    if (started) return { key: 'interrupted', label: 'Interrupted', tone: 'bad', final: false };
+    return { key: 'not-started', label: 'Not started', tone: 'wait', final: false };
+  }
+  const o = job.finished.outcome;
+  if (!r || r.state === 'waiting') {
+    if (o === 'cancelled') return { key: 'cancelled', label: 'Cancelled · waiting for File Butler', tone: 'off', final: false };
+    if (o === 'failed') return { key: 'failed', label: 'Claude Code stopped with an error · waiting for File Butler', tone: 'bad', final: false };
+    return { key: 'generated', label: 'Generated · waiting for File Butler', tone: 'wait', final: false };
+  }
+  switch (r.state) {
+    case 'ready': return { key: 'needs-review', label: 'Needs review · File Butler: ready to file', tone: 'ok', final: true };
+    case 'mismatch': return { key: 'mismatch', label: "File Butler: the files don't match the ticket", tone: 'bad', final: true };
+    case 'rejected': return { key: 'rejected', label: 'File Butler refused the ticket', tone: 'bad', final: true };
+    case 'filing': return { key: 'filing', label: 'File Butler is filing', tone: 'run', final: false };
+    case 'filed': return { key: 'filed', label: 'Filed', tone: 'ok', final: true };
+    case 'partly-filed': return { key: 'partly-filed', label: 'Partly filed', tone: 'bad', final: true };
+    case 'failed': return { key: 'filing-failed', label: 'Filing failed', tone: 'bad', final: true };
+    default: return { key: 'unknown', label: `File Butler: ${r.state}`, tone: 'wait', final: false };
+  }
+}
+
+/** What can be done with a job in this state. Nothing is offered once it is filed or File Butler is filing. */
+export function jobActions(statusKey) {
+  return {
+    cancel: statusKey === 'generating' || statusKey === 'queued',
+    retry: ['interrupted', 'cancelled', 'failed', 'mismatch', 'not-started'].includes(statusKey),
+    resume: statusKey === 'interrupted' || statusKey === 'cancelled' || statusKey === 'failed',
+    stop: statusKey === 'interrupted',
+    done: statusKey === 'interrupted' || statusKey === 'not-started',
+  };
+}
+
+/** Quote for the login shell the terminal runs: PowerShell on Windows, a POSIX shell elsewhere. */
+export const shellQuote = (platform, s) => (platform === 'win32' ? `'${String(s).replace(/'/g, "''")}'` : `'${String(s).replace(/'/g, `'\\''`)}'`);
+
+/** A random UUID (Claude Code's --session-id wants one), so the run can be resumed exactly. */
+export const newSessionId = () => crypto.randomUUID();
+
+/**
+ * The line typed into the terminal's shell to run Claude Code for a job: in the WorkWork clone (cwd),
+ * with the job folder added so it can read the prompt and save there, then the shell exits with
+ * Claude Code's exit code. No model is named: Claude Code uses its own setting.
+ */
+export function claudeCommandLine({ platform, claude, jobDir, promptPath, sessionId, resume = false }) {
+  const q = (s) => shellQuote(platform, s);
+  const ask = resume
+    ? `Carry on with the job in ${promptPath}. Check which of its files already exist before making more.`
+    : `Read the job prompt at ${promptPath} and do what it says.`;
+  const parts = [q(claude || 'claude'), resume ? '--resume' : '--session-id', sessionId, '--add-dir', q(jobDir), q(ask)];
+  const run = platform === 'win32' ? `& ${parts.join(' ')}` : parts.join(' ');
+  return platform === 'win32' ? `${run}; exit $LASTEXITCODE` : `${run}; exit $?`;
+}
+
+/* ---------- the queue: this computer's order of work, kept beside the settings ---------- */
+
+export const emptyQueue = () => ({ order: [], paused: false, runs: {} });
+
+/** Add a job at the end. A run record says how many attempts and which Claude Code session. */
+export function enqueue(q, jobId) {
+  if (q.order.includes(jobId)) return q;
+  return { ...q, order: [...q.order, jobId], runs: { ...q.runs, [jobId]: q.runs[jobId] ?? { attempt: 0 } } };
+}
+
+export const dequeue = (q, jobId) => ({ ...q, order: q.order.filter((x) => x !== jobId) });
+
+/** The next job to start, if the queue isn't paused and nothing is running. */
+export const nextJob = (q, runningId) => (q.paused || runningId ? null : q.order[0] ?? null);
+
+/** Record that a run started: a new attempt, with its session. */
+export function started(q, jobId, sessionId, now = new Date()) {
+  const prev = q.runs[jobId] ?? { attempt: 0 };
+  return { ...dequeue(q, jobId), runs: { ...q.runs, [jobId]: { ...prev, attempt: prev.attempt + 1, sessionId, startedAt: now.toISOString() } } };
+}

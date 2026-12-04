@@ -1,0 +1,130 @@
+import { test, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, writeFileSync, readdirSync, chmodSync, existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join, resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createJobFolder, writeFinished, setAsideFinished, readJobFolder, listJobs, jobStatus, jobActions, claudeCommandLine, shellQuote, enqueue, dequeue, nextJob, started, emptyQueue, sha256Hex, ticketText } from '../src/runner.mjs';
+import { loadQueue, saveQueue } from '../src/settings.mjs';
+import { newJobId } from '../src/job.mjs';
+import { nodeSys } from './helpers.mjs';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const schemaDir = resolve(here, '../../../packages/generation-schema');
+const example = JSON.parse(readFileSync(join(schemaDir, 'examples/ticket-new.json'), 'utf8'));
+let validateFinished;
+before(() => {
+  const req = createRequire(join(schemaDir, 'package.json'));
+  const Ajv2020 = req('ajv/dist/2020.js');
+  const ajv = new Ajv2020({ allErrors: true, strict: true, strictRequired: false, strictTypes: false });
+  req('ajv-formats')(ajv);
+  validateFinished = ajv.compile(JSON.parse(readFileSync(join(schemaDir, 'schema/finished.schema.json'), 'utf8')));
+});
+const outbox = () => mkdtempSync(join(tmpdir(), 'cf-run-'));
+const ticket = (id = newJobId()) => ({ ...structuredClone(example), jobId: id });
+
+test('the job folder holds job.json then prompt.md; its fingerprint is the bytes on disk; never written twice', async () => {
+  const sys = nodeSys(), o = outbox(), t = ticket();
+  const { dir, ticketSha256 } = await createJobFolder(sys, o, t, 'Start with the Overseer.');
+  const bytes = readFileSync(join(dir, 'job.json'));
+  assert.equal(ticketSha256, createHash('sha256').update(bytes).digest('hex'));
+  assert.deepEqual(JSON.parse(bytes), t);
+  assert.equal(readFileSync(join(dir, 'prompt.md'), 'utf8'), 'Start with the Overseer.\n');
+  assert.deepEqual(readdirSync(dir).sort(), ['job.json', 'prompt.md'], 'no temporary files left behind');
+  await assert.rejects(createJobFolder(sys, o, t, 'again'), /already exists/);
+  await assert.rejects(createJobFolder(sys, o, { ...t, jobId: '../x' }, 'p'), /Not a job id/);
+});
+
+test('finished.json follows the schema; a retry sets the old one aside as a dot-file, nothing deleted', async () => {
+  const sys = nodeSys(), o = outbox(), t = ticket();
+  const { dir, ticketSha256 } = await createJobFolder(sys, o, t, 'p');
+  const f = await writeFinished(sys, dir, { jobId: t.jobId, ticketSha256, outcome: 'completed', exitCode: 0, attempt: 1, now: new Date('2026-12-04T12:00:00.123Z') });
+  assert.ok(validateFinished(f), JSON.stringify(validateFinished.errors));
+  assert.equal(f.finishedAt, '2026-12-04T12:00:00Z');
+  assert.ok(validateFinished(JSON.parse(readFileSync(join(dir, 'finished.json'), 'utf8'))));
+  await assert.rejects(writeFinished(sys, dir, { jobId: t.jobId, ticketSha256, outcome: 'done' }), /Not an outcome/);
+  assert.equal(await setAsideFinished(sys, dir, 1), true);
+  assert.deepEqual(readdirSync(dir).sort(), ['.finished-attempt-1.json', 'job.json', 'prompt.md']);
+  assert.equal(await setAsideFinished(sys, dir, 2), false);
+});
+
+test('the folder is read back; a receipt for another copy of the ticket is marked stale', async () => {
+  const sys = nodeSys(), o = outbox();
+  const a = ticket(newJobId(Date.UTC(2026, 11, 1))), b = ticket(newJobId(Date.UTC(2026, 11, 2)));
+  const ja = await createJobFolder(sys, o, a, 'p');
+  const jb = await createJobFolder(sys, o, b, 'p');
+  writeFileSync(join(ja.dir, 'receipt.json'), JSON.stringify({ jobId: a.jobId, ticketSha256: ja.ticketSha256, state: 'ready' }));
+  writeFileSync(join(jb.dir, 'receipt.json'), JSON.stringify({ jobId: b.jobId, ticketSha256: '0'.repeat(64), state: 'ready' }));
+  writeFileSync(join(o, 'library-index.json'), '{}');
+  const jobs = await listJobs(sys, o);
+  assert.deepEqual(jobs.map((j) => j.ticket.jobId), [b.jobId, a.jobId], 'newest first, only job folders');
+  assert.equal(jobs[1].receipt.stale, undefined);
+  assert.equal(jobs[0].receipt.stale, true);
+  assert.equal(jobStatus(jobs[1]).key, 'not-started', 'a receipt counts only after the run finished');
+  assert.equal(await readJobFolder(sys, join(o, 'nope')), null);
+});
+
+test('statuses follow the folder and the receipt; actions follow the status', () => {
+  const j = (finished, receipt) => ({ finished, receipt });
+  assert.equal(jobStatus(j(null, null), { running: true }).key, 'generating');
+  assert.equal(jobStatus(j(null, null), { queued: true }).key, 'queued');
+  assert.equal(jobStatus(j(null, null), { started: true }).key, 'interrupted');
+  assert.equal(jobStatus(j({ outcome: 'completed' }, null)).key, 'generated');
+  assert.equal(jobStatus(j({ outcome: 'completed' }, { state: 'waiting' })).key, 'generated');
+  assert.equal(jobStatus(j({ outcome: 'completed' }, { state: 'ready' })).key, 'needs-review');
+  assert.equal(jobStatus(j({ outcome: 'completed' }, { state: 'ready', stale: true })).key, 'generated');
+  assert.equal(jobStatus(j({ outcome: 'completed' }, { state: 'mismatch' })).key, 'mismatch');
+  assert.equal(jobStatus(j({ outcome: 'cancelled' }, null)).key, 'cancelled');
+  assert.equal(jobStatus(j({ outcome: 'completed' }, { state: 'filed' })).key, 'filed');
+  assert.deepEqual(jobActions('filed'), { cancel: false, retry: false, resume: false, stop: false, done: false });
+  assert.deepEqual(jobActions('needs-review'), { cancel: false, retry: false, resume: false, stop: false, done: false });
+  assert.equal(jobActions('not-started').done, true);
+  assert.equal(jobActions('interrupted').resume, true);
+  assert.equal(jobActions('generating').cancel, true);
+});
+
+test('the Claude Code line: quoted for PowerShell and POSIX, session id for resume, exit code passed on', () => {
+  const w = claudeCommandLine({ platform: 'win32', claude: "C:\\Users\\O'Neil\\claude.exe", jobDir: 'C:\\Out\\J1', promptPath: 'C:\\Out\\J1\\prompt.md', sessionId: 'S' });
+  assert.equal(w, "& 'C:\\Users\\O''Neil\\claude.exe' --session-id S --add-dir 'C:\\Out\\J1' 'Read the job prompt at C:\\Out\\J1\\prompt.md and do what it says.'; exit $LASTEXITCODE");
+  const r = claudeCommandLine({ platform: 'win32', claude: 'claude', jobDir: 'C:\\J', promptPath: 'C:\\J\\prompt.md', sessionId: 'S', resume: true });
+  assert.match(r, /--resume S/);
+  assert.doesNotMatch(r, /--session-id/);
+  assert.equal(shellQuote('linux', "it's"), `'it'\\''s'`);
+});
+
+test('the POSIX line really runs: the arguments arrive whole and the exit code comes back', () => {
+  const d = outbox();
+  const fake = join(d, "my claude");
+  writeFileSync(fake, '#!/bin/sh\nfor a in "$@"; do printf "[%s]\\n" "$a"; done\nexit 3\n');
+  chmodSync(fake, 0o755);
+  const line = claudeCommandLine({ platform: 'linux', claude: fake, jobDir: join(d, "job's folder"), promptPath: join(d, "job's folder", 'prompt.md'), sessionId: 'abc' });
+  let out = '', code = 0;
+  try { out = execFileSync('sh', ['-c', line], { encoding: 'utf8' }); } catch (e) { out = e.stdout; code = e.status; }
+  assert.equal(code, 3);
+  assert.deepEqual(out.trim().split('\n'), ['[--session-id]', '[abc]', '[--add-dir]', `[${join(d, "job's folder")}]`, `[Read the job prompt at ${join(d, "job's folder", 'prompt.md')} and do what it says.]`]);
+});
+
+test('the queue: order, pause, one at a time, attempts and sessions; kept beside the settings', async () => {
+  let q = enqueue(enqueue(emptyQueue(), 'A'), 'B');
+  assert.deepEqual(enqueue(q, 'A').order, ['A', 'B']);
+  assert.equal(nextJob(q, null), 'A');
+  assert.equal(nextJob(q, 'X'), null, 'one at a time');
+  assert.equal(nextJob({ ...q, paused: true }, null), null);
+  q = started(q, 'A', 'sess-1', new Date('2026-12-04T12:00:00Z'));
+  assert.deepEqual(q.order, ['B']);
+  assert.deepEqual(q.runs.A, { attempt: 1, sessionId: 'sess-1', startedAt: '2026-12-04T12:00:00.000Z' });
+  q = started(q, 'A', 'sess-2');
+  assert.equal(q.runs.A.attempt, 2);
+  assert.deepEqual(dequeue(q, 'B').order, []);
+  const sys = nodeSys({ home: outbox() });
+  assert.deepEqual(await loadQueue(sys), emptyQueue());
+  await saveQueue(sys, q);
+  assert.deepEqual(await loadQueue(sys), q);
+});
+
+test('ticket text is the fingerprinted form', async () => {
+  assert.equal(await sha256Hex(ticketText({ a: 1 })), createHash('sha256').update('{\n  "a": 1\n}\n').digest('hex'));
+});
