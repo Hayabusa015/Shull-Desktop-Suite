@@ -1,0 +1,459 @@
+/* Content Factory: the page. Logic lives in the modules beside this file (tested in Node); this file
+ * draws the shell and wires it to the Claude desktop app's `desktop` API (plan §4, §9; playbook C1). */
+import { ICONS } from './icons.generated.mjs';
+import { makeSys, urlMaker } from './host.mjs';
+import { checkAll, ready, cloneWorkWork, findOutbox, findClaude, findWorkWork, pullWorkWork } from './setup.mjs';
+import { loadCourses, courseList } from './workwork.mjs';
+import { loadSettings, saveSettings } from './settings.mjs';
+
+{
+  const $ = (s) => document.querySelector(s);
+  const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const icon = (name, { size = 18, duo = false } = {}) =>
+    `<svg class="i" viewBox="0 0 256 256" width="${size}" height="${size}" fill="currentColor" aria-hidden="true">${ICONS[name][duo ? 'duotone' : 'regular']}</svg>`;
+  const COURSE_ICON = { chemistry: 'flask', physics: 'atom', geology: 'mountains' };
+
+  const TABS = [
+    { id: 'create', label: 'Create', icon: 'sparkle' },
+    { id: 'planner', label: 'Planner', icon: 'calendar' },
+    { id: 'map', label: 'Unit map', icon: 'grid' },
+    { id: 'queue', label: 'Queue', icon: 'queue' },
+    { id: 'review', label: 'Review', icon: 'review' },
+    { id: 'library', label: 'Library', icon: 'library' },
+    { id: 'rules', label: 'Rules', icon: 'rules' },
+    { id: 'settings', label: 'Settings', icon: 'settings' },
+  ];
+  // What each tab becomes, and when (playbook). Shown honestly until then.
+  const LATER = {
+    planner: ['The lesson planner', 'Plan days and weeks against the pacing in DECISIONS.md, and talk to plan.'],
+    map: ['The unit map', 'Sections down the side, resource types across the top, each square coloured by status.'],
+    queue: ['The job queue', 'One Claude Code job at a time, with Pause, Cancel and Retry.'],
+    review: ['Review', 'Page previews of each generated document, student and key side by side, then Approve.'],
+    library: ['The library', 'What File Butler has filed, from its library index.'],
+  };
+
+  const pref = (k, d) => { try { return JSON.parse(localStorage.getItem(`cf.${k}`)) ?? d; } catch { return d; } };
+  const keep = (k, v) => { try { localStorage.setItem(`cf.${k}`, JSON.stringify(v)); } catch { /* fine */ } };
+
+  const state = {
+    mode: 'opening', // opening | browser | gate | setup | ready
+    desktop: null, sys: null, settings: {}, checks: null, pack: null, packError: null,
+    permission: null, tab: pref('tab', 'create'), sel: pref('sel', null), open: pref('open', {}),
+    busy: {}, editing: null, installState: null,
+  };
+
+  /* ---------- theme: the viewer's data-theme, or the system's ---------- */
+  const mq = matchMedia('(prefers-color-scheme: light)');
+  const ownTheme = !document.documentElement.dataset.theme;
+  const applyTheme = () => { if (ownTheme) document.documentElement.dataset.theme = mq.matches ? 'light' : 'dark'; };
+  applyTheme();
+  mq.addEventListener('change', applyTheme);
+
+  /* ---------- toast ---------- */
+  let toastTimer;
+  const toast = (msg) => {
+    const t = $('#toast');
+    t.textContent = msg;
+    t.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.hidden = true; }, 5200);
+  };
+
+  /* ---------- app icon: drawn, never a stock tile ---------- */
+  function drawIcon(px = 256) {
+    const c = document.createElement('canvas');
+    c.width = c.height = px;
+    const g = c.getContext('2d');
+    const s = px / 256;
+    g.scale(s, s);
+    const r = 58;
+    g.beginPath();
+    g.roundRect(8, 8, 240, 240, r);
+    const grad = g.createLinearGradient(0, 8, 0, 248);
+    grad.addColorStop(0, '#E9DCCB');
+    grad.addColorStop(1, '#B89C7E');
+    g.fillStyle = grad;
+    g.fill();
+    g.strokeStyle = 'rgba(255,255,255,.35)';
+    g.lineWidth = 3;
+    g.stroke();
+    // The sparkle, in ink.
+    const d = ICONS.sparkle.regular.match(/d="([^"]+)"/)[1];
+    g.save();
+    g.translate(40, 34);
+    g.scale(0.7, 0.7);
+    g.fillStyle = '#1C1C1C';
+    g.fill(new Path2D(d));
+    g.restore();
+    // The three course accents.
+    ['#FF6B1A', '#F5B82E', '#16B8A6'].forEach((col, i) => {
+      g.beginPath();
+      g.arc(92 + i * 36, 214, 10, 0, Math.PI * 2);
+      g.fillStyle = col;
+      g.fill();
+    });
+    return c.toDataURL('image/png');
+  }
+  $('#brand-tile').innerHTML = icon('sparkle', { size: 22, duo: true });
+
+  /* ---------- tabs ---------- */
+  function renderTabs() {
+    const nav = $('#tabs');
+    nav.querySelectorAll('.tab').forEach((b) => b.remove());
+    nav.insertAdjacentHTML('beforeend', TABS.map((t) =>
+      `<button type="button" class="tab press" data-tab="${t.id}" ${state.tab === t.id ? 'aria-current="page"' : ''}>${icon(t.icon, { duo: state.tab === t.id })}<span>${t.label}</span></button>`).join(''));
+    requestAnimationFrame(moveGlow);
+  }
+  function moveGlow() {
+    const on = $(`.tab[data-tab="${state.tab}"]`);
+    const glow = $('#tab-glow');
+    if (!on) return;
+    glow.style.width = `${on.offsetWidth}px`;
+    glow.style.transform = `translateX(${on.offsetLeft}px)`;
+  }
+  addEventListener('resize', moveGlow);
+  $('#tabs').addEventListener('click', (e) => {
+    const b = e.target.closest('.tab');
+    if (!b) return;
+    state.tab = b.dataset.tab;
+    keep('tab', state.tab);
+    document.querySelectorAll('.tab').forEach((x) => {
+      const on = x.dataset.tab === state.tab;
+      x.toggleAttribute('aria-current', on);
+      if (on) x.setAttribute('aria-current', 'page');
+      const t = TABS.find((y) => y.id === x.dataset.tab);
+      x.querySelector('svg').outerHTML = icon(t.icon, { duo: on });
+    });
+    moveGlow();
+    renderMain();
+  });
+
+  /* ---------- sidebar: courses -> units (-> sections) from DECISIONS.md ---------- */
+  $('#rail-toggle').innerHTML = icon('sidebar');
+  const setRail = (on) => { $('#body').classList.toggle('rail', on); keep('rail', on); $('#rail-toggle').setAttribute('aria-label', on ? 'Expand the sidebar' : 'Collapse the sidebar'); };
+  setRail(pref('rail', false));
+  $('#rail-toggle').addEventListener('click', () => setRail(!$('#body').classList.contains('rail')));
+
+  function renderTree() {
+    const tree = $('#tree');
+    if (!state.pack) {
+      tree.innerHTML = `<li class="tree-empty lbl">${state.packError ? esc(state.packError) : 'The course tree appears once WorkWork is set up.'}</li>`;
+      return;
+    }
+    tree.innerHTML = courseList(state.pack).map((c) => {
+      const open = state.open[c.slug] ?? (state.sel?.course === c.slug);
+      return `<li data-course="${c.slug}">
+        <button type="button" class="tree-row course press" data-toggle="${c.slug}" aria-expanded="${open}" title="${esc(c.name)}">
+          <span class="tw${open ? ' open' : ''}">${icon('caret', { size: 12 })}</span><span class="cicon">${icon(COURSE_ICON[c.slug], { size: 18, duo: true })}</span>
+          <span class="tname">${esc(c.name)}</span><span class="count">${c.units.length}</span></button>
+        ${open ? `<ul>${c.units.map((u) => {
+          const on = state.sel?.course === c.slug && state.sel?.unit === u.number;
+          return `<li><button type="button" class="tree-row press" data-unit="${c.slug}:${u.number}" ${on ? 'aria-current="true"' : ''} title="Unit ${u.number} · ${esc(u.title)}">
+            <span class="ucode">U${u.number}</span><span class="tname">${esc(u.title)}</span><span class="count">${u.sections.length}</span></button></li>`;
+        }).join('')}</ul>` : ''}
+      </li>`;
+    }).join('');
+  }
+  $('#tree').addEventListener('click', (e) => {
+    const t = e.target.closest('[data-toggle]');
+    if (t) {
+      const slug = t.dataset.toggle;
+      if ($('#body').classList.contains('rail')) setRail(false);
+      state.open[slug] = !(state.open[slug] ?? (state.sel?.course === slug));
+      keep('open', state.open);
+      renderTree();
+      return;
+    }
+    const u = e.target.closest('[data-unit]');
+    if (u) {
+      const [course, unit] = u.dataset.unit.split(':');
+      state.sel = { course, unit: Number(unit) };
+      keep('sel', state.sel);
+      if (state.tab !== 'create') $('.tab[data-tab="create"]').click();
+      renderTree();
+      renderMain();
+    }
+  });
+
+  /* ---------- status bar ---------- */
+  function renderStatus() {
+    const c = state.checks;
+    const parts = [];
+    if (state.mode === 'browser') parts.push('<span><i class="dot"></i>Runs as a desktop app</span>');
+    if (state.pack) {
+      parts.push(`<span title="${esc(state.pack.origin.dir)}">${icon('git', { size: 15 })}WorkWork <span class="mono">${esc(state.pack.commit.slice(0, 7))}</span>${state.pack.origin.localChanges ? ' · local changes' : ''}</span>`);
+    } else if (c) parts.push(`<span><i class="dot warn"></i>WorkWork: ${c.workwork?.ok ? 'reading…' : 'not set up'}</span>`);
+    if (c) {
+      parts.push(`<span><i class="dot ${c.claude?.ok ? 'ok' : 'warn'}"></i>${c.claude?.ok ? esc(c.claude.detail) : 'Claude Code not found'}</span>`);
+      parts.push(`<span><i class="dot ${c.outbox?.watched ? 'ok' : c.outbox?.ok ? '' : 'warn'}"></i>File Butler: ${c.outbox?.watched ? 'watching the outbox' : c.outbox?.ok ? 'not watching yet' : 'no outbox'}</span>`);
+    }
+    if (state.mode !== 'browser') parts.push('<span><i class="dot"></i>Sync: not set up yet</span>');
+    $('#status').innerHTML = parts.join('');
+  }
+
+  /* ---------- main ---------- */
+  function renderMain() {
+    const m = $('#main');
+    if (state.mode === 'opening') { m.innerHTML = '<p class="loading">Opening Content Factory…</p>'; return; }
+    if (state.mode === 'browser') { m.innerHTML = browserView(); return; }
+    if (state.mode === 'gate') { m.innerHTML = gateView(); return; }
+    if (state.tab === 'settings' || state.mode === 'setup') { m.innerHTML = setupView(state.mode === 'setup'); return; }
+    if (state.tab === 'rules') { m.innerHTML = rulesView(); return; }
+    if (state.tab === 'create') { m.innerHTML = createView(); return; }
+    const [title, what] = LATER[state.tab];
+    m.innerHTML = `<h1 class="page-title">${esc(title)}</h1><div class="card placeholder"><p class="lede" style="margin:0">${esc(what)}</p><p class="next-note">Not built yet. It arrives in a later step of the build.</p></div>`;
+  }
+
+  function browserView() {
+    const can = state.installState === 'available', inst = state.installState === 'installed';
+    return `<div class="card gate"><h2>Content Factory runs as a desktop app</h2>
+      <p>It works with files and programs on your computer (Claude Code, your WorkWork folder, File Butler's outbox), so it opens in its own window from the Claude desktop app.</p>
+      ${can ? `<button type="button" class="btn primary press" data-act="install">${icon('download')}Install as app</button>`
+        : inst && state.desktop?.install?.open ? `<button type="button" class="btn primary press" data-act="open-app">Open the app</button>`
+        : '<p style="margin:0">Open this page in the Claude desktop app and choose <strong>Install as app</strong> from its menu.</p>'}</div>`;
+  }
+
+  function gateView() {
+    const p = state.permission;
+    return `<div class="card gate"><h2>Content Factory needs access to this computer</h2>
+      <p>To find Claude Code, read your WorkWork folder and leave documents in File Butler's outbox, it needs full access to files and programs. It never deletes or replaces your files; anything it would change is shown first.</p>
+      ${p === 'denied' ? `<p>Access was turned off for this app.</p><button type="button" class="btn primary press" data-act="manage">Open permissions</button>`
+        : p === 'unavailable' ? '<p>Access isn\'t available in this window right now. If Claude is still signing in, wait a moment and reopen the app.</p><button type="button" class="btn press" data-act="recheck-perm">Try again</button>'
+        : `<button type="button" class="btn primary press" data-act="allow">Allow access and check this computer</button>`}</div>`;
+  }
+
+  const ROWS = [
+    ['claude', 'Claude Code', 'Makes the documents, on your Claude subscription.'],
+    ['workwork', 'WorkWork', 'The rules, templates and curriculum. Read live, never copied.'],
+    ['outbox', 'Content Factory outbox', 'Where finished documents wait for File Butler.'],
+    ['fileButler', 'File Butler', 'Files and backs up what Content Factory makes.'],
+    ['git', 'Git', 'Gets WorkWork and keeps it current.'],
+    ['python', 'Python 3', "Runs WorkWork's document builders."],
+    ['libreoffice', 'LibreOffice', 'Makes PDFs and page previews.'],
+  ];
+  const NEEDED = new Set(['claude', 'workwork', 'outbox']);
+
+  function setupView(first) {
+    const c = state.checks;
+    const rows = ROWS.map(([k, name, why]) => {
+      const r = c?.[k];
+      const cls = !r ? 'wait' : r.ok ? 'ok' : NEEDED.has(k) ? 'bad' : 'soft';
+      const det = r?.ok ? (r.note ? `${r.detail} · ${r.note}` : r.detail) : (r?.problem ?? why);
+      const acts = [];
+      if (k === 'claude') acts.push(`<button type="button" class="btn press" data-edit="claude">Choose where claude is…</button>`);
+      if (k === 'workwork') {
+        if (r && !r.ok && r.canClone && c.git?.ok) acts.push(`<button type="button" class="btn primary press${state.busy.clone ? ' busy' : ''}" data-act="clone" ${state.busy.clone ? 'disabled' : ''}>Get WorkWork</button>`);
+        if (r?.ok && r.canPull) acts.push(`<button type="button" class="btn press${state.busy.pull ? ' busy' : ''}" data-act="pull" ${state.busy.pull ? 'disabled' : ''}>${icon('refresh', { size: 16 })}Update</button>`);
+        acts.push(`<button type="button" class="btn press" data-edit="workwork">Use another folder…</button>`);
+      }
+      if (k === 'outbox' && r && !r.ok) acts.push(`<button type="button" class="btn primary press" data-act="outbox">Make the outbox</button>`);
+      const editing = state.editing === k;
+      const value = k === 'workwork' ? (state.settings.workwork ?? r?.dir ?? '') : (state.settings.claude ?? '');
+      return `<li class="check ${cls}" data-row="${k}">
+        <span class="st">${!r ? '' : r.ok ? icon('check', { size: 16 }) : icon(NEEDED.has(k) ? 'warn' : 'info', { size: 16 })}</span>
+        <div><div class="name">${esc(name)}${NEEDED.has(k) ? '' : ' <span class="det">(advised)</span>'}</div>
+          <div class="det ${r?.ok && (k === 'workwork' || k === 'outbox') ? 'mono' : ''}">${esc(det)}</div>
+          ${r && !r.ok && r.fix ? `<div class="fix">${esc(r.fix)}</div>` : ''}
+          ${k === 'workwork' && !r?.ok && r?.canClone && c?.git?.ok ? `<div class="fix">Get WorkWork clones it into <span class="mono">${esc(r.dir)}</span>.</div>` : ''}</div>
+        <div class="acts">${acts.join('')}</div>
+        ${editing ? `<form data-form="${k}"><input id="path-${k}" value="${esc(value)}" placeholder="${k === 'claude' ? 'C:\\Users\\…\\.local\\bin\\claude.exe' : 'C:\\Users\\…\\Documents\\Shull\\WorkWork'}" aria-label="${esc(name)} location" autocomplete="off" spellcheck="false"><button class="btn primary press" type="submit">Use it</button><button class="btn press" type="button" data-act="cancel-edit">Cancel</button></form>` : ''}
+      </li>`;
+    }).join('');
+    const done = ready(c);
+    return `<h1 class="page-title">${first ? 'Set up Content Factory' : 'Settings'}</h1>
+      <p class="lede">${first ? 'A one-time check of this computer. Each item says what it is for, and what to do if it is missing.' : 'What this computer has, and where Content Factory looks for it.'}</p>
+      <ul class="checks">${rows}</ul>
+      <div class="setup-foot"><button type="button" class="btn press${state.busy.check ? ' busy' : ''}" data-act="check" ${state.busy.check ? 'disabled' : ''}>${icon('refresh', { size: 16 })}Check again</button>
+        ${first && done ? `<button type="button" class="btn primary press" data-act="finish">Open Content Factory</button>` : ''}
+        ${first && !done && c ? '<span class="det">Claude Code, WorkWork and the outbox are needed to continue.</span>' : ''}</div>`;
+  }
+
+  function currentUnit() {
+    const list = courseList(state.pack);
+    let course = list.find((c) => c.slug === state.sel?.course);
+    let unit = course?.units.find((u) => u.number === state.sel?.unit);
+    if (!unit) { course = list[0]; unit = course?.units.find((u) => u.number >= 1) ?? course?.units[0]; }
+    return { course, unit };
+  }
+
+  function createView() {
+    if (!state.pack) {
+      return `<h1 class="page-title">Create</h1><div class="notice">${icon('warn')}<span><strong>The course tree couldn't be read.</strong> ${esc(state.packError ?? '')}</span></div>`;
+    }
+    const { course, unit } = currentUnit();
+    if (!unit) return '<h1 class="page-title">Create</h1><p class="lede">No units were found in WorkWork.</p>';
+    return `<div data-course="${course.slug}">
+      <div class="unit-head"><div>
+        <span class="chip">${icon(COURSE_ICON[course.slug], { size: 15, duo: true })}${esc(course.name)} · Unit ${unit.number}</span>
+        <h1 class="page-title">${esc(unit.title)}</h1>
+        <div class="unit-meta"><span>${unit.sections.length} section${unit.sections.length === 1 ? '' : 's'}</span>${unit.short ? `<span>Short title: ${esc(unit.short)}</span>` : ''}<span>From courses/${course.slug}/DECISIONS.md</span></div>
+      </div></div>
+      ${unit.warning ? `<div class="notice">${icon('warn')}<span>${esc(unit.warning)}</span></div>` : ''}
+      <ul class="sections">${unit.sections.map((s, i) => `<li class="sec" style="--i:${i}"><span class="code">${esc(s.code)}</span><span class="title">${esc(s.title)}</span>${s.short ? `<span class="short">File names use “${esc(s.short)}”</span>` : ''}</li>`).join('')}</ul>
+      <p class="next-note">Picking a template and generating documents come next in the build.</p>
+    </div>`;
+  }
+
+  function rulesView() {
+    const p = state.pack;
+    if (!p) return `<h1 class="page-title">Rules</h1><p class="lede">${esc(state.packError ?? 'WorkWork is not set up yet.')}</p>`;
+    const unmapped = courseList(p).filter((c) => c.unmappedCodes.length);
+    return `<h1 class="page-title">Rules</h1>
+      <p class="lede">Everything Content Factory knows about courses and names is read from your WorkWork folder each time it opens. Nothing is copied.</p>
+      <div class="grid2"><div class="card"><dl class="kv">
+        <dt>Folder</dt><dd class="mono">${esc(p.origin.dir)}</dd>
+        <dt>Commit</dt><dd class="mono">${esc(p.commit.slice(0, 12))}</dd>
+        <dt>Committed</dt><dd>${esc(new Date(p.committedAt).toLocaleString())}</dd>
+        <dt>Local changes</dt><dd>${p.origin.localChanges ? 'Yes: files changed in the folder, not committed' : 'None'}</dd>
+        <dt>Courses</dt><dd>${courseList(p).map((c) => `${esc(c.name)}: ${c.units.length} units, ${c.units.reduce((n, u) => n + u.sections.length, 0)} sections`).join('<br>')}</dd>
+      </dl></div>
+      <div class="card"><strong>Document types</strong> <span class="det">(standards/NAMING.md)</span><div class="types">${p.types.map((t) => `<span>${esc(t.replace(/_/g, ' '))}</span>`).join('')}</div></div></div>
+      ${unmapped.length ? `<div class="notice" style="margin-top:14px">${icon('info')}<span><strong>Codes in DECISIONS.md that aren't in any unit:</strong> ${unmapped.map((c) => `${esc(c.name)} ${c.unmappedCodes.map(esc).join(', ')}`).join('; ')}. Nothing is built against them.</span></div>` : ''}`;
+  }
+
+  /* ---------- actions ---------- */
+  const busy = async (key, fn) => {
+    state.busy[key] = true; renderMain();
+    try { return await fn(); } finally { state.busy[key] = false; renderMain(); }
+  };
+  const fail = (e) => toast(String(e?.message ?? e).replace(/^E[A-Z]+:\s*/, ''));
+
+  async function runChecks() {
+    await busy('check', async () => { state.checks = await checkAll(state.sys, state.settings); });
+    renderStatus();
+    if (ready(state.checks)) await readCourses();
+  }
+
+  async function readCourses() {
+    const dir = state.checks.workwork.dir;
+    const u = urlMaker();
+    try {
+      try {
+        state.pack = await loadCourses(state.sys, dir, u.toUrl);
+      } catch (e) {
+        // Some windows refuse modules from blob: URLs. data: URLs work there.
+        if (u.kind !== 'blob' || !/import|module|fetch|Content Security/i.test(String(e?.message ?? e))) throw e;
+        u.useData();
+        state.pack = await loadCourses(state.sys, dir, u.toUrl);
+      }
+      state.packError = null;
+      if (!state.sel) {
+        const { course, unit } = currentUnit();
+        state.sel = { course: course.slug, unit: unit.number };
+      }
+    } catch (e) {
+      state.pack = null;
+      state.packError = `WorkWork's curriculum couldn't be read: ${String(e?.message ?? e)}`;
+    } finally {
+      u.release();
+    }
+    renderTree(); renderStatus(); renderMain();
+  }
+
+  async function startDesktop() {
+    const desktop = state.desktop;
+    const platform = await desktop.os.platform();
+    state.permission = await desktop.permissions.state('full-access').catch(() => 'unavailable');
+    if (state.permission !== 'granted') { state.mode = 'gate'; renderMain(); renderStatus(); return; }
+    const home = await desktop.os.homedir();
+    state.sys = makeSys(desktop, { platform, home });
+    state.settings = await loadSettings(state.sys);
+    state.mode = state.settings.setupDone ? 'ready' : 'setup';
+    renderMain();
+    await runChecks();
+    if (state.settings.setupDone && !ready(state.checks)) { state.mode = 'setup'; renderMain(); }
+  }
+
+  async function save(patch) {
+    state.settings = { ...state.settings, ...patch };
+    await saveSettings(state.sys, state.settings).catch(fail);
+  }
+
+  document.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-act],[data-edit]');
+    if (!b) return;
+    if (b.dataset.edit) { state.editing = b.dataset.edit; renderMain(); $(`#path-${state.editing}`)?.focus(); return; }
+    const act = b.dataset.act;
+    try {
+      if (act === 'install') {
+        const r = await state.desktop.install.request();
+        if (r === 'installed') toast('Installing. Open Content Factory from your apps when it finishes.');
+      } else if (act === 'open-app') {
+        await state.desktop.install.open();
+      } else if (act === 'allow') {
+        const r = await state.desktop.permissions.request(['full-access']);
+        state.permission = r['full-access'];
+        if (state.permission === 'granted') await startDesktop(); else renderMain();
+      } else if (act === 'manage') {
+        await state.desktop.permissions.manage();
+        await startDesktop();
+      } else if (act === 'recheck-perm') {
+        await startDesktop();
+      } else if (act === 'check') {
+        await runChecks();
+      } else if (act === 'clone') {
+        const dir = state.checks.workwork.dir;
+        await busy('clone', async () => { state.checks.workwork = await cloneWorkWork(state.sys, dir); });
+        await save({ workwork: dir });
+        toast('WorkWork is on this computer.');
+        await runChecks();
+      } else if (act === 'pull') {
+        const r = await busy('pull', () => pullWorkWork(state.sys, state.checks.workwork.dir));
+        toast(r.ok ? `WorkWork is up to date. ${r.detail}` : r.problem);
+        await readCourses();
+      } else if (act === 'outbox') {
+        state.checks.outbox = await findOutbox(state.sys, state.settings.outbox, { create: true });
+        toast('Outbox made. File Butler picks it up the next time it starts.');
+        renderMain(); renderStatus();
+        if (ready(state.checks)) await readCourses();
+      } else if (act === 'cancel-edit') {
+        state.editing = null; renderMain();
+      } else if (act === 'finish') {
+        await save({ setupDone: true });
+        state.mode = 'ready'; state.tab = 'create'; keep('tab', 'create');
+        renderTabs(); renderMain();
+      }
+    } catch (x) { fail(x); }
+  });
+
+  document.addEventListener('submit', async (e) => {
+    const f = e.target.closest('[data-form]');
+    if (!f) return;
+    e.preventDefault();
+    const k = f.dataset.form;
+    const v = f.querySelector('input').value.trim().replace(/^"(.*)"$/, '$1');
+    try {
+      if (k === 'claude') {
+        const r = await findClaude(state.sys, v || undefined);
+        if (v && r.path !== v) throw new Error(`${v} isn't Claude Code (it didn't answer claude --version).`);
+        await save({ claude: v || undefined });
+        state.checks.claude = r;
+      } else {
+        const r = await findWorkWork(state.sys, v || undefined);
+        if (!r.ok) throw new Error(r.problem);
+        await save({ workwork: v || undefined });
+        state.checks.workwork = r;
+        await readCourses();
+      }
+      state.editing = null;
+      renderMain(); renderStatus();
+    } catch (x) { fail(x); }
+  });
+
+  /* ---------- start ---------- */
+  renderTabs();
+  renderStatus();
+  (async () => {
+    const desktop = await Promise.resolve(window.claude?.use?.('desktop')).catch(() => null);
+    state.desktop = desktop;
+    if (!desktop?.fs) {
+      state.mode = 'browser';
+      state.installState = await desktop?.install?.state().catch(() => 'unavailable');
+      renderMain(); renderStatus();
+      return;
+    }
+    desktop.app.dock.setIcon(drawIcon()).catch(() => {});
+    desktop.window.setOptions({ width: 1320, height: 860, minWidth: 980, minHeight: 640 }).catch(() => {});
+    await startDesktop();
+  })().catch((e) => { $('#main').innerHTML = `<div class="notice">${icon('warn')}<span>${esc(String(e?.message ?? e))}</span></div>`; });
+}

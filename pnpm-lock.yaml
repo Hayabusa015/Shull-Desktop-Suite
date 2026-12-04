@@ -8,6 +8,8 @@ importers:
 
   .: {}
 
+  apps/content-factory: {}
+
   apps/file-butler:
     dependencies:
       '@fontsource-variable/archivo':

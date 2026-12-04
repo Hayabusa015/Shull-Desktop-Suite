@@ -1,0 +1,26 @@
+/* This computer's Content Factory settings: the folders and programs setup found or the person chose.
+ * Kept in a small JSON file in the user's application data folder, per computer (paths differ between
+ * home and school). Progress and jobs are not kept here (plan §3: the app's synced database). */
+export function settingsPath(sys) {
+  if (sys.platform === 'win32') return sys.join(sys.home, 'AppData', 'Roaming', 'Shull Content Factory', 'settings.json');
+  if (sys.platform === 'darwin') return sys.join(sys.home, 'Library', 'Application Support', 'Shull Content Factory', 'settings.json');
+  return sys.join(sys.home, '.config', 'shull-content-factory', 'settings.json');
+}
+
+export async function loadSettings(sys) {
+  try {
+    const v = JSON.parse(await sys.readText(settingsPath(sys)));
+    return v && typeof v === 'object' ? v : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Written to a temporary file, then renamed over the old one, so a power cut never leaves half a file. */
+export async function saveSettings(sys, settings) {
+  const p = settingsPath(sys);
+  await sys.mkdir(sys.dirname(p));
+  const tmp = `${p}.tmp`;
+  await sys.writeText(tmp, JSON.stringify(settings, null, 2));
+  await sys.rename(tmp, p);
+}

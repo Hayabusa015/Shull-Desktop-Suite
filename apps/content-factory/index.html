@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shull Content Factory</title>
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access"]}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400..800&family=Archivo+Narrow:wght@500..700&display=swap">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="app" id="app">
+  <header class="titlebar">
+    <div class="brand">
+      <div class="brand-tile" id="brand-tile" aria-hidden="true"></div>
+      <div>
+        <div class="brand-name">Shull Content Factory</div>
+        <div class="brand-sub">Shull Desktop Suite</div>
+      </div>
+    </div>
+    <nav class="topnav" id="tabs" aria-label="Main"><span class="tab-glow" id="tab-glow" aria-hidden="true"></span></nav>
+  </header>
+  <div class="body" id="body">
+    <aside class="sidebar" id="sidebar" aria-label="Courses">
+      <div class="side-card side-scroll">
+        <div class="side-title"><span class="lbl">Courses</span>
+          <button type="button" class="icon-btn press" id="rail-toggle" aria-label="Collapse the sidebar"></button>
+        </div>
+        <ul class="tree" id="tree"><li class="tree-empty lbl">The course tree appears once WorkWork is set up.</li></ul>
+      </div>
+    </aside>
+    <main class="main" id="main" tabindex="-1">
+      <p class="loading">Opening Content Factory…</p>
+    </main>
+  </div>
+  <footer class="statusbar" id="status" aria-live="polite"></footer>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+<script type="module" src="src/main.mjs"></script>
+</body>
+</html>

@@ -1,0 +1,162 @@
+/* First-run setup (plan §4): find Claude Code, get WorkWork, connect File Butler, check Python and
+ * LibreOffice. Every check takes `sys` (the desktop API, wrapped in host.mjs; a fake in tests) and
+ * returns { ok, detail, problem, fix } in plain words. Nothing here deletes or overwrites anything. */
+import { checkWorkWork, WORKWORK_URL } from './workwork.mjs';
+
+const run = async (sys, cmd, opts = {}) => {
+  try {
+    const r = await sys.exec(cmd, { timeout: 20000, ...opts });
+    return { code: r.code, out: `${r.stdout ?? ''}\n${r.stderr ?? ''}`.trim() };
+  } catch (e) {
+    return { code: -1, out: String(e?.message ?? e) };
+  }
+};
+const firstLine = (s) => s.split(/\r?\n/).find((l) => l.trim())?.trim() ?? '';
+
+/** Where things go by default on this computer. */
+export function defaults(sys) {
+  const shull = sys.join(sys.home, 'Documents', 'Shull');
+  return {
+    workwork: sys.join(shull, 'WorkWork'),
+    outbox: sys.join(shull, 'Content Factory Outbox'),
+  };
+}
+
+/** The `claude` program and its version. `path` is a location the person chose, if any. */
+export async function findClaude(sys, path) {
+  const candidates = [];
+  if (path) candidates.push(path);
+  candidates.push('claude');
+  if (sys.platform === 'win32') {
+    candidates.push(sys.join(sys.home, '.local', 'bin', 'claude.exe'), sys.join(sys.home, 'AppData', 'Roaming', 'npm', 'claude.cmd'));
+  } else {
+    candidates.push(sys.join(sys.home, '.local', 'bin', 'claude'), '/opt/homebrew/bin/claude', '/usr/local/bin/claude');
+  }
+  for (const c of candidates) {
+    if (c !== 'claude' && !(await sys.exists(c))) continue;
+    const r = await run(sys, `${quote(c)} --version`);
+    const m = r.code === 0 && r.out.match(/(\d+\.\d+\.\d+)/);
+    if (m) return { ok: true, path: c, version: m[1], detail: `Claude Code ${m[1]}`, problem: null };
+  }
+  return {
+    ok: false, path: null, version: null, detail: null,
+    problem: "Claude Code wasn't found.",
+    fix: 'Install it from claude.com/claude-code, or choose where claude is.',
+  };
+}
+
+/** Python 3, for WorkWork's builders and previews. The Windows Store stub doesn't count. */
+export async function findPython(sys) {
+  const cmds = sys.platform === 'win32' ? ['py -3 --version', 'python --version'] : ['python3 --version', 'python --version'];
+  for (const c of cmds) {
+    const r = await run(sys, c);
+    const m = r.code === 0 && r.out.match(/Python (3\.\d+(?:\.\d+)?)/);
+    if (m) return { ok: true, command: c.split(' --')[0], version: m[1], detail: `Python ${m[1]}`, problem: null };
+  }
+  return { ok: false, detail: null, problem: "Python 3 wasn't found.", fix: 'Install Python 3 from python.org (tick "Add to PATH"). Claude Code can then install WorkWork\'s Python requirements.' };
+}
+
+/** LibreOffice, which turns Word and PowerPoint files into PDFs and page previews. */
+export async function findLibreOffice(sys) {
+  const paths = sys.platform === 'win32'
+    ? ['C:\\Program Files\\LibreOffice\\program\\soffice.exe', 'C:\\Program Files (x86)\\LibreOffice\\program\\soffice.exe']
+    : sys.platform === 'darwin'
+      ? ['/Applications/LibreOffice.app/Contents/MacOS/soffice']
+      : ['/usr/bin/soffice', '/usr/bin/libreoffice'];
+  for (const p of paths) if (await sys.exists(p)) return { ok: true, path: p, detail: 'LibreOffice', problem: null };
+  const r = await run(sys, 'soffice --version');
+  if (r.code === 0 && /LibreOffice/i.test(r.out)) return { ok: true, path: 'soffice', detail: firstLine(r.out), problem: null };
+  return { ok: false, detail: null, problem: "LibreOffice wasn't found.", fix: 'Install it from libreoffice.org. Without it there are no PDFs or page previews.' };
+}
+
+/** Git, which gets WorkWork and keeps it current. */
+export async function findGit(sys) {
+  const r = await run(sys, 'git --version');
+  const m = r.code === 0 && r.out.match(/git version (\S+)/);
+  if (m) return { ok: true, detail: `Git ${m[1]}`, problem: null };
+  return { ok: false, detail: null, problem: "Git wasn't found.", fix: 'Install Git for Windows from git-scm.com, then check again.' };
+}
+
+/** The WorkWork clone: the chosen folder, or the default one. Says whether it can be cloned there. */
+export async function findWorkWork(sys, chosen) {
+  const dir = chosen || defaults(sys).workwork;
+  const c = await checkWorkWork(sys, dir);
+  if (c.ok) {
+    const origin = await run(sys, 'git remote get-url origin', { cwd: dir });
+    const fromGitHub = origin.code === 0 && /Hayabusa015\/WorkWork(\.git)?$/i.test(origin.out.trim());
+    return { ok: true, dir, detail: dir, problem: null, canPull: fromGitHub };
+  }
+  const exists = await sys.exists(dir);
+  const empty = exists && (await sys.readdir(dir)).length === 0;
+  return { ok: false, dir, detail: null, problem: chosen ? c.problem : "WorkWork isn't on this computer yet.", canClone: !exists || empty };
+}
+
+/** Clone WorkWork into `dir`. Only into a folder that doesn't exist yet or is empty. */
+export async function cloneWorkWork(sys, dir) {
+  if (await sys.exists(dir)) {
+    if ((await sys.readdir(dir)).length) throw new Error(`${dir} already has files in it, so WorkWork wasn't cloned there.`);
+  } else {
+    await sys.mkdir(sys.dirname(dir));
+  }
+  const r = await run(sys, `git clone ${WORKWORK_URL} ${quote(dir)}`, { timeout: 600000 });
+  if (r.code !== 0) throw new Error(`git clone didn't finish: ${firstLine(r.out.split('\n').reverse().join('\n')) || 'no message'}`);
+  return findWorkWork(sys, dir);
+}
+
+/** `git pull --ff-only` in the clone: never merges, rebases or discards anything. */
+export async function pullWorkWork(sys, dir) {
+  const r = await run(sys, 'git pull --ff-only', { cwd: dir, timeout: 120000 });
+  return r.code === 0
+    ? { ok: true, detail: firstLine(r.out) }
+    : { ok: false, problem: `WorkWork couldn't be brought up to date: ${firstLine(r.out)}. The last copy is used.` };
+}
+
+/**
+ * The Content Factory outbox File Butler watches (ADR-0022 §4). Made if it isn't there (File Butler
+ * adopts the default one by itself). File Butler writes library-index.json into it once it watches it.
+ */
+export async function findOutbox(sys, chosen, { create = false } = {}) {
+  const dir = chosen || defaults(sys).outbox;
+  if (!(await sys.exists(dir))) {
+    if (!create) return { ok: false, dir, detail: null, problem: "The Content Factory outbox isn't made yet.", watched: false };
+    await sys.mkdir(dir);
+  }
+  const index = sys.join(dir, 'library-index.json');
+  const watched = await sys.exists(index);
+  return {
+    ok: true, dir, watched, detail: dir, problem: null,
+    note: watched ? 'File Butler is watching it.' : 'File Butler picks it up the next time it starts (Teaching profile).',
+  };
+}
+
+/** Is File Butler on this computer? Its data folder appears once it has run. */
+export async function findFileButler(sys) {
+  const dirs = sys.platform === 'win32'
+    ? [sys.join(sys.home, 'AppData', 'Roaming', 'org.shull.filebutler')]
+    : sys.platform === 'darwin'
+      ? [sys.join(sys.home, 'Library', 'Application Support', 'org.shull.filebutler')]
+      : [sys.join(sys.home, '.local', 'share', 'org.shull.filebutler'), sys.join(sys.home, '.config', 'org.shull.filebutler')];
+  for (const d of dirs) if (await sys.exists(d)) return { ok: true, dir: d, detail: 'File Butler', problem: null };
+  return { ok: false, detail: null, problem: "File Butler hasn't run on this computer yet.", fix: 'Install File Butler and open it once with your Teaching profile.' };
+}
+
+/** Run every check. `settings` holds the folders the person chose. */
+export async function checkAll(sys, settings = {}) {
+  const [claude, git, workwork, outbox, fileButler, python, libreoffice] = await Promise.all([
+    findClaude(sys, settings.claude),
+    findGit(sys),
+    findWorkWork(sys, settings.workwork),
+    findOutbox(sys, settings.outbox),
+    findFileButler(sys),
+    findPython(sys),
+    findLibreOffice(sys),
+  ]);
+  return { claude, git, workwork, outbox, fileButler, python, libreoffice };
+}
+
+/** Setup is done when Claude Code, WorkWork and the outbox are ready; Python and LibreOffice are advised. */
+export const ready = (c) => !!(c?.claude?.ok && c?.workwork?.ok && c?.outbox?.ok);
+
+export function quote(p) {
+  return /[\s"&()^]/.test(p) ? `"${p.replace(/"/g, '\\"')}"` : p;
+}

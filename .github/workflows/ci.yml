@@ -92,3 +92,7 @@ jobs:
           npm install -g playwright@1.63.0
           npx playwright install --with-deps chromium
           NODE_PATH="$(npm root -g)" pnpm --filter @shull/file-butler test
+      - name: Content Factory tests (page logic against the real WorkWork, and the shell in a browser)
+        env:
+          WORKWORK_DIR: ${{ github.workspace }}/.workwork
+        run: NODE_PATH="$(npm root -g)" pnpm --filter @shull/content-factory test
