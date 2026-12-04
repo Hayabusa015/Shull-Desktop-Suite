@@ -12,6 +12,7 @@ export function makeSys(desktop, { platform, home }) {
     dirname: (p) => p.slice(0, Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\'))) || p,
     exists: (p) => fs.exists(p),
     readText: (p) => fs.readFile(p, 'utf8'),
+    readBase64: (p) => fs.readFile(p, 'base64'),
     writeText: (p, text) => fs.writeFile(p, text, 'utf8'),
     rename: (a, b) => fs.rename(a, b),
     readdir: async (p) => (await fs.readdir(p)).map((e) => e.name),

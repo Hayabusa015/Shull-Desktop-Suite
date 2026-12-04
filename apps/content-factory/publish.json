@@ -2,15 +2,49 @@
   "$comment": "The files the Content Factory artifact is published from (as = served path, path = repo path). build.mjs and tokens.css come from their one home in packages/, never copied. The e2e server serves the same map.",
   "title": "Shull Content Factory",
   "files": [
-    { "as": "index.html", "path": "apps/content-factory/index.html" },
-    { "as": "app.css", "path": "apps/content-factory/app.css" },
-    { "as": "tokens.css", "path": "packages/design-system/tokens.generated.css" },
-    { "as": "src/main.mjs", "path": "apps/content-factory/src/main.mjs" },
-    { "as": "src/host.mjs", "path": "apps/content-factory/src/host.mjs" },
-    { "as": "src/setup.mjs", "path": "apps/content-factory/src/setup.mjs" },
-    { "as": "src/settings.mjs", "path": "apps/content-factory/src/settings.mjs" },
-    { "as": "src/workwork.mjs", "path": "apps/content-factory/src/workwork.mjs" },
-    { "as": "src/icons.generated.mjs", "path": "apps/content-factory/src/icons.generated.mjs" },
-    { "as": "src/build.mjs", "path": "packages/rule-pack/build.mjs" }
+    {
+      "as": "index.html",
+      "path": "apps/content-factory/index.html"
+    },
+    {
+      "as": "app.css",
+      "path": "apps/content-factory/app.css"
+    },
+    {
+      "as": "tokens.css",
+      "path": "packages/design-system/tokens.generated.css"
+    },
+    {
+      "as": "src/main.mjs",
+      "path": "apps/content-factory/src/main.mjs"
+    },
+    {
+      "as": "src/host.mjs",
+      "path": "apps/content-factory/src/host.mjs"
+    },
+    {
+      "as": "src/setup.mjs",
+      "path": "apps/content-factory/src/setup.mjs"
+    },
+    {
+      "as": "src/settings.mjs",
+      "path": "apps/content-factory/src/settings.mjs"
+    },
+    {
+      "as": "src/workwork.mjs",
+      "path": "apps/content-factory/src/workwork.mjs"
+    },
+    {
+      "as": "src/gallery.mjs",
+      "path": "apps/content-factory/src/gallery.mjs"
+    },
+    {
+      "as": "src/icons.generated.mjs",
+      "path": "apps/content-factory/src/icons.generated.mjs"
+    },
+    {
+      "as": "src/build.mjs",
+      "path": "packages/rule-pack/build.mjs"
+    }
   ]
 }

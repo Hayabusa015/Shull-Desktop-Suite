@@ -19,6 +19,7 @@ export function nodeSys({ home, platform = 'linux', fake = {} } = {}) {
     dirname,
     exists: async (p) => existsSync(p),
     readText: (p) => fs.readFile(p, 'utf8'),
+    readBase64: (p) => fs.readFile(p, 'base64'),
     writeText: (p, t) => fs.writeFile(p, t, 'utf8'),
     rename: (a, b) => fs.rename(a, b),
     readdir: (p) => fs.readdir(p),

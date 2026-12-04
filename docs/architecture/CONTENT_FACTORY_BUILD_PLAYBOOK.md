@@ -221,7 +221,7 @@ Paste: `Run playbook step E3.`
 | B2 Release 0.7 | Sonnet | ☐ |
 | B3 Review | Opus | ☑ 2026-12-04: fixed a pending SHULL Science record making someone else's file look like File Butler's own (proved by a test against the old logic); Ready view no longer offers Try again on mismatched or rejected jobs; Windows run 47308535348 and CI run 47308536635 passed |
 | C1 Skeleton and setup | Opus | ☐ |
-| C2 Template gallery | Sonnet | ☐ |
+| C2 Template gallery | Sonnet | ☑ |
 | C3 Unit and section picker | Sonnet | ☐ |
 | C4 Notes, options, preview | Sonnet | ☐ |
 | C5 Generate | Opus | ☐ |

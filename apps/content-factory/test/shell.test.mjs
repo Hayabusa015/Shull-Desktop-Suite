@@ -43,7 +43,7 @@ async function open({ home, permission = 'granted', fake = {}, theme = 'dark', i
   await page.exposeFunction('__node', async (op, a, b) => {
     switch (op) {
       case 'exists': return existsSync(a);
-      case 'read': return fs.readFile(a, 'utf8');
+      case 'read': return fs.readFile(a, b === 'base64' ? 'base64' : 'utf8');
       case 'write': writes.push(a); return fs.writeFile(a, b, 'utf8');
       case 'rename': writes.push(b); return fs.rename(a, b);
       case 'readdir': return (await fs.readdir(a, { withFileTypes: true })).map((d) => ({ name: d.name, isFile: d.isFile(), isDirectory: d.isDirectory(), isSymbolicLink: false }));
@@ -65,7 +65,7 @@ async function open({ home, permission = 'granted', fake = {}, theme = 'dark', i
       app: { dock: { setIcon: async (d) => { window.__icon = d; return { written: true }; } } },
       window: { setOptions: async () => ({ applied: 'now' }) },
       fs: {
-        exists: (p) => n('exists', p), readFile: (p) => n('read', p), writeFile: (p, t) => n('write', p, t), rename: (a, b) => n('rename', a, b),
+        exists: (p) => n('exists', p), readFile: (p, enc) => n('read', p, enc), writeFile: (p, t) => n('write', p, t), rename: (a, b) => n('rename', a, b),
         readdir: (p) => n('readdir', p), mkdir: (p) => n('mkdir', p),
       },
       childProcess: { exec: (c, o) => n('exec', c, o) },
@@ -147,6 +147,48 @@ test('light theme, and the sidebar folds to a rail', { skip: ww ? false : 'no Wo
   await shot(page, 'cf-unit-light');
   await page.locator('#rail-toggle').click();
   assert.ok(await page.locator('#body.rail').count());
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('the template gallery shows WorkWork\'s real previews; Student/Key and Choose work', { skip: ww ? false : 'no WorkWork checkout' }, async () => {
+  const home = freshHome();
+  const settingsDir = join(home, '.config', 'shull-content-factory');
+  mkdirSync(settingsDir, { recursive: true });
+  mkdirSync(join(home, 'Documents', 'Shull', 'Content Factory Outbox'), { recursive: true });
+  await fs.writeFile(join(settingsDir, 'settings.json'), JSON.stringify({ workwork: ww, setupDone: true }));
+  const { page, errors, writes } = await open({ home, fake: CLAUDE });
+  await page.locator('.tcard .tprev img').first().waitFor();
+  const cards = await page.locator('.tcard:not(.none)').count();
+  assert.ok(cards >= 5, `${cards} cards`);
+  // every card's first page really rendered (a broken image has no natural width)
+  await page.waitForFunction(() => [...document.querySelectorAll('.tprev img')].every((i) => i.complete && i.naturalWidth > 100));
+  assert.ok(await page.locator('.tcard.none').count() >= 1, 'folders without a preview are listed as such');
+  assert.match(await page.locator('.tcard.none').first().textContent(), /No preview yet/);
+  await shot(page, 'cf-gallery-dark');
+  // Student -> Key changes the notes preview to the key's
+  const notes = page.locator('.tcard', { hasText: 'Guided / Cornell notes' });
+  const before = await notes.locator('img').getAttribute('src');
+  await page.getByRole('button', { name: 'Key', exact: true }).click();
+  await page.waitForFunction(() => document.querySelector('.seg [aria-pressed=true]')?.textContent === 'Key');
+  await page.waitForFunction((b) => { const i = [...document.querySelectorAll('.tcard')].find((c) => c.textContent.includes('Guided / Cornell notes'))?.querySelector('img'); return i && i.src !== b; }, before);
+  // Choose toggles, and is remembered across a reload of the card list
+  await notes.getByRole('button', { name: 'Choose' }).click();
+  assert.ok(await page.locator('.tcard.chosen', { hasText: 'Guided / Cornell notes' }).count());
+  assert.match(await page.locator('.next-note').textContent(), /Guided \/ Cornell notes is chosen/);
+  // Click a preview: every page opens, Escape closes
+  await notes.locator('.tprev').click();
+  await page.locator('.sheet-pages img').first().waitFor();
+  assert.ok(await page.locator('.sheet-pages img').count() >= 2);
+  await shot(page, 'cf-gallery-pages');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#modal').count(), 0);
+  // Another course: the tint follows, the previews follow
+  await page.locator('[data-toggle="physics"]').click();
+  await page.locator('[data-unit^="physics:"]').first().click();
+  assert.equal(await page.locator('#main [data-course]').first().getAttribute('data-course'), 'physics');
+  await page.waitForFunction(() => [...document.querySelectorAll('.tprev img')].every((i) => i.complete && i.naturalWidth > 100));
+  assert.deepEqual(writes, [], 'looking at templates writes nothing');
   assert.deepEqual(errors, []);
   await page.close();
 });
