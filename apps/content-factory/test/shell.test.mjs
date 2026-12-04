@@ -122,7 +122,7 @@ test('with WorkWork there: setup finishes and the course tree is real', { skip: 
   const u = geo.units.find((x) => x.unit === 4) ?? geo.units[1];
   await page.locator(`[data-unit="geology:${u.unit}"]`).click();
   await page.locator('.sections .sec').first().waitFor();
-  assert.equal(await page.locator('.page-title').textContent(), u.title);
+  assert.equal(await page.locator('.ucard[aria-pressed=true] .utitle').textContent(), u.title);
   assert.deepEqual(await page.locator('.sec .code').allTextContents(), u.sections.map((s) => s.code));
   assert.match(await page.locator('#status').textContent(), /WorkWork [0-9a-f]{7}/);
   assert.match(await page.locator('#status').textContent(), /Claude Code 2\.1\.4/);
@@ -175,7 +175,7 @@ test('the template gallery shows WorkWork\'s real previews; Student/Key and Choo
   // Choose toggles, and is remembered across a reload of the card list
   await notes.getByRole('button', { name: 'Choose' }).click();
   assert.ok(await page.locator('.tcard.chosen', { hasText: 'Guided / Cornell notes' }).count());
-  assert.match(await page.locator('.next-note').textContent(), /Guided \/ Cornell notes is chosen/);
+  assert.match(await page.locator('.pickbar').textContent(), /Still to choose: at least one section/);
   // Click a preview: every page opens, Escape closes
   await notes.locator('.tprev').click();
   await page.locator('.sheet-pages img').first().waitFor();
@@ -189,6 +189,78 @@ test('the template gallery shows WorkWork\'s real previews; Student/Key and Choo
   assert.equal(await page.locator('#main [data-course]').first().getAttribute('data-course'), 'physics');
   await page.waitForFunction(() => [...document.querySelectorAll('.tprev img')].every((i) => i.complete && i.naturalWidth > 100));
   assert.deepEqual(writes, [], 'looking at templates writes nothing');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('picking: course chips, unit cards, several sections, what exists, one-or-per-section', { skip: ww ? false : 'no WorkWork checkout' }, async () => {
+  const home = freshHome();
+  const settingsDir = join(home, '.config', 'shull-content-factory');
+  const outbox = join(home, 'Documents', 'Shull', 'Content Factory Outbox');
+  mkdirSync(settingsDir, { recursive: true });
+  mkdirSync(outbox, { recursive: true });
+  await fs.writeFile(join(settingsDir, 'settings.json'), JSON.stringify({ workwork: ww, setupDone: true }));
+  const file = (role, name) => ({ role, version: '', topic: 'x', format: 'docx', path: name, revisionId: null, sha256: null });
+  await fs.writeFile(join(outbox, 'library-index.json'), JSON.stringify({
+    schema: 'shull.generation/1', kind: 'library-index', writtenAt: '2026-12-04T10:00:00Z', fileButler: { version: '0.7.0', rules: 'x' }, libraryRoot: '/x',
+    resources: [{ resourceId: 'R1', title: 'P1.2 Practice Set', course: 'physics', scope: 'section', unit: 1, sections: ['1.2'], type: 'Practice_Set', files: [file('student', 'a.docx'), file('key', 'b.pdf')] }],
+  }));
+  const { page, errors, writes } = await open({ home, fake: CLAUDE });
+  await page.locator('.cchip').first().waitFor();
+  assert.deepEqual(await page.locator('.cchip').allTextContents(), ['Chemistry', 'Physics', 'Geology']);
+  assert.match(await page.locator('.pickbar').textContent(), /Still to choose: a template and at least one section/);
+  // Physics -> its units; Unit 1 shows the Practice Set that File Butler indexed under 1.2
+  await page.locator('.cchip', { hasText: 'Physics' }).click();
+  assert.equal(await page.locator('#main [data-course]').first().getAttribute('data-course'), 'physics');
+  await page.locator('.ucard', { hasText: 'U1' }).first().click();
+  const tile = (code) => page.locator('.sec', { has: page.locator(`.code:text-is("${code}")`) });
+  await tile('1.2').locator('.hv').waitFor();
+  assert.match(await tile('1.2').locator('.hv').textContent(), /Practice Set \+ key/);
+  assert.match(await tile('1.1').textContent(), /Nothing made yet/);
+  // several sections, in order, with a count; the switch appears at two
+  await tile('1.3').click();
+  assert.equal(await page.locator('.splitrow').count(), 0, 'one section: no switch');
+  await tile('1.1').click();
+  assert.equal(await tile('1.1').getAttribute('aria-pressed'), 'true');
+  await page.locator('.splitrow').waitFor();
+  assert.match(await page.locator('.splitrow').textContent(), /2 sections chosen/);
+  // template default: a worksheet is one per section, notes are one document; Matt's choice wins until the template changes
+  await page.locator('.tcard', { hasText: 'Worksheet / practice set' }).getByRole('button', { name: 'Choose' }).click();
+  assert.equal(await page.locator('.splitrow [data-v=each]').getAttribute('aria-pressed'), 'true');
+  assert.match(await page.locator('.pickbar').textContent(), /Worksheet \/ practice set · Physics Unit 1 · 1\.1, 1\.3 → 2 documents/);
+  await page.locator('.splitrow [data-v=combined]').click();
+  assert.match(await page.locator('.pickbar').textContent(), /→ 1 document(?!s)/);
+  await page.locator('.tcard', { hasText: 'Guided / Cornell notes' }).getByRole('button', { name: 'Choose' }).click();
+  assert.equal(await page.locator('.splitrow [data-v=combined]').getAttribute('aria-pressed'), 'true');
+  assert.match(await page.locator('.splitrow').textContent(), /usually covers them in one document/);
+  await page.locator('.splitrow').scrollIntoViewIfNeeded();
+  await page.waitForTimeout(500);
+  await shot(page, 'cf-picker');
+  // the choice is kept per unit: another unit starts empty, and coming back finds it
+  await page.locator('.ucard', { hasText: 'U2' }).first().click();
+  assert.equal(await page.locator('.sec[aria-pressed=true]').count(), 0);
+  await page.locator('.ucard', { hasText: 'U1' }).first().click();
+  assert.equal(await page.locator('.sec[aria-pressed=true]').count(), 2);
+  await page.getByRole('button', { name: 'Select all', exact: true }).click();
+  assert.equal(await page.locator('.sec[aria-pressed=true]').count(), await page.locator('.sec').count());
+  await page.getByRole('button', { name: 'Clear', exact: true }).click();
+  assert.equal(await page.locator('.sec[aria-pressed=true]').count(), 0);
+  assert.deepEqual(writes, [], 'picking writes nothing');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('without a library index the sections say why, and still work', { skip: ww ? false : 'no WorkWork checkout' }, async () => {
+  const home = freshHome();
+  const settingsDir = join(home, '.config', 'shull-content-factory');
+  mkdirSync(settingsDir, { recursive: true });
+  mkdirSync(join(home, 'Documents', 'Shull', 'Content Factory Outbox'), { recursive: true });
+  await fs.writeFile(join(settingsDir, 'settings.json'), JSON.stringify({ workwork: ww, setupDone: true }));
+  const { page, errors } = await open({ home, fake: CLAUDE });
+  await page.locator('.sec').first().waitFor();
+  await page.waitForFunction(() => /hasn't written its library index yet/.test(document.querySelector('#main').textContent));
+  await page.locator('.sec').first().click();
+  assert.equal(await page.locator('.sec[aria-pressed=true]').count(), 1);
   assert.deepEqual(errors, []);
   await page.close();
 });

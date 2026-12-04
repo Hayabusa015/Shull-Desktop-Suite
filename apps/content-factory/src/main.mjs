@@ -6,6 +6,7 @@ import { checkAll, ready, cloneWorkWork, findOutbox, findClaude, findWorkWork, p
 import { loadCourses, courseList } from './workwork.mjs';
 import { loadSettings, saveSettings } from './settings.mjs';
 import { loadGallery, choosePreview, hasKeys, previewImage } from './gallery.mjs';
+import { loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, validCodes, documentCount, summary } from './pick.mjs';
 
 {
   const $ = (s) => document.querySelector(s);
@@ -41,6 +42,7 @@ import { loadGallery, choosePreview, hasKeys, previewImage } from './gallery.mjs
     desktop: null, sys: null, settings: {}, checks: null, pack: null, packError: null,
     permission: null, tab: pref('tab', 'create'), sel: pref('sel', null), open: pref('open', {}),
     busy: {}, editing: null, installState: null,
+    library: null, codes: pref('codes', {}), split: pref('split', null),
     gallery: null, variant: pref('variant', 'student'), template: pref('template', null), images: new Map(), pages: null,
   };
 
@@ -285,23 +287,74 @@ import { loadGallery, choosePreview, hasKeys, previewImage } from './gallery.mjs
     }
     const { course, unit } = currentUnit();
     if (!unit) return '<h1 class="page-title">Create</h1><p class="lede">No units were found in WorkWork.</p>';
-    return `<div data-course="${course.slug}">
-      <div class="unit-head"><div>
-        <span class="chip">${icon(COURSE_ICON[course.slug], { size: 15, duo: true })}${esc(course.name)} · Unit ${unit.number}</span>
-        <h1 class="page-title">${esc(unit.title)}</h1>
-        <div class="unit-meta"><span>${unit.sections.length} section${unit.sections.length === 1 ? '' : 's'}</span>${unit.short ? `<span>Short title: ${esc(unit.short)}</span>` : ''}<span>From courses/${course.slug}/DECISIONS.md</span></div>
-      </div></div>
-      ${unit.warning ? `<div class="notice">${icon('warn')}<span>${esc(unit.warning)}</span></div>` : ''}
-      <ul class="sections">${unit.sections.map((s, i) => `<li class="sec" style="--i:${i}"><span class="code">${esc(s.code)}</span><span class="title">${esc(s.title)}</span>${s.short ? `<span class="short">File names use “${esc(s.short)}”</span>` : ''}</li>`).join('')}</ul>
+    return `<div data-course="${course.slug}"><h1 class="page-title">Create</h1>
       ${galleryView(course)}
+      ${unitView(course, unit)}
+      ${sectionsView(course, unit)}
+      ${pickBar(course, unit)}
     </div>`;
+  }
+
+  const exists = () => (state.library?.ok ? indexLibrary(state.library.resources) : null);
+  const codesFor = (course, unit) => validCodes(unit, state.codes[`${course.slug}:${unit.number}`]);
+  const familyName = () => state.gallery?.families?.find((f) => f.id === state.template)?.name ?? null;
+
+  /* ---------- course and unit ---------- */
+  function unitView(course, unit) {
+    const ex = exists();
+    const chips = courseList(state.pack).map((c) => `<button class="cchip" data-course="${c.slug}" data-act="course" data-c="${c.slug}" aria-pressed="${c.slug === course.slug}">${icon(COURSE_ICON[c.slug], { size: 16, duo: true })}${esc(c.name)}</button>`).join('');
+    const cards = course.units.filter((u) => u.sections.length).map((u) => {
+      const here = ex?.unit.get(`${course.slug}:${u.number}`)?.length ?? 0;
+      const chosen = validCodes(u, state.codes[`${course.slug}:${u.number}`]).length;
+      return `<button class="ucard" data-act="unit" data-c="${course.slug}" data-u="${u.number}" aria-pressed="${u.number === unit.number}">
+        <span class="ucode">U${u.number}</span><span class="utitle">${esc(u.title)}</span>
+        <span class="umeta">${u.sections.length} section${u.sections.length === 1 ? '' : 's'}${chosen ? ` · ${chosen} chosen` : ''}${here ? ` · ${here} whole-unit file${here === 1 ? '' : 's'}` : ''}</span></button>`;
+    }).join('');
+    return `<h2 class="sub">Course and unit</h2>
+      <div class="cchips" role="group" aria-label="Course">${chips}</div>
+      <div class="ucards">${cards}</div>
+      ${unit.warning ? `<div class="notice">${icon('warn')}<span>${esc(unit.warning)}</span></div>` : ''}`;
+  }
+
+  /* ---------- sections: several at once, with what already exists ---------- */
+  function sectionsView(course, unit) {
+    const ex = exists();
+    const codes = codesFor(course, unit);
+    const split = splitFor(state.template, state.split);
+    const tiles = unit.sections.map((s, i) => {
+      const on = codes.includes(s.code);
+      const have = ex?.section.get(`${course.slug}:${unit.number}:${s.code}`) ?? [];
+      return `<li><button class="sec" style="--i:${i}" data-act="section" data-code="${esc(s.code)}" aria-pressed="${on}">
+        <span class="tick">${on ? icon('check', { size: 16 }) : ''}</span>
+        <span class="code">${esc(s.code)}</span><span class="title">${esc(s.title)}</span>
+        ${s.short ? `<span class="short">File names use “${esc(s.short)}”</span>` : ''}
+        <span class="have">${have.length ? have.map((h) => `<span class="hv" title="${esc(h.title)}">${esc(h.type)}${h.roles.includes('key') ? ' + key' : ''}</span>`).join('') : (ex ? '<span class="none-yet">Nothing made yet</span>' : '')}</span>
+      </button></li>`;
+    }).join('');
+    const lib = state.library;
+    return `<div class="gal-head"><h2 class="sub">Sections in Unit ${unit.number}</h2>
+      <div class="selbtns"><button class="btn" data-act="all-sections">Select all</button><button class="btn" data-act="no-sections" ${codes.length ? '' : 'disabled'}>Clear</button></div></div>
+      <p class="lede">${esc(unit.title)}. Click several. ${lib?.ok ? '' : esc(lib?.problem ?? 'Loading what already exists…')}</p>
+      <ul class="sections">${tiles}</ul>
+      ${codes.length > 1 ? `<div class="splitrow"><span>${codes.length} sections chosen. Make</span>
+        <div class="seg" role="group" aria-label="One document or one per section">${[['combined', 'One document covering them all'], ['each', 'One document per section']].map(([v, l]) => `<button data-act="split" data-v="${v}" aria-pressed="${split === v}">${l}</button>`).join('')}</div>
+        <span class="muted">${state.split ? 'Your choice' : familyName() ? `${esc(familyName())} usually ${split === 'combined' ? 'covers them in one document' : 'makes one per section'}` : 'Choose a template for a sensible default'}</span></div>` : ''}`;
+  }
+
+  function pickBar(course, unit) {
+    const codes = codesFor(course, unit);
+    const sum = summary({ template: familyName(), course: course.name, unit: unit.number, codes, split: splitFor(state.template, state.split) });
+    const missing = [!state.template && 'a template', !codes.length && 'at least one section'].filter(Boolean);
+    return `<div class="pickbar${missing.length ? '' : ' ready'}" role="status" aria-live="polite">${
+      missing.length ? `<span>Still to choose: ${missing.join(' and ')}.</span>` : `<span>${icon('check', { size: 16 })}${esc(sum.text)}</span>`
+    }<span class="muted">Notes, options and the prompt preview come next in the build.</span></div>`;
   }
 
   /* ---------- the template gallery (playbook C2): WorkWork's own rendered previews ---------- */
   function galleryView(course) {
     const g = state.gallery;
-    if (!g) return '<h2 class="sub">Choose a template</h2><p class="lede">Loading WorkWork\'s template previews…</p>';
-    if (g.problem) return `<h2 class="sub">Choose a template</h2><div class="notice">${icon('warn')}<span>${esc(g.problem)}</span></div>`;
+    if (!g) return '<h2 class="sub">Template</h2><p class="lede">Loading WorkWork\'s template previews…</p>';
+    if (g.problem) return `<h2 class="sub">Template</h2><div class="notice">${icon('warn')}<span>${esc(g.problem)}</span></div>`;
     const keys = hasKeys(g.families);
     const cards = g.families.map((f, i) => {
       const pick = choosePreview(f, course.slug, state.variant);
@@ -326,12 +379,10 @@ import { loadGallery, choosePreview, hasKeys, previewImage } from './gallery.mjs
         </div></li>`;
     }).join('');
     const none = g.unpreviewed.map((u) => `<li class="tcard none"><div class="tbody"><h3>${esc(u.name)}</h3><p>WorkWork has a ${esc(u.folder)} folder but no rendered preview of it yet, so it can't be picked here.</p><span class="pill wait">No preview yet</span></div></li>`).join('');
-    const chosen = g.families.find((f) => f.id === state.template);
-    return `<div class="gal-head"><h2 class="sub">Choose a template</h2>
+    return `<div class="gal-head"><h2 class="sub">Template</h2>
       ${keys ? `<div class="seg" role="group" aria-label="Which pages to preview">${['student', 'key'].map((v) => `<button data-act="variant" data-v="${v}" aria-pressed="${state.variant === v}">${v === 'student' ? 'Student' : 'Key'}</button>`).join('')}</div>` : ''}</div>
       <p class="lede">Real pages from WorkWork's templates, tinted for ${esc(course.name)}. Click a preview to see every page.</p>
-      <ul class="tgrid">${cards}${none}</ul>
-      <p class="next-note">${chosen ? `${esc(chosen.name)} is chosen. Picking sections and notes come next in the build.` : 'Choosing sections, notes and generating come next in the build.'}</p>`;
+      <ul class="tgrid">${cards}${none}</ul>`;
   }
 
   async function loadPreviews() {
@@ -426,7 +477,17 @@ import { loadGallery, choosePreview, hasKeys, previewImage } from './gallery.mjs
     state.gallery = await loadGallery(state.sys, dir).catch((e) => ({ problem: `The template previews couldn't be read: ${String(e?.message ?? e)}`, families: [], unpreviewed: [] }));
     renderMain();
     loadPreviews();
+    await refreshLibrary();
   }
+
+  async function refreshLibrary() {
+    if (!state.sys || !state.checks?.outbox?.dir) return;
+    const lib = await loadLibrary(state.sys, state.checks.outbox.dir).catch(() => null);
+    const changed = JSON.stringify(lib) !== JSON.stringify(state.library);
+    state.library = lib;
+    if (changed && state.tab === 'create' && state.mode === 'ready' && state.pack && !state.pages) renderMain();
+  }
+  addEventListener('focus', () => refreshLibrary());
 
   async function startDesktop() {
     const desktop = state.desktop;
@@ -487,7 +548,22 @@ import { loadGallery, choosePreview, hasKeys, previewImage } from './gallery.mjs
       } else if (act === 'variant') {
         state.variant = b.dataset.v; keep('variant', state.variant); renderMain(); loadPreviews();
       } else if (act === 'pick') {
-        state.template = state.template === b.dataset.fam ? null : b.dataset.fam; keep('template', state.template); renderMain();
+        state.template = state.template === b.dataset.fam ? null : b.dataset.fam; keep('template', state.template);
+        state.split = null; keep('split', null); renderMain();
+      } else if (act === 'course') {
+        const c = courseList(state.pack).find((x) => x.slug === b.dataset.c);
+        const u = c.units.find((x) => x.sections.length && x.number >= 1) ?? c.units[0];
+        state.sel = { course: c.slug, unit: u.number }; keep('sel', state.sel); renderTree(); renderMain(); loadPreviews();
+      } else if (act === 'unit') {
+        state.sel = { course: b.dataset.c, unit: Number(b.dataset.u) }; keep('sel', state.sel); renderTree(); renderMain();
+      } else if (act === 'section' || act === 'all-sections' || act === 'no-sections') {
+        const { course, unit } = currentUnit();
+        const key = `${course.slug}:${unit.number}`;
+        const now = codesFor(course, unit);
+        state.codes = { ...state.codes, [key]: act === 'section' ? toggleCode(unit, now, b.dataset.code) : act === 'all-sections' ? allCodes(unit) : [] };
+        keep('codes', state.codes); renderMain();
+      } else if (act === 'split') {
+        state.split = b.dataset.v; keep('split', state.split); renderMain();
       } else if (act === 'pages') {
         await showPages(b.dataset.fam);
       } else if (act === 'close-pages') {

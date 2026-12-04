@@ -39,6 +39,10 @@
       "path": "apps/content-factory/src/gallery.mjs"
     },
     {
+      "as": "src/pick.mjs",
+      "path": "apps/content-factory/src/pick.mjs"
+    },
+    {
       "as": "src/icons.generated.mjs",
       "path": "apps/content-factory/src/icons.generated.mjs"
     },

@@ -1,0 +1,63 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { loadLibrary, indexLibrary, typeLabel, defaultSplit, splitFor, toggleCode, validCodes, documentCount, summary } from '../src/pick.mjs';
+import { nodeSys } from './helpers.mjs';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const example = JSON.parse(readFileSync(resolve(here, '../../../packages/generation-schema/examples/library-index.json'), 'utf8'));
+const unit = { number: 2, sections: ['2.1', '2.2', '2.3', '2.4'].map((code) => ({ code })) };
+
+test('the library index is read from the outbox; a missing or broken one says so', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cf-pick-'));
+  assert.match((await loadLibrary(nodeSys(), dir)).problem, /hasn't written its library index/);
+  assert.match((await loadLibrary(nodeSys(), null)).problem, /No outbox/);
+  writeFileSync(join(dir, 'library-index.json'), '{nope');
+  assert.match((await loadLibrary(nodeSys(), dir)).problem, /couldn't be read/);
+  writeFileSync(join(dir, 'library-index.json'), '{"kind":"other"}');
+  assert.equal((await loadLibrary(nodeSys(), dir)).ok, false);
+  writeFileSync(join(dir, 'library-index.json'), JSON.stringify(example));
+  const ok = await loadLibrary(nodeSys(), dir);
+  assert.ok(ok.ok);
+  assert.equal(ok.resources.length, 1);
+});
+
+test('what exists is shown under every section a resource covers, with its roles', () => {
+  const { section, unit: byUnit } = indexLibrary([
+    ...example.resources,
+    { resourceId: 'X', title: 'U2 Notes', course: 'chemistry', scope: 'section', unit: 2, sections: ['2.1', '2.2'], type: 'Guided_Notes', files: [{ role: 'student' }, { role: 'key' }, { role: 'student' }] },
+    { resourceId: 'Y', title: 'U2 Test', course: 'chemistry', scope: 'unit', unit: 2, sections: [], type: 'Test', files: [{ role: 'student' }] },
+    { resourceId: 'Z', title: 'Course thing', course: 'chemistry', scope: 'course', unit: null, sections: [], type: null, files: [{ role: 'student' }] },
+  ]);
+  assert.deepEqual(section.get('physics:1:1.2').map((e) => [e.type, e.roles]), [['Practice Set', ['key', 'student']]]);
+  assert.deepEqual(section.get('chemistry:2:2.1')[0].roles, ['key', 'student']);
+  assert.equal(section.get('chemistry:2:2.2')[0].id, 'X');
+  assert.equal(section.get('chemistry:2:2.3'), undefined);
+  assert.equal(byUnit.get('chemistry:2')[0].type, 'Test');
+  assert.equal(typeLabel(null), 'Document');
+});
+
+test('choosing sections keeps the unit\'s order, ignores codes it doesn\'t have, and never doubles', () => {
+  let c = [];
+  c = toggleCode(unit, c, '2.3');
+  c = toggleCode(unit, c, '2.1');
+  assert.deepEqual(c, ['2.1', '2.3']);
+  assert.deepEqual(toggleCode(unit, c, '2.3'), ['2.1']);
+  assert.deepEqual(toggleCode(unit, c, '9.9'), c);
+  assert.deepEqual(validCodes(unit, ['2.1', '7.7', '2.4']), ['2.1', '2.4']);
+});
+
+test('one document or one per section: the template\'s default until Matt chooses', () => {
+  assert.equal(defaultSplit('worksheet'), 'each');
+  assert.equal(defaultSplit('notes'), 'combined');
+  assert.equal(defaultSplit('something-new'), 'each');
+  assert.equal(splitFor('notes', null), 'combined');
+  assert.equal(splitFor('notes', 'each'), 'each');
+  assert.deepEqual([documentCount('each', 3), documentCount('combined', 3), documentCount('each', 0)], [3, 1, 0]);
+  assert.equal(summary({ template: 'Worksheet', course: 'Chemistry', unit: 2, codes: ['2.1', '2.3'], split: 'each' }).text, 'Worksheet · Chemistry Unit 2 · 2.1, 2.3 → 2 documents');
+  assert.equal(summary({ template: 'Worksheet', course: 'Chemistry', unit: 2, codes: [], split: 'each' }).documents, 0);
+  assert.equal(summary({ template: null, course: 'x', unit: 1, codes: [], split: 'each' }), null);
+});
