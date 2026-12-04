@@ -146,6 +146,18 @@ svg.i { flex: 0 0 auto; }
 .check.wait .st { border: 1.5px solid var(--hairline-strong); }
 .check .name { font-weight: 650; font-size: 15px; }
 .check .det { color: var(--text-muted); font-size: 13px; overflow-wrap: anywhere; }
+/* Connect File Butler (C10) */
+.connect { max-width: 920px; margin: 18px 0 0; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--hairline); background: var(--glass); }
+.connect h2 { margin: 0 0 4px; font-size: 16px; }
+.connect.ok { border-color: var(--ok); }
+.csteps { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
+.cstep { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 10px; align-items: start; }
+.cstep .st { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; border: 1.5px solid var(--hairline-strong); }
+.cstep.ok .st { background: var(--ok); color: var(--sds-ink); border-color: transparent; }
+.cstep.bad .st { border-color: var(--warn); color: var(--warn); }
+.cstep .name { font-weight: 650; font-size: 14px; }
+.cstep .det { color: var(--text-muted); font-size: 13px; overflow-wrap: anywhere; }
+.cstep .fix { font-size: 13px; margin-top: 2px; }
 .check .fix { color: var(--text); font-size: 13px; margin-top: 2px; }
 .check .acts { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .check form { grid-column: 2 / -1; display: flex; gap: 8px; margin-top: 8px; }

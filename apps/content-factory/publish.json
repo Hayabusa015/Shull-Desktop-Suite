@@ -23,6 +23,10 @@
       "path": "apps/content-factory/src/host.mjs"
     },
     {
+      "as": "src/connect.mjs",
+      "path": "apps/content-factory/src/connect.mjs"
+    },
+    {
       "as": "src/setup.mjs",
       "path": "apps/content-factory/src/setup.mjs"
     },

@@ -4,6 +4,7 @@ import { ICONS } from './icons.generated.mjs';
 import { makeSys, urlMaker } from './host.mjs';
 import { checkAll, ready, cloneWorkWork, findOutbox, findClaude, findWorkWork, pullWorkWork } from './setup.mjs';
 import { loadCourses, courseList } from './workwork.mjs';
+import { checkConnection, statusLine, MIN_FILE_BUTLER } from './connect.mjs';
 import { loadSettings, saveSettings, loadQueue, saveQueue, loadReviews, saveReviews } from './settings.mjs';
 import { createControl } from './control.mjs';
 import { claudeCommandLine, shellQuote, FILES } from './runner.mjs';
@@ -202,7 +203,8 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     } else if (c) parts.push(`<span><i class="dot warn"></i>WorkWork: ${c.workwork?.ok ? 'reading…' : 'not set up'}</span>`);
     if (c) {
       parts.push(`<span><i class="dot ${c.claude?.ok ? 'ok' : 'warn'}"></i>${c.claude?.ok ? esc(c.claude.detail) : 'Claude Code not found'}</span>`);
-      parts.push(`<span><i class="dot ${c.outbox?.watched ? 'ok' : c.outbox?.ok ? '' : 'warn'}"></i>File Butler: ${c.outbox?.watched ? 'watching the outbox' : c.outbox?.ok ? 'not watching yet' : 'no outbox'}</span>`);
+      const fbs = state.connection ? statusLine(state.connection) : { tone: c.outbox?.watched ? 'ok' : c.outbox?.ok ? '' : 'warn', text: `File Butler: ${c.outbox?.watched ? 'watching the outbox' : c.outbox?.ok ? 'not watching yet' : 'no outbox'}` };
+      parts.push(`<span><i class="dot ${fbs.tone}"></i>${esc(fbs.text)}</span>`);
     }
     if (state.mode !== 'browser') parts.push('<span><i class="dot"></i>Sync: not set up yet</span>');
     $('#status').innerHTML = parts.join('');
@@ -254,6 +256,18 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
   ];
   const NEEDED = new Set(['claude', 'workwork', 'outbox']);
 
+  /** Connect File Butler: each step, what was found, and what to do (playbook C10). */
+  function connectView() {
+    const cn = state.connection;
+    if (!state.checks) return '';
+    if (!cn) return `<section class="connect"><h2>Connect File Butler</h2><p class="det">Couldn't read File Butler's side just now. Choose Check again.</p></section>`;
+    const items = cn.steps.map((s) => `<li class="cstep ${s.state}" data-step="${s.id}"><span class="st">${s.state === 'ok' ? icon('check', { size: 14 }) : s.state === 'bad' ? icon('warn', { size: 14 }) : icon('info', { size: 14 })}</span>
+      <div><div class="name">${esc(s.label)}</div><div class="det">${esc(s.detail)}</div>${s.fix ? `<div class="fix">${esc(s.fix)}</div>` : ''}</div></li>`).join('');
+    return `<section class="connect ${cn.connected ? 'ok' : ''}" aria-label="Connect File Butler"><h2>Connect File Butler</h2>
+      <p class="det">${esc(cn.connected ? `Connected. Documents left in the outbox are filed when you press File. It needs File Butler ${MIN_FILE_BUTLER} or newer, open from your Teaching profile.` : cn.headline)}</p>
+      <ol class="csteps">${items}</ol></section>`;
+  }
+
   function setupView(first) {
     const c = state.checks;
     const rows = ROWS.map(([k, name, why]) => {
@@ -284,6 +298,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     return `<h1 class="page-title">${first ? 'Set up Content Factory' : 'Settings'}</h1>
       <p class="lede">${first ? 'A one-time check of this computer. Each item says what it is for, and what to do if it is missing.' : 'What this computer has, and where Content Factory looks for it.'}</p>
       <ul class="checks">${rows}</ul>
+      ${connectView()}
       <div class="setup-foot"><button type="button" class="btn press${state.busy.check ? ' busy' : ''}" data-act="check" ${state.busy.check ? 'disabled' : ''}>${icon('refresh', { size: 16 })}Check again</button>
         ${first && done ? `<button type="button" class="btn primary press" data-act="finish">Open Content Factory</button>` : ''}
         ${first && !done && c ? '<span class="det">Claude Code, WorkWork and the outbox are needed to continue.</span>' : ''}</div>`;
@@ -1092,7 +1107,14 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
   const fail = (e) => toast(String(e?.message ?? e).replace(/^E[A-Z]+:\s*/, ''));
 
   async function runChecks() {
-    await busy('check', async () => { state.checks = await checkAll(state.sys, state.settings); });
+    await busy('check', async () => {
+      state.checks = await checkAll(state.sys, state.settings);
+      // File Butler's side: read from the files it writes; can't throw or hang the checks.
+      state.connection = await Promise.race([
+        checkConnection(state.sys, state.checks),
+        new Promise((res) => setTimeout(() => res(null), 15000)),
+      ]).catch(() => null);
+    });
     renderStatus();
     if (ready(state.checks)) await readCourses();
   }

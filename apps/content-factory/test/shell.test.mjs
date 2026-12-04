@@ -175,6 +175,47 @@ test('with WorkWork there: setup finishes and the course tree is real', { skip: 
   await page.close();
 });
 
+test('Connect File Butler: each step reads from File Butler\'s own files, and the status bar follows', { skip: ww ? false : 'no WorkWork checkout' }, async () => {
+  const home = freshHome();
+  const settingsDir = join(home, '.config', 'shull-content-factory');
+  const outbox = join(home, 'Documents', 'Shull', 'Content Factory Outbox');
+  mkdirSync(settingsDir, { recursive: true });
+  mkdirSync(outbox, { recursive: true });
+  await fs.writeFile(join(settingsDir, 'settings.json'), JSON.stringify({ workwork: ww, setupDone: true, claude: join(here, 'fixtures', 'fake-claude.mjs') }));
+  const fbData = join(home, '.local', 'share', 'org.shull.filebutler');
+  mkdirSync(fbData, { recursive: true });
+  const fake = { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git pull': { stdout: 'Already up to date.' } };
+  const { page, errors } = await open({ home, fake });
+  await page.locator('.cchip').first().waitFor();
+  await page.locator('.tab[data-tab="settings"]').click();
+  const panel = page.locator('.connect');
+  await panel.waitFor();
+  // File Butler is here but hasn't written its index: it is waiting, and says what to do.
+  assert.equal(await page.locator('.cstep[data-step=installed].ok').count(), 1);
+  assert.equal(await page.locator('.cstep[data-step=outbox].wait').count(), 1);
+  assert.match(await panel.textContent(), /Teaching profile/);
+  assert.match(await page.locator('#status').textContent(), /File Butler: not watching yet/);
+  await shot(page, 'cf-connect-waiting');
+  // An old File Butler wrote the index: refused, with the version it found.
+  const index = (version) => JSON.stringify({ schema: 'shull.generation/1', kind: 'library-index', writtenAt: '2026-12-04T10:00:00Z', fileButler: { version, rules: 'x' }, libraryRoot: join(home, 'Library'), resources: [] });
+  await fs.writeFile(join(outbox, 'library-index.json'), index('0.7.0'));
+  await page.getByRole('button', { name: 'Check again' }).click();
+  await page.locator('.cstep[data-step=version].bad').waitFor();
+  assert.match(await panel.textContent(), /0\.7\.0.*needs 0\.7\.1/);
+  assert.match(await page.locator('#status').textContent(), /File Butler: needs updating/);
+  await shot(page, 'cf-connect-old');
+  // The right version: every step is green and it says Connected.
+  await fs.writeFile(join(outbox, 'library-index.json'), index('0.7.1'));
+  await page.getByRole('button', { name: 'Check again' }).click();
+  await page.locator('.connect.ok').waitFor();
+  assert.equal(await page.locator('.cstep.ok').count(), 4);
+  assert.match(await panel.textContent(), /Connected/);
+  assert.match(await page.locator('#status').textContent(), /File Butler: connected/);
+  await shot(page, 'cf-connect-ok');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('light theme, and the sidebar folds to a rail', { skip: ww ? false : 'no WorkWork checkout' }, async () => {
   const home = freshHome();
   const settingsDir = join(home, '.config', 'shull-content-factory');

@@ -158,6 +158,13 @@ Paste: `Run playbook step C9.`
 
 **Done when:** Matt has used it for a real job.
 
+### C10. Connect File Butler wizard · **Sonnet** (steps 1–4), **Opus** (steps 5–6)
+Paste: `Run playbook step C10.`
+- **Steps 1–4 (Content Factory only):** a "Connect File Butler" panel in Settings and first-run setup. Each step is checked from the files File Butler already writes, and says what it found and what to do: installed, version 0.7.1 or newer, the same outbox, run from a Teaching profile. The status bar says "File Butler: connected".
+- **Steps 5–6 (need File Butler 0.7.2 and an ADR-0022 addendum):** SHULL Science found (File Butler adds it to the index), and a harmless test job File Butler answers with a receipt, so "connected" is proved, not inferred.
+
+**Done when:** steps 1–4 pass tests and CI, and Matt sees "Connected" on his PC. Steps 5–6 are a separate release.
+
 ---
 
 ## Stage D: Lesson planner (Sonnet, with one Opus step)
@@ -240,6 +247,7 @@ Paste: `Run playbook step E3.`
 | C7 Revision mode | Sonnet | ☐ built 2026-12-04 (Library tab, objectives, revision ticket and prompt, Needs revision → Revise); tick when CI is green and Matt has revised a real document |
 | C8 Unit map | Sonnet | ☐ built 2026-12-04 (grid, course bars, unit rings, what is missing; this PC only, no cross-PC sync yet); tick when CI is green and Matt has checked it against his real work |
 | C9 Review | Opus | ☐ reviewed 2026-12-04 (`docs/security/CONTENT_FACTORY_V1_REVIEW.md`): revisions now work on copies in the job folder, never the filed originals; revision files found through the index's library folder; one job at a time holds under quick Generates; no pull under a running job or from an unknown origin; tick when Matt has used it for a real job |
+| C10 Connect wizard, steps 1–4 | Sonnet | ☐ built 2026-12-04 (panel in Settings, status bar); tick when Matt sees Connected on his PC. Steps 5–6 (Opus, File Butler 0.7.2) not started |
 | D1 Planner model | Opus | ☐ |
 | D2 Week grid | Sonnet | ☐ |
 | D3 Talk to plan | Sonnet | ☐ |
