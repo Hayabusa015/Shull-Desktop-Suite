@@ -243,7 +243,7 @@ Paste: `Run playbook step E3.`
 | C4 Notes, options, preview | Sonnet | ☑ |
 | C5 Generate | Opus | ☐ |
 | C6 Review center and File | Sonnet | ☐ built 2026-12-04 (Review, checks, decisions, File request, receipt-driven badge); tick when A5 lets File work end to end |
-| A5 File requests (File Butler 0.7.1) | Opus | ☐ built 2026-12-04, CI green (request handler, refusals in the receipt, acted on at start); tick when File in Content Factory files a Ready job on the PC |
+| A5 File requests (File Butler 0.7.1) | Opus | ☐ built 2026-12-04, CI green (request handler, refusals in the receipt, acted on at start); draft release file-butler-v0.7.1 made by Windows run 47448613162 (Matt approved 2026-12-04; not sent through the updater: RELEASES_TOKEN and the updater key aren't set); tick when File in Content Factory files a Ready job on the PC |
 | C7 Revision mode | Sonnet | ☐ built 2026-12-04 (Library tab, objectives, revision ticket and prompt, Needs revision → Revise); tick when CI is green and Matt has revised a real document |
 | C8 Unit map | Sonnet | ☐ built 2026-12-04 (grid, course bars, unit rings, what is missing; this PC only, no cross-PC sync yet); tick when CI is green and Matt has checked it against his real work |
 | C9 Review | Opus | ☐ reviewed 2026-12-04 (`docs/security/CONTENT_FACTORY_V1_REVIEW.md`): revisions now work on copies in the job folder, never the filed originals; revision files found through the index's library folder; one job at a time holds under quick Generates; no pull under a running job or from an unknown origin; tick when Matt has used it for a real job |
