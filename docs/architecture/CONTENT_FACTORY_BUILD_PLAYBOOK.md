@@ -248,7 +248,7 @@ Paste: `Run playbook step E3.`
 | C8 Unit map | Sonnet | ☐ built 2026-12-04 (grid, course bars, unit rings, what is missing; this PC only, no cross-PC sync yet); tick when CI is green and Matt has checked it against his real work |
 | C9 Review | Opus | ☐ reviewed 2026-12-04 (`docs/security/CONTENT_FACTORY_V1_REVIEW.md`): revisions now work on copies in the job folder, never the filed originals; revision files found through the index's library folder; one job at a time holds under quick Generates; no pull under a running job or from an unknown origin; tick when Matt has used it for a real job |
 | C10 Connect wizard, steps 1–4 | Sonnet | ☐ built 2026-12-04 (panel in Settings, status bar); tick when Matt sees Connected on his PC. Steps 5–6 (Opus, File Butler 0.7.2) not started |
-| D1 Planner model | Opus | ☐ |
+| D1 Planner model | Opus | ☐ built 2026-12-05 (ADR-0024 proposed; `planner.mjs`, `plannerstore.mjs`, 16 tests); tick when Matt approves ADR-0024's storage (the artifact's private database) |
 | D2 Week grid | Sonnet | ☐ |
 | D3 Talk to plan | Sonnet | ☐ |
 | D4 Calendar, PDF, roll over | Sonnet | ☐ |

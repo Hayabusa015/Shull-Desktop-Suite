@@ -1,0 +1,402 @@
+/* The lesson planner's data model (plan §10, playbook D1, ADR-0024).
+ *
+ * Pure functions over plain JSON: no storage, no page. Storage is plannerstore.mjs.
+ *
+ * - A school year holds its calendar (first and last day, teaching weekdays, days off, shortened
+ *   days), its classes and its lesson templates.
+ * - A lesson belongs to one class on one date (or none: unscheduled). Its unit and section are a
+ *   reference to DECISIONS.md ({course, unit, code}), never a copy of the curriculum; a reference
+ *   that no longer matches is reported, never repaired by guessing.
+ * - Dates move along a class's own teaching days: Bump, a cancelled day and Roll over all count
+ *   class days, so days off are skipped by construction. A lesson marked taught never moves.
+ * - Nothing here deletes a lesson. Moves that run past the last day leave it unscheduled.
+ * - Lesson plans hold no student names or records (plan §10, Privacy).
+ *
+ * Dates are 'YYYY-MM-DD' strings handled in UTC, so a time zone can never shift a day. */
+
+export const PLANNER_VERSION = 1;
+
+/* ---------- dates ---------- */
+
+const DAY = 86400000;
+const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** 'YYYY-MM-DD' -> UTC milliseconds; throws on anything else, including 2026-02-30. */
+export function toMs(date) {
+  const m = DATE.exec(String(date));
+  if (!m) throw new Error(`Not a date: ${date}`);
+  const ms = Date.UTC(+m[1], +m[2] - 1, +m[3]);
+  if (fromMs(ms) !== date) throw new Error(`Not a date: ${date}`);
+  return ms;
+}
+export const fromMs = (ms) => new Date(ms).toISOString().slice(0, 10);
+export const isDate = (d) => { try { toMs(d); return true; } catch { return false; } };
+export const addDays = (date, n) => fromMs(toMs(date) + n * DAY);
+/** 1 = Monday … 7 = Sunday. */
+export const weekday = (date) => ((new Date(toMs(date)).getUTCDay() + 6) % 7) + 1;
+/** The Monday of the date's week. */
+export const mondayOf = (date) => addDays(date, 1 - weekday(date));
+/** Every date from a to b, both included. */
+export function daysBetween(a, b) {
+  const out = [];
+  for (let t = toMs(a), end = toMs(b); t <= end; t += DAY) out.push(fromMs(t));
+  return out;
+}
+
+/* ---------- ids and time ---------- */
+
+const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+/** A ULID: sorts by creation time, safe as a storage path segment. */
+export function newId(now = Date.now(), random = (n) => crypto.getRandomValues(new Uint8Array(n))) {
+  let t = now, time = '';
+  for (let i = 0; i < 10; i++) { time = CROCKFORD[t % 32] + time; t = Math.floor(t / 32); }
+  return time + Array.from(random(16), (b) => CROCKFORD[b % 32]).join('');
+}
+/** ISO time with milliseconds: two saves within one second still differ, so a conflict is always seen. */
+const stamp = (now) => (now instanceof Date ? now : new Date(now ?? Date.now())).toISOString();
+const clone = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x)));
+
+/* ---------- templates ---------- */
+
+/**
+ * Field kinds. text and agenda keep their value in lesson.fields[id]; the three structured kinds keep
+ * theirs on the lesson itself, so coverage, pacing and the unit map can read them:
+ * section -> lesson.section, standards -> lesson.standards, materials -> fields.materials (text) and
+ * lesson.resources (library resource ids).
+ */
+export const FIELD_KINDS = ['text', 'agenda', 'section', 'standards', 'materials'];
+const STRUCTURED = new Set(['section', 'standards', 'materials']);
+
+/** The starting template (plan §10, "Lesson card fields"). */
+export function defaultTemplate(id = 'standard') {
+  return {
+    id, name: 'Standard lesson',
+    fields: [
+      { id: 'objective', label: 'Objective', kind: 'text' },
+      { id: 'standards', label: 'Standards', kind: 'standards' },
+      { id: 'section', label: 'Unit and section', kind: 'section', locked: true },
+      { id: 'warmup', label: 'Warm-up', kind: 'text' },
+      { id: 'agenda', label: 'Agenda and activities', kind: 'agenda' },
+      { id: 'materials', label: 'Materials and resources', kind: 'materials' },
+      { id: 'assessment', label: 'Assessment', kind: 'text' },
+      { id: 'homework', label: 'Homework', kind: 'text' },
+      { id: 'differentiation', label: 'Differentiation', kind: 'text' },
+      { id: 'notes', label: 'Notes', kind: 'text' },
+    ],
+  };
+}
+
+const slug = (s) => String(s).toLowerCase().normalize('NFKD').replace(/[^\w]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'field';
+
+/** Add a field. Its id comes from the label and never changes, so renaming keeps the lessons' text. */
+export function addField(template, label, kind = 'text') {
+  if (!FIELD_KINDS.includes(kind)) throw new Error(`Not a field kind: ${kind}`);
+  if (STRUCTURED.has(kind) && template.fields.some((f) => f.kind === kind)) throw new Error(`This template already has a ${kind} field.`);
+  const name = String(label ?? '').trim();
+  if (!name) throw new Error('A field needs a name.');
+  let id = slug(name), n = 2;
+  while (template.fields.some((f) => f.id === id)) id = `${slug(name)}-${n++}`;
+  return { ...clone(template), fields: [...clone(template.fields), { id, label: name, kind }] };
+}
+
+export function renameField(template, fieldId, label) {
+  const name = String(label ?? '').trim();
+  if (!name) throw new Error('A field needs a name.');
+  if (!template.fields.some((f) => f.id === fieldId)) throw new Error(`No field ${fieldId}.`);
+  return { ...clone(template), fields: template.fields.map((f) => (f.id === fieldId ? { ...clone(f), label: name } : clone(f))) };
+}
+
+/** Move a field to position `to` (0-based). */
+export function moveField(template, fieldId, to) {
+  const fields = clone(template.fields);
+  const i = fields.findIndex((f) => f.id === fieldId);
+  if (i < 0) throw new Error(`No field ${fieldId}.`);
+  const [f] = fields.splice(i, 1);
+  fields.splice(Math.max(0, Math.min(fields.length, to)), 0, f);
+  return { ...clone(template), fields };
+}
+
+/**
+ * Take a field off the template. What lessons already hold in it is kept (and shown again if the
+ * field comes back): removing a field never deletes Matt's writing. The unit-and-section field can't
+ * be removed, because pacing, coverage and the unit map read it.
+ */
+export function removeField(template, fieldId) {
+  const f = template.fields.find((x) => x.id === fieldId);
+  if (!f) throw new Error(`No field ${fieldId}.`);
+  if (f.locked) throw new Error(`${f.label} can't be removed: pacing and the unit map use it. It can be renamed or moved.`);
+  return { ...clone(template), fields: template.fields.filter((x) => x.id !== fieldId).map(clone) };
+}
+
+/* ---------- the school year and its calendar ---------- */
+
+/**
+ * A new school year. `start` and `end` are its first and last teaching days.
+ * @returns the year document (see ADR-0024 for every field)
+ */
+export function newYear({ start, end, label, weekdays = [1, 2, 3, 4, 5], now } = {}) {
+  if (!isDate(start) || !isDate(end)) throw new Error('A school year needs a first and a last day.');
+  if (start >= end) throw new Error('The last day has to be after the first day.');
+  if (toMs(end) - toMs(start) > 400 * DAY) throw new Error('A school year can be at most 400 days long.');
+  const y1 = start.slice(0, 4), y2 = end.slice(0, 4);
+  const at = stamp(now);
+  return {
+    v: PLANNER_VERSION, kind: 'planner-year', id: y1 === y2 ? y1 : `${y1}-${y2}`,
+    label: label ?? (y1 === y2 ? y1 : `${y1}–${y2}`),
+    start, end, weekdays: [...new Set(weekdays)].sort(),
+    daysOff: [], shortDays: [], classes: [], templates: [defaultTemplate()],
+    createdAt: at, updatedAt: at,
+  };
+}
+
+/** Add days off: one day, or a range (a break). Keeps them in date order. */
+export function addDaysOff(year, { from, to = from, label = 'Day off' }) {
+  if (!isDate(from) || !isDate(to) || to < from) throw new Error('A day off needs a date (and an end date after it for a break).');
+  const daysOff = [...clone(year.daysOff), { from, to, label: String(label) }].sort((a, b) => a.from.localeCompare(b.from));
+  return { ...clone(year), daysOff };
+}
+
+export function removeDaysOff(year, from) {
+  return { ...clone(year), daysOff: year.daysOff.filter((d) => d.from !== from).map(clone) };
+}
+
+/** A shortened day still has class; it is shown on the card (early release, assembly schedule). */
+export function setShortDay(year, { date, label = 'Shortened day', minutes = null }) {
+  if (!isDate(date)) throw new Error(`Not a date: ${date}`);
+  const shortDays = [...year.shortDays.filter((d) => d.date !== date).map(clone), { date, label: String(label), ...(Number.isFinite(minutes) ? { minutes } : {}) }].sort((a, b) => a.date.localeCompare(b.date));
+  return { ...clone(year), shortDays };
+}
+
+export const dayOff = (year, date) => year.daysOff.find((d) => date >= d.from && date <= d.to) ?? null;
+
+export function isSchoolDay(year, date) {
+  return date >= year.start && date <= year.end && year.weekdays.includes(weekday(date)) && !dayOff(year, date);
+}
+
+/** Every teaching day of the year, in order. */
+export const schoolDays = (year) => daysBetween(year.start, year.end).filter((d) => isSchoolDay(year, d));
+
+/* ---------- classes ---------- */
+
+/** A class: a course taught to a group (a period). `meets` is the weekdays it meets (default: every teaching day). */
+export function newClass(year, { name, course, meets, templateId = year.templates[0]?.id, id = newId() }) {
+  const n = String(name ?? '').trim();
+  if (!n) throw new Error('A class needs a name, such as "Chemistry – Period 2".');
+  if (!course) throw new Error('A class needs a course.');
+  if (!year.templates.some((t) => t.id === templateId)) throw new Error(`No template ${templateId} in this year.`);
+  const m = meets ? [...new Set(meets)].filter((d) => year.weekdays.includes(d)).sort() : [...year.weekdays];
+  if (!m.length) throw new Error('A class has to meet on at least one teaching day.');
+  return { id, name: n, course, meets: m, templateId };
+}
+
+export function addClass(year, cls) {
+  if (year.classes.some((c) => c.id === cls.id)) throw new Error(`A class ${cls.id} is already in this year.`);
+  return { ...clone(year), classes: [...clone(year.classes), clone(cls)] };
+}
+
+/** The days a class is taught, in order: school days on its weekdays. */
+export const classDays = (year, cls) => schoolDays(year).filter((d) => cls.meets.includes(weekday(d)));
+
+/* ---------- lessons ---------- */
+
+export const STATUSES = ['planned', 'taught', 'skipped'];
+
+/** A new lesson card for a class, on a date (or unscheduled: null). */
+export function newLesson({ classId, date = null, section = null, fields = {}, standards = [], resources = [], order = 0, id = newId(), now } = {}) {
+  if (!classId) throw new Error('A lesson belongs to a class.');
+  if (date !== null && !isDate(date)) throw new Error(`Not a date: ${date}`);
+  const at = stamp(now);
+  return {
+    v: PLANNER_VERSION, id, classId, date, order, status: 'planned',
+    section: section ? { course: section.course, unit: section.unit, code: section.code } : null,
+    fields: clone(fields), standards: [...standards], resources: [...resources],
+    createdAt: at, updatedAt: at,
+  };
+}
+
+/** Change a lesson's content. Dates move only through bump, relay and rollOver. */
+export function editLesson(lesson, change, now) {
+  const allowed = ['section', 'fields', 'standards', 'resources', 'status', 'order'];
+  const bad = Object.keys(change).filter((k) => !allowed.includes(k));
+  if (bad.length) throw new Error(`These can't be edited this way: ${bad.join(', ')}.`);
+  if (change.status && !STATUSES.includes(change.status)) throw new Error(`Not a status: ${change.status}`);
+  return { ...clone(lesson), ...clone(change), updatedAt: stamp(now) };
+}
+
+/** A class's lessons in teaching order: by date (unscheduled last), then order, then id. */
+export function sequence(lessons, classId) {
+  return lessons.filter((l) => l.classId === classId)
+    .sort((a, b) => (a.date ?? '9999').localeCompare(b.date ?? '9999') || a.order - b.order || a.id.localeCompare(b.id));
+}
+
+/**
+ * What is wrong with a lesson, in plain words: never repaired by guessing (CLAUDE.md §4).
+ * `courses` is the course tree read live from WorkWork (courseList(pack)).
+ */
+export function lessonProblems(lesson, { year, courses = null }) {
+  const out = [];
+  const cls = year.classes.find((c) => c.id === lesson.classId);
+  if (!cls) out.push({ code: 'class', message: "This lesson's class isn't in the year any more." });
+  if (lesson.date !== null) {
+    if (lesson.date < year.start || lesson.date > year.end) out.push({ code: 'outside-year', message: `${lesson.date} is outside the school year.` });
+    else if (dayOff(year, lesson.date)) out.push({ code: 'day-off', message: `${lesson.date} is a day off (${dayOff(year, lesson.date).label}).` });
+    else if (cls && !classDays(year, cls).includes(lesson.date)) out.push({ code: 'not-class-day', message: `${cls.name} doesn't meet on ${lesson.date}.` });
+  }
+  const s = lesson.section;
+  if (s && courses) {
+    const course = courses.find((c) => c.slug === s.course);
+    const unit = course?.units.find((u) => u.number === s.unit);
+    if (!unit) out.push({ code: 'section', message: `Unit ${s.unit} isn't in ${s.course}'s decisions any more.` });
+    else if (s.code && !unit.sections.some((x) => x.code === s.code)) out.push({ code: 'section', message: `Section ${s.code} isn't in unit ${s.unit}'s decisions any more.` });
+  }
+  if (s && cls && s.course !== cls.course) out.push({ code: 'course', message: `The section is from ${s.course}, but ${cls.name} is ${cls.course}.` });
+  return out;
+}
+
+/* ---------- moving lessons along the calendar ---------- */
+
+/** The index of a date among a class's days: the day itself, or the next class day after it. */
+function position(days, date) {
+  let lo = 0, hi = days.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (days[mid] < date) lo = mid + 1; else hi = mid; }
+  return lo;
+}
+
+/**
+ * Bump: move one lesson, or a class's whole sequence from a date on, forward (by > 0) or back by
+ * class days. Days off are skipped because only class days are counted. Taught lessons stay put.
+ * A lesson pushed past the last day becomes unscheduled (date null) and is listed in `overflow`;
+ * a move back before the first day is refused.
+ * @returns {{lessons: object[], moved: string[], overflow: string[]}} every lesson, changed or not
+ */
+export function bump(lessons, year, cls, { by, from = null, lessonId = null, now } = {}) {
+  if (!Number.isInteger(by) || by === 0) throw new Error('Bump moves by a whole number of class days.');
+  if (!lessonId && !from) throw new Error('Bump needs a lesson, or a date to move everything from.');
+  const days = classDays(year, cls);
+  const picked = (l) => l.classId === cls.id && l.date !== null && l.status !== 'taught'
+    && (lessonId ? l.id === lessonId : l.date >= from);
+  const moving = lessons.filter(picked);
+  if (lessonId && !moving.length) throw new Error('That lesson is taught, unscheduled or not in this class, so it stays where it is.');
+  for (const l of moving) if (position(days, l.date) + by < 0) throw new Error(`Moving back ${-by} day${by === -1 ? '' : 's'} would put a lesson before the first day of the year.`);
+  const moved = [], overflow = [], at = stamp(now);
+  const out = lessons.map((l) => {
+    if (!picked(l)) return l;
+    const p = position(days, l.date) + by;
+    const date = p < days.length ? days[p] : null;
+    moved.push(l.id);
+    if (date === null) overflow.push(l.id);
+    return { ...clone(l), date, updatedAt: at };
+  });
+  return { lessons: out, moved, overflow };
+}
+
+/**
+ * After the calendar changes (a snow day added, a day off taken back), each class's lessons from
+ * `from` on keep their place in the class's sequence of days: the lesson that was on its 40th class
+ * day is on its 40th class day again. A cancelled day therefore moves every later lesson forward one
+ * class day. Classes that don't meet on the changed day don't move. Taught lessons, and lessons
+ * before `from`, stay put. Past the last day, a lesson becomes unscheduled and is listed in `overflow`.
+ */
+export function relay(lessons, before, after, { from, now } = {}) {
+  if (!isDate(from)) throw new Error('relay needs the first date that changed.');
+  const moved = [], overflow = [], at = stamp(now);
+  const days = new Map(after.classes.map((c) => {
+    const old = before.classes.find((x) => x.id === c.id) ?? c;
+    return [c.id, { old: classDays(before, old), now: classDays(after, c) }];
+  }));
+  const out = lessons.map((l) => {
+    const d = days.get(l.classId);
+    if (!d || l.date === null || l.date < from || l.status === 'taught') return l;
+    const i = d.old.indexOf(l.date);
+    if (i < 0) return l; // not on a class day before: left where Matt put it, and reported by lessonProblems
+    const date = i < d.now.length ? d.now[i] : null;
+    if (date === l.date) return l;
+    moved.push(l.id);
+    if (date === null) overflow.push(l.id);
+    return { ...clone(l), date, updatedAt: at };
+  });
+  return { lessons: out, moved, overflow };
+}
+
+/** A snow day: the day becomes a day off, and every class that met that day moves forward one class day. */
+export function cancelDay(year, lessons, date, { label = 'Cancelled', now } = {}) {
+  if (!isSchoolDay(year, date)) throw new Error(`${date} isn't a teaching day, so there is nothing to cancel.`);
+  const after = addDaysOff(year, { from: date, label });
+  after.updatedAt = stamp(now);
+  return { year: after, ...relay(lessons, year, after, { from: date, now }) };
+}
+
+/* ---------- roll over ---------- */
+
+const codeKey = (code) => String(code ?? '').split('.').map((n) => Number(n) || 0);
+function sectionOrder(a, b) {
+  if (!a && !b) return 0;
+  if (!a) return 1;
+  if (!b) return -1;
+  if (a.unit !== b.unit) return (a.unit ?? 0) - (b.unit ?? 0);
+  const x = codeKey(a.code), y = codeKey(b.code);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) - (y[i] ?? 0);
+  return 0;
+}
+
+/**
+ * Roll over: copy a year's lessons into the next, following the order of units and sections rather
+ * than the old dates, then lay them onto the new year's class days, one old teaching day per new
+ * class day. A lesson with no section travels with the lesson before it. Skipped lessons aren't
+ * copied. Copies are new lessons (new ids, planned), each remembering the one it came from; the old
+ * year is never changed. Lessons that don't fit before the last day are copied unscheduled and listed
+ * in `overflow`.
+ * @param classMap {oldClassId: newClassId}; classes not in it aren't rolled over
+ */
+export function rollOver({ lessons, newYear: next, classMap, now, makeId = () => newId() }) {
+  const at = stamp(now), out = [], overflow = [];
+  for (const [oldId, newClassId] of Object.entries(classMap)) {
+    const cls = next.classes.find((c) => c.id === newClassId);
+    if (!cls) throw new Error(`The new year has no class ${newClassId}.`);
+    const seq = sequence(lessons, oldId).filter((l) => l.status !== 'skipped');
+    // Each old teaching day is one group; a group takes the section of its first lesson that has one,
+    // or else the one before it.
+    const groups = [];
+    for (const l of seq) {
+      const g = groups.at(-1);
+      if (g && l.date !== null && g.date === l.date) g.lessons.push(l);
+      else groups.push({ date: l.date, lessons: [l] });
+    }
+    let carry = null;
+    groups.forEach((g, i) => { g.key = g.lessons.find((l) => l.section)?.section ?? carry; carry = g.key; g.i = i; });
+    groups.sort((a, b) => sectionOrder(a.key, b.key) || a.i - b.i);
+    const days = classDays(next, cls);
+    groups.forEach((g, i) => {
+      const date = i < days.length ? days[i] : null;
+      g.lessons.forEach((l, k) => {
+        const copy = { ...clone(l), id: makeId(), classId: newClassId, date, order: k, status: 'planned', fromLesson: l.id, createdAt: at, updatedAt: at };
+        out.push(copy);
+        if (date === null) overflow.push(copy.id);
+      });
+    });
+  }
+  return { lessons: out, overflow };
+}
+
+/** A new year's classes and templates from the old year's (new ids), and the map rollOver needs. */
+export function carryClasses(oldYear, next, { makeId = () => newId() } = {}) {
+  const y = clone(next);
+  const map = {};
+  y.templates = clone(oldYear.templates);
+  for (const c of oldYear.classes) {
+    const id = makeId();
+    map[c.id] = id;
+    y.classes.push({ ...clone(c), id, meets: c.meets.filter((d) => y.weekdays.includes(d)) });
+  }
+  return { year: y, classMap: map };
+}
+
+/* ---------- versions ---------- */
+
+/** Bring a stored document up to this version. Unknown future versions are refused, not guessed at. */
+export function upgrade(doc) {
+  if (!doc || typeof doc !== 'object') throw new Error('Not a planner document.');
+  if (doc.v === PLANNER_VERSION) return doc;
+  if (typeof doc.v === 'number' && doc.v > PLANNER_VERSION) throw new Error(`This planner data was saved by a newer Content Factory (version ${doc.v}). Update Content Factory to open it.`);
+  throw new Error(`Not a planner document this version can read (version ${doc.v}).`);
+}
