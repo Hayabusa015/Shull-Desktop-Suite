@@ -71,6 +71,22 @@
       "path": "apps/content-factory/src/unitmap.mjs"
     },
     {
+      "as": "src/planner.mjs",
+      "path": "apps/content-factory/src/planner.mjs"
+    },
+    {
+      "as": "src/plannerstore.mjs",
+      "path": "apps/content-factory/src/plannerstore.mjs"
+    },
+    {
+      "as": "src/plannerview.mjs",
+      "path": "apps/content-factory/src/plannerview.mjs"
+    },
+    {
+      "as": "src/plannersession.mjs",
+      "path": "apps/content-factory/src/plannersession.mjs"
+    },
+    {
       "as": "src/pdfview.mjs",
       "path": "apps/content-factory/src/pdfview.mjs"
     },

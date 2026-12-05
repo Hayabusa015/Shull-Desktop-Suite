@@ -249,7 +249,7 @@ Paste: `Run playbook step E3.`
 | C9 Review | Opus | ☐ reviewed 2026-12-04 (`docs/security/CONTENT_FACTORY_V1_REVIEW.md`): revisions now work on copies in the job folder, never the filed originals; revision files found through the index's library folder; one job at a time holds under quick Generates; no pull under a running job or from an unknown origin; tick when Matt has used it for a real job |
 | C10 Connect wizard, steps 1–4 | Sonnet | ☐ built 2026-12-04 (panel in Settings, status bar); tick when Matt sees Connected on his PC. Steps 5–6 (Opus, File Butler 0.7.2) not started |
 | D1 Planner model | Opus | ☐ built 2026-12-05 (ADR-0024 proposed; `planner.mjs`, `plannerstore.mjs`, 16 tests); tick when Matt approves ADR-0024's storage (the artifact's private database) |
-| D2 Week grid | Sonnet | ☐ |
+| D2 Week grid | Sonnet | ☐ built 2026-12-05 on Opus, in the repo only: Planner tab (also in a plain browser), day/week/month views, Today card on the Unit map dashboard, lesson card editor on the class template, sections from WorkWork, Bump one lesson or the sequence, cancelled days, resources attached or dragged from the library, Make it. Not published: it needs the `db` and `user` capabilities, which wait on Matt's approval of ADR-0024. Template field editing in the app is left for D4. Tick after publish and use on Matt's PC |
 | D3 Talk to plan | Sonnet | ☐ |
 | D4 Calendar, PDF, roll over | Sonnet | ☐ |
 | D5 Review | Opus | ☐ |

@@ -16,6 +16,9 @@ import { checkTicket } from './check.mjs';
 import { TEMPLATES, planJob, buildTicket, buildPrompt, formsFor, optionsFor, canTicket, newJobId } from './job.mjs';
 import { OBJECTIVES, familyOf, listResources, planRevision, buildRevisionTicket, buildRevisionPrompt } from './revise.mjs';
 import { STATUSES, statusInfo, COLUMNS, unitGrid, courseCells, progress, missing } from './unitmap.mjs';
+import { plannerStore } from './plannerstore.mjs';
+import { plannerSession } from './plannersession.mjs';
+import { plannerHtml, todayHtml, readEditor, VIEWS as PLANNER_VIEWS } from './plannerview.mjs';
 import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, validCodes, documentCount, summary } from './pick.mjs';
 
 {
@@ -39,9 +42,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     { id: 'settings', label: 'Settings', icon: 'settings' },
   ];
   // What each tab becomes, and when (playbook). Shown honestly until then.
-  const LATER = {
-    planner: ['The lesson planner', 'Plan days and weeks against the pacing in DECISIONS.md, and talk to plan.'],
-  };
+  const LATER = {};
 
   const pref = (k, d) => { try { return JSON.parse(localStorage.getItem(`cf.${k}`)) ?? d; } catch { return d; } };
   const keep = (k, v) => { try { localStorage.setItem(`cf.${k}`, JSON.stringify(v)); } catch { /* fine */ } };
@@ -56,6 +57,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     library: null, codes: pref('codes', {}), split: pref('split', null),
     ctl: null, viewJob: pref('viewJob', null), generating: false,
     reviewCount: 0, fileKeys: new Map(), reviews: {}, reviewJob: pref('reviewJob', null), pdf: new Map(), reviewNote: {}, justFiled: new Set(),
+    planner: { session: null, ready: false, unavailable: null, view: pref('plView', 'week'), date: null, editing: null, conflict: null, mine: null, notice: null, yearError: null, editError: null, draft: {} },
     gallery: null, variant: pref('variant', 'student'), template: pref('template', null), images: new Map(), pages: null,
   };
 
@@ -214,6 +216,8 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
   function renderMain() {
     const m = $('#main');
     if (state.mode === 'opening') { m.innerHTML = '<p class="loading">Opening Content Factory…</p>'; return; }
+    // The Planner opens anywhere, a plain browser included (plan §10): it needs no desktop access.
+    if (state.tab === 'planner') { m.innerHTML = plannerView(); return; }
     if (state.mode === 'browser') { m.innerHTML = browserView(); return; }
     if (state.mode === 'gate') { m.innerHTML = gateView(); return; }
     if (state.tab === 'settings' || state.mode === 'setup') { m.innerHTML = setupView(state.mode === 'setup'); return; }
@@ -463,6 +467,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
 
   document.addEventListener('input', (e) => {
     const t = e.target;
+    if (t.closest('.planner')) return; // the Planner reads its forms on save
     if (t.dataset.reviewNote !== undefined) { state.reviewNote[t.dataset.reviewNote] = t.value; return; }
     if (t.dataset.maptype !== undefined) { const set = new Set(state.hiddenTypes); t.checked ? set.delete(t.dataset.maptype) : set.add(t.dataset.maptype); state.hiddenTypes = [...set]; keep('hiddenTypes', state.hiddenTypes); signature = ''; refreshMap(); return; }
     if (t.id === 'libtext') { state.libFilter = { ...state.libFilter, text: t.value }; const ul = $('#liblist'); if (ul && state.library?.ok) ul.innerHTML = libraryRows(); return; }
@@ -883,7 +888,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     const legend = STATUSES.map((x) => `<span class="lg"><i class="seg ${x.key}"></i>${esc(x.label)}</span>`).join('');
     return `<div data-course="${course.slug}"><h1 class="page-title">Unit map</h1>
       <p class="lede">Where every document stands, from the jobs on this computer, your reviews and File Butler's library. Nothing counts as approved until you approve it.</p>
-      <div class="dash">${dash}</div>
+      <div class="dash">${plannerToday()}${dash}</div>
       <h2 class="sub">${esc(course.name)} · Unit ${unit.number}: ${esc(unit.title)}</h2>
       <div class="uchips" role="group" aria-label="Unit">${units}</div>
       <div class="mapwrap"><table class="map"><thead><tr><th></th>${head}</tr></thead><tbody>${rows}</tbody></table></div>
@@ -1194,6 +1199,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     if (b.dataset.edit) { state.editing = b.dataset.edit; renderMain(); $(`#path-${state.editing}`)?.focus(); return; }
     const act = b.dataset.act;
     try {
+      if (await plannerAct(act, b)) return;
       if (act === 'install') {
         const r = await state.desktop.install.request();
         if (r === 'installed') toast('Installing. Open Content Factory from your apps when it finishes.');
@@ -1328,6 +1334,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     if (!f) return;
     e.preventDefault();
     const k = f.dataset.form;
+    if (k.startsWith('pl-')) { await plannerSubmit(k, f).catch(fail); return; }
     const v = f.querySelector('input').value.trim().replace(/^"(.*)"$/, '$1');
     try {
       if (k === 'claude') {
@@ -1345,6 +1352,143 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
       state.editing = null;
       renderMain(); renderStatus();
     } catch (x) { fail(x); }
+  });
+
+
+  /* ---------- the Planner (playbook D2, plan §10; data model ADR-0024) ---------- */
+  const PL_COURSES = [{ slug: 'chemistry', name: 'Chemistry', units: [] }, { slug: 'physics', name: 'Physics', units: [] }, { slug: 'geology', name: 'Geology', units: [] }];
+  const plCourses = () => (state.pack ? courseList(state.pack) : PL_COURSES);
+  const plResources = () => (state.library?.ok ? state.library.resources : []);
+  const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const H = { esc, icon };
+  let plOpening = null;
+  /** Open the planner's private storage: the artifact database, in the signed-in person's own space. */
+  function openPlanner() {
+    if (plOpening) return plOpening;
+    plOpening = (async () => {
+      const P = state.planner;
+      const [db, user] = await Promise.all([
+        Promise.resolve(window.claude?.use?.('db')).catch(() => null),
+        Promise.resolve(window.claude?.use?.('user')).catch(() => null),
+      ]);
+      const uid = await Promise.resolve(user?.id?.()).catch(() => null);
+      if (!db) { P.unavailable = "The planner keeps your plans in your private Claude storage, and that isn't switched on in this copy of Content Factory yet."; P.ready = true; return; }
+      if (!uid) { P.unavailable = 'Sign in to Claude to open your plans. They are kept in your own private space, so the planner needs to know it is you.'; P.ready = true; return; }
+      P.session = plannerSession(plannerStore(db, uid));
+      const r = await P.session.load();
+      if (!r.ok) P.unavailable = r.message;
+      P.ready = true;
+    })();
+    plOpening.then(() => { if (state.tab === 'planner' || state.tab === 'map') renderMain(); });
+    return plOpening;
+  }
+  function plannerView() {
+    const P = state.planner;
+    if (!P.ready) { openPlanner(); return '<h1 class="page-title">Planner</h1><p class="loading">Opening your plans…</p>'; }
+    const st = P.session?.state;
+    return plannerHtml(H, {
+      unavailable: P.unavailable, year: st?.year ?? null, lessons: st?.lessons ?? [], courses: plCourses(), resources: plResources(),
+      view: P.view, date: P.date ?? todayIso(), editing: P.editing, conflict: P.conflict, editError: P.editError,
+      notice: P.notice, yearError: P.yearError, draft: P.draft,
+    });
+  }
+  function plannerToday() {
+    const P = state.planner;
+    if (!P.ready) { openPlanner(); return ''; }
+    if (P.unavailable) return '';
+    const st = P.session.state;
+    return todayHtml(H, { year: st.year, lessons: st.lessons, today: todayIso(), courses: plCourses() });
+  }
+  const plRedraw = () => { if (state.tab === 'planner') { const y = $('#main').scrollTop; renderMain(); $('#main').scrollTop = y; } };
+  const plLesson = (id) => state.planner.session.state.lessons.find((l) => l.id === id);
+  /** Click actions inside the Planner. Returns true when it handled the click. */
+  async function plannerAct(act, b) {
+    const P = state.planner, S = P.session;
+    if (act === 'pl-open-tab') { $('.tab[data-tab="planner"]').click(); return true; }
+    if (!act.startsWith('pl-')) return false;
+    if (act === 'pl-day') { P.view = 'day'; keep('plView', 'day'); P.date = b.dataset.date || null; if (state.tab !== 'planner') $('.tab[data-tab="planner"]').click(); else plRedraw(); return true; }
+    if (!S) return true;
+    const report = (r) => { P.notice = r.message ?? null; if (r.conflicts?.length) toast(r.message); };
+    if (act === 'pl-view') { P.view = PLANNER_VIEWS.includes(b.dataset.view) ? b.dataset.view : 'week'; keep('plView', P.view); }
+    else if (act === 'pl-go') { if (b.dataset.date) P.date = b.dataset.date; }
+    else if (act === 'pl-today') P.date = todayIso();
+    else if (act === 'pl-open') { P.editing = structuredClone(plLesson(b.dataset.id)); P.conflict = null; P.editError = null; }
+    else if (act === 'pl-close') { P.editing = null; P.conflict = null; }
+    else if (act === 'pl-add') {
+      const r = await S.addLesson({ classId: b.dataset.class, date: b.dataset.date || null });
+      if (r.ok) { P.editing = structuredClone(r.lesson); P.conflict = null; } else toast(r.message);
+    } else if (act === 'pl-bump' || act === 'pl-bump-all') {
+      const r = await S.bump({ lessonId: P.editing.id, by: Number(b.dataset.by), all: act === 'pl-bump-all' });
+      report(r); if (r.ok || r.conflicts) P.editing = null; else toast(r.message);
+    } else if (act === 'pl-res' || act === 'pl-unres') {
+      const cur = plLesson(P.editing.id).resources;
+      const next = act === 'pl-res' ? [...cur, b.dataset.res] : cur.filter((x) => x !== b.dataset.res);
+      // Keep what was typed but not saved yet on screen.
+      const form = document.querySelector('form[data-form="pl-lesson"]');
+      const typed = form ? readEditor(new FormData(form), { lesson: P.editing, year: S.state.year }) : {};
+      const r = await S.setResources(P.editing.id, next);
+      if (r.ok) P.editing = { ...structuredClone(r.lesson), ...typed }; else if (r.conflict) { P.conflict = r.conflict; P.mine = r.mine; } else toast(r.message);
+    } else if (act === 'pl-take-theirs') { const r = S.takeTheirs(P.conflict); P.editing = structuredClone(r.lesson); P.conflict = null; }
+    else if (act === 'pl-keep-mine') {
+      const r = await S.keepMine(P.mine, P.conflict);
+      if (r.ok) { P.editing = structuredClone(r.lesson); P.conflict = null; P.notice = 'Saved your version.'; } else if (r.conflict) { P.conflict = r.conflict; P.mine = r.mine; } else toast(r.message);
+    } else if (act === 'pl-make') {
+      const sec = P.editing?.section;
+      if (!sec?.code || !state.pack || state.mode !== 'ready') { toast('Make it needs the desktop app with WorkWork set up.'); return true; }
+      state.sel = { course: sec.course, unit: sec.unit }; keep('sel', state.sel);
+      state.codes = { ...state.codes, [`${sec.course}:${sec.unit}`]: [sec.code] }; keep('codes', state.codes);
+      renderTree(); $('.tab[data-tab="create"]').click(); return true;
+    }
+    plRedraw();
+    return true;
+  }
+  /** Form submits inside the Planner. Returns true when it handled the submit. */
+  async function plannerSubmit(k, f) {
+    if (!k.startsWith('pl-')) return false;
+    const P = state.planner, S = P.session;
+    if (!S) return true;
+    const fd = new FormData(f);
+    if (k === 'pl-year') {
+      P.draft = { start: fd.get('start'), end: fd.get('end') };
+      const r = await S.createYear(P.draft);
+      P.yearError = r.ok ? null : r.message;
+      if (r.ok) P.date = todayIso();
+    } else if (k === 'pl-class') {
+      const meets = fd.getAll('meets').map(Number);
+      const r = await S.addClass({ name: fd.get('name'), course: fd.get('course'), meets });
+      P.yearError = r.ok ? null : r.message;
+    } else if (k === 'pl-off') {
+      const r = await S.addDaysOff({ from: fd.get('from'), to: fd.get('to') || null, label: String(fd.get('label') ?? '').trim(), cancel: fd.get('cancel') === 'on' });
+      P.yearError = r.ok || r.conflicts ? null : r.message;
+      if (r.message && r.ok !== false) P.notice = r.message; else if (r.conflicts) P.notice = r.message;
+    } else if (k === 'pl-lesson') {
+      const change = readEditor(fd, { lesson: plLesson(P.editing.id), year: S.state.year });
+      const r = await S.saveLesson(P.editing.id, change);
+      if (r.ok) { P.editing = null; P.editError = null; P.notice = null; toast('Lesson saved.'); }
+      else if (r.conflict) { P.conflict = r.conflict; P.mine = r.mine; P.editing = structuredClone(r.mine); }
+      else P.editError = r.message;
+    }
+    plRedraw();
+    return true;
+  }
+  // A section change in the editor redraws the section list from that unit (the form keeps what was typed).
+  document.addEventListener('change', (e) => {
+    if (e.target.id !== 'pl-unit' || !state.planner.editing) return;
+    const P = state.planner;
+    const fd = new FormData(e.target.form);
+    const change = readEditor(fd, { lesson: P.editing, year: P.session.state.year });
+    P.editing = { ...P.editing, ...change, section: change.section ? { ...change.section, code: null } : null };
+    plRedraw();
+  });
+  // Resources dragged from the library list onto the card's resource area.
+  document.addEventListener('dragstart', (e) => { const r = e.target.closest?.('[data-act="pl-res"]'); if (r) e.dataTransfer.setData('text/x-shull-resource', r.dataset.res); });
+  document.addEventListener('dragover', (e) => { if (e.target.closest?.('[data-drop="resources"]')) e.preventDefault(); });
+  document.addEventListener('drop', (e) => {
+    const zone = e.target.closest?.('[data-drop="resources"]');
+    const id = e.dataTransfer?.getData('text/x-shull-resource');
+    if (!zone || !id) return;
+    e.preventDefault();
+    plannerAct('pl-res', { dataset: { res: id } }).catch(fail);
   });
 
   /* ---------- start ---------- */

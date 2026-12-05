@@ -35,7 +35,7 @@ before(async () => {
 after(async () => { await browser?.close(); server?.close(); });
 
 /** A page with the stand-in desktop API. `fake` answers commands by pattern (Claude Code isn't on CI). */
-async function open({ home, permission = 'granted', fake = {}, theme = 'dark', installed = true } = {}) {
+async function open({ home, permission = 'granted', fake = {}, theme = 'dark', installed = true, planner = false } = {}) {
   const page = await browser.newPage({ viewport: { width: 1360, height: 860 }, colorScheme: theme, deviceScaleFactor: SHOT ? 2 : 1 });
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
@@ -104,6 +104,11 @@ async function open({ home, permission = 'granted', fake = {}, theme = 'dark', i
     if (desktop.app) desktop.app.dock.setBadge = async (t) => { window.__badge = t; return true; };
     window.claude = { use: async (name) => (name === 'desktop' ? desktop : null) };
   }, { home, permission, installed });
+  // The planner's storage: the fake artifact database (the same one the unit tests use) and a signed-in user.
+  if (planner) {
+    const src = readFileSync(join(here, 'fakedb.mjs'), 'utf8').replace(/^export /m, '');
+    await page.addInitScript({ content: `${src}\n;(() => { const f = fakeDb(); window.__db = f; const use = window.claude.use; window.claude = { use: async (n) => (n === 'db' ? f.db : n === 'user' ? { id: async () => 'user_test' } : use(n)) }; })();` });
+  }
   // xterm.js comes from jsdelivr in the app; here, from the same pinned versions in node_modules.
   await page.route(/cdn\.jsdelivr\.net\/npm\/pdfjs-dist@[^/]+\//, (r) => {
     const m = new URL(r.request().url()).pathname.match(/pdfjs-dist@[^/]+\/(.+)$/);
@@ -703,6 +708,118 @@ test('Unit map: squares show real statuses, courses show progress, a click goes 
   await cell('1.2', 'Practice_Set').click();
   await page.locator('.rvdetail, #rv').first().waitFor();
   assert.equal(await page.locator('.tab[data-tab="review"]').getAttribute('aria-current'), 'page');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+/* ---------- Planner (playbook D2) ---------- */
+const iso = (d) => d.toISOString().slice(0, 10);
+function plannerDates() {
+  const t = new Date(); t.setUTCHours(0, 0, 0, 0);
+  const local = new Date(Date.UTC(t.getFullYear(), new Date().getMonth(), new Date().getDate()));
+  const mon = new Date(local); mon.setUTCDate(local.getUTCDate() - ((local.getUTCDay() + 6) % 7) - 14);
+  const end = new Date(mon); end.setUTCDate(mon.getUTCDate() + 280);
+  return { start: iso(mon), end: iso(end) };
+}
+
+test('Planner in a plain browser: start a year, add a class, plan, bump, and a snow day moves the week', async () => {
+  const { page, errors } = await open({ home: freshHome(), installed: false, planner: true });
+  await page.locator('.tab[data-tab="planner"]').click();
+  await page.getByRole('heading', { name: 'Start your school year' }).waitFor();
+  const { start, end } = plannerDates();
+  await page.getByLabel('First day').fill(start);
+  await page.getByLabel('Last day').fill(end);
+  await page.getByRole('button', { name: 'Create the year' }).click();
+  await page.getByText('Add your classes to see the week.').waitFor();
+  await page.getByLabel('Name').fill('Chemistry – Period 2');
+  await page.locator('form[data-form="pl-class"] select[name="course"]').selectOption('chemistry');
+  await page.getByRole('button', { name: 'Add class' }).click();
+  await page.locator('table.week').waitFor();
+  // Plan today (or the next teaching day) from the Today button, through the + in the grid.
+  const adds = page.locator('.week .ladd');
+  assert.equal(await adds.count(), 5, 'one + per teaching day');
+  await adds.first().click({ force: true });
+  await page.getByRole('dialog', { name: 'Lesson' }).waitFor();
+  await page.getByLabel('Objective').fill('Balance equations by inspection');
+  await page.getByLabel('Agenda and activities').fill('10 min  Warm-up\n25 min  Practice');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.locator('.lcard', { hasText: 'Balance equations by inspection' }).waitFor();
+  const firstDay = await page.locator('.week td.drop').first().getAttribute('data-date');
+  // A second lesson the next day, then bump everything from the first one forward.
+  await adds.nth(1).click({ force: true });
+  await page.getByLabel('Objective').fill('Limiting reagents');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.locator('.lcard', { hasText: 'Limiting reagents' }).waitFor();
+  await shot(page, 'planner-week');
+  await page.locator('.lcard', { hasText: 'Balance equations' }).click();
+  await page.getByRole('button', { name: 'Bump everything from here' }).click();
+  await page.getByText('2 lessons moved forward 1 class day.').waitFor();
+  const cellOf = async (t) => page.locator('.week td.drop', { has: page.locator('.lcard', { hasText: t }) }).getAttribute('data-date');
+  const d1 = await cellOf('Balance equations');
+  assert.ok(d1 > firstDay, 'moved off its first day');
+  // A snow day on the lesson's day: it moves forward again, and the day shows as off.
+  await page.locator('.plsettings summary').click();
+  await page.getByLabel('From').fill(d1);
+  await page.getByLabel('What').fill('Snow day');
+  await page.getByLabel('Cancelled day (lessons move forward)').check();
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByText(/2 lessons moved forward/).waitFor();
+  assert.ok((await cellOf('Balance equations')) > d1);
+  // The stored copy says the same (what the other computer would read).
+  const stored = await page.evaluate(() => [...window.__db.docs.entries()].filter(([k]) => k.includes('/lessons/')).map(([, v]) => v.date).sort());
+  assert.equal(stored.length, 2);
+  assert.ok(stored[0] > d1);
+  // Month and day views.
+  await page.getByRole('button', { name: 'Month', exact: true }).click();
+  await page.locator('table.month').waitFor();
+  await shot(page, 'planner-month');
+  await page.getByRole('button', { name: 'Day', exact: true }).click();
+  await page.locator('.dayview').waitFor();
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('Planner without its storage says why, and the other tabs still say install', async () => {
+  const { page, errors } = await open({ home: freshHome(), installed: false });
+  await page.locator('.tab[data-tab="planner"]').click();
+  await page.getByText(/isn't switched on in this copy of Content Factory yet/).waitFor();
+  await page.locator('.tab[data-tab="create"]').click();
+  await page.getByRole('button', { name: 'Install as app' }).waitFor();
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('Planner on the desktop: sections come from WorkWork, Make it opens Create, and the Today card is on the dashboard', { skip: ww ? false : 'no WorkWork checkout' }, async () => {
+  const home = freshHome();
+  const settingsDir = join(home, '.config', 'shull-content-factory');
+  mkdirSync(settingsDir, { recursive: true });
+  mkdirSync(join(home, 'Documents', 'Shull', 'Content Factory Outbox'), { recursive: true });
+  await fs.writeFile(join(settingsDir, 'settings.json'), JSON.stringify({ workwork: ww, setupDone: true, claude: join(here, 'fixtures', 'fake-claude.mjs') }));
+  const { page, errors } = await open({ home, planner: true, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git pull': { stdout: 'Already up to date.' } } });
+  await page.locator('#tree .tree-row').first().waitFor({ timeout: 60000 });
+  await page.locator('.tab[data-tab="planner"]').click();
+  const { start, end } = plannerDates();
+  await page.getByLabel('First day').fill(start);
+  await page.getByLabel('Last day').fill(end);
+  await page.getByRole('button', { name: 'Create the year' }).click();
+  await page.getByLabel('Name').fill('Chemistry – Period 2');
+  await page.getByRole('button', { name: 'Add class' }).click();
+  await page.locator('.week .ladd').first().click({ force: true });
+  const unitSel = page.locator('#pl-unit');
+  const firstUnit = await unitSel.locator('option').nth(1).getAttribute('value');
+  await unitSel.selectOption(firstUnit);
+  const secOpt = page.locator('#pl-section option').nth(1);
+  const code = await secOpt.getAttribute('value');
+  await page.locator('#pl-section').selectOption(code);
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.locator('.lcard', { hasText: code }).waitFor();
+  await page.locator('.lcard', { hasText: code }).click();
+  await shot(page, 'planner-card');
+  await page.getByRole('button', { name: 'Make it' }).click();
+  await page.locator('.tab[data-tab="create"][aria-current="page"]').waitFor();
+  await page.locator('.tab[data-tab="map"]').click();
+  await page.locator('.dcard.today').waitFor();
+  assert.match(await page.locator('.dcard.today').textContent(), /Chemistry – Period 2/);
   assert.deepEqual(errors, []);
   await page.close();
 });
