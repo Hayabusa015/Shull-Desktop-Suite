@@ -823,3 +823,57 @@ test('Planner on the desktop: sections come from WorkWork, Make it opens Create,
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+/* ---------- small windows: nothing spills out of its card ---------- */
+test('small windows: every tab fits, with nothing overlapping or poking out', { skip: ww ? false : 'no WorkWork checkout' }, async () => {
+  const home = freshHome();
+  const settingsDir = join(home, '.config', 'shull-content-factory');
+  const outbox = join(home, 'Documents', 'Shull', 'Content Factory Outbox');
+  mkdirSync(settingsDir, { recursive: true });
+  mkdirSync(outbox, { recursive: true });
+  await fs.writeFile(join(settingsDir, 'settings.json'), JSON.stringify({ workwork: ww, setupDone: true, claude: join(here, 'fixtures', 'fake-claude.mjs') }));
+  // A cancelled job whose files never appeared: File Butler says they don't match (the longest status label).
+  const crypto = await import('node:crypto');
+  const ticket = JSON.parse(readFileSync(join(here, '../../../packages/generation-schema/examples/ticket-new.json'), 'utf8'));
+  const dir = join(outbox, ticket.jobId);
+  mkdirSync(dir);
+  const text = `${JSON.stringify(ticket, null, 2)}\n`;
+  await fs.writeFile(join(dir, 'job.json'), text);
+  const sha = crypto.createHash('sha256').update(text).digest('hex');
+  await fs.writeFile(join(dir, 'finished.json'), JSON.stringify({ schema: 'shull.generation/1', kind: 'finished', jobId: ticket.jobId, ticketSha256: sha, finishedAt: '2026-12-05T10:00:00Z', outcome: 'cancelled', claudeExitCode: null, attempt: 1 }));
+  await fs.writeFile(join(dir, 'receipt.json'), JSON.stringify({ schema: 'shull.generation/1', kind: 'receipt', jobId: ticket.jobId, ticketSha256: sha, writtenAt: '2026-12-05T10:05:00Z', sequence: 2, state: 'mismatch', problems: [], outputs: [], unexpected: [] }));
+  const { page } = await open({ home, planner: true, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git pull': { stdout: 'Already up to date.' } } });
+  await page.locator('#tree .tree-row').first().waitFor({ timeout: 60000 });
+  /** Elements in #main whose box leaves its nearest card/parent horizontally, outside a scroller. */
+  const spill = () => page.evaluate(() => {
+    const out = [];
+    const main = document.querySelector('#main');
+    const scroller = (el) => { for (let p = el.parentElement; p && p !== main; p = p.parentElement) { const o = getComputedStyle(p).overflowX; if (o === 'auto' || o === 'scroll') return true; } return false; };
+    for (const el of main.querySelectorAll('*')) {
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height || scroller(el)) continue;
+      const box = el.parentElement.getBoundingClientRect();
+      if (r.right > box.right + 2 && el.parentElement !== main && !el.matches('.pickbar')) out.push(`${el.tagName}.${el.className} ${(el.textContent || '').trim().slice(0, 40)}`);
+    }
+    // Two sibling text spans drawn on top of each other.
+    for (const row of main.querySelectorAll('.qs')) {
+      const k = [...row.children].map((c) => c.getBoundingClientRect());
+      for (let i = 0; i < k.length; i++) for (let j = i + 1; j < k.length; j++) if (k[i].left < k[j].right - 1 && k[j].left < k[i].right - 1 && k[i].top < k[j].bottom - 1 && k[j].top < k[i].bottom - 1) out.push(`overlap in ${row.textContent.trim().slice(0, 50)}`);
+    }
+    if (main.scrollWidth > main.clientWidth + 2) out.push(`#main scrolls sideways (${main.scrollWidth} > ${main.clientWidth})`);
+    return out;
+  });
+  const problems = [];
+  for (const [w, h] of [[1360, 860], [1120, 700], [980, 640], [760, 700]]) {
+    await page.setViewportSize({ width: w, height: h });
+    for (const tab of ['create', 'planner', 'map', 'queue', 'review', 'library', 'rules', 'settings']) {
+      await page.locator(`.tab[data-tab="${tab}"]`).click();
+      await page.waitForTimeout(250);
+      if (tab === 'queue') await page.locator('.qitem').first().click().catch(() => {});
+      await shot(page, `narrow-${w}-${tab}`);
+      for (const s of await spill()) problems.push(`${w}px ${tab}: ${s}`);
+    }
+  }
+  assert.deepEqual(problems, []);
+  await page.close();
+});

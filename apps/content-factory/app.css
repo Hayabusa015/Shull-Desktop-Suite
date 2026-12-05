@@ -302,7 +302,9 @@ svg.i { flex: 0 0 auto; }
 .qitem[aria-current=true] { border-color: var(--hairline-strong); background: var(--selected); }
 .qitem .qt { font-family: var(--font-display); font-weight: 700; font-size: 15px; }
 .qitem .qw { font-size: 13px; color: var(--text-muted); }
-.qitem .qs { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; margin-top: 4px; }
+.qitem .qs { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 2px 8px; font-size: 12px; margin-top: 4px; min-width: 0; }
+.qitem .qs .st { min-width: 0; overflow-wrap: anywhere; }
+.qitem .qs .muted { white-space: nowrap; margin-left: auto; }
 .qempty { padding: 18px; border: 1px dashed var(--hairline-strong); border-radius: var(--r); color: var(--text-muted); }
 .st { display: inline-flex; align-items: center; gap: 6px; font-weight: 650; font-size: 12px; white-space: nowrap; }
 .st i { width: 8px; height: 8px; border-radius: 50%; background: var(--text-muted); flex: none; }
