@@ -8,6 +8,10 @@ import { createInterface } from 'node:readline';
 import { makePdf } from './pdf.mjs';
 const a = process.argv.slice(2);
 const dir = a[a.indexOf('--add-dir') + 1];
+// Like the real one: --add-dir takes every argument up to the next flag, so a prompt not after `--` is a folder.
+const at = a.indexOf('--add-dir');
+const swallowed = a.slice(at + 1).findIndex((x) => x.startsWith('--'));
+if (swallowed !== 0 && a.slice(at + 1, swallowed < 0 ? undefined : at + 1 + swallowed).length > 1) { process.stderr.write('Error: the prompt was read as a value of --add-dir\n'); process.exit(2); }
 appendFileSync(join(dir, '.fake-claude-args.log'), `${JSON.stringify(a)}\n`);
 const t = JSON.parse(readFileSync(join(dir, 'job.json'), 'utf8'));
 for (const r of t.resources) for (const o of r.outputs) writeFileSync(join(dir, o.expectedName), o.format === 'pdf' ? makePdf(o.expectedName.replace(/\.pdf$/, ''), t.type === 'Practice_Set' ? 2 : 1) : `made for ${o.line}\n`);

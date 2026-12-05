@@ -75,7 +75,8 @@ test('a job runs end to end: ticket first, files made, /exit, finished.json, the
   assert.equal(args[0], '--session-id');
   assert.equal(args[1], ctl.queue.runs[a.jobId].sessionId);
   assert.deepEqual(args.slice(2, 4), ['--add-dir', da]);
-  assert.match(args[4], /prompt\.md/);
+  assert.equal(args[4], '--', 'the instruction follows --, or --add-dir would swallow it');
+  assert.match(args[5], /prompt\.md/);
   await ctl.finish();
   await until(() => existsSync(join(da, 'finished.json')));
   const f = json(join(da, 'finished.json'));
