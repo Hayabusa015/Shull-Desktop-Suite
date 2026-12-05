@@ -1,6 +1,6 @@
 # ADR-0024: The lesson planner's data model and where it is kept
 
-**Status:** Proposed · 2026-12-05 (playbook D1). It applies the decisions Matt already made in plan §2, §3 and §10: plans synced with his Claude account, open in a plain browser, units and sections read live from `DECISIONS.md`, no student data. What needs his yes is the storage choice in Part 2, because D2 turns it on in the artifact.
+**Status:** Accepted · Matt approved the storage choice on 2026-12-05 ("approve 0024"); the artifact declares `db` and `user` as of that day. Proposed the same day (playbook D1). It applies the decisions Matt already made in plan §2, §3 and §10: plans synced with his Claude account, open in a plain browser, units and sections read live from `DECISIONS.md`, no student data. What needs his yes is the storage choice in Part 2, because D2 turns it on in the artifact.
 **Code:** `apps/content-factory/src/planner.mjs` (the model, pure functions), `src/plannerstore.mjs` (storage). Tests: `test/planner.test.mjs`, `test/plannerstore.test.mjs`.
 
 ## Part 1: The model
