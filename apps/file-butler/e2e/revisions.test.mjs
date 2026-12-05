@@ -214,6 +214,9 @@ test('Settings: a new profile on a Drive folder keeps its draft across tabs, is 
   await settings.click();
   const form = page.getByRole('form', { name: 'Add a profile' });
   await form.getByLabel('Teaching').check();
+  // The default folder arrives a moment after the form opens; type over it once it's there, as a person
+  // would, or the late default lands in front of what was typed.
+  await page.waitForFunction(() => document.getElementById('pf-root')?.value);
   await form.getByLabel('Library folder').fill('G:\\My Drive\\SHULL Science');
   assert.equal(await form.getByLabel('Profile name').inputValue(), 'SHULL Science (Google Drive)');
   await form.getByRole('note').filter({ hasText: 'Not saved yet' }).waitFor();
