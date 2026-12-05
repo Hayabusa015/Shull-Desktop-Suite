@@ -95,6 +95,10 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     ending = (async () => {
       const outcome = r.how === 'cancel' ? 'cancelled' : exitCode === 0 ? 'completed' : 'failed';
       await writeFinished(sys, r.dir, { jobId, ticketSha256: r.ticketSha256, outcome, exitCode: Number.isInteger(exitCode) ? exitCode : null, attempt: r.attempt, now: now() });
+      // How long a finished run took, so the progress estimate learns from this computer's own history.
+      const made = jobs.find((x) => x.ticket.jobId === jobId);
+      q.runs[jobId] = { ...q.runs[jobId], outcome, endedAt: now().toISOString(), files: made ? made.ticket.resources.flatMap((x) => x.outputs).length : undefined };
+      await persist();
       // Read the folder before letting go of the run, so the job never shows as Interrupted between.
       jobs = await listJobs(sys, where().outbox);
       run = null;

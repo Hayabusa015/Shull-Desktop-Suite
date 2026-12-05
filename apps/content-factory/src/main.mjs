@@ -16,6 +16,7 @@ import { checkTicket } from './check.mjs';
 import { TEMPLATES, planJob, buildTicket, buildPrompt, formsFor, optionsFor, canTicket, newJobId } from './job.mjs';
 import { OBJECTIVES, familyOf, listResources, planRevision, buildRevisionTicket, buildRevisionPrompt } from './revise.mjs';
 import { STATUSES, statusInfo, COLUMNS, unitGrid, courseCells, progress, missing } from './unitmap.mjs';
+import { estimate, secondsPerFile, filesDone, clock } from './progress.mjs';
 import { plannerStore } from './plannerstore.mjs';
 import { plannerSession } from './plannersession.mjs';
 import { plannerHtml, todayHtml, readEditor, VIEWS as PLANNER_VIEWS } from './plannerview.mjs';
@@ -635,13 +636,42 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
         ${a.cancel ? btn('cancel', `${icon('x', { size: 16 })}Cancel`) : ''}
         ${btn('copy-job-prompt', 'Copy prompt')}${btn('copy-command', `${icon('terminal', { size: 16 })}Copy command`)}${btn('open-folder', `${icon('folder', { size: 16 })}Open folder`)}
       </div>
+      ${st.key === 'generating' ? '<div id="qprog"></div>' : ''}
       ${st.key === 'interrupted' ? '<div class="notice">' + icon('warn') + '<span>This run stopped when the window closed. <strong>Resume</strong> picks up the same Claude Code conversation; <strong>Start again</strong> begins a fresh one; <strong>Stop</strong> hands what was made to File Butler as cancelled.</span></div>' : ''}
       ${['mismatch', 'rejected', 'partly-filed', 'filing-failed'].includes(st.key) && j.receipt?.problems?.length ? `<div class="notice">${icon('warn')}<span>${j.receipt.problems.map((p) => esc(p.message)).join(' ')}</span></div>` : ''}`;
     $('#qfoot').innerHTML = st.key === 'generating'
       ? '<p class="muted">Claude Code works in the terminal above; you can type to it. When it says it\'s done, press <strong>Finished</strong> (or type <code>/exit</code>) and File Butler checks the files.</p>'
       : `<p class="muted">${c.output(j.ticket.jobId) ? 'What the terminal showed in this window.' : 'No terminal output from this window.'} Files: <code>${esc(j.dir)}</code></p>`;
     showTerm(j.ticket.jobId);
+    drawProgress();
   }
+
+  /* The progress bar on a running job (src/progress.mjs): written files are real progress, the clock is an estimate. */
+  let progFiles = { id: null, n: 0 };
+  async function countFiles() {
+    const c = state.ctl, id = c?.running;
+    if (!id) return;
+    const j = c.jobs.find((x) => x.ticket.jobId === id);
+    if (!j) return;
+    progFiles = { id, n: filesDone(j.ticket, await state.sys.readdir(j.dir).catch(() => [])) };
+  }
+  function drawProgress() {
+    const el = $('#qprog'), c = state.ctl;
+    if (!el || !c?.running || c.running !== state.viewJob) { if (el) el.innerHTML = ''; return; }
+    const j = c.jobs.find((x) => x.ticket.jobId === c.running);
+    const run = c.queue.runs[c.running];
+    if (!j || !run?.startedAt) return;
+    const files = j.ticket.resources.flatMap((r) => r.outputs).length;
+    const others = Object.fromEntries(Object.entries(c.queue.runs).filter(([id]) => id !== c.running));
+    const elapsed = (Date.now() - Date.parse(run.startedAt)) / 1000;
+    const e = estimate({ elapsed, files, done: progFiles.id === c.running ? progFiles.n : 0, perFile: secondsPerFile(others, c.jobs) });
+    el.innerHTML = `<div class="prog" role="progressbar" aria-label="Estimated progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${e.percent}">
+      <div class="progtop"><b>${esc(e.stage)}</b><span class="muted">${esc(clock(elapsed))} so far${e.note ? ` · ${esc(e.note)}` : ''}</span></div>
+      <div class="progbar"><i style="width:${e.percent}%"></i><u></u></div>
+      ${e.basis === 'guess' ? '<p class="muted progfoot">An early guess. After a run or two it learns how long jobs take on this computer.</p>' : ''}</div>`;
+  }
+  setInterval(() => { if (state.tab === 'queue' && $('#qprog')) drawProgress(); }, 1000);
+  setInterval(() => { if (state.ctl?.running) countFiles().catch(() => {}); }, 3000);
 
   /* The terminal: one xterm, kept across redraws and moved into the Queue page's slot. */
   const term = (() => {

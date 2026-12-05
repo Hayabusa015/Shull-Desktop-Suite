@@ -71,6 +71,10 @@
       "path": "apps/content-factory/src/unitmap.mjs"
     },
     {
+      "as": "src/progress.mjs",
+      "path": "apps/content-factory/src/progress.mjs"
+    },
+    {
       "as": "src/planner.mjs",
       "path": "apps/content-factory/src/planner.mjs"
     },

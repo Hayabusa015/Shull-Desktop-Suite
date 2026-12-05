@@ -519,3 +519,13 @@ td:hover > .ladd, .ladd:focus-visible { opacity: 1; }
 .plform fieldset { border: 0; padding: 0; margin: 0; }
 .plsetup { max-width: 640px; }
 .planner .err, .plsetup .err { color: var(--warn); font-weight: 600; margin: 8px 0 0; }
+
+/* ---------- progress on a running job ---------- */
+.prog { margin: 12px 0 4px; }
+.progtop { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; font-size: 13px; margin-bottom: 6px; }
+.progbar { position: relative; height: 10px; border-radius: 99px; overflow: hidden; background: var(--hairline); }
+.progbar i { position: absolute; inset: 0 auto 0 0; border-radius: 99px; background: linear-gradient(90deg, color-mix(in srgb, var(--sds-sand) 70%, transparent), var(--sds-sand)); transition: width .9s var(--ease); }
+.progbar u { position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, #fff 38%, transparent) 50%, transparent 70%); background-size: 220% 100%; animation: progshine 2.4s linear infinite; mix-blend-mode: soft-light; }
+.progfoot { margin: 6px 0 0; font-size: 12px; }
+@keyframes progshine { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+@media (prefers-reduced-motion: reduce) { .progbar u { animation: none; } .progbar i { transition: none; } }

@@ -463,6 +463,13 @@ test('Generate: the ticket is written, Claude Code runs in the terminal, Finishe
   assert.ok(existsSync(join(dir, 'P1.2 Practice Set - Acceleration.docx')));
   assert.equal(existsSync(join(dir, 'finished.json')), false);
   assert.match(await page.locator('.qdetail .st.big').textContent(), /Generating/);
+  // The progress bar: an estimate, labelled so, that moves once the files exist.
+  await page.locator('#qprog .prog[role=progressbar]').waitFor();
+  assert.match(await page.locator('#qprog').textContent(), /so far/);
+  await page.waitForFunction(() => /Saving the last touches/.test(document.querySelector('#qprog')?.textContent ?? ''), null, { timeout: 15000 });
+  assert.ok(Number(await page.locator('#qprog .prog').getAttribute('aria-valuenow')) >= 90, 'both files written: nearly there, not 100');
+  assert.ok(Number(await page.locator('#qprog .prog').getAttribute('aria-valuenow')) < 100);
+  await shot(page, 'queue-progress');
   assert.equal(await page.evaluate(() => window.__badge), '1');
   await page.waitForTimeout(300);
   await shot(page, 'cf-queue-running');
