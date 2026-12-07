@@ -2,7 +2,7 @@
  * Today card, and the lesson card editor. Pure: models are plain data, and the HTML functions take
  * `esc` and `icon` from the page, so all of it is tested in Node. The data model is planner.mjs
  * (ADR-0024); saving is plannersession.mjs. */
-import { addDays, mondayOf, weekday, dayOff, isSchoolDay, classDays, toMs, fromMs, sequence, lessonProblems, STATUSES } from './planner.mjs';
+import { addDays, mondayOf, weekday, dayOff, isSchoolDay, classDays, toMs, fromMs, sequence, lessonProblems, STATUSES, PART_KINDS, partsFromText, partsToText } from './planner.mjs';
 
 const WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -104,8 +104,10 @@ export function todayModel(year, lessons, today) {
   return { date, label: date === today ? 'Today' : `Next teaching day: ${dayLabel(date)}`, rows };
 }
 
-/** A lesson's one-line name: its section, else its objective, else "Lesson". */
+/** A lesson's one-line name: Matt's lesson topic, else its section, else its objective, else "Lesson". */
 export function lessonTitle(lesson, courses = []) {
+  const topic = String(lesson.fields?.topic ?? '').trim();
+  if (topic) return topic.length > 60 ? `${topic.slice(0, 57)}…` : topic;
   const s = lesson.section;
   if (s?.code) {
     const sec = courses.find((c) => c.slug === s.course)?.units.find((u) => u.number === s.unit)?.sections.find((x) => x.code === s.code);
@@ -147,6 +149,8 @@ function lessonChip(h, year, l, courses, resources) {
   const made = l.section?.code ? resourcesFor(resources, l.section).length : 0;
   return `<button type="button" class="lcard press ${l.status}" data-act="pl-open" data-id="${h.esc(l.id)}" data-course="${h.esc(courseOf(year, l.classId))}">
     <b>${h.esc(lessonTitle(l, courses))}</b>
+    ${l.fields?.topic && l.section?.code ? `<span class="lcode">${h.esc(l.section.code)}</span>` : ''}
+    ${l.drafts?.length ? `<span class="ldraft" title="Has a drafted I can statement to check">draft</span>` : ''}
     ${l.status !== 'planned' ? `<span class="lstatus">${h.esc(l.status)}</span>` : ''}
     ${l.resources.length || made ? `<span class="lres">${h.icon('library', { size: 13 })}${l.resources.length}</span>` : ''}
     ${problems.length ? `<span class="lwarn" title="${h.esc(problems.map((p) => p.message).join(' '))}">${h.icon('warn', { size: 13 })}</span>` : ''}
@@ -156,6 +160,9 @@ function lessonChip(h, year, l, courses, resources) {
 function dayHead(h, d) {
   return `<span class="dname">${h.esc(d.label)}</span>${d.off ? `<span class="doff">${h.esc(d.off)}</span>` : d.short ? `<span class="dshort">${h.esc(d.short)}</span>` : ''}`;
 }
+
+/** "Scan a week": a file picker for a scan (PDF) or a photo. A label, so the browser opens it natively. */
+export const scanButton = (h, text = 'Scan a week', cls = 'primary') => `<label class="btn ${cls} press scanbtn">${h.icon('sparkle')}${h.esc(text)}<input type="file" class="pl-scanfile" accept="image/*,application/pdf" hidden></label>`;
 
 /** The toolbar: views, back and forward, and the year. */
 function toolbar(h, view, model, year) {
@@ -168,6 +175,7 @@ function toolbar(h, view, model, year) {
       <button type="button" class="icon-btn press" data-act="pl-go" data-date="${h.esc(model.next ?? '')}" ${model.next ? '' : 'disabled'} aria-label="Forward">${h.icon('caret')}</button>
       <button type="button" class="btn press" data-act="pl-today">Today</button>
     </div>
+    ${scanButton(h)}
     <span class="muted">${h.esc(year.label)} · ${h.esc(dayLabel(year.start))} to ${h.esc(dayLabel(year.end))}</span>
   </div>`;
 }
@@ -198,7 +206,8 @@ export function dayHtml(h, { year, lessons, date, courses, resources }) {
 function dayLesson(h, year, l, courses, resources) {
   const cls = year.classes.find((c) => c.id === l.classId);
   const tpl = year.templates.find((t) => t.id === cls?.templateId) ?? year.templates[0];
-  const lines = tpl.fields.filter((f) => f.kind === 'text' || f.kind === 'agenda').map((f) => [f.label, String(l.fields?.[f.id] ?? '').trim()]).filter(([, v]) => v);
+  const lines = tpl.fields.filter((f) => ['text', 'agenda', 'ican', 'parts'].includes(f.kind) && f.id !== 'topic')
+    .map((f) => [f.label + (f.kind === 'ican' && l.drafts?.includes('ican') ? ' (draft)' : ''), f.kind === 'parts' ? partsToText(l.fields?.[f.id]) : String(l.fields?.[f.id] ?? '').trim()]).filter(([, v]) => v);
   return `<div class="dlesson">${lessonChip(h, year, l, courses, resources)}${lines.length ? `<dl>${lines.map(([k, v]) => `<dt>${h.esc(k)}</dt><dd>${h.esc(v)}</dd>`).join('')}</dl>` : ''}</div>`;
 }
 
@@ -229,7 +238,16 @@ export function yearSetupHtml(h, { draft = {}, error = null }) {
 }
 
 /** Classes and days off: the parts of the year the week grid needs. */
-export function yearEditHtml(h, { year, courses, error = null }) {
+export function yearEditHtml(h, { year, years = [], courses, error = null }) {
+  const yopts = (years.length ? years : [year]).map((y) => `<option value="${h.esc(y.id)}" ${y.id === year.id ? 'selected' : ''}>${h.esc(y.label)}</option>`).join('');
+  const yearsHtml = `<h3>School years</h3>
+    <form data-form="pl-open-year" class="plform"><label>Year <select name="year">${yopts}</select></label><button type="submit" class="btn press">Open</button></form>
+    <form data-form="pl-next" class="plform">
+      <p class="muted" style="flex-basis:100%;margin:0">Start next year from ${h.esc(year.label)}: the same classes and template, and a copy of every lesson laid onto next year's school days in unit and section order. ${h.esc(year.label)} stays exactly as it is.</p>
+      <label>First day <input type="date" name="start" required></label>
+      <label>Last day <input type="date" name="end" required></label>
+      <button type="submit" class="btn press">Start next year from this one</button>
+    </form>`;
   const opts = courses.map((c) => `<option value="${h.esc(c.slug)}">${h.esc(c.name)}</option>`).join('');
   const wd = shownWeekdays(year).map((d) => `<label class="chk"><input type="checkbox" name="meets" value="${d}" checked>${WD[d - 1]}</label>`).join('');
   return `<div class="card plyear"><h3>Classes</h3>
@@ -248,7 +266,69 @@ export function yearEditHtml(h, { year, courses, error = null }) {
       <label>What <input name="label" placeholder="Thanksgiving break"></label>
       <label class="chk"><input type="checkbox" name="cancel"> Cancelled day (lessons move forward)</label>
       <button type="submit" class="btn press">Add</button>
-    </form>${error ? `<p class="err" role="alert">${h.esc(error)}</p>` : ''}</div>`;
+    </form>${yearsHtml}${error ? `<p class="err" role="alert">${h.esc(error)}</p>` : ''}</div>`;
+}
+
+/* ---------- scan a week ---------- */
+
+const DAYS5 = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+const COURSE_NAME = { chemistry: 'Chemistry', physics: 'Physics', geology: 'Geology' };
+
+/** The scan panel: reading, a problem, or the week to review before anything is saved. */
+export function scanHtml(h, { scan, year, courses }) {
+  if (!scan) return '';
+  const close = `<button type="button" class="icon-btn press" data-act="pl-scan-close" aria-label="Close">${h.icon('x')}</button>`;
+  if (scan.stage === 'reading') return `<div class="card plscan" role="status"><div class="phead"><h2>Reading your week…</h2>${close}</div><p class="loading">${h.esc(scan.message ?? 'Claude is reading the handwriting. This takes about a minute.')}</p></div>`;
+  if (scan.stage === 'error') return `<div class="card plscan" role="alert"><div class="phead"><h2>The scan couldn't be read</h2>${close}</div><p>${h.esc(scan.message)}</p>${scanButton(h, 'Try another scan', '')}</div>`;
+  const p = scan.proposal;
+  const used = [...new Set(p.cells.map((c) => c.course))];
+  const classSel = used.map((course) => {
+    const mine = year.classes.filter((c) => c.course === course);
+    const opts = mine.map((c) => `<option value="${h.esc(c.id)}" ${scan.classFor?.[course] === c.id ? 'selected' : ''}>${h.esc(c.name)}</option>`).join('');
+    return `<label data-course="${course}"><i class="cdot"></i>${COURSE_NAME[course]} goes to <select name="class:${course}">${opts}<option value="" ${mine.length ? '' : 'selected'}>Don't add</option></select>${mine.length ? '' : ' <span class="muted">(add a class for it under Classes and calendar)</span>'}</label>`;
+  }).join('');
+  const secOpts = (course, sel) => {
+    const units = (courses.find((c) => c.slug === course)?.units ?? []).filter((u) => u.sections.length);
+    const cur = sel ? `${sel.unit}|${sel.code ?? ''}` : '';
+    return `<option value="">No unit chosen</option>${units.map((u) => `<optgroup label="Unit ${u.number}: ${h.esc(u.title)}"><option value="${u.number}|" ${cur === `${u.number}|` ? 'selected' : ''}>Whole unit ${u.number}</option>${u.sections.map((x) => `<option value="${u.number}|${h.esc(x.code)}" ${cur === `${u.number}|${x.code}` ? 'selected' : ''}>${h.esc(x.code)} ${h.esc(x.title)}</option>`).join('')}</optgroup>`).join('')}`;
+  };
+  const card = (c) => `<div class="scell ${c.unsure.length ? 'unsure' : ''}" data-course="${c.course}">
+      <label class="chk skeep"><input type="checkbox" name="keep" value="${h.esc(c.key)}" ${scan.keep?.includes(c.key) ?? true ? 'checked' : ''}><b>${DAYS5[c.day - 1]}</b></label>
+      ${c.unsure.length ? `<p class="sunsure">${h.icon('warn', { size: 13 })}Check: ${h.esc(c.unsure.join('; '))}</p>` : ''}
+      <p class="swritten muted" title="As written">${h.esc(c.written)}</p>
+      <label>Lesson topic<input name="topic:${h.esc(c.key)}" value="${h.esc(c.topic)}"></label>
+      <label>Unit and section<select name="sec:${h.esc(c.key)}">${secOpts(c.course, c.section)}</select></label>
+      <label>I can <span class="ldraft">draft</span><textarea name="ican:${h.esc(c.key)}" rows="2">${h.esc(c.ican)}</textarea></label>
+      <label>The lesson<textarea name="parts:${h.esc(c.key)}" rows="3">${h.esc(partsToText(c.parts))}</textarea></label>
+      <label>Assessment<input name="assess:${h.esc(c.key)}" value="${h.esc(c.assessment)}"></label>
+      <label>Prep &amp; reminders<input name="prep:${h.esc(c.key)}" value="${h.esc(c.prep)}"></label>
+    </div>`;
+  const groups = used.map((course) => `<h3 class="sub" data-course="${course}"><i class="cdot"></i>${COURSE_NAME[course]}</h3><div class="scangrid">${p.cells.filter((c) => c.course === course).map(card).join('')}</div>`).join('');
+  return `<div class="card plscan"><div class="phead"><h2>Your scanned week</h2>${close}</div>
+    <p class="lede">Check it, fix anything, untick a day to leave it out. Nothing is saved until you add the lessons. Days marked yellow have words Claude wasn't sure of.</p>
+    ${p.notes.length ? `<div class="notice">${h.icon('warn')}<span>${p.notes.map((n) => h.esc(n)).join(' ')}</span></div>` : ''}
+    <form data-form="pl-scan-save" class="pscan">
+      <div class="prow"><label>Week of <input type="date" name="weekOf" value="${h.esc(p.weekOf ?? '')}" required></label>${classSel}</div>
+      ${groups}
+      ${scan.error ? `<p class="err" role="alert">${h.esc(scan.error)}</p>` : ''}
+      <div class="pactions"><button type="submit" class="btn primary press">Add these lessons</button><button type="button" class="btn press" data-act="pl-scan-close">Cancel</button></div>
+    </form></div>`;
+}
+
+/** Read the review form back: the edited proposal, the classes chosen and the days kept. */
+export function readScanForm(form, proposal) {
+  const classFor = {};
+  for (const [k, v] of form) if (k.startsWith('class:')) classFor[k.slice(6)] = String(v);
+  const keep = new Set(form.getAll('keep').map(String));
+  const cells = proposal.cells.map((c) => {
+    const get = (n, d) => (form.has(`${n}:${c.key}`) ? String(form.get(`${n}:${c.key}`)) : d);
+    const sec = get('sec', c.section ? `${c.section.unit}|${c.section.code ?? ''}` : '');
+    const [u, code] = sec.split('|');
+    return { ...c, topic: get('topic', c.topic).trim(), ican: get('ican', c.ican).trim(), assessment: get('assess', c.assessment).trim(), prep: get('prep', c.prep).trim(),
+      parts: form.has(`parts:${c.key}`) ? partsFromText(form.get(`parts:${c.key}`)) : c.parts,
+      section: u ? { course: c.course, unit: Number(u), code: code || null } : null };
+  });
+  return { weekOf: String(form.get('weekOf') ?? '') || proposal.weekOf, classFor, keep, proposal: { ...proposal, cells } };
 }
 
 /**
@@ -281,6 +361,18 @@ export function editorHtml(h, { year, lesson, courses, resources, conflict = nul
         ${offer.length ? `<div class="poffer"><span class="muted">From the library for ${h.esc(lesson.section.code)}:</span>${offer.map((r) => `<button type="button" class="pres add press" draggable="true" data-act="pl-res" data-res="${h.esc(r.resourceId)}">${h.icon('library', { size: 13 })}${h.esc(r.title)}</button>`).join('')}</div>` : ''}
         ${needsMaking(resources, lesson.section) ? `<p class="pmake"><span class="muted">Nothing is filed for ${h.esc(lesson.section.code)} yet.</span> <button type="button" class="btn press" data-act="pl-make">${h.icon('sparkle')}Make it</button></p>` : ''}</div>`;
     }
+    if (f.kind === 'ican') {
+      const draft = lesson.drafts?.includes('ican');
+      return `<div class="pfield ican"><label for="${id}">${h.esc(f.label)} ${draft ? '<span class="ldraft">draft</span>' : ''}</label>
+        <textarea id="${id}" name="f:${f.id}" rows="2" placeholder="I can …">${h.esc(lesson.fields?.[f.id] ?? '')}</textarea>
+        <div class="prow">${draft ? `<label class="chk"><input type="checkbox" name="ican-ok"> I've checked this I can statement</label>` : ''}
+        <button type="button" class="btn press" data-act="pl-ican">${h.icon('sparkle')}${lesson.fields?.[f.id] ? 'Draft a new one' : 'Draft one'}</button></div>
+        ${draft ? '<p class="muted">Claude drafted this. It stays marked as a draft until you check it.</p>' : ''}</div>`;
+    }
+    if (f.kind === 'parts') {
+      return `<div class="pfield"><label for="${id}">${h.esc(f.label)}</label><textarea id="${id}" name="f:${f.id}" data-kind="parts" rows="4" placeholder="Notes: Naming acids&#10;Activity: Naming acids worksheet&#10;Lab: …">${h.esc(partsToText(lesson.fields?.[f.id]))}</textarea>
+        <p class="muted">One part per line, starting with its kind: ${h.esc(PART_KINDS.join(', '))}.</p></div>`;
+    }
     const rows = f.kind === 'agenda' ? 5 : 2;
     return `<div class="pfield"><label for="${id}">${h.esc(f.label)}</label><textarea id="${id}" name="f:${f.id}" rows="${rows}" ${f.kind === 'agenda' ? 'placeholder="10 min  Warm-up&#10;25 min  Lab"' : ''}>${h.esc(lesson.fields?.[f.id] ?? '')}</textarea></div>`;
   };
@@ -305,13 +397,18 @@ export function editorHtml(h, { year, lesson, courses, resources, conflict = nul
 /** Read the editor form back into a lesson change (section, fields, status). */
 export function readEditor(form, { lesson, year }) {
   const cls = year.classes.find((c) => c.id === lesson.classId);
+  const tpl = year.templates.find((t) => t.id === cls?.templateId) ?? year.templates[0];
+  const kinds = Object.fromEntries((tpl?.fields ?? []).map((f) => [f.id, f.kind]));
   const fields = { ...lesson.fields };
-  for (const [k, v] of form) if (k.startsWith('f:')) fields[k.slice(2)] = String(v);
+  for (const [k, v] of form) if (k.startsWith('f:')) fields[k.slice(2)] = kinds[k.slice(2)] === 'parts' ? partsFromText(v) : String(v);
+  // A drafted I can statement stays a draft until Matt ticks that he checked it, or clears it.
+  let drafts = [...(lesson.drafts ?? [])];
+  if (drafts.includes('ican') && (form.get('ican-ok') === 'on' || !String(fields.ican ?? '').trim())) drafts = drafts.filter((d) => d !== 'ican');
   const unit = form.get('unit') ? Number(form.get('unit')) : null;
   const code = form.get('section') || null;
   const section = unit != null ? { course: cls.course, unit, code } : null;
   const status = form.get('status') || lesson.status;
-  return { fields, section, status };
+  return { fields, section, status, drafts };
 }
 
 /** The whole Planner tab. */
@@ -325,7 +422,8 @@ export function plannerHtml(h, ctx) {
   const editor = ctx.editing ? editorHtml(h, { ...ctx, lesson: ctx.editing, conflict: ctx.conflict, error: ctx.editError }) : '';
   return `<div class="planner"><h1 class="page-title">Planner</h1>
     ${notice ? `<div class="notice" role="status">${h.icon('info')}<span>${h.esc(notice)}</span></div>` : ''}
-    ${year.classes.length ? body : '<p class="lede">Add your classes to see the week.</p>'}
+    ${scanHtml(h, ctx)}
+    ${year.classes.length ? body : '<p class="lede">Add a class for each course you teach (below), then scan a week or add lessons by hand.</p>'}
     ${editor}
     <details class="plsettings" ${year.classes.length ? '' : 'open'}><summary>Classes and calendar</summary>${yearEditHtml(h, { ...ctx, error: ctx.yearError })}</details></div>`;
 }

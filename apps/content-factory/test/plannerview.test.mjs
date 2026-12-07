@@ -75,7 +75,9 @@ test('lesson names come from WorkWork\'s tree; resources only from the library; 
 });
 
 test('the editor shows the class template in order, reads back, and never offers made-up standards', () => {
-  const y = year();
+  // The starting template (Matt's own SHULL template is tested in planscan.test.mjs).
+  const y0 = year();
+  const y = { ...y0, classes: y0.classes.map((c) => ({ ...c, templateId: 'standard' })) };
   const s0 = unit.sections[0];
   const l = newLesson({ classId: 'C2', date: '2026-08-24', section: { course: 'chemistry', unit: unit.number, code: s0.code }, fields: { objective: 'Use <b>care</b>' }, id: 'L1', now: NOW });
   const html = editorHtml(h, { year: y, lesson: l, courses, resources: [] });
@@ -87,7 +89,7 @@ test('the editor shows the class template in order, reads back, and never offers
   const f = new FormData();
   const form = new Map([['f:objective', 'New'], ['unit', String(unit.number)], ['section', s0.code], ['status', 'taught']]);
   for (const [k, v] of form) f.append(k, v);
-  assert.deepEqual(readEditor(f, { lesson: l, year: y }), { fields: { objective: 'New' }, section: { course: 'chemistry', unit: unit.number, code: s0.code }, status: 'taught' });
+  assert.deepEqual(readEditor(f, { lesson: l, year: y }), { fields: { objective: 'New' }, section: { course: 'chemistry', unit: unit.number, code: s0.code }, status: 'taught', drafts: [] });
 });
 
 test('the whole tab: first run asks for the year; then the week, the unscheduled shelf and the Today card', () => {

@@ -529,3 +529,25 @@ td:hover > .ladd, .ladd:focus-visible { opacity: 1; }
 .progfoot { margin: 6px 0 0; font-size: 12px; }
 @keyframes progshine { from { background-position: 120% 0; } to { background-position: -120% 0; } }
 @media (prefers-reduced-motion: reduce) { .progbar u { animation: none; } .progbar i { transition: none; } }
+
+/* Scan a week (2026-12-07) and Matt's lesson template */
+.scanbtn { cursor: pointer; }
+.pltools .scanbtn { margin-left: auto; }
+.lcard .lcode { font-size: 11px; color: var(--text-muted); font-weight: 600; }
+.ldraft { display: inline-block; padding: 0 6px; border-radius: 99px; font-size: 10.5px; font-weight: 700; letter-spacing: .02em; text-transform: uppercase; background: color-mix(in srgb, var(--sds-sand) 30%, transparent); color: var(--text); vertical-align: middle; }
+.pfield.ican textarea { font-size: 15px; }
+.plscan { margin: 0 0 18px; display: grid; gap: 10px; }
+.plscan .phead { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.plscan .phead h2 { margin: 0; font-family: var(--font-display); }
+.pscan .prow { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; }
+.pscan .prow label { display: inline-flex; align-items: center; gap: 8px; }
+.scangrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+.scell { display: grid; gap: 6px; align-content: start; padding: 12px; border-radius: var(--r); border: 1px solid var(--hairline); background: var(--glass-2); border-top: 3px solid var(--course-ink, var(--hairline-strong)); }
+.scell.unsure { border-color: color-mix(in srgb, var(--sds-sand) 70%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--sds-sand) 45%, transparent) inset; }
+.scell label { display: grid; gap: 3px; font-size: 12px; color: var(--text-muted); }
+.scell label.skeep { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--text); }
+.scell input:not([type]), .scell select, .scell textarea { width: 100%; font: inherit; font-size: 13.5px; color: var(--text); background: color-mix(in srgb, var(--bg) 60%, transparent); border: 1px solid var(--hairline-strong); border-radius: 8px; padding: 6px 8px; }
+.scell textarea { resize: vertical; }
+.swritten { margin: 0; font-size: 12px; font-style: italic; }
+.sunsure { margin: 0; display: flex; gap: 6px; align-items: flex-start; font-size: 12.5px; font-weight: 600; }
+.plscan h3.sub { display: flex; align-items: center; gap: 8px; }

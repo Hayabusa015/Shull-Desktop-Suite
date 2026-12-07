@@ -4,12 +4,12 @@
  * overwriting work done on the other computer. Nothing here deletes a lesson.
  *
  * Every action resolves { ok, message?, conflicts? } and leaves the session as it was on failure. */
-import { newYear, newClass, addClass, newLesson, editLesson, bump, cancelDay, addDaysOff, upgrade } from './planner.mjs';
+import { newYear, newClass, addClass, newLesson, editLesson, bump, cancelDay, addDaysOff, upgrade, useShullTemplate, carryClasses, rollOver } from './planner.mjs';
 import { nextFreeDay } from './plannerview.mjs';
 
 export function plannerSession(store, { now = () => new Date().toISOString() } = {}) {
   const s = {
-    year: null, lessons: [], loaded: false,
+    year: null, lessons: [], loaded: false, years: [],
     yearBase: null, bases: new Map(),
   };
   const keepBase = (l) => s.bases.set(l.id, structuredClone(l));
@@ -33,18 +33,31 @@ export function plannerSession(store, { now = () => new Date().toISOString() } =
   }
   const wrap = async (f) => { try { return await f(); } catch (e) { return { ok: false, message: e.message ?? String(e) }; } };
 
-  return {
+  const api = {
     state: s,
 
     /** Open the current year (or the newest), with all its lessons. */
-    load: () => wrap(async () => {
+    load: (id = null) => wrap(async () => {
       const [settings, years] = await Promise.all([store.settings(), store.years()]);
-      const year = years.find((y) => y.id === settings.current) ?? years[0] ?? null;
+      const year = years.find((y) => y.id === (id ?? settings.current)) ?? years[0] ?? null;
+      s.years = years.map((y) => ({ id: y.id, label: y.label, start: y.start, end: y.end })).sort((a, b) => a.start.localeCompare(b.start));
       s.year = year; s.yearBase = year ? structuredClone(year) : null;
       s.lessons = year ? await store.lessons(year.id) : [];
       s.bases = new Map(); s.lessons.forEach(keepBase);
       s.loaded = true;
+      // Matt's lesson template (2026-12-07) for a year made before it existed. Saved once; a refusal
+      // (the other computer changed the year) just leaves it for the next load.
+      if (year) {
+        const t = useShullTemplate(year);
+        if (t.changed) { const r = await saveYear({ ...t.year, updatedAt: now() }); if (!r.saved) s.year = t.year; }
+      }
       return { ok: true };
+    }),
+
+    /** Open another saved year, and open it first next time. */
+    openYear: (id) => wrap(async () => {
+      await store.setCurrent(id);
+      return api.load(id);
     }),
 
     createYear: ({ start, end }) => wrap(async () => {
@@ -55,6 +68,7 @@ export function plannerSession(store, { now = () => new Date().toISOString() } =
       if (!r.saved) return { ok: false, message: 'That year was just created on another computer. Reopen the Planner.' };
       await store.setCurrent(y.id);
       s.year = y; s.yearBase = structuredClone(y); s.lessons = []; s.bases = new Map(); s.loaded = true;
+      s.years = [...s.years, { id: y.id, label: y.label, start: y.start, end: y.end }].sort((a, b) => a.start.localeCompare(b.start));
       return { ok: true };
     }),
 
@@ -134,6 +148,44 @@ export function plannerSession(store, { now = () => new Date().toISOString() } =
         message: `${n} lesson${n === 1 ? '' : 's'} moved ${by > 0 ? 'forward' : 'back'} ${Math.abs(by)} class day${Math.abs(by) === 1 ? '' : 's'}${r.overflow.length ? `; ${r.overflow.length} went past the last day and are unscheduled` : ''}.${saved.conflicts.length ? ` ${saved.conflicts.length} had been changed on another computer and stayed put.` : ''}` };
     }),
 
+    /**
+     * Add many lessons at once (a scanned week). Each is a new card; nothing already planned is
+     * touched. Returns how many saved.
+     */
+    addLessons: (ls) => wrap(async () => {
+      if (!ls.length) return { ok: false, message: 'Nothing was chosen to add.' };
+      const r = await saveLessons(ls);
+      const saved = ls.filter((l) => r.saved.includes(l.id));
+      s.lessons.push(...saved);
+      const n = saved.length;
+      return { ok: n === ls.length, added: n, message: `${n} lesson${n === 1 ? '' : 's'} added.${n < ls.length ? ` ${ls.length - n} couldn't be saved.` : ''}` };
+    }),
+
+    /**
+     * Start next school year from this one: its classes and template, and a copy of every lesson laid
+     * onto the new year's class days in unit and section order (ADR-0024, roll over). This year is
+     * never changed. The new year opens.
+     */
+    startNextYear: ({ start, end }) => wrap(async () => {
+      if (!s.year) return { ok: false, message: 'Open a year first.' };
+      const fresh = newYear({ start, end, now: now() });
+      if (fresh.id === s.year.id) return { ok: false, message: `That's this year (${s.year.label}). Pick next year's dates.` };
+      if (await store.year(fresh.id)) return { ok: false, message: `A ${fresh.label} year is already saved. Open it from the year list instead.` };
+      const { year, classMap } = carryClasses(s.year, { ...fresh, templates: [] });
+      const r = rollOver({ lessons: s.lessons, newYear: year, classMap, now: now() });
+      const y = await store.saveYear(year, null);
+      if (!y.saved) return { ok: false, message: 'That year was just created on another computer. Reopen the Planner.' };
+      const saved = r.lessons.length ? await store.saveLessons(year.id, r.lessons, {}) : { saved: [], conflicts: [] };
+      await store.setCurrent(year.id);
+      const old = s.year.label;
+      const n = saved.saved.length;
+      const done = await store.lessons(year.id);
+      s.year = year; s.yearBase = structuredClone(year); s.lessons = done; s.bases = new Map(); done.forEach(keepBase);
+      s.years = [...s.years.filter((x) => x.id !== year.id), { id: year.id, label: year.label, start: year.start, end: year.end }].sort((a, b) => a.start.localeCompare(b.start));
+      return { ok: n === r.lessons.length, copied: n, overflow: r.overflow.length,
+        message: `${year.label} started from ${old}: ${n} lesson${n === 1 ? '' : 's'} copied in unit order${r.overflow.length ? `; ${r.overflow.length} didn't fit before the last day and are unscheduled` : ''}. ${old} is unchanged.` };
+    }),
+
     /** Attach or detach a library resource (File Butler's resource id). */
     setResources: (id, resources) => wrap(async () => {
       const old = s.lessons.find((l) => l.id === id);
@@ -145,4 +197,5 @@ export function plannerSession(store, { now = () => new Date().toISOString() } =
       return { ok: true, lesson: l };
     }),
   };
+  return api;
 }

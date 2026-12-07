@@ -64,8 +64,54 @@ const clone = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x)
  * section -> lesson.section, standards -> lesson.standards, materials -> fields.materials (text) and
  * lesson.resources (library resource ids).
  */
-export const FIELD_KINDS = ['text', 'agenda', 'section', 'standards', 'materials'];
-const STRUCTURED = new Set(['section', 'standards', 'materials']);
+export const FIELD_KINDS = ['text', 'agenda', 'section', 'standards', 'materials', 'ican', 'parts'];
+const STRUCTURED = new Set(['section', 'standards', 'materials', 'ican', 'parts']);
+
+/** The parts a lesson is made of (Matt's template, 2026-12-07): fields.lesson is [{kind, text}]. */
+export const PART_KINDS = ['Notes', 'Activity', 'Lab', 'Practice', 'Review', 'Study guide', 'Work time', 'Other'];
+
+/**
+ * Matt's lesson template (2026-12-07): unit and lesson topic, the I can statement, the lesson as its
+ * parts, the day's assessment, materials, and the form's "prep & reminders". The unit and section come
+ * from WorkWork's tree; `topic` is the lesson as Matt names it. An I can statement Claude drafted is
+ * listed in lesson.drafts until Matt accepts it.
+ */
+export function shullTemplate(id = 'shull') {
+  return {
+    id, name: 'SHULL lesson',
+    fields: [
+      { id: 'section', label: 'Unit and section', kind: 'section', locked: true },
+      { id: 'topic', label: 'Lesson topic', kind: 'text' },
+      { id: 'ican', label: 'I can statement', kind: 'ican' },
+      { id: 'lesson', label: 'The lesson', kind: 'parts' },
+      { id: 'assessment', label: 'Assessment', kind: 'text' },
+      { id: 'materials', label: 'Materials', kind: 'materials' },
+      { id: 'prep', label: 'Prep & reminders', kind: 'text' },
+    ],
+  };
+}
+
+/**
+ * Give an older year Matt's template and move the classes on the starting template onto it. Lessons
+ * keep whatever they hold (fields are keyed by id), so nothing is lost. `changed` says whether to save.
+ */
+export function useShullTemplate(year) {
+  if (year.templates.some((t) => t.id === 'shull')) return { year, changed: false };
+  const y = clone(year);
+  y.templates = [shullTemplate(), ...y.templates];
+  y.classes = y.classes.map((c) => (c.templateId === 'standard' || !c.templateId ? { ...c, templateId: 'shull' } : c));
+  return { year: y, changed: true };
+}
+
+/** Lesson parts from text, one per line: "Notes: Naming acids". A line without a known kind is Other. */
+export function partsFromText(text) {
+  return String(text ?? '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean).map((line) => {
+    const m = line.match(/^([A-Za-z][A-Za-z -]{1,20}?)\s*:\s*(.*)$/);
+    const kind = m && PART_KINDS.find((k) => k.toLowerCase() === m[1].trim().toLowerCase());
+    return kind ? { kind, text: m[2].trim() } : { kind: 'Other', text: line };
+  }).filter((p) => p.text);
+}
+export const partsToText = (parts) => (Array.isArray(parts) ? parts : []).map((p) => (p.kind && p.kind !== 'Other' ? `${p.kind}: ${p.text}` : p.text)).join('\n');
 
 /** The starting template (plan §10, "Lesson card fields"). */
 export function defaultTemplate(id = 'standard') {
@@ -144,7 +190,7 @@ export function newYear({ start, end, label, weekdays = [1, 2, 3, 4, 5], now } =
     v: PLANNER_VERSION, kind: 'planner-year', id: y1 === y2 ? y1 : `${y1}-${y2}`,
     label: label ?? (y1 === y2 ? y1 : `${y1}–${y2}`),
     start, end, weekdays: [...new Set(weekdays)].sort(),
-    daysOff: [], shortDays: [], classes: [], templates: [defaultTemplate()],
+    daysOff: [], shortDays: [], classes: [], templates: [shullTemplate(), defaultTemplate()],
     createdAt: at, updatedAt: at,
   };
 }
@@ -202,7 +248,7 @@ export const classDays = (year, cls) => schoolDays(year).filter((d) => cls.meets
 export const STATUSES = ['planned', 'taught', 'skipped'];
 
 /** A new lesson card for a class, on a date (or unscheduled: null). */
-export function newLesson({ classId, date = null, section = null, fields = {}, standards = [], resources = [], order = 0, id = newId(), now } = {}) {
+export function newLesson({ classId, date = null, section = null, fields = {}, standards = [], resources = [], drafts = [], order = 0, id = newId(), now } = {}) {
   if (!classId) throw new Error('A lesson belongs to a class.');
   if (date !== null && !isDate(date)) throw new Error(`Not a date: ${date}`);
   const at = stamp(now);
@@ -210,13 +256,14 @@ export function newLesson({ classId, date = null, section = null, fields = {}, s
     v: PLANNER_VERSION, id, classId, date, order, status: 'planned',
     section: section ? { course: section.course, unit: section.unit, code: section.code } : null,
     fields: clone(fields), standards: [...standards], resources: [...resources],
+    ...(drafts.length ? { drafts: [...drafts] } : {}),
     createdAt: at, updatedAt: at,
   };
 }
 
 /** Change a lesson's content. Dates move only through bump, relay and rollOver. */
 export function editLesson(lesson, change, now) {
-  const allowed = ['section', 'fields', 'standards', 'resources', 'status', 'order'];
+  const allowed = ['section', 'fields', 'standards', 'resources', 'status', 'order', 'drafts'];
   const bad = Object.keys(change).filter((k) => !allowed.includes(k));
   if (bad.length) throw new Error(`These can't be edited this way: ${bad.join(', ')}.`);
   if (change.status && !STATUSES.includes(change.status)) throw new Error(`Not a status: ${change.status}`);
@@ -342,7 +389,7 @@ function sectionOrder(a, b) {
 /**
  * Roll over: copy a year's lessons into the next, following the order of units and sections rather
  * than the old dates, then lay them onto the new year's class days, one old teaching day per new
- * class day. A lesson with no section travels with the lesson before it. Skipped lessons aren't
+ * class day. A lesson with no section (or only its unit) travels with the lesson before it. Skipped lessons aren't
  * copied. Copies are new lessons (new ids, planned), each remembering the one it came from; the old
  * year is never changed. Lessons that don't fit before the last day are copied unscheduled and listed
  * in `overflow`.
@@ -363,7 +410,13 @@ export function rollOver({ lessons, newYear: next, classMap, now, makeId = () =>
       else groups.push({ date: l.date, lessons: [l] });
     }
     let carry = null;
-    groups.forEach((g, i) => { g.key = g.lessons.find((l) => l.section)?.section ?? carry; carry = g.key; g.i = i; });
+    // A lesson tagged with only a unit (no section) travels with the lesson before it when that one is
+    // in the same unit, so a "work time" day stays after the lessons it follows.
+    groups.forEach((g, i) => {
+      const own = g.lessons.find((l) => l.section?.code)?.section ?? g.lessons.find((l) => l.section)?.section ?? null;
+      const sameUnit = own && !own.code && carry && carry.course === own.course && carry.unit === own.unit;
+      g.key = own && !sameUnit ? own : carry ?? own; carry = g.key; g.i = i;
+    });
     groups.sort((a, b) => sectionOrder(a.key, b.key) || a.i - b.i);
     const days = classDays(next, cls);
     groups.forEach((g, i) => {

@@ -1,0 +1,171 @@
+/* Scan a week: Claude's reading of Matt's real 12/7/26 planner (a fixture in the asked-for shape) is
+ * checked against WorkWork's tree and turned into that week's lessons; Matt's template; I can drafts;
+ * starting next year from this one. */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { newYear, newClass, addClass, newLesson, useShullTemplate, defaultTemplate, partsFromText, partsToText, classDays } from '../src/planner.mjs';
+import { scanInstructions, parseWeekOf, readScan, moveProposal, proposalLessons, cleanIcan, icanRequest, checkedSection } from '../src/planscan.mjs';
+import { editorHtml, readEditor, scanHtml, readScanForm, lessonTitle } from '../src/plannerview.mjs';
+import { plannerStore } from '../src/plannerstore.mjs';
+import { plannerSession } from '../src/plannersession.mjs';
+import { fakeDb } from './fakedb.mjs';
+
+const pack = JSON.parse(readFileSync(new URL('../../../packages/rule-pack/rule-pack.json', import.meta.url)));
+const courses = ['chemistry', 'physics', 'geology'].map((c) => pack.courses[c]);
+const week = JSON.parse(readFileSync(new URL('./fixtures/scan-week-2026-12-07.json', import.meta.url)));
+const NOW = '2026-08-01T12:00:00.000Z';
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const h = { esc, icon: (n) => `<i data-icon="${n}"></i>` };
+
+function year() {
+  let y = newYear({ start: '2026-08-24', end: '2027-06-03', now: NOW });
+  y = addClass(y, newClass(y, { name: 'Chemistry', course: 'chemistry', id: 'C' }));
+  y = addClass(y, newClass(y, { name: 'Physics', course: 'physics', id: 'P' }));
+  y = addClass(y, newClass(y, { name: 'Geology', course: 'geology', id: 'G' }));
+  return y;
+}
+const form = (entries) => { const f = new FormData(); for (const [k, v] of entries) f.append(k, v); return f; };
+
+test("Matt's template: unit and section, topic, I can, the lesson's parts, assessment, materials, prep", () => {
+  const y = year();
+  assert.equal(y.classes[0].templateId, 'shull');
+  assert.deepEqual(y.templates[0].fields.map((f) => f.label), ['Unit and section', 'Lesson topic', 'I can statement', 'The lesson', 'Assessment', 'Materials', 'Prep & reminders']);
+  // A year made before it gets the template; its classes move onto it; lessons keep their text.
+  const old = { ...y, templates: [defaultTemplate()], classes: y.classes.map((c) => ({ ...c, templateId: 'standard' })) };
+  const t = useShullTemplate(old);
+  assert.ok(t.changed);
+  assert.deepEqual(t.year.templates.map((x) => x.id), ['shull', 'standard']);
+  assert.ok(t.year.classes.every((c) => c.templateId === 'shull'));
+  assert.equal(useShullTemplate(t.year).changed, false);
+  assert.deepEqual(partsFromText('Notes: Naming acids\nlab: Friction lab\nGo over the study guide\n\n'), [{ kind: 'Notes', text: 'Naming acids' }, { kind: 'Lab', text: 'Friction lab' }, { kind: 'Other', text: 'Go over the study guide' }]);
+  assert.equal(partsToText([{ kind: 'Notes', text: 'A' }, { kind: 'Other', text: 'B' }]), 'Notes: A\nB');
+});
+
+test('the instructions carry the form, the rules and only WorkWork\'s units', () => {
+  const s = scanInstructions({ courses });
+  assert.match(s, /WEEK OF/);
+  assert.match(s, /crossed out/);
+  assert.match(s, /arrow/);
+  assert.match(s, /3\.5 Friction/);
+  assert.match(s, /Never guess/);
+  assert.match(scanInstructions({ courses: [] }), /null for every unit/);
+});
+
+test("Matt's 12/7 week: every box lands on its course and day, and units are checked against WorkWork", () => {
+  assert.equal(parseWeekOf('12/7/26'), '2026-12-07');
+  assert.equal(parseWeekOf('12 / 9 / 2026'), '2026-12-07', 'any day of the week gives its Monday');
+  assert.equal(parseWeekOf('next week'), null);
+  const p = readScan(JSON.stringify(week), { courses });
+  assert.equal(p.weekOf, '2026-12-07');
+  assert.equal(p.cells.length, 15);
+  const cell = (k) => p.cells.find((c) => c.key === k);
+  assert.equal(cell('chemistry:5').assessment, 'Naming test');
+  assert.equal(cell('chemistry:5').section, null, 'unit 6 is not in the parsed tree, so it is dropped, never guessed');
+  assert.deepEqual(p.notes, ["A suggested unit isn't in WorkWork's list, so none was set (Chemistry Fri). Pick one if you want."]);
+  assert.deepEqual(cell('physics:1').section, { course: 'physics', unit: 3, code: '3.5' });
+  assert.equal(cell('physics:1').date, '2026-12-07');
+  assert.equal(cell('geology:5').date, '2026-12-11');
+  assert.deepEqual(cell('geology:2').parts.map((x) => x.kind), ['Notes', 'Activity']);
+  assert.equal(cell('chemistry:1').ican, 'I can name ionic compounds from their formulas.', 'tidied to one sentence');
+  assert.equal(cell('chemistry:1').unsure.length, 1);
+  assert.deepEqual(checkedSection(courses, 'physics', 3, '9.9'), { course: 'physics', unit: 3, code: null });
+  // Claude's answer with prose around it still reads; something else is refused plainly.
+  assert.equal(readScan(`Here it is:\n\`\`\`json\n${JSON.stringify(week)}\n\`\`\``, { courses }).cells.length, 15);
+  assert.throws(() => readScan('Sorry, I can\'t read that.', { courses }), /expected form/);
+  // Without a readable date, the Planner's week is used and Matt is told.
+  const nodate = readScan({ ...week, weekOf: 'smudge' }, { courses, weekOf: '2026-12-16' });
+  assert.equal(nodate.weekOf, '2026-12-14');
+  assert.match(nodate.notes[0], /isn't a date/);
+});
+
+test('saving the reviewed week: one lesson per kept box, I can marked draft, a day off left out', () => {
+  let y = year();
+  y = { ...y, daysOff: [{ from: '2026-12-11', to: '2026-12-11', label: 'Snow day' }] };
+  const p = readScan(week, { courses });
+  const keep = new Set(p.cells.map((c) => c.key).filter((k) => k !== 'physics:5'));
+  const existing = [newLesson({ classId: 'C', date: '2026-12-07', now: NOW })];
+  const { lessons, skipped } = proposalLessons(p, { year: y, lessons: existing, classFor: { chemistry: 'C', physics: 'P', geology: '' }, keep, now: NOW });
+  assert.equal(lessons.length, 8, 'chemistry Mon–Thu (Fri is a snow day) and physics Mon–Thu');
+  assert.ok(skipped.some((s) => /doesn't meet on 2026-12-11/.test(s.reason)));
+  assert.ok(skipped.some((s) => /No class was chosen for geology/.test(s.reason)));
+  const mon = lessons.find((l) => l.classId === 'C' && l.date === '2026-12-07');
+  assert.equal(mon.order, 1, 'added after what was already planned that day; nothing is replaced');
+  assert.deepEqual(mon.drafts, ['ican']);
+  assert.equal(mon.fields.topic, 'Compound naming: ionic compounds');
+  assert.equal(lessonTitle(mon, courses), 'Compound naming: ionic compounds');
+  const moved = moveProposal(p, '2026-12-16');
+  assert.equal(moved.cells.find((c) => c.key === 'geology:1').date, '2026-12-14');
+});
+
+test('the review screen and its form: edits, a changed unit, a day left out', () => {
+  const y = year();
+  const p = readScan(week, { courses });
+  const html = scanHtml(h, { scan: { stage: 'review', proposal: p, classFor: { chemistry: 'C', physics: 'P', geology: 'G' }, keep: p.cells.map((c) => c.key) }, year: y, courses });
+  assert.match(html, /Your scanned week/);
+  assert.match(html, /Check: the crossed-out heading/);
+  assert.equal((html.match(/name="keep"/g) ?? []).length, 15);
+  assert.match(scanHtml(h, { scan: { stage: 'reading' }, year: y, courses }), /Reading your week/);
+  assert.match(scanHtml(h, { scan: { stage: 'error', message: 'Nope' }, year: y, courses }), /Try another scan/);
+  const f = form([['weekOf', '2026-12-07'], ['class:chemistry', 'C'], ['class:physics', 'P'], ['class:geology', 'G'],
+    ...p.cells.filter((c) => c.key !== 'geology:5').map((c) => ['keep', c.key]),
+    ['topic:chemistry:2', 'Naming acids (edited)'], ['sec:chemistry:2', '4|4.2'], ['parts:chemistry:2', 'Notes: Acids\nLab: none'], ['ican:chemistry:2', 'I can name acids.']]);
+  const r = readScanForm(f, p);
+  assert.equal(r.keep.has('geology:5'), false);
+  const c2 = r.proposal.cells.find((c) => c.key === 'chemistry:2');
+  assert.equal(c2.topic, 'Naming acids (edited)');
+  assert.deepEqual(c2.section, { course: 'chemistry', unit: 4, code: '4.2' });
+  assert.deepEqual(c2.parts, [{ kind: 'Notes', text: 'Acids' }, { kind: 'Lab', text: 'none' }]);
+  assert.equal(r.classFor.geology, 'G');
+});
+
+test('I can statements: drafted, tidied, and a draft until Matt ticks that he checked it', () => {
+  assert.equal(cleanIcan('"name acids using the -ic and -ous rules. Then practice."'), 'I can name acids using the -ic and -ous rules.');
+  assert.equal(cleanIcan('i can balance equations'), 'I can balance equations.');
+  assert.equal(cleanIcan(''), '');
+  assert.match(icanRequest({ course: 'Physics', unit: '3: Forces and Motion', section: '3.5 Friction', topic: 'Friction lab', parts: [{ kind: 'Lab', text: 'Friction lab' }] }), /3\.5 Friction[\s\S]*Lab: Friction lab/);
+  const y = year();
+  const l = newLesson({ classId: 'C', date: '2026-12-08', fields: { topic: 'Naming acids', ican: 'I can name acids.', lesson: [{ kind: 'Notes', text: 'Acids' }] }, drafts: ['ican'], now: NOW });
+  const html = editorHtml(h, { year: y, lesson: l, courses, resources: [] });
+  assert.match(html, /I've checked this I can statement/);
+  assert.match(html, /Notes: Acids/);
+  assert.match(html, /data-act="pl-ican"/);
+  const keepDraft = readEditor(form([['f:ican', 'I can name acids.'], ['f:lesson', 'Notes: Acids\nActivity: Worksheet']]), { lesson: l, year: y });
+  assert.deepEqual(keepDraft.drafts, ['ican']);
+  assert.deepEqual(keepDraft.fields.lesson, [{ kind: 'Notes', text: 'Acids' }, { kind: 'Activity', text: 'Worksheet' }]);
+  assert.deepEqual(readEditor(form([['f:ican', 'I can name acids.'], ['ican-ok', 'on']]), { lesson: l, year: y }).drafts, []);
+});
+
+test('a session saves a scanned week, then starts next year from this one without touching it', async () => {
+  const f = fakeDb();
+  let t = Date.parse(NOW);
+  const now = () => new Date(t += 1000).toISOString();
+  const s = plannerSession(plannerStore(f.db, 'u1'), { now });
+  await s.createYear({ start: '2026-08-24', end: '2027-06-03' });
+  for (const c of ['chemistry', 'physics', 'geology']) await s.addClass({ name: c[0].toUpperCase() + c.slice(1), course: c });
+  const classFor = Object.fromEntries(s.state.year.classes.map((c) => [c.course, c.id]));
+  const p = readScan(week, { courses });
+  const { lessons } = proposalLessons(p, { year: s.state.year, lessons: s.state.lessons, classFor, keep: new Set(p.cells.map((c) => c.key)), now: now() });
+  const r = await s.addLessons(lessons);
+  assert.ok(r.ok, r.message);
+  assert.equal(r.added, 15);
+  const before = JSON.stringify((await plannerStore(f.db, 'u1').lessons('2026-2027')).map((l) => [l.id, l.date]).sort());
+  assert.equal((await s.startNextYear({ start: '2026-09-01', end: '2027-05-30' })).ok, false, 'same year id is refused');
+  const n = await s.startNextYear({ start: '2027-08-23', end: '2028-06-01' });
+  assert.ok(n.ok, n.message);
+  assert.equal(n.copied, 15);
+  assert.equal(s.state.year.id, '2027-2028');
+  assert.deepEqual(s.state.years.map((y) => y.id), ['2026-2027', '2027-2028']);
+  assert.ok(s.state.lessons.every((l) => l.fromLesson && l.status === 'planned'));
+  // Copies follow unit order: physics 3.4 (combined forces) before 3.5 (friction).
+  const phys = s.state.year.classes.find((c) => c.course === 'physics');
+  const days = classDays(s.state.year, phys);
+  const seq = s.state.lessons.filter((l) => l.classId === phys.id).sort((a, b) => a.date.localeCompare(b.date));
+  assert.equal(seq[0].fields.topic, 'Combined forces');
+  assert.equal(seq[0].date, days[0]);
+  assert.equal(JSON.stringify((await plannerStore(f.db, 'u1').lessons('2026-2027')).map((l) => [l.id, l.date]).sort()), before, 'this year is unchanged');
+  const back = await s.openYear('2026-2027');
+  assert.ok(back.ok);
+  assert.equal(s.state.year.id, '2026-2027');
+  assert.equal(s.state.lessons.length, 15);
+});

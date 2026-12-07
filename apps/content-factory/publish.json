@@ -75,6 +75,10 @@
       "path": "apps/content-factory/src/unitmap.mjs"
     },
     {
+      "as": "src/planscan.mjs",
+      "path": "apps/content-factory/src/planscan.mjs"
+    },
+    {
       "as": "src/progress.mjs",
       "path": "apps/content-factory/src/progress.mjs"
     },

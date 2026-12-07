@@ -19,7 +19,8 @@ import { STATUSES, statusInfo, COLUMNS, unitGrid, courseCells, progress, missing
 import { estimate, secondsPerFile, filesDone, clock } from './progress.mjs';
 import { plannerStore } from './plannerstore.mjs';
 import { plannerSession } from './plannersession.mjs';
-import { plannerHtml, todayHtml, readEditor, VIEWS as PLANNER_VIEWS } from './plannerview.mjs';
+import { plannerHtml, todayHtml, readEditor, readScanForm, VIEWS as PLANNER_VIEWS } from './plannerview.mjs';
+import { scanInstructions, readScan, moveProposal, proposalLessons, icanRequest, cleanIcan } from './planscan.mjs';
 import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, validCodes, documentCount, summary } from './pick.mjs';
 
 {
@@ -58,7 +59,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     library: null, codes: pref('codes', {}), split: pref('split', null),
     ctl: null, viewJob: pref('viewJob', null), generating: false,
     reviewCount: 0, fileKeys: new Map(), reviews: {}, reviewJob: pref('reviewJob', null), pdf: new Map(), reviewNote: {}, justFiled: new Set(),
-    planner: { session: null, ready: false, unavailable: null, view: pref('plView', 'week'), date: null, editing: null, conflict: null, mine: null, notice: null, yearError: null, editError: null, draft: {} },
+    planner: { session: null, ready: false, unavailable: null, scan: null, view: pref('plView', 'week'), date: null, editing: null, conflict: null, mine: null, notice: null, yearError: null, editError: null, draft: {} },
     gallery: null, variant: pref('variant', 'student'), template: pref('template', null), images: new Map(), pages: null,
   };
 
@@ -1419,7 +1420,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     return plannerHtml(H, {
       unavailable: P.unavailable, year: st?.year ?? null, lessons: st?.lessons ?? [], courses: plCourses(), resources: plResources(),
       view: P.view, date: P.date ?? todayIso(), editing: P.editing, conflict: P.conflict, editError: P.editError,
-      notice: P.notice, yearError: P.yearError, draft: P.draft,
+      notice: P.notice, yearError: P.yearError, draft: P.draft, scan: P.scan, years: st?.years ?? [],
     });
   }
   function plannerToday() {
@@ -1462,6 +1463,23 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     else if (act === 'pl-keep-mine') {
       const r = await S.keepMine(P.mine, P.conflict);
       if (r.ok) { P.editing = structuredClone(r.lesson); P.conflict = null; P.notice = 'Saved your version.'; } else if (r.conflict) { P.conflict = r.conflict; P.mine = r.mine; } else toast(r.message);
+    } else if (act === 'pl-scan-close') { P.scan = null; }
+    else if (act === 'pl-ican') {
+      const form = document.querySelector('form[data-form="pl-lesson"]');
+      const typed = form ? readEditor(new FormData(form), { lesson: P.editing, year: S.state.year }) : {};
+      const sample = await plSample();
+      if (!sample) { toast("Drafting needs Claude, and that isn't switched on in this copy of Content Factory."); return true; }
+      const cls = S.state.year.classes.find((c) => c.id === P.editing.classId);
+      const course = plCourses().find((c) => c.slug === cls?.course);
+      const sec = typed.section ?? P.editing.section;
+      const unit = course?.units.find((u) => u.number === sec?.unit);
+      const section = unit?.sections.find((x) => x.code === sec?.code);
+      try {
+        const r = await sample(icanRequest({ course: course?.name ?? cls?.course ?? 'science', unit: unit ? `${unit.number}: ${unit.title}` : null, section: section ? `${section.code} ${section.title}` : null, topic: typed.fields?.topic ?? P.editing.fields?.topic ?? '', parts: Array.isArray(typed.fields?.lesson) ? typed.fields.lesson : [] }), { modelTier: 'quick' });
+        const ican = cleanIcan(r.text);
+        if (!ican) { toast("Claude didn't come back with a statement. Try again."); return true; }
+        P.editing = { ...P.editing, ...typed, fields: { ...(typed.fields ?? P.editing.fields), ican }, drafts: [...new Set([...(typed.drafts ?? P.editing.drafts ?? []), 'ican'])] };
+      } catch (e) { toast(e?.code === 'rate_limited' ? 'Claude is busy. Try again in a minute.' : `Couldn't draft one: ${e?.message ?? e}`); return true; }
     } else if (act === 'pl-make') {
       const sec = P.editing?.section;
       if (!sec?.code || !state.pack || state.mode !== 'ready') { toast('Make it needs the desktop app with WorkWork set up.'); return true; }
@@ -1491,6 +1509,25 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
       const r = await S.addDaysOff({ from: fd.get('from'), to: fd.get('to') || null, label: String(fd.get('label') ?? '').trim(), cancel: fd.get('cancel') === 'on' });
       P.yearError = r.ok || r.conflicts ? null : r.message;
       if (r.message && r.ok !== false) P.notice = r.message; else if (r.conflicts) P.notice = r.message;
+    } else if (k === 'pl-open-year') {
+      const r = await S.openYear(String(fd.get('year')));
+      P.yearError = r.ok ? null : r.message; P.editing = null; P.date = null;
+    } else if (k === 'pl-next') {
+      if (!confirm('Start next school year from this one? Every lesson is copied onto next year\'s days; this year is not changed.')) return true;
+      const r = await S.startNextYear({ start: fd.get('start'), end: fd.get('end') });
+      P.yearError = r.ok || r.copied != null ? null : r.message;
+      if (r.message && (r.ok || r.copied != null)) { P.notice = r.message; P.date = null; P.editing = null; }
+    } else if (k === 'pl-scan-save') {
+      const read = readScanForm(fd, P.scan.proposal);
+      const p = read.weekOf !== read.proposal.weekOf ? moveProposal(read.proposal, read.weekOf) : read.proposal;
+      const { lessons, skipped } = proposalLessons(p, { year: S.state.year, lessons: S.state.lessons, classFor: read.classFor, keep: read.keep, now: new Date().toISOString() });
+      const why = [...new Set(skipped.map((x) => x.reason))].join(' ');
+      if (!lessons.length) { P.scan = { ...P.scan, proposal: p, classFor: read.classFor, keep: [...read.keep], error: why || 'No day is ticked to add.' }; }
+      else {
+        const r = await S.addLessons(lessons);
+        P.notice = `${r.message}${skipped.length ? ` Left out: ${why}` : ''} I can statements are marked as drafts until you check them.`;
+        P.scan = null; P.view = 'week'; keep('plView', 'week'); P.date = p.weekOf;
+      }
     } else if (k === 'pl-lesson') {
       const change = readEditor(fd, { lesson: plLesson(P.editing.id), year: S.state.year });
       const r = await S.saveLesson(P.editing.id, change);
@@ -1501,6 +1538,52 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     plRedraw();
     return true;
   }
+  /** Claude, for reading scans and drafting I can statements (the artifact's `sample`), or null. */
+  const plSample = () => Promise.resolve(window.claude?.use?.('sample')).catch(() => null);
+  const dataUrlBlob = (u) => { const [head, b64] = u.split(','); const bin = atob(b64); const a = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); return new Blob([a], { type: head.slice(5, head.indexOf(';')) || 'image/jpeg' }); };
+  const fileBase64 = async (file) => { const a = new Uint8Array(await file.arrayBuffer()); let s = ''; for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode(...a.subarray(i, i + 0x8000)); return btoa(s); };
+  /** Read a scanned or photographed week and show it for review. Nothing is saved here. */
+  async function plScan(file) {
+    const P = state.planner, S = P.session;
+    if (!S?.state.year || !file) return;
+    P.editing = null;
+    P.scan = { stage: 'reading', message: `Reading ${file.name}… Claude is reading the handwriting. This takes about a minute.` };
+    plRedraw();
+    try {
+      const sample = await plSample();
+      if (!sample) throw new Error("Reading scans needs Claude, and that isn't switched on in this copy of Content Factory yet.");
+      const limits = await Promise.resolve(sample.limits?.()).catch(() => null);
+      if (limits && !limits.images) throw new Error("Claude can't take pictures in this window, so the scan can't be read here.");
+      let images;
+      if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
+        const r = await renderPdf(await pdfLib(), await fileBase64(file), { scale: 2, maxPages: 2, standardFontDataUrl: PDFJS.fonts });
+        images = r.images.map(dataUrlBlob);
+      } else if (file.type.startsWith('image/')) images = [file];
+      else throw new Error('Pick a PDF scan or a photo of the page.');
+      const r = await sample(scanInstructions({ courses: plCourses() }), { images, modelTier: 'complex', cache: false });
+      const proposal = readScan(r.text, { courses: plCourses(), weekOf: P.date ?? todayIso() });
+      const classFor = {};
+      for (const c of proposal.cells) classFor[c.course] ??= S.state.year.classes.find((x) => x.course === c.course)?.id ?? '';
+      P.scan = { stage: 'review', proposal, classFor, keep: proposal.cells.map((c) => c.key) };
+    } catch (e) {
+      P.scan = { stage: 'error', message: e?.code === 'rate_limited' ? 'Claude is busy right now. Try again in a minute.' : e?.code === 'not_granted' ? 'Content Factory needs your OK to ask Claude. Try again and allow it.' : String(e?.message ?? e) };
+    }
+    plRedraw();
+  }
+  document.addEventListener('change', (e) => {
+    if (!e.target.classList?.contains('pl-scanfile')) return;
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (f) plScan(f).catch(fail);
+  });
+  // A scan dropped anywhere on the Planner.
+  document.addEventListener('dragover', (e) => { if (state.tab === 'planner' && e.dataTransfer?.types?.includes('Files') && e.target.closest?.('.planner')) e.preventDefault(); });
+  document.addEventListener('drop', (e) => {
+    const f = e.dataTransfer?.files?.[0];
+    if (state.tab !== 'planner' || !f || !e.target.closest?.('.planner')) return;
+    e.preventDefault();
+    plScan(f).catch(fail);
+  });
   // A section change in the editor redraws the section list from that unit (the form keeps what was typed).
   document.addEventListener('change', (e) => {
     if (e.target.id !== 'pl-unit' || !state.planner.editing) return;
