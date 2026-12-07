@@ -90,10 +90,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     const r = 58;
     g.beginPath();
     g.roundRect(8, 8, 240, 240, r);
-    const grad = g.createLinearGradient(0, 8, 0, 248);
-    grad.addColorStop(0, '#E9DCCB');
-    grad.addColorStop(1, '#B89C7E');
-    g.fillStyle = grad;
+    g.fillStyle = '#9EEB46'; // Photon Matrix lime (tokens.generated.css --sds-lime)
     g.fill();
     g.strokeStyle = 'rgba(255,255,255,.35)';
     g.lineWidth = 3;
@@ -103,7 +100,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     g.save();
     g.translate(40, 34);
     g.scale(0.7, 0.7);
-    g.fillStyle = '#1C1C1C';
+    g.fillStyle = '#101318'; // obsidian
     g.fill(new Path2D(d));
     g.restore();
     // The three course accents.
@@ -684,7 +681,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
       el = document.createElement('div'); el.className = 'term'; el.id = 'term';
       const light = document.documentElement.dataset.theme === 'light';
       xt = new Terminal({ fontFamily: "'Cascadia Mono', 'SF Mono', Consolas, 'DejaVu Sans Mono', monospace", fontSize: 13, lineHeight: 1.2, cursorBlink: true, scrollback: 5000, convertEol: false,
-        theme: light ? { background: '#FBF8F3', foreground: '#1C1C1C', cursor: '#1C1C1C', selectionBackground: '#E2D3BF' } : { background: '#151413', foreground: '#EFE8DD', cursor: '#EFE8DD', selectionBackground: '#4A4036' } });
+        theme: (() => { const cs = getComputedStyle(document.documentElement), v = (n) => cs.getPropertyValue(n).trim(); return { background: v('--bg'), foreground: v('--text'), cursor: v('--accent'), selectionBackground: v('--hover') }; })() });
       fit = new FitAddon(); xt.loadAddon(fit);
       xt.open(el);
       xt.onData((d) => { if (state.ctl?.running && state.viewJob === state.ctl.running) state.ctl.write(d); });

@@ -11,8 +11,8 @@
       "path": "apps/content-factory/app.css"
     },
     {
-      "as": "glow.css",
-      "path": "packages/design-system/suite-glow.css"
+      "as": "photon.css",
+      "path": "packages/design-system/photon-matrix.css"
     },
     {
       "as": "tokens.css",

@@ -6,6 +6,6 @@
   "exports": {
     "./tokens.css": "./tokens.generated.css",
     "./suite-tokens.json": "./suite-tokens.json",
-    "./glow.css": "./suite-glow.css"
+    "./photon.css": "./photon-matrix.css"
   }
 }

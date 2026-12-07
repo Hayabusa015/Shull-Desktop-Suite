@@ -1,26 +1,44 @@
 {
-  "$comment": "Shull Desktop Suite identity palette. The ONLY place a suite hex value is written. Course colours are NOT here: they come from Hayabusa015/WorkWork brand/tokens.json (see ADR-0010, ADR-0011). Screen only.",
-  "version": 1,
-  "source": "Matthew Shull, palette image sent 2026-11-26 (Phase 1 kickoff). ADR-0011.",
+  "$comment": "Shull Desktop Suite identity palette: Photon Matrix. The ONLY place a suite hex value is written. Course colours are NOT here: they come from Hayabusa015/WorkWork brand/tokens.json (see ADR-0010, ADR-0025). Screen only.",
+  "version": 2,
+  "source": "Matthew Shull, Photon Matrix design brief, 2026-12-07. ADR-0025 (supersedes the palette of ADR-0011).",
   "colors": {
-    "ink":   { "hex": "#1C1C1C", "name": "Ink",   "role": "dark ground; text on light" },
-    "paper": { "hex": "#F8F7F4", "name": "Paper", "role": "light ground; text on dark" },
-    "sand":  { "hex": "#D6BFA6", "name": "Sand",  "role": "primary accent: primary buttons, active nav, icons" },
-    "sage":  { "hex": "#A5B68D", "name": "Sage",  "role": "secondary accent: secondary buttons, charts, success-ish states" }
+    "obsidian": { "hex": "#101318", "name": "Obsidian Black", "role": "main canvas, windows, large areas" },
+    "surface":  { "hex": "#141920", "name": "Secondary surface", "role": "sidebar, panels one step above the canvas" },
+    "elevated": { "hex": "#181D25", "name": "Elevated surface", "role": "cards, dialogs, menus" },
+    "hover":    { "hex": "#202733", "name": "Hover surface", "role": "hover and pressed rows and buttons" },
+    "border":   { "hex": "#2B3340", "name": "Standard border", "role": "thin low-contrast borders" },
+    "photon":   { "hex": "#F5F8FF", "name": "Photon White", "role": "primary text; light ground" },
+    "slate":    { "hex": "#B4BECE", "name": "Secondary text", "role": "secondary text" },
+    "muted":    { "hex": "#919BAB", "name": "Muted text", "role": "captions, placeholders, disabled" },
+    "lime":     { "hex": "#9EEB46", "name": "Photon Lime", "role": "primary accent: primary buttons, active nav, selected controls, progress, success" },
+    "blue":     { "hex": "#6699FF", "name": "Matrix Blue", "role": "secondary accent: secondary actions, information, links, keyboard focus" },
+    "danger":   { "hex": "#E07A5F", "name": "Status: danger", "role": "errors, failures, destructive actions. Always with an icon and words, never colour alone. (The value Content Factory already used, now in one place.)" },
+    "caution":  { "hex": "#E0A43A", "name": "Status: caution", "role": "warnings that need attention. Always with an icon and words, never colour alone. (The value Content Factory already used.)" }
   },
   "contrast": {
-    "$comment": "WCAG 2.x ratios, computed by scripts/gen-tokens.mjs --check (fails if these drift).",
-    "ink/paper": 15.91,
-    "ink/sand": 9.63,
-    "ink/sage": 7.85,
-    "paper/sand": 1.65,
-    "paper/sage": 2.03
+    "$comment": "WCAG 2.x ratios, computed by gen-tokens.mjs --check (fails if these drift). AA text is 4.5.",
+    "obsidian/photon": 17.51,
+    "obsidian/lime": 12.78,
+    "obsidian/blue": 6.7,
+    "elevated/photon": 15.91,
+    "elevated/slate": 9.02,
+    "elevated/muted": 6.03,
+    "hover/slate": 8,
+    "hover/muted": 5.35,
+    "elevated/lime": 11.62,
+    "elevated/blue": 6.09,
+    "elevated/danger": 5.73,
+    "elevated/caution": 7.69,
+    "photon/lime": 1.37,
+    "photon/blue": 2.61,
+    "photon/muted": 2.64
   },
   "rules": [
-    "Dark theme: sand and sage may be text, icons, borders and fills.",
-    "Light theme: sand and sage are fills and borders ONLY; text on them and beside them is ink. They fail as text on paper (1.65, 2.03).",
-    "Primary button: sand fill, ink text (9.63) in both themes.",
-    "Surface steps are color-mix() of ink and paper, never new hexes.",
-    "One accent per screen region: sand leads, sage supports."
+    "Dark is the design. Lime and blue may be text, icons, borders and fills on the dark surfaces (all above 4.5 except where listed).",
+    "Light theme (kept so the app still has one): lime and blue are fills and borders ONLY. They fail as text on Photon (1.37, 2.61); text on and beside them is Obsidian.",
+    "Primary button: lime fill, obsidian text (12.78) in both themes.",
+    "Glows are localized (active nav, primary buttons, focus, important states), never on every card, and never pulse.",
+    "Course accents (Chemistry, Physics, Geology) come from WorkWork and show only on course elements; application controls are lime and blue whatever course is selected."
   ]
 }
