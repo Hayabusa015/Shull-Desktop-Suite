@@ -270,6 +270,34 @@ export function editLesson(lesson, change, now) {
   return { ...clone(lesson), ...clone(change), updatedAt: stamp(now) };
 }
 
+/**
+ * Remove a lesson from the plan, or put it back. Never a real delete: the card stays in storage with
+ * `removed: true` so it can be restored (the store deliberately has no delete; ADR-0024).
+ */
+export function setRemoved(lesson, removed, now) {
+  const { removed: _gone, ...rest } = clone(lesson);
+  return { ...rest, ...(removed ? { removed: true } : {}), updatedAt: stamp(now) };
+}
+
+/** Two cards are the same lesson when class, day, section and every written field match. */
+const sameLesson = (l) => JSON.stringify([l.classId, l.date, l.section?.code ?? null, l.fields, l.status]);
+
+/**
+ * Exact duplicates (a double click on save): the ids of the extra copies, keeping the oldest card
+ * of each group. Cards with anything different are never treated as duplicates.
+ */
+export function duplicateExtras(lessons) {
+  const seen = new Map(), extras = [];
+  for (const l of [...lessons].sort((a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? '') || a.id.localeCompare(b.id))) {
+    const k = sameLesson(l);
+    if (seen.has(k)) extras.push(l.id); else seen.set(k, l.id);
+  }
+  return extras;
+}
+
+/** Is a lesson with the same class, day and written content already planned? */
+export const isDuplicateOf = (lesson, lessons) => lessons.some((x) => sameLesson(x) === sameLesson(lesson));
+
 /** A class's lessons in teaching order: by date (unscheduled last), then order, then id. */
 export function sequence(lessons, classId) {
   return lessons.filter((l) => l.classId === classId)

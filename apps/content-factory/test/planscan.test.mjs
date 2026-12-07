@@ -205,3 +205,44 @@ test('a class saved with the wrong course still gets its scanned row, and its co
   await again.load();
   assert.equal(again.state.year.classes[0].name, 'Physics – Period 4', 'saved for the other computer too');
 });
+
+test('a double click cannot double-add; exact copies are found and removed; removed lessons come back', async () => {
+  const f = fakeDb();
+  let t = 0;
+  const s = plannerSession(plannerStore(f.db, 'u1'), { now: () => `2026-08-02T00:00:${String(t++).padStart(2, '0')}.000Z` });
+  await s.createYear({ start: '2026-08-24', end: '2027-06-03' });
+  await s.addClass({ name: 'Physics', course: 'physics' });
+  const id = s.state.year.classes[0].id;
+  const mk = (n) => newLesson({ classId: id, date: '2026-08-26', fields: { topic: n }, now: NOW });
+  // The same lessons offered twice (a second click on "Add these lessons"): the second adds nothing.
+  assert.equal((await s.addLessons([mk('Friction')])).added, 1);
+  const again = await s.addLessons([mk('Friction')]);
+  assert.equal(again.added, 0);
+  assert.match(again.message, /already in the plan/);
+  assert.equal(s.state.lessons.length, 1);
+  // Duplicates that already exist: found, the oldest kept, the extras removed (not deleted).
+  await s.saveLesson((await s.addLesson({ classId: id, date: '2026-08-26' })).lesson.id, { fields: { topic: 'Friction' } });
+  assert.equal(s.duplicates().length, 1);
+  const r = await s.removeDuplicates();
+  assert.equal(r.removed.length, 1);
+  assert.equal(s.state.lessons.length, 1);
+  assert.equal(s.state.removed.length, 1);
+  assert.equal(s.duplicates().length, 0);
+  // A removed lesson is still stored, stays out of a reload, and can be put back.
+  const gone = s.state.removed[0].id;
+  const reload = plannerSession(plannerStore(f.db, 'u1'));
+  await reload.load();
+  assert.equal(reload.state.lessons.length, 1);
+  assert.equal(reload.state.removed.length, 1);
+  assert.ok((await s.restoreLessons([gone])).ok);
+  assert.equal(s.state.lessons.length, 2);
+  // Different content is never a duplicate.
+  await s.saveLesson(gone, { fields: { topic: 'Tension' } });
+  assert.equal(s.duplicates().length, 0);
+  // Checking a drafted I can statement clears the mark, and only for lessons that have one.
+  const d = (await s.addLessons([newLesson({ classId: id, date: '2026-08-31', fields: { ican: 'I can x.' }, drafts: ['ican'], now: NOW })]));
+  const did = s.state.lessons.find((l) => l.drafts?.length).id;
+  assert.ok((await s.approve([did])).ok);
+  assert.equal(s.state.lessons.find((l) => l.id === did).drafts, undefined);
+  assert.equal((await s.approve([did])).ok, false);
+});

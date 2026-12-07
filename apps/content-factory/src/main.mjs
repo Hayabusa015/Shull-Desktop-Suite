@@ -59,7 +59,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     library: null, codes: pref('codes', {}), split: pref('split', null),
     ctl: null, viewJob: pref('viewJob', null), generating: false,
     reviewCount: 0, fileKeys: new Map(), reviews: {}, reviewJob: pref('reviewJob', null), pdf: new Map(), reviewNote: {}, justFiled: new Set(),
-    planner: { session: null, ready: false, unavailable: null, scan: null, view: pref('plView', 'week'), date: null, editing: null, conflict: null, mine: null, notice: null, yearError: null, editError: null, draft: {} },
+    planner: { session: null, ready: false, unavailable: null, scan: null, view: pref('plView', 'week'), date: null, editing: null, pop: null, undo: null, busy: false, conflict: null, mine: null, notice: null, yearError: null, editError: null, draft: {} },
     gallery: null, variant: pref('variant', 'student'), template: pref('template', null), images: new Map(), pages: null,
   };
 
@@ -1420,6 +1420,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     return plannerHtml(H, {
       unavailable: P.unavailable, year: st?.year ?? null, lessons: st?.lessons ?? [], courses: plCourses(), resources: plResources(),
       view: P.view, date: P.date ?? todayIso(), editing: P.editing, conflict: P.conflict, editError: P.editError,
+      pop: P.pop, undo: P.undo, removed: st?.removed ?? [], duplicates: P.session ? P.session.duplicates().length : 0,
       notice: P.notice, yearError: P.yearError, draft: P.draft, scan: P.scan, years: st?.years ?? [],
     });
   }
@@ -1430,27 +1431,65 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     const st = P.session.state;
     return todayHtml(H, { year: st.year, lessons: st.lessons, today: todayIso(), courses: plCourses() });
   }
-  const plRedraw = () => { if (state.tab === 'planner') { const y = $('#main').scrollTop; renderMain(); $('#main').scrollTop = y; } };
+  /** Put the lesson window beside the card it belongs to: to its right, or its left when there's no room. */
+  function placePop() {
+    const pop = document.querySelector('.plpop'); if (!pop) return;
+    const card = [...document.querySelectorAll('.lcard')].find((c) => c.dataset.id === pop.dataset.id);
+    if (!card) { state.planner.pop = null; pop.remove(); return; }
+    const r = card.getBoundingClientRect(), w = pop.offsetWidth, ht = pop.offsetHeight, gap = 10;
+    const left = r.right + gap + w <= innerWidth - 8 ? r.right + gap : Math.max(8, r.left - gap - w);
+    pop.style.left = `${left}px`;
+    pop.style.top = `${Math.min(Math.max(8, r.top), Math.max(8, innerHeight - ht - 8))}px`;
+  }
+  const plRedraw = () => { if (state.tab === 'planner') { const y = $('#main').scrollTop; renderMain(); $('#main').scrollTop = y; placePop(); } };
+  $('#main').addEventListener('scroll', () => { if (state.planner.pop) placePop(); }, { passive: true });
+  addEventListener('resize', () => { if (state.planner.pop) placePop(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && state.planner.pop) { state.planner.pop = null; plRedraw(); } });
+  document.addEventListener('click', (e) => { // a click anywhere else closes the lesson window
+    if (!state.planner.pop || e.target.closest('.plpop, .lcard')) return;
+    state.planner.pop = null; plRedraw();
+  });
   const plLesson = (id) => state.planner.session.state.lessons.find((l) => l.id === id);
   /** Click actions inside the Planner. Returns true when it handled the click. */
   async function plannerAct(act, b) {
+    // One click at a time: a second click while the first is still saving is ignored (a double click on
+    // "Add these lessons" once saved every lesson twice).
+    const P = state.planner;
+    if (!act.startsWith('pl-')) return plannerActNow(act, b);
+    if (P.busy) return true;
+    P.busy = true;
+    try { return await plannerActNow(act, b); } finally { P.busy = false; }
+  }
+  async function plannerActNow(act, b) {
     const P = state.planner, S = P.session;
     if (act === 'pl-open-tab') { $('.tab[data-tab="planner"]').click(); return true; }
     if (!act.startsWith('pl-')) return false;
     if (act === 'pl-day') { P.view = 'day'; keep('plView', 'day'); P.date = b.dataset.date || null; if (state.tab !== 'planner') $('.tab[data-tab="planner"]').click(); else plRedraw(); return true; }
     if (!S) return true;
     const report = (r) => { P.notice = r.message ?? null; if (r.conflicts?.length) toast(r.message); };
+    if (!['pl-remove', 'pl-dedupe', 'pl-undo'].includes(act)) P.undo = null;
     if (act === 'pl-view') { P.view = PLANNER_VIEWS.includes(b.dataset.view) ? b.dataset.view : 'week'; keep('plView', P.view); }
     else if (act === 'pl-go') { if (b.dataset.date) P.date = b.dataset.date; }
     else if (act === 'pl-today') P.date = todayIso();
-    else if (act === 'pl-open') { P.editing = structuredClone(plLesson(b.dataset.id)); P.conflict = null; P.editError = null; }
+    else if (act === 'pl-open') { P.pop = P.pop === b.dataset.id ? null : b.dataset.id; P.editing = null; }
+    else if (act === 'pl-pop-close') P.pop = null;
+    else if (act === 'pl-edit') { P.editing = structuredClone(plLesson(b.dataset.id)); P.pop = null; P.conflict = null; P.editError = null; }
     else if (act === 'pl-close') { P.editing = null; P.conflict = null; }
-    else if (act === 'pl-add') {
+    else if (act === 'pl-remove') {
+      const r = await S.removeLessons([b.dataset.id]);
+      P.pop = null; P.editing = null; P.undo = r.ok ? r.removed : null; report(r); if (!r.ok && !r.conflicts?.length) toast(r.message);
+    } else if (act === 'pl-dedupe') {
+      const r = await S.removeDuplicates(); P.undo = r.ok ? r.removed : null; report(r);
+    } else if (act === 'pl-undo' || act === 'pl-restore') {
+      const r = await S.restoreLessons(act === 'pl-undo' ? (P.undo ?? []) : [b.dataset.id]); P.undo = null; report(r);
+    } else if (act === 'pl-approve' || act === 'pl-approve-week') {
+      const r = await S.approve(act === 'pl-approve' ? [b.dataset.id] : String(b.dataset.ids ?? '').split(',').filter(Boolean)); report(r);
+    } else if (act === 'pl-add') {
       const r = await S.addLesson({ classId: b.dataset.class, date: b.dataset.date || null });
       if (r.ok) { P.editing = structuredClone(r.lesson); P.conflict = null; } else toast(r.message);
     } else if (act === 'pl-bump' || act === 'pl-bump-all') {
-      const r = await S.bump({ lessonId: P.editing.id, by: Number(b.dataset.by), all: act === 'pl-bump-all' });
-      report(r); if (r.ok || r.conflicts) P.editing = null; else toast(r.message);
+      const r = await S.bump({ lessonId: P.pop ?? P.editing.id, by: Number(b.dataset.by), all: act === 'pl-bump-all' });
+      report(r); if (r.ok || r.conflicts) { P.editing = null; P.pop = null; } else toast(r.message);
     } else if (act === 'pl-res' || act === 'pl-unres') {
       const cur = plLesson(P.editing.id).resources;
       const next = act === 'pl-res' ? [...cur, b.dataset.res] : cur.filter((x) => x !== b.dataset.res);
@@ -1492,6 +1531,13 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
   }
   /** Form submits inside the Planner. Returns true when it handled the submit. */
   async function plannerSubmit(k, f) {
+    const P = state.planner;
+    if (!k.startsWith('pl-')) return false;
+    if (P.busy) return true;
+    P.busy = true;
+    try { return await plannerSubmitNow(k, f); } finally { P.busy = false; }
+  }
+  async function plannerSubmitNow(k, f) {
     if (!k.startsWith('pl-')) return false;
     const P = state.planner, S = P.session;
     if (!S) return true;

@@ -759,7 +759,13 @@ test('Planner in a plain browser: start a year, add a class, plan, bump, and a s
   await page.locator('.lcard', { hasText: 'Limiting reagents' }).waitFor();
   await shot(page, 'planner-week');
   await page.locator('.lcard', { hasText: 'Balance equations' }).click();
-  await page.getByRole('button', { name: 'Bump everything from here' }).click();
+  // The lesson opens in a small window beside its card, with bump and pull back to hand.
+  const pop = page.locator('.plpop');
+  await pop.waitFor();
+  const card = await page.locator('.lcard', { hasText: 'Balance equations' }).boundingBox(), win = await pop.boundingBox();
+  assert.ok(win.x >= card.x + card.width - 1 || win.x + win.width <= card.x + 1, 'the window sits beside the card, not on it');
+  await shot(page, 'planner-pop');
+  await pop.locator('.pop-move.small').getByRole('button', { name: 'Bump →' }).click();
   await page.getByText('2 lessons moved forward 1 class day.').waitFor();
   const cellOf = async (t) => page.locator('.week td.drop', { has: page.locator('.lcard', { hasText: t }) }).getAttribute('data-date');
   const d1 = await cellOf('Balance equations');
@@ -836,10 +842,21 @@ test('Scan a week: the scan is read, reviewed, and saved as that week\'s lessons
   await shot(page, 'planner-scan-week');
   // Open one: the I can statement is a draft until checked; ticking it and saving clears the mark.
   await page.locator('.lcard', { hasText: 'Friction lab: static' }).click();
-  await page.getByLabel(/I've checked this I can statement/).check();
-  await page.getByRole('button', { name: 'Save' }).click();
-  await page.getByText('Lesson saved.').waitFor();
+  await page.locator('.plpop').getByRole('button', { name: 'Looks good' }).click();
+  await page.getByText('1 lesson marked as checked.').waitFor();
   assert.equal(await page.locator('.week .lcard .ldraft').count(), 12);
+  // The rest in one go.
+  await page.getByRole('button', { name: 'Mark this week checked' }).click();
+  await page.getByText('12 lessons marked as checked.').waitFor();
+  assert.equal(await page.locator('.week .lcard .ldraft').count(), 0);
+  // Remove one: it leaves the week, can be undone, and waits under "Removed lessons" otherwise.
+  await page.locator('.lcard', { hasText: 'Naming test' }).first().click();
+  await page.locator('.plpop').getByRole('button', { name: 'Remove' }).click();
+  await page.getByText('1 lesson removed.').waitFor();
+  assert.equal(await page.locator('.week .lcard').count(), 12);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await page.getByText('1 lesson restored.').waitFor();
+  assert.equal(await page.locator('.week .lcard').count(), 13);
   assert.deepEqual(errors, []);
   await page.close();
 });
@@ -879,6 +896,7 @@ test('Planner on the desktop: sections come from WorkWork, Make it opens Create,
   await page.getByRole('button', { name: 'Save' }).click();
   await page.locator('.lcard', { hasText: code }).waitFor();
   await page.locator('.lcard', { hasText: code }).click();
+  await page.locator('.plpop').getByRole('button', { name: 'Edit' }).click();
   await shot(page, 'planner-card');
   await page.getByRole('button', { name: 'Make it' }).click();
   await page.locator('.tab[data-tab="create"][aria-current="page"]').waitFor();

@@ -164,6 +164,37 @@ function dayHead(h, d) {
 /** "Scan a week": a file picker for a scan (PDF) or a photo. A label, so the browser opens it natively. */
 export const scanButton = (h, text = 'Scan a week', cls = 'primary') => `<label class="btn ${cls} press scanbtn">${h.icon('sparkle')}${h.esc(text)}<input type="file" class="pl-scanfile" accept="image/*,application/pdf" hidden></label>`;
 
+/** The small window beside a clicked lesson: what it is, check it, move it, edit it, remove it. */
+export function popHtml(h, { year, lesson: l, courses = [] }) {
+  const cls = year.classes.find((c) => c.id === l.classId);
+  const tpl = year.templates.find((t) => t.id === cls?.templateId) ?? year.templates[0];
+  const ican = tpl.fields.find((f) => f.kind === 'ican');
+  const parts = tpl.fields.find((f) => f.kind === 'parts');
+  const text = (f) => String(l.fields?.[f.id] ?? '').trim();
+  const draft = l.drafts?.includes('ican');
+  const movable = l.date && l.status !== 'taught';
+  const sec = l.section?.code ? `<span class="lcode">${h.esc(l.section.code)}</span> ` : '';
+  const rows = [
+    ican && text(ican) ? `<p class="pop-ican">${draft ? '<span class="ldraft">draft</span> ' : ''}${h.esc(text(ican))}${draft ? ` <button type="button" class="btn press" data-act="pl-approve" data-id="${h.esc(l.id)}">${h.icon('check', { size: 14 })}Looks good</button>` : ''}</p>` : '',
+    parts && Array.isArray(l.fields?.[parts.id]) && l.fields[parts.id].length ? `<ul class="pop-parts">${l.fields[parts.id].map((p) => `<li><b>${h.esc(p.kind)}</b> ${h.esc(p.text)}</li>`).join('')}</ul>` : '',
+    ...tpl.fields.filter((f) => ['assessment', 'materials', 'prep'].includes(f.id) && text(f)).map((f) => `<p class="pop-line"><span class="muted">${h.esc(f.label)}</span> ${h.esc(text(f))}</p>`),
+  ].join('');
+  return `<div class="plpop" role="dialog" aria-label="Lesson" data-id="${h.esc(l.id)}" data-course="${h.esc(cls?.course ?? '')}">
+    <div class="pop-head"><div><span class="muted">${h.esc(cls?.name ?? '')} · ${h.esc(l.date ? dayLabel(l.date) : 'Unscheduled')}</span><b>${sec}${h.esc(lessonTitle(l, courses))}</b></div>
+      <button type="button" class="icon-btn press" data-act="pl-pop-close" aria-label="Close">${h.icon('x')}</button></div>
+    ${rows || '<p class="muted">Nothing written yet.</p>'}
+    ${movable ? `<div class="pop-move"><button type="button" class="btn press" data-act="pl-bump" data-by="-1" title="Move this lesson one class day earlier">← Pull back</button><button type="button" class="btn press" data-act="pl-bump" data-by="1" title="Move this lesson one class day later">Bump →</button></div>
+      <div class="pop-move small"><span class="muted">From here on</span><button type="button" class="btn press" data-act="pl-bump-all" data-by="-1">← Pull back</button><button type="button" class="btn press" data-act="pl-bump-all" data-by="1">Bump →</button></div>` : ''}
+    <div class="pop-foot"><button type="button" class="btn press" data-act="pl-edit" data-id="${h.esc(l.id)}">Edit</button><button type="button" class="btn danger press" data-act="pl-remove" data-id="${h.esc(l.id)}">Remove</button></div>
+  </div>`;
+}
+
+/** The removed lessons, kept so they can come back. */
+function removedHtml(h, { year, removed = [], courses = [] }) {
+  if (!removed.length) return '';
+  return `<details class="plremoved"><summary>Removed lessons (${removed.length})</summary><p class="muted">Removed from the plan but kept, so you can put them back.</p><ul class="plist">${removed.map((l) => `<li><span><b>${h.esc(lessonTitle(l, courses))}</b> <span class="muted">${h.esc(year.classes.find((c) => c.id === l.classId)?.name ?? '')} · ${h.esc(l.date ? dayLabel(l.date) : 'Unscheduled')}</span></span><button type="button" class="btn press" data-act="pl-restore" data-id="${h.esc(l.id)}">Put back</button></li>`).join('')}</ul></details>`;
+}
+
 /** The toolbar: views, back and forward, and the year. */
 function toolbar(h, view, model, year) {
   const views = VIEWS.map((v) => `<button type="button" class="seg-btn" data-act="pl-view" data-view="${v}" aria-pressed="${v === view}">${v[0].toUpperCase() + v.slice(1)}</button>`).join('');
@@ -189,7 +220,9 @@ export function weekHtml(h, { year, lessons, date, courses, resources }) {
     return `<td class="drop" data-class="${h.esc(r.cls.id)}" data-date="${c.date}">${c.lessons.map((l) => lessonChip(h, year, l, courses, resources)).join('')}${add}</td>`;
   }).join('')}</tr>`).join('');
   const later = year.classes.map((cls) => ({ cls, ls: unscheduled(lessons, cls.id) })).filter((x) => x.ls.length);
-  return `${toolbar(h, 'week', m, year)}
+  const drafts = m.rows.flatMap((r) => r.cells.flatMap((c) => c.lessons ?? [])).filter((l) => l.drafts?.length);
+  const banner = drafts.length ? `<div class="notice" role="status">${h.icon('sparkle')}<span>${drafts.length} I can statement${drafts.length === 1 ? ' is a draft' : 's are drafts'} this week. Click a lesson to read and check it, or <button type="button" class="btn press" data-act="pl-approve-week" data-ids="${h.esc(drafts.map((l) => l.id).join(','))}">Mark this week checked</button></span></div>` : '';
+  return `${toolbar(h, 'week', m, year)}${banner}
     <div class="weekwrap"><table class="week"><thead><tr><th></th>${head}</tr></thead><tbody>${rows}</tbody></table></div>
     ${later.length ? `<h3 class="sub">Unscheduled</h3><p class="muted">Pushed past the last day, or waiting for a date. Nothing is deleted.</p>${later.map((x) => `<div class="unsched" data-course="${h.esc(x.cls.course)}"><b>${h.esc(x.cls.name)}</b>${x.ls.map((l) => lessonChip(h, year, l, courses, resources)).join('')}</div>`).join('')}` : ''}`;
 }
@@ -394,6 +427,7 @@ export function editorHtml(h, { year, lesson, courses, resources, conflict = nul
       ${error ? `<p class="err" role="alert">${h.esc(error)}</p>` : ''}
       <div class="pactions">
         <button type="submit" class="btn primary press">Save</button>
+        <button type="button" class="btn danger press" data-act="pl-remove" data-id="${h.esc(lesson.id)}">Remove lesson</button>
         ${lesson.date && lesson.status !== 'taught' ? `<button type="button" class="btn press" data-act="pl-bump" data-by="1">Bump this lesson a day</button>
         <button type="button" class="btn press" data-act="pl-bump-all" data-by="1">Bump everything from here</button>
         <button type="button" class="btn press" data-act="pl-bump-all" data-by="-1">Pull everything back a day</button>` : ''}
@@ -426,12 +460,19 @@ export function plannerHtml(h, ctx) {
   }
   if (!year) return `<div class="planner"><h1 class="page-title">Planner</h1>${yearSetupHtml(h, ctx)}</div>`;
   const body = view === 'day' ? dayHtml(h, ctx) : view === 'month' ? monthHtml(h, ctx) : weekHtml(h, ctx);
+  const popLesson = ctx.pop && !ctx.editing ? ctx.lessons.find((l) => l.id === ctx.pop) : null;
+  const pop = popLesson ? popHtml(h, { year, lesson: popLesson, courses: ctx.courses }) : '';
+  const dupes = ctx.duplicates ?? 0;
+  const dupeBanner = dupes ? `<div class="notice" role="status">${h.icon('warn')}<span>${dupes} lesson${dupes === 1 ? ' looks' : 's look'} like exact copies of another (a double click on save, probably). <button type="button" class="btn press" data-act="pl-dedupe">Remove the extra copies</button> The first of each stays.</span></div>` : '';
+  const undo = ctx.undo ? ` <button type="button" class="btn press" data-act="pl-undo">Undo</button>` : '';
   const editor = ctx.editing ? editorHtml(h, { ...ctx, lesson: ctx.editing, conflict: ctx.conflict, error: ctx.editError }) : '';
   return `<div class="planner"><h1 class="page-title">Planner</h1>
-    ${notice ? `<div class="notice" role="status">${h.icon('info')}<span>${h.esc(notice)}</span></div>` : ''}
+    ${notice ? `<div class="notice" role="status">${h.icon('info')}<span>${h.esc(notice)}${undo}</span></div>` : ''}
+    ${dupeBanner}
     ${scanHtml(h, ctx)}
     ${year.classes.length ? body : '<p class="lede">Add a class for each course you teach (below), then scan a week or add lessons by hand.</p>'}
-    ${editor}
+    ${editor}${pop}
+    ${removedHtml(h, { year, removed: ctx.removed ?? [], courses: ctx.courses })}
     <details class="plsettings" ${year.classes.length ? '' : 'open'}><summary>Classes and calendar</summary>${yearEditHtml(h, { ...ctx, error: ctx.yearError })}</details></div>`;
 }
 

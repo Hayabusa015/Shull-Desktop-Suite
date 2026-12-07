@@ -551,3 +551,21 @@ td:hover > .ladd, .ladd:focus-visible { opacity: 1; }
 .swritten { margin: 0; font-size: 12px; font-style: italic; }
 .sunsure { margin: 0; display: flex; gap: 6px; align-items: flex-start; font-size: 12.5px; font-weight: 600; }
 .plscan h3.sub { display: flex; align-items: center; gap: 8px; }
+
+/* The lesson window beside a clicked card (2026-12-07). */
+.plpop { position: fixed; z-index: 30; width: 330px; max-height: calc(100vh - 16px); overflow: auto; padding: 14px; border-radius: 14px; border: 1px solid var(--hairline-strong); border-top: 3px solid var(--course, var(--sds-sand)); background: var(--bg-raised, var(--bg)); box-shadow: 0 18px 48px rgba(0,0,0,.45); display: flex; flex-direction: column; gap: 10px; font-size: 13.5px; }
+.plpop[data-course="chemistry"] { --course: #FF6B1A; } .plpop[data-course="physics"] { --course: #F5B82E; } .plpop[data-course="geology"] { --course: #16B8A6; }
+.pop-head { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
+.pop-head > div { display: flex; flex-direction: column; gap: 2px; }
+.pop-head b { font-size: 15px; overflow-wrap: anywhere; }
+.plpop p { margin: 0; }
+.pop-ican { line-height: 1.45; }
+.pop-parts { margin: 0; padding-left: 18px; display: grid; gap: 3px; }
+.pop-line { display: flex; flex-direction: column; }
+.pop-move { display: flex; gap: 8px; align-items: center; }
+.pop-move .btn { flex: 1; }
+.pop-move.small { font-size: 12px; } .pop-move.small .btn { flex: 0 0 auto; padding: 4px 10px; }
+.pop-foot { display: flex; gap: 8px; justify-content: space-between; border-top: 1px solid var(--hairline); padding-top: 10px; }
+.btn.danger { color: var(--warn); }
+.plremoved { margin: 16px 0; }
+.plremoved .plist li { display: flex; justify-content: space-between; gap: 10px; align-items: center; }

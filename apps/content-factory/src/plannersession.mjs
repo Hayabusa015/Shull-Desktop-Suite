@@ -4,12 +4,12 @@
  * overwriting work done on the other computer. Nothing here deletes a lesson.
  *
  * Every action resolves { ok, message?, conflicts? } and leaves the session as it was on failure. */
-import { newYear, newClass, addClass, newLesson, editLesson, bump, cancelDay, addDaysOff, upgrade, useShullTemplate, carryClasses, rollOver, classDays } from './planner.mjs';
+import { setRemoved, duplicateExtras, isDuplicateOf, newYear, newClass, addClass, newLesson, editLesson, bump, cancelDay, addDaysOff, upgrade, useShullTemplate, carryClasses, rollOver, classDays } from './planner.mjs';
 import { nextFreeDay } from './plannerview.mjs';
 
 export function plannerSession(store, { now = () => new Date().toISOString() } = {}) {
   const s = {
-    year: null, lessons: [], loaded: false, years: [],
+    year: null, lessons: [], removed: [], loaded: false, years: [],
     yearBase: null, bases: new Map(),
   };
   const keepBase = (l) => s.bases.set(l.id, structuredClone(l));
@@ -42,8 +42,9 @@ export function plannerSession(store, { now = () => new Date().toISOString() } =
       const year = years.find((y) => y.id === (id ?? settings.current)) ?? years[0] ?? null;
       s.years = years.map((y) => ({ id: y.id, label: y.label, start: y.start, end: y.end })).sort((a, b) => a.start.localeCompare(b.start));
       s.year = year; s.yearBase = year ? structuredClone(year) : null;
-      s.lessons = year ? await store.lessons(year.id) : [];
-      s.bases = new Map(); s.lessons.forEach(keepBase);
+      const all = year ? await store.lessons(year.id) : [];
+      s.lessons = all.filter((l) => !l.removed); s.removed = all.filter((l) => l.removed);
+      s.bases = new Map(); all.forEach(keepBase);
       s.loaded = true;
       // Matt's lesson template (2026-12-07) for a year made before it existed. Saved once; a refusal
       // (the other computer changed the year) just leaves it for the next load.
@@ -167,17 +168,61 @@ export function plannerSession(store, { now = () => new Date().toISOString() } =
         message: `${n} lesson${n === 1 ? '' : 's'} moved ${by > 0 ? 'forward' : 'back'} ${Math.abs(by)} class day${Math.abs(by) === 1 ? '' : 's'}${r.overflow.length ? `; ${r.overflow.length} went past the last day and are unscheduled` : ''}.${saved.conflicts.length ? ` ${saved.conflicts.length} had been changed on another computer and stayed put.` : ''}` };
     }),
 
+    /** Take lessons out of the plan (kept in storage; restore brings them back). */
+    removeLessons: (ids) => wrap(async () => {
+      const gone = s.lessons.filter((l) => ids.includes(l.id)).map((l) => setRemoved(l, true, now()));
+      if (!gone.length) return { ok: false, message: 'Those lessons aren\'t in the plan.' };
+      const r = await saveLessons(gone);
+      const done = gone.filter((l) => r.saved.includes(l.id));
+      s.lessons = s.lessons.filter((l) => !r.saved.includes(l.id));
+      s.removed.push(...done);
+      const n = done.length;
+      return { ok: !r.conflicts.length, removed: done.map((l) => l.id), conflicts: r.conflicts,
+        message: `${n} lesson${n === 1 ? '' : 's'} removed.${r.conflicts.length ? ` ${r.conflicts.length} had been changed on another computer and stayed.` : ''}` };
+    }),
+
+    /** Put removed lessons back. */
+    restoreLessons: (ids) => wrap(async () => {
+      const back = s.removed.filter((l) => ids.includes(l.id)).map((l) => setRemoved(l, false, now()));
+      if (!back.length) return { ok: false, message: 'Nothing to restore.' };
+      const r = await saveLessons(back);
+      const done = back.filter((l) => r.saved.includes(l.id));
+      s.removed = s.removed.filter((l) => !r.saved.includes(l.id));
+      s.lessons.push(...done);
+      const n = done.length;
+      return { ok: !r.conflicts.length, message: `${n} lesson${n === 1 ? '' : 's'} restored.` };
+    }),
+
+    /** Exact duplicates in the plan (a double click on save): the extra copies' ids. */
+    duplicates: () => duplicateExtras(s.lessons),
+    removeDuplicates: () => api.removeLessons(duplicateExtras(s.lessons)),
+
+    /** "Looks good": the I can statement was checked, so it is no longer a draft. */
+    approve: (ids) => wrap(async () => {
+      const ch = s.lessons.filter((l) => ids.includes(l.id) && l.drafts?.length).map((l) => { const { drafts: _d, ...rest } = editLesson(l, {}, now()); return rest; });
+      if (!ch.length) return { ok: false, message: 'Nothing there is waiting to be checked.' };
+      const r = await saveLessons(ch);
+      replace(ch.filter((l) => r.saved.includes(l.id)));
+      const n = r.saved.length;
+      return { ok: !r.conflicts.length, message: `${n} lesson${n === 1 ? '' : 's'} marked as checked.` };
+    }),
+
     /**
      * Add many lessons at once (a scanned week). Each is a new card; nothing already planned is
      * touched. Returns how many saved.
      */
     addLessons: (ls) => wrap(async () => {
       if (!ls.length) return { ok: false, message: 'Nothing was chosen to add.' };
+      const fresh = [], seen = [...s.lessons];
+      for (const l of ls) if (!isDuplicateOf(l, seen)) { fresh.push(l); seen.push(l); }
+      const already = ls.length - fresh.length;
+      if (!fresh.length) return { ok: true, added: 0, message: `Those ${ls.length} lessons are already in the plan, so none were added again.` };
+      ls = fresh;
       const r = await saveLessons(ls);
       const saved = ls.filter((l) => r.saved.includes(l.id));
       s.lessons.push(...saved);
       const n = saved.length;
-      return { ok: n === ls.length, added: n, message: `${n} lesson${n === 1 ? '' : 's'} added.${n < ls.length ? ` ${ls.length - n} couldn't be saved.` : ''}` };
+      return { ok: n === ls.length, added: n, message: `${n} lesson${n === 1 ? '' : 's'} added.${already ? ` ${already} already in the plan, so skipped.` : ''}${n < ls.length ? ` ${ls.length - n} couldn't be saved.` : ''}` };
     }),
 
     /**
@@ -199,7 +244,7 @@ export function plannerSession(store, { now = () => new Date().toISOString() } =
       const old = s.year.label;
       const n = saved.saved.length;
       const done = await store.lessons(year.id);
-      s.year = year; s.yearBase = structuredClone(year); s.lessons = done; s.bases = new Map(); done.forEach(keepBase);
+      s.year = year; s.yearBase = structuredClone(year); s.lessons = done; s.removed = []; s.bases = new Map(); done.forEach(keepBase);
       s.years = [...s.years.filter((x) => x.id !== year.id), { id: year.id, label: year.label, start: year.start, end: year.end }].sort((a, b) => a.start.localeCompare(b.start));
       return { ok: n === r.lessons.length, copied: n, overflow: r.overflow.length,
         message: `${year.label} started from ${old}: ${n} lesson${n === 1 ? '' : 's'} copied in unit order${r.overflow.length ? `; ${r.overflow.length} didn't fit before the last day and are unscheduled` : ''}. ${old} is unchanged.` };
