@@ -4,7 +4,7 @@
  * overwriting work done on the other computer. Nothing here deletes a lesson.
  *
  * Every action resolves { ok, message?, conflicts? } and leaves the session as it was on failure. */
-import { newYear, newClass, addClass, newLesson, editLesson, bump, cancelDay, addDaysOff, upgrade, useShullTemplate, carryClasses, rollOver } from './planner.mjs';
+import { newYear, newClass, addClass, newLesson, editLesson, bump, cancelDay, addDaysOff, upgrade, useShullTemplate, carryClasses, rollOver, classDays } from './planner.mjs';
 import { nextFreeDay } from './plannerview.mjs';
 
 export function plannerSession(store, { now = () => new Date().toISOString() } = {}) {
@@ -76,6 +76,25 @@ export function plannerSession(store, { now = () => new Date().toISOString() } =
       const y = addClass(s.year, newClass(s.year, { name, course, meets }));
       const r = await saveYear({ ...y, updatedAt: now() });
       return r.saved ? { ok: true } : { ok: false, message: 'The year was changed on another computer. Reopen the Planner to see it.' };
+    }),
+
+    /**
+     * Edit a class: its name, course and meeting days. Lessons are never moved or deleted; one left on a
+     * day the class no longer meets is flagged on its card. Returns how many lessons that affects.
+     */
+    updateClass: (classId, { name, course, meets }) => wrap(async () => {
+      const cls = s.year.classes.find((c) => c.id === classId);
+      if (!cls) return { ok: false, message: 'That class isn\'t in this year.' };
+      const days = [...new Set((meets ?? cls.meets).map(Number))].filter((d) => s.year.weekdays.includes(d)).sort();
+      const label = String(name ?? cls.name).trim();
+      if (!label) return { ok: false, message: 'A class needs a name.' };
+      if (!days.length) return { ok: false, message: 'A class has to meet on at least one day.' };
+      const next = { ...cls, name: label, course: course ?? cls.course, meets: days };
+      const y = { ...s.year, classes: s.year.classes.map((c) => (c.id === classId ? next : c)), updatedAt: now() };
+      const r = await saveYear(y);
+      if (!r.saved) return { ok: false, message: 'The year was changed on another computer. Reopen the Planner to see it.' };
+      const stranded = s.lessons.filter((l) => l.classId === classId && l.date && !classDays(s.year, next).includes(l.date)).length;
+      return { ok: true, stranded, message: stranded ? `${label} saved. ${stranded} lesson${stranded === 1 ? ' is' : 's are'} on days it no longer meets; they stay where they are and are marked on their cards.` : `${label} saved.` };
     }),
 
     /**

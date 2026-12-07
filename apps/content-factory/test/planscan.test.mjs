@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { newYear, newClass, addClass, newLesson, useShullTemplate, defaultTemplate, partsFromText, partsToText, classDays } from '../src/planner.mjs';
-import { scanInstructions, parseWeekOf, readScan, moveProposal, proposalLessons, cleanIcan, icanRequest, checkedSection } from '../src/planscan.mjs';
+import { scanInstructions, guessClass, parseWeekOf, readScan, moveProposal, proposalLessons, cleanIcan, icanRequest, checkedSection } from '../src/planscan.mjs';
 import { editorHtml, readEditor, scanHtml, readScanForm, lessonTitle } from '../src/plannerview.mjs';
 import { plannerStore } from '../src/plannerstore.mjs';
 import { plannerSession } from '../src/plannersession.mjs';
@@ -168,4 +168,40 @@ test('a session saves a scanned week, then starts next year from this one withou
   assert.ok(back.ok);
   assert.equal(s.state.year.id, '2026-2027');
   assert.equal(s.state.lessons.length, 15);
+});
+
+test('a class saved with the wrong course still gets its scanned row, and its course can be fixed', async () => {
+  // Matt added "Physics" but left the Course dropdown on Chemistry.
+  let y = newYear({ start: '2026-08-24', end: '2027-06-03', now: NOW });
+  y = addClass(y, newClass(y, { name: 'Chemistry - 2nd Period', course: 'chemistry', id: 'C' }));
+  y = addClass(y, newClass(y, { name: 'Physics', course: 'chemistry', id: 'P' }));
+  y = addClass(y, newClass(y, { name: 'Geology', course: 'geology', id: 'G' }));
+  assert.equal(guessClass(y, 'chemistry'), 'C', 'the one whose name and course agree comes first');
+  assert.equal(guessClass(y, 'physics'), 'P', 'matched by its name');
+  assert.equal(guessClass(y, 'geology'), 'G');
+  assert.equal(guessClass({ classes: [] }, 'physics'), '');
+  const p = readScan(week, { courses });
+  const html = scanHtml(h, { scan: { stage: 'review', proposal: p, classFor: { chemistry: 'C', physics: 'P', geology: 'G' }, keep: p.cells.map((c) => c.key) }, year: y, courses });
+  assert.match(html, /<option value="P" selected>Physics<\/option>/, 'every class is offered under each course');
+  const f = fakeDb();
+  const s = plannerSession(plannerStore(f.db, 'u1'), { now: () => '2026-08-02T00:00:00.000Z' });
+  await s.createYear({ start: '2026-08-24', end: '2027-06-03' });
+  await s.addClass({ name: 'Physics', course: 'chemistry' });
+  const id = s.state.year.classes[0].id;
+  // Edit it: the right course, a new name, and fewer days. A lesson on a dropped day stays put.
+  const lesson = (await s.addLesson({ classId: id, date: '2026-08-26' })).lesson;
+  const r = await s.updateClass(id, { name: 'Physics – Period 4', course: 'physics', meets: [1, 3] });
+  assert.ok(r.ok, r.message);
+  assert.deepEqual(s.state.year.classes[0], { ...s.state.year.classes[0], name: 'Physics – Period 4', course: 'physics', meets: [1, 3] });
+  assert.equal(r.stranded, 0, 'Wednesday is still a meeting day');
+  const r2 = await s.updateClass(id, { meets: [1, 5] });
+  assert.equal(r2.stranded, 1);
+  assert.match(r2.message, /1 lesson is on days it no longer meets/);
+  assert.equal(s.state.lessons[0].date, lesson.date, 'the lesson was not moved');
+  assert.equal((await s.updateClass(id, { meets: [] })).ok, false);
+  assert.equal((await s.updateClass(id, { name: '  ' })).ok, false);
+  assert.equal((await s.updateClass('nope', { name: 'x' })).ok, false);
+  const again = plannerSession(plannerStore(f.db, 'u1'));
+  await again.load();
+  assert.equal(again.state.year.classes[0].name, 'Physics – Period 4', 'saved for the other computer too');
 });

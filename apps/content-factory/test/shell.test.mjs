@@ -738,7 +738,7 @@ test('Planner in a plain browser: start a year, add a class, plan, bump, and a s
   await page.getByLabel('Last day').fill(end);
   await page.getByRole('button', { name: 'Create the year' }).click();
   await page.getByText(/Add a class for each course you teach/).waitFor();
-  await page.getByLabel('Name').fill('Chemistry – Period 2');
+  await page.locator('form[data-form="pl-class"]').getByLabel('Name').fill('Chemistry – Period 2');
   await page.locator('form[data-form="pl-class"] select[name="course"]').selectOption('chemistry');
   await page.getByRole('button', { name: 'Add class' }).click();
   await page.locator('table.week').waitFor();
@@ -765,7 +765,7 @@ test('Planner in a plain browser: start a year, add a class, plan, bump, and a s
   const d1 = await cellOf('Balance equations');
   assert.ok(d1 > firstDay, 'moved off its first day');
   // A snow day on the lesson's day: it moves forward again, and the day shows as off.
-  await page.locator('.plsettings summary').click();
+  await page.locator('.plsettings > summary').click();
   await page.getByLabel('From').fill(d1);
   await page.getByLabel('What').fill('Snow day');
   await page.getByLabel('Cancelled day (lessons move forward)').check();
@@ -795,11 +795,21 @@ test('Scan a week: the scan is read, reviewed, and saved as that week\'s lessons
   await page.getByRole('button', { name: 'Create the year' }).click();
   for (const [name, course] of [['Chemistry', 'chemistry'], ['Physics', 'physics'], ['Geology', 'geology']]) {
     await page.evaluate(() => { document.querySelector('.plsettings').open = true; });
-    await page.getByLabel('Name').fill(name);
-    await page.locator('form[data-form="pl-class"] select[name="course"]').selectOption(course);
+    await page.locator('form[data-form="pl-class"]').getByLabel('Name').fill(name);
+    // Typing the course in the name picks that course, without touching the dropdown.
+    assert.equal(await page.locator('form[data-form="pl-class"] select[name="course"]').inputValue(), course);
     await page.getByRole('button', { name: 'Add class' }).click();
-    await page.locator('.plist li', { hasText: name }).waitFor({ state: 'attached' });
+    await page.locator('.plist li b', { hasText: name }).waitFor({ state: 'attached' });
   }
+  // Edit a class: fix its name and the days it meets from the class list.
+  await page.evaluate(() => { document.querySelector('.plsettings').open = true; });
+  const phys = page.locator('.plist li', { has: page.locator('b', { hasText: 'Physics' }) });
+  await phys.locator('summary').click();
+  await phys.locator('input[name="name"]').fill('Physics – Period 4');
+  await phys.locator('input[name="meets"][value="2"]').uncheck();
+  await phys.getByRole('button', { name: 'Save class' }).click();
+  await page.locator('.plist li b', { hasText: 'Physics – Period 4' }).waitFor({ state: 'attached' });
+  assert.match(await page.locator('.plist li', { has: page.locator('b', { hasText: 'Physics – Period 4' }) }).locator('> span.muted').first().textContent(), /Mon Wed Thu Fri/);
   // Claude, faked: answers with the reading of Matt's real 12/7 week, and records what it was sent.
   const answer = readFileSync(join(here, 'fixtures', 'scan-week-2026-12-07.json'), 'utf8');
   await page.evaluate((text) => {
@@ -819,17 +829,17 @@ test('Scan a week: the scan is read, reviewed, and saved as that week\'s lessons
   // Leave Geology Friday out, then add the rest.
   await page.locator('.scell[data-course="geology"]', { hasText: 'Friday' }).locator('input[name="keep"]').uncheck();
   await page.getByRole('button', { name: 'Add these lessons' }).click();
-  await page.getByText(/14 lessons added/).waitFor();
+  await page.getByText(/13 lessons added/).waitFor(); // Physics no longer meets Tuesday, so that box is left out
   await page.locator('.lcard', { hasText: 'Naming test' }).waitFor();
-  assert.equal(await page.locator('.week .lcard').count(), 14);
-  assert.equal(await page.locator('.week .lcard .ldraft').count(), 14, 'every I can statement is a draft');
+  assert.equal(await page.locator('.week .lcard').count(), 13);
+  assert.equal(await page.locator('.week .lcard .ldraft').count(), 13, 'every I can statement is a draft');
   await shot(page, 'planner-scan-week');
   // Open one: the I can statement is a draft until checked; ticking it and saving clears the mark.
   await page.locator('.lcard', { hasText: 'Friction lab: static' }).click();
   await page.getByLabel(/I've checked this I can statement/).check();
   await page.getByRole('button', { name: 'Save' }).click();
   await page.getByText('Lesson saved.').waitFor();
-  assert.equal(await page.locator('.week .lcard .ldraft').count(), 13);
+  assert.equal(await page.locator('.week .lcard .ldraft').count(), 12);
   assert.deepEqual(errors, []);
   await page.close();
 });
@@ -857,7 +867,7 @@ test('Planner on the desktop: sections come from WorkWork, Make it opens Create,
   await page.getByLabel('First day').fill(start);
   await page.getByLabel('Last day').fill(end);
   await page.getByRole('button', { name: 'Create the year' }).click();
-  await page.getByLabel('Name').fill('Chemistry – Period 2');
+  await page.locator('form[data-form="pl-class"]').getByLabel('Name').fill('Chemistry – Period 2');
   await page.getByRole('button', { name: 'Add class' }).click();
   await page.locator('.week .ladd').first().click({ force: true });
   const unitSel = page.locator('#pl-unit');

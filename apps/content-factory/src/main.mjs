@@ -20,7 +20,7 @@ import { estimate, secondsPerFile, filesDone, clock } from './progress.mjs';
 import { plannerStore } from './plannerstore.mjs';
 import { plannerSession } from './plannersession.mjs';
 import { plannerHtml, todayHtml, readEditor, readScanForm, VIEWS as PLANNER_VIEWS } from './plannerview.mjs';
-import { scanInstructions, readScan, moveProposal, proposalLessons, icanRequest, cleanIcan } from './planscan.mjs';
+import { scanInstructions, guessClass, readScan, moveProposal, proposalLessons, icanRequest, cleanIcan } from './planscan.mjs';
 import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, validCodes, documentCount, summary } from './pick.mjs';
 
 {
@@ -1505,6 +1505,10 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
       const meets = fd.getAll('meets').map(Number);
       const r = await S.addClass({ name: fd.get('name'), course: fd.get('course'), meets });
       P.yearError = r.ok ? null : r.message;
+    } else if (k === 'pl-class-edit') {
+      const r = await S.updateClass(f.dataset.class, { name: fd.get('name'), course: fd.get('course'), meets: fd.getAll('meets').map(Number) });
+      P.yearError = r.ok ? null : r.message;
+      if (r.ok) P.notice = r.message;
     } else if (k === 'pl-off') {
       const r = await S.addDaysOff({ from: fd.get('from'), to: fd.get('to') || null, label: String(fd.get('label') ?? '').trim(), cancel: fd.get('cancel') === 'on' });
       P.yearError = r.ok || r.conflicts ? null : r.message;
@@ -1563,7 +1567,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
       const r = await sample(scanInstructions({ courses: plCourses() }), { images, modelTier: 'complex', cache: false });
       const proposal = readScan(r.text, { courses: plCourses(), weekOf: P.date ?? todayIso() });
       const classFor = {};
-      for (const c of proposal.cells) classFor[c.course] ??= S.state.year.classes.find((x) => x.course === c.course)?.id ?? '';
+      for (const c of proposal.cells) classFor[c.course] ??= guessClass(S.state.year, c.course);
       P.scan = { stage: 'review', proposal, classFor, keep: proposal.cells.map((c) => c.key) };
     } catch (e) {
       P.scan = { stage: 'error', message: e?.code === 'rate_limited' ? 'Claude is busy right now. Try again in a minute.' : e?.code === 'not_granted' ? 'Content Factory needs your OK to ask Claude. Try again and allow it.' : String(e?.message ?? e) };
@@ -1583,6 +1587,13 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     if (state.tab !== 'planner' || !f || !e.target.closest?.('.planner')) return;
     e.preventDefault();
     plScan(f).catch(fail);
+  });
+  // Typing a class name that says its course ("Physics – Period 4") picks that course.
+  document.addEventListener('input', (e) => {
+    const f = e.target.form;
+    if (e.target.name !== 'name' || f?.dataset.form !== 'pl-class') return;
+    const hit = ['chemistry', 'physics', 'geology'].find((c) => e.target.value.toLowerCase().includes(c));
+    if (hit) f.elements.course.value = hit;
   });
   // A section change in the editor redraws the section list from that unit (the form keeps what was typed).
   document.addEventListener('change', (e) => {

@@ -19,6 +19,15 @@ function treeText(courses) {
   return courses.filter((c) => COURSES.includes(c.slug) && c.units.length).map((c) => `${c.name} (${c.slug}):\n${c.units.map((u) => `  Unit ${u.number}: ${u.title}\n${u.sections.map((s) => `    ${s.code} ${s.title}`).join('\n')}`).join('\n')}`).join('\n');
 }
 
+/**
+ * Which class a scanned course row should go to: a class of that course, else one whose name says the
+ * course ("Physics – Period 4" saved with the wrong course still matches), else none.
+ */
+export function guessClass(year, course) {
+  const named = (c) => c.name.toLowerCase().includes(course);
+  return (year.classes.find((c) => c.course === course && named(c)) ?? year.classes.find((c) => c.course === course) ?? year.classes.find(named))?.id ?? '';
+}
+
 /** What Claude is asked, with the scan attached as images. */
 export function scanInstructions({ courses = [] } = {}) {
   const tree = treeText(courses);

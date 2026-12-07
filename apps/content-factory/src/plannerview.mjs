@@ -251,7 +251,14 @@ export function yearEditHtml(h, { year, years = [], courses, error = null }) {
   const opts = courses.map((c) => `<option value="${h.esc(c.slug)}">${h.esc(c.name)}</option>`).join('');
   const wd = shownWeekdays(year).map((d) => `<label class="chk"><input type="checkbox" name="meets" value="${d}" checked>${WD[d - 1]}</label>`).join('');
   return `<div class="card plyear"><h3>Classes</h3>
-    ${year.classes.length ? `<ul class="plist">${year.classes.map((c) => `<li data-course="${h.esc(c.course)}"><i class="cdot"></i><b>${h.esc(c.name)}</b> <span class="muted">${h.esc(c.meets.map((d) => WD[d - 1]).join(' '))}</span></li>`).join('')}</ul>` : '<p class="muted">No classes yet. Add one for each period you teach.</p>'}
+    ${year.classes.length ? `<ul class="plist">${year.classes.map((c) => `<li data-course="${h.esc(c.course)}"><i class="cdot"></i><b>${h.esc(c.name)}</b> <span class="muted">${h.esc(c.meets.map((d) => WD[d - 1]).join(' '))}</span>
+        <details class="cledit"><summary class="btn press">Edit</summary>
+          <form data-form="pl-class-edit" data-class="${h.esc(c.id)}" class="plform">
+            <label>Name <input name="name" value="${h.esc(c.name)}" required></label>
+            <label>Course <select name="course">${courses.map((x) => `<option value="${h.esc(x.slug)}" ${x.slug === c.course ? 'selected' : ''}>${h.esc(x.name)}</option>`).join('')}</select></label>
+            <fieldset class="checks"><legend>Meets</legend>${shownWeekdays(year).map((d) => `<label class="chk"><input type="checkbox" name="meets" value="${d}" ${c.meets.includes(d) ? 'checked' : ''}>${WD[d - 1]}</label>`).join('')}</fieldset>
+            <button type="submit" class="btn primary press">Save class</button>
+          </form></details></li>`).join('')}</ul>` : '<p class="muted">No classes yet. Add one for each period you teach.</p>'}
     <form data-form="pl-class" class="plform">
       <label>Name <input name="name" placeholder="Chemistry – Period 2" required></label>
       <label>Course <select name="course">${opts}</select></label>
@@ -283,9 +290,9 @@ export function scanHtml(h, { scan, year, courses }) {
   const p = scan.proposal;
   const used = [...new Set(p.cells.map((c) => c.course))];
   const classSel = used.map((course) => {
-    const mine = year.classes.filter((c) => c.course === course);
-    const opts = mine.map((c) => `<option value="${h.esc(c.id)}" ${scan.classFor?.[course] === c.id ? 'selected' : ''}>${h.esc(c.name)}</option>`).join('');
-    return `<label data-course="${course}"><i class="cdot"></i>${COURSE_NAME[course]} goes to <select name="class:${course}">${opts}<option value="" ${mine.length ? '' : 'selected'}>Don't add</option></select>${mine.length ? '' : ' <span class="muted">(add a class for it under Classes and calendar)</span>'}</label>`;
+    // Every class is offered, so a class saved with the wrong course can still be chosen.
+    const opts = year.classes.map((c) => `<option value="${h.esc(c.id)}" ${scan.classFor?.[course] === c.id ? 'selected' : ''}>${h.esc(c.name)}</option>`).join('');
+    return `<label data-course="${course}"><i class="cdot"></i>${COURSE_NAME[course]} goes to <select name="class:${course}">${opts}<option value="" ${scan.classFor?.[course] ? '' : 'selected'}>Don't add</option></select>${year.classes.length ? '' : ' <span class="muted">(add a class for it under Classes and calendar)</span>'}</label>`;
   }).join('');
   const secOpts = (course, sel) => {
     const units = (courses.find((c) => c.slug === course)?.units ?? []).filter((u) => u.sections.length);
