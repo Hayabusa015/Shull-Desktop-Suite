@@ -314,3 +314,47 @@ test('common days off are worked out for the year, can be added once, and a day 
   assert.ok((await s.removeDaysOff('2026-09-08')).ok);
   assert.equal(s.state.year.daysOff.length, 1);
 });
+
+test('importing chosen lessons of a stored year into a class of another year', async () => {
+  const f = fakeDb();
+  let t = 0;
+  const s = plannerSession(plannerStore(f.db, 'u1'), { now: () => `2026-08-02T00:00:${String(t++).padStart(2, '0')}.000Z` });
+  await s.createYear({ start: '2026-08-24', end: '2027-06-03' });
+  await s.addClass({ name: 'Chemistry', course: 'chemistry', meets: [1, 2, 3, 4, 5] });
+  const old = s.state.year.id, oldClass = s.state.year.classes[0].id;
+  const sec = (u, code) => ({ course: 'chemistry', unit: u, code });
+  const mk = (date, topic, section) => newLesson({ classId: oldClass, date, fields: { topic, ican: `I can ${topic}.` }, section, now: NOW });
+  // Planned out of order on purpose: import follows unit and section order, not the old dates.
+  await s.addLessons([mk('2026-08-24', 'Unit 2 first', sec(2, '2.1')), mk('2026-08-25', 'Unit 1 only', sec(1, '1.1')), mk('2026-08-26', 'Unit 1 more', sec(1, '1.2')), mk('2026-08-27', 'Unit 3', sec(3, '3.1'))]);
+  const before = structuredClone(s.state.lessons);
+  // The next year, with a break to skip.
+  assert.ok((await s.createYear({ start: '2027-08-23', end: '2028-06-01' })).ok);
+  const next = s.state.year;
+  assert.notEqual(next.id, old);
+  await s.addClass({ name: 'Chemistry – Period 3', course: 'chemistry', meets: [1, 2, 3, 4, 5] });
+  await s.addDaysOff({ from: '2027-08-24', label: 'Teacher day' });
+  const target = s.state.year.classes[0].id;
+  const src = await s.readYear(old);
+  assert.ok(src.ok);
+  assert.equal(src.lessons.length, 4);
+  assert.equal(s.importStart(target), '2027-08-23', 'an empty class starts on its first day');
+  // Only Units 1 and 2: three lessons, Unit 1 first, the day off skipped.
+  const pick = src.lessons.filter((l) => l.fields.topic !== 'Unit 3').map((l) => l.id);
+  const r = await s.importLessons({ sourceLessons: src.lessons, sourceClassId: oldClass, ids: pick, targetClassId: target, from: null });
+  assert.ok(r.ok, r.message);
+  assert.equal(r.added, 3);
+  const got = s.state.lessons.filter((l) => l.classId === target).sort((a, b) => a.date.localeCompare(b.date));
+  assert.deepEqual(got.map((l) => l.fields.topic), ['Unit 1 only', 'Unit 1 more', 'Unit 2 first']);
+  assert.deepEqual(got.map((l) => l.date), ['2027-08-23', '2027-08-25', '2027-08-26'], 'the teacher day (24th) is skipped');
+  assert.ok(got.every((l) => l.status === 'planned' && l.fromLesson && l.fields.ican));
+  assert.equal(s.importStart(target), '2027-08-27', 'the next import starts after the last lesson');
+  // Importing the same lessons again adds nothing; a later one goes after.
+  assert.equal((await s.importLessons({ sourceLessons: src.lessons, sourceClassId: oldClass, ids: pick, targetClassId: target })).added, 0);
+  const r2 = await s.importLessons({ sourceLessons: src.lessons, sourceClassId: oldClass, ids: src.lessons.map((l) => l.id), targetClassId: target, from: s.importStart(target) });
+  assert.equal(r2.added, 1);
+  assert.equal(s.state.lessons.find((l) => l.fields.topic === 'Unit 3' && l.classId === target).date, '2027-08-27');
+  // The stored year did not change.
+  const again = await s.readYear(old);
+  assert.deepEqual(again.lessons.map((l) => [l.id, l.date]).sort(), before.map((l) => [l.id, l.date]).sort());
+  assert.equal((await s.importLessons({ sourceLessons: src.lessons, sourceClassId: oldClass, ids: [], targetClassId: target })).ok, false);
+});

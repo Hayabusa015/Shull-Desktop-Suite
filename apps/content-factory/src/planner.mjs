@@ -480,13 +480,15 @@ function sectionOrder(a, b) {
  * year is never changed. Lessons that don't fit before the last day are copied unscheduled and listed
  * in `overflow`.
  * @param classMap {oldClassId: newClassId}; classes not in it aren't rolled over
+ * @param only Set of old lesson ids to copy (importing a chosen few); everything when null
+ * @param from the first date to lay lessons onto (importing after what's already planned)
  */
-export function rollOver({ lessons, newYear: next, classMap, now, makeId = () => newId() }) {
+export function rollOver({ lessons, newYear: next, classMap, now, makeId = () => newId(), only = null, from = null }) {
   const at = stamp(now), out = [], overflow = [];
   for (const [oldId, newClassId] of Object.entries(classMap)) {
     const cls = next.classes.find((c) => c.id === newClassId);
     if (!cls) throw new Error(`The new year has no class ${newClassId}.`);
-    const seq = sequence(lessons, oldId).filter((l) => l.status !== 'skipped');
+    const seq = sequence(lessons, oldId).filter((l) => l.status !== 'skipped' && !l.removed && (!only || only.has(l.id)));
     // Each old teaching day is one group; a group takes the section of its first lesson that has one,
     // or else the one before it.
     const groups = [];
@@ -504,7 +506,7 @@ export function rollOver({ lessons, newYear: next, classMap, now, makeId = () =>
       g.key = own && !sameUnit ? own : carry ?? own; carry = g.key; g.i = i;
     });
     groups.sort((a, b) => sectionOrder(a.key, b.key) || a.i - b.i);
-    const days = classDays(next, cls);
+    const days = classDays(next, cls).filter((d) => !from || d >= from);
     groups.forEach((g, i) => {
       const date = i < days.length ? days[i] : null;
       g.lessons.forEach((l, k) => {

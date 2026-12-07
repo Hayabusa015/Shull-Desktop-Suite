@@ -4,7 +4,7 @@
  * overwriting work done on the other computer. Nothing here deletes a lesson.
  *
  * Every action resolves { ok, message?, conflicts? } and leaves the session as it was on failure. */
-import { updateDaysOff, removeDaysOff, commonDaysOff, relay, placeLesson, setRemoved, duplicateExtras, isDuplicateOf, newYear, newClass, addClass, newLesson, editLesson, bump, cancelDay, addDaysOff, upgrade, useShullTemplate, carryClasses, rollOver, classDays } from './planner.mjs';
+import { isDate as isDateStr, updateDaysOff, removeDaysOff, commonDaysOff, relay, placeLesson, setRemoved, duplicateExtras, isDuplicateOf, newYear, newClass, addClass, newLesson, editLesson, bump, cancelDay, addDaysOff, upgrade, useShullTemplate, carryClasses, rollOver, classDays } from './planner.mjs';
 import { nextFreeDay } from './plannerview.mjs';
 
 export function plannerSession(store, { now = () => new Date().toISOString() } = {}) {
@@ -117,6 +117,44 @@ export function plannerSession(store, { now = () => new Date().toISOString() } =
       const y = addDaysOff(s.year, { from, to: to || from, label: label || 'Day off' });
       const r = await saveYear({ ...y, updatedAt: now() });
       return r.saved ? { ok: true } : { ok: false, message: 'The year was changed on another computer. Reopen the Planner to see it.' };
+    }),
+
+    /** A stored year and its lessons, read for importing from (the open session is not changed). */
+    readYear: (yearId) => wrap(async () => {
+      if (s.year && yearId === s.year.id) return { ok: true, year: structuredClone(s.year), lessons: structuredClone(s.lessons) };
+      const year = await store.year(yearId);
+      if (!year) return { ok: false, message: 'That year isn\'t stored.' };
+      return { ok: true, year, lessons: (await store.lessons(yearId)).filter((l) => !l.removed) };
+    }),
+
+    /** The day an import into a class starts by default: the class day after its last lesson. */
+    importStart: (classId) => {
+      const cls = s.year?.classes.find((c) => c.id === classId);
+      if (!cls) return s.year?.start ?? null;
+      const last = s.lessons.filter((l) => l.classId === classId && l.date).map((l) => l.date).sort().at(-1) ?? null;
+      return classDays(s.year, cls).find((d) => !last || d > last) ?? last ?? s.year.start;
+    },
+
+    /**
+     * Copy chosen lessons of a stored year's class into a class of the open year: new cards laid onto its
+     * class days from `from`, in unit and section order. The source is never changed, and a lesson already
+     * imported into this class (same source lesson) is skipped.
+     */
+    importLessons: ({ sourceLessons, sourceClassId, ids, targetClassId, from = null }) => wrap(async () => {
+      const cls = s.year?.classes.find((c) => c.id === targetClassId);
+      if (!cls) return { ok: false, message: 'Choose a class to import into.' };
+      const have = new Set(s.lessons.filter((l) => l.classId === targetClassId && l.fromLesson).map((l) => l.fromLesson));
+      const want = new Set(ids.filter((id) => sourceLessons.some((l) => l.id === id)));
+      const fresh = new Set([...want].filter((id) => !have.has(id)));
+      const already = want.size - fresh.size;
+      if (!want.size) return { ok: false, message: 'Tick the lessons to import.' };
+      if (!fresh.size) return { ok: true, added: 0, message: `Those ${want.size} lesson${want.size === 1 ? ' is' : 's are'} already imported into ${cls.name}, so nothing was added.` };
+      const r = rollOver({ lessons: sourceLessons, newYear: s.year, classMap: { [sourceClassId]: targetClassId }, now: now(), only: fresh, from: from && isDateStr(from) ? from : null });
+      const sv = await saveLessons(r.lessons);
+      const done = r.lessons.filter((l) => sv.saved.includes(l.id));
+      s.lessons.push(...done);
+      const n = done.length, over = done.filter((l) => !l.date).length;
+      return { ok: n === r.lessons.length, added: n, message: `${n} lesson${n === 1 ? '' : 's'} imported into ${cls.name}.${over ? ` ${over} didn't fit before the last day and are unscheduled.` : ''}${already ? ` ${already} already imported before, so skipped.` : ''}${n < r.lessons.length ? ` ${r.lessons.length - n} couldn't be saved.` : ''}` };
     }),
 
     /** Rename or re-date a day off or break. */

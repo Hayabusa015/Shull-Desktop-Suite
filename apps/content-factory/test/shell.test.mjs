@@ -1061,3 +1061,63 @@ test('Planner: breaks look different, can be edited, and common days off can be 
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test('Planner: import chosen lessons from a stored year into a class of the open year', async () => {
+  const { page, errors } = await open({ home: freshHome(), installed: false, planner: true });
+  page.on('dialog', (d) => d.accept());
+  await page.locator('.tab[data-tab="planner"]').click();
+  const { start, end } = plannerDates();
+  await page.getByLabel('First day').fill(start);
+  await page.getByLabel('Last day').fill(end);
+  await page.getByRole('button', { name: 'Create the year' }).click();
+  await page.locator('form[data-form="pl-class"]').getByLabel('Name').fill('Physics');
+  await page.locator('form[data-form="pl-class"] select[name="course"]').selectOption('physics');
+  await page.getByRole('button', { name: 'Add class' }).click();
+  await page.locator('table.week').waitFor();
+  const adds = page.locator('.week .ladd');
+  for (const [i, topic] of ['Alpha', 'Bravo'].entries()) {
+    await adds.nth(i).click({ force: true });
+    await page.getByLabel('Lesson topic').fill(topic);
+    await page.getByRole('button', { name: 'Save' }).click();
+    await page.locator('.lcard', { hasText: topic }).waitFor();
+  }
+  // Next year, started from this one (a stored year now exists behind it).
+  if (!(await page.locator('.plsettings').evaluate((e) => e.open))) await page.locator('.plsettings > summary').click();
+  await page.getByRole('tab', { name: 'School years' }).click();
+  const y = Number(start.slice(0, 4));
+  await page.locator('form[data-form="pl-next"]').getByLabel('First day').fill(`${y + 1}${start.slice(4)}`);
+  await page.locator('form[data-form="pl-next"]').getByLabel("Last day").fill(`${Number(end.slice(0, 4)) + 1}${end.slice(4)}`);
+  await page.getByRole('button', { name: 'Start next year from this one' }).click();
+  await page.getByText(/started from/).waitFor({ timeout: 8000 }).catch(async () => { throw new Error('next year: ' + (await page.locator('.err, .notice').allInnerTexts()).join(' | ')); });
+  await page.getByRole('tab', { name: 'Import lessons' }).click();
+  // Pick the stored (previous) year, its class, and just one lesson.
+  const stored = page.locator('form[data-form="pl-imp-load"] select');
+  const options = await stored.locator('option').allTextContents();
+  assert.ok(options.length >= 2, 'both years are stored and listed');
+  await stored.selectOption({ index: options.findIndex((o) => !/open now/.test(o)) });
+  await page.getByRole('button', { name: 'Show its classes' }).click();
+  await page.locator('.segs button', { hasText: 'Physics' }).click();
+  assert.equal(await page.locator('.pimp input[type=checkbox]').count(), 2);
+  await page.getByRole('button', { name: 'None' }).click();
+  await page.locator('.pimp label', { hasText: 'Bravo' }).locator('input').check();
+  await shot(page, 'planner-import');
+  // This class already holds copies from "start next year": nothing is added twice.
+  await page.getByRole('button', { name: 'Import 1 lesson' }).click();
+  await page.getByText(/already imported/).waitFor();
+  // A second class gets the chosen one.
+  await page.getByRole('tab', { name: 'Classes and days off' }).click();
+  await page.locator('form[data-form="pl-class"]').getByLabel('Name').fill('Physics – Period 4');
+  await page.locator('form[data-form="pl-class"] select[name="course"]').selectOption('physics');
+  await page.getByRole('button', { name: 'Add class' }).click();
+  await page.getByRole('tab', { name: 'Import lessons' }).click();
+  await page.locator('form[data-form="pl-imp-load"] select').selectOption({ index: options.findIndex((o) => !/open now/.test(o)) });
+  await page.getByRole('button', { name: 'Show its classes' }).click();
+  await page.locator('.segs button', { hasText: 'Physics' }).click();
+  await page.getByRole('button', { name: 'None' }).click();
+  await page.locator('.pimp label', { hasText: 'Bravo' }).locator('input').check();
+  await page.locator('select[name="target"]').selectOption({ label: 'Physics – Period 4' });
+  await page.getByRole('button', { name: 'Import 1 lesson' }).click();
+  await page.getByText('1 lesson imported into Physics – Period 4.').waitFor();
+  assert.deepEqual(errors, []);
+  await page.close();
+});

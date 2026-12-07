@@ -224,6 +224,37 @@ export function dropHtml(h, { year, drop, lessons, courses = [] }) {
   </div>`;
 }
 
+/**
+ * Import lessons from a stored year: pick the year, one of its classes, the lessons wanted, and the
+ * class of this year they go into. Nothing is copied until "Import".
+ */
+export function importHtml(h, { year, years = [], imp = null, courses = [] }) {
+  const yopts = years.map((y) => `<option value="${h.esc(y.id)}" ${imp?.yearId === y.id ? 'selected' : ''}>${h.esc(y.label)}${y.id === year.id ? ' (open now)' : ''}</option>`).join('');
+  const stored = `<h3>Import lessons</h3><p class="muted">Every school year you've saved is kept, and its lessons can be reused. Pick a stored year, one of its classes, and the lessons you want; they're copied into a class of ${h.esc(year.label)}. The stored year isn't changed.</p>
+    <form data-form="pl-imp-load" class="plform"><label>Stored year <select name="year">${yopts}</select></label><button type="submit" class="btn press">Show its classes</button></form>`;
+  if (!imp?.year) return stored;
+  const src = imp.year;
+  const classBtns = src.classes.map((c) => `<button type="button" class="seg-btn" data-act="pl-imp-class" data-class="${h.esc(c.id)}" aria-pressed="${c.id === imp.classId}">${h.esc(c.name)} <span class="muted">${imp.lessons.filter((l) => l.classId === c.id).length}</span></button>`).join('');
+  const classes = `<div class="segs" role="group" aria-label="Class in ${h.esc(src.label)}">${classBtns}</div>`;
+  const cls = src.classes.find((c) => c.id === imp.classId);
+  if (!cls) return `${stored}<h4>${h.esc(src.label)}: choose a class</h4>${classes}`;
+  const ls = sequence(imp.lessons, cls.id).filter((l) => l.status !== 'skipped');
+  const picked = new Set(imp.picked ?? []);
+  const units = [...new Set(ls.map((l) => l.section?.unit).filter((u) => u != null))].sort((a, b) => a - b);
+  const label = (l) => lessonTitle(l, courses);
+  const shortcuts = `<div class="pimp-short"><button type="button" class="btn press" data-act="pl-imp-all">All</button><button type="button" class="btn press" data-act="pl-imp-none">None</button>${units.map((u) => `<button type="button" class="btn press" data-act="pl-imp-unit" data-unit="${u}">Unit ${u} <span class="muted">${ls.filter((l) => l.section?.unit === u).length}</span></button>`).join('')}</div>`;
+  const list = ls.length ? `<ul class="plist pimp">${ls.map((l) => `<li><label class="chk"><input type="checkbox" name="ids" value="${h.esc(l.id)}" ${picked.has(l.id) ? 'checked' : ''}> ${l.section?.code ? `<span class="lcode">${h.esc(l.section.code)}</span>` : ''}<b>${h.esc(label(l))}</b> <span class="muted">${h.esc(l.date ? dayLabel(l.date) : 'Unscheduled')}</span></label></li>`).join('')}</ul>` : '<p class="muted">That class has no lessons.</p>';
+  const targets = year.classes.map((c) => `<option value="${h.esc(c.id)}" ${c.id === imp.targetClassId ? 'selected' : ''}>${h.esc(c.name)}</option>`).join('');
+  return `${stored}<h4>${h.esc(src.label)}</h4>${classes}
+    <form data-form="pl-imp-go" class="pimpform">
+      ${shortcuts}${list}
+      <div class="plform"><label>Into <select name="target">${targets}</select></label>
+        <label>Starting <input type="date" name="from" value="${h.esc(imp.from ?? '')}" min="${year.start}" max="${year.end}"></label>
+        <button type="submit" class="btn primary press" data-imp-count ${year.classes.length ? '' : 'disabled'}>Import ${picked.size} lesson${picked.size === 1 ? '' : 's'}</button></div>
+      <p class="muted">${year.classes.length ? 'They are laid onto the class\'s meeting days in unit and section order, skipping days off, starting after what is already planned unless you pick a date.' : `Add a class to ${h.esc(year.label)} first (on the Classes tab).`}</p>
+    </form>`;
+}
+
 /** The removed lessons, kept so they can come back. */
 function removedHtml(h, { year, removed = [], courses = [] }) {
   if (!removed.length) return '';
@@ -307,7 +338,7 @@ export function yearSetupHtml(h, { draft = {}, error = null }) {
 }
 
 /** Classes and days off: the parts of the year the week grid needs. */
-export function yearEditHtml(h, { year, years = [], courses, error = null, stab = 'classes' }) {
+export function yearEditHtml(h, { year, years = [], courses, error = null, stab = 'classes', imp = null }) {
   const yopts = (years.length ? years : [year]).map((y) => `<option value="${h.esc(y.id)}" ${y.id === year.id ? 'selected' : ''}>${h.esc(y.label)}</option>`).join('');
   const yearsHtml = `<h3>School years</h3>
     <form data-form="pl-open-year" class="plform"><label>Year <select name="year">${yopts}</select></label><button type="submit" class="btn press">Open</button></form>
@@ -362,10 +393,10 @@ export function yearEditHtml(h, { year, years = [], courses, error = null, stab 
         <button type="submit" class="btn primary press">Add the ticked days off</button>
       </form>`;
   };
-  const tabs = [['classes', 'Classes and days off'], ['common', 'Common days off'], ['years', 'School years']];
+  const tabs = [['classes', 'Classes and days off'], ['common', 'Common days off'], ['import', 'Import lessons'], ['years', 'School years']];
   const tab = tabs.some(([k]) => k === stab) ? stab : 'classes';
   const tabBar = `<div class="segs" role="tablist" aria-label="Calendar settings">${tabs.map(([k, t]) => `<button type="button" role="tab" class="seg-btn" data-act="pl-stab" data-stab="${k}" aria-selected="${k === tab}" aria-pressed="${k === tab}">${t}</button>`).join('')}</div>`;
-  return `<div class="card plyear">${tabBar}${tab === 'common' ? commonHtml() : tab === 'years' ? yearsHtml : classesHtml}${error ? `<p class="err" role="alert">${h.esc(error)}</p>` : ''}</div>`;
+  return `<div class="card plyear">${tabBar}${tab === 'common' ? commonHtml() : tab === 'import' ? importHtml(h, { year, years, imp, courses }) : tab === 'years' ? yearsHtml : classesHtml}${error ? `<p class="err" role="alert">${h.esc(error)}</p>` : ''}</div>`;
 }
 
 /* ---------- scan a week ---------- */
@@ -532,7 +563,7 @@ export function plannerHtml(h, ctx) {
     ${year.classes.length ? body : '<p class="lede">Add a class for each course you teach (below), then scan a week or add lessons by hand.</p>'}
     ${editor}${pop}${ctx.drop ? dropHtml(h, { year, drop: ctx.drop, lessons: ctx.lessons, courses: ctx.courses }) : ''}
     ${removedHtml(h, { year, removed: ctx.removed ?? [], courses: ctx.courses })}
-    <details class="plsettings" ${year.classes.length && !ctx.settingsOpen ? '' : 'open'}><summary>Classes and calendar</summary>${yearEditHtml(h, { ...ctx, error: ctx.yearError, stab: ctx.stab })}</details></div>`;
+    <details class="plsettings" ${year.classes.length && !ctx.settingsOpen ? '' : 'open'}><summary>Classes and calendar</summary>${yearEditHtml(h, { ...ctx, error: ctx.yearError, stab: ctx.stab, imp: ctx.imp })}</details></div>`;
 }
 
 export const _test = { dayInfo, toMs };

@@ -599,3 +599,7 @@ td.drop.dropping { background: color-mix(in srgb, var(--course, var(--sds-sand))
 .offrow { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
 .plcommon .plist li { padding: 6px 0; } .plcommon .cnote { margin: 2px 0 0 26px; font-size: 12px; }
 .plyear > .segs { margin-bottom: 12px; }
+
+.pimp { max-height: 320px; overflow: auto; margin: 8px 0; padding-right: 6px; } .pimp li { padding: 3px 0; }
+.pimp-short { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.pimpform h4, .plyear h4 { margin: 14px 0 6px; }
