@@ -600,7 +600,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
       return `<h1 class="page-title">Queue</h1><div class="card placeholder"><p class="lede" style="margin:0">${state.desktop?.pty ? 'The queue opens once Claude Code, WorkWork and the outbox are set up.' : "This window can't open a terminal, so jobs can't run here. Copy the prompt from Create and run Claude Code yourself."}</p></div>`;
     }
     return `<div class="qhead"><h1 class="page-title">Queue</h1><div id="qbar"></div></div>
-      <div class="qgrid"><ul class="qlist" id="qlist" aria-label="Jobs"></ul>
+      <div class="qgrid"><div class="qside"><ul class="qlist" id="qlist" aria-label="Jobs"></ul><section class="qsum card" id="qsum" aria-label="Queue progress"></section></div>
         <section class="qdetail"><div id="qjob"></div><div class="termwrap"><div id="term-slot"></div></div><div id="qfoot"></div></section></div>`;
   }
 
@@ -622,6 +622,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
         <span class="qt">${esc(t.title)}</span><span class="qw">${esc(t.where)}</span>
         <span class="qs"><span class="st ${st.tone}"><i></i>${esc(st.label.split(' · ')[0])}</span><span class="muted">${esc(when(j.ticket.createdAt))}</span></span></button></li>`;
     }).join('') : '<li class="qempty">No jobs yet. Choose a template and sections on Create, then press Generate.</li>';
+    $('#qsum').innerHTML = queueSummary(c);
     const j = jobs.find((x) => x.ticket.jobId === state.viewJob);
     if (!j) { $('#qjob').innerHTML = ''; $('#qfoot').innerHTML = ''; showTerm(null); return; }
     const st = c.statusOf(j), a = c.actionsOf(j), t = jobTitle(j.ticket), run = c.queue.runs[j.ticket.jobId];
@@ -647,6 +648,39 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
       : `<p class="muted">${c.output(j.ticket.jobId) ? 'What the terminal showed in this window.' : 'No terminal output from this window.'} Files: <code>${esc(j.dir)}</code></p>`;
     showTerm(j.ticket.jobId);
     drawProgress();
+  }
+
+  /* The overview under the job list: every count comes from the jobs' real statuses. */
+  const SUM_GROUPS = [
+    { key: 'filed', label: 'Filed', keys: ['filed'] },
+    { key: 'review', label: 'Ready for review', keys: ['needs-review'] },
+    { key: 'working', label: 'In progress', keys: ['generating', 'generated', 'file-requested', 'filing'] },
+    { key: 'waiting', label: 'Waiting', keys: ['queued', 'not-started'] },
+    { key: 'attention', label: 'Needs attention', keys: ['interrupted', 'failed', 'mismatch', 'rejected', 'partly-filed', 'filing-failed', 'unknown'] },
+    { key: 'cancelled', label: 'Cancelled', keys: ['cancelled'] },
+  ];
+  function queueSummary(c) {
+    const jobs = c.jobs, total = jobs.length;
+    if (!total) return '<p class="muted qsum-empty">Progress across your jobs shows here once there are some.</p>';
+    const keys = jobs.map((j) => c.statusOf(j).key);
+    const groups = SUM_GROUPS.map((g) => ({ ...g, n: keys.filter((k) => g.keys.includes(k)).length }));
+    const filed = groups[0].n;
+    const bar = groups.filter((g) => g.n).map((g) => `<i class="g-${g.key}" style="flex-grow:${g.n}" title="${esc(g.label)}: ${g.n}"></i>`).join('');
+    const legend = groups.filter((g) => g.n).map((g) => `<li><i class="g-${g.key}"></i><span>${esc(g.label)}</span><b>${g.n}</b></li>`).join('');
+    const run = c.running && jobs.find((x) => x.ticket.jobId === c.running);
+    let now = '';
+    if (run) {
+      const files = run.ticket.resources.flatMap((r) => r.outputs).length;
+      const done = progFiles.id === c.running ? Math.min(progFiles.n, files) : 0;
+      const started = c.queue.runs[c.running]?.startedAt;
+      now = `<div class="qsum-now"><div class="qsum-nowtop"><span class="st run"><i></i>Now</span>${started ? `<span class="muted">${esc(clock((Date.now() - Date.parse(started)) / 1000))}</span>` : ''}</div>
+        <b class="qsum-title">${esc(jobTitle(run.ticket).title)}</b>
+        ${segments(Array.from({ length: files }, (_, i) => (i < done ? 'on' : '')), 'Files written', 'mini')}
+        <span class="muted">${done} of ${files} file${files === 1 ? '' : 's'} written</span></div>`;
+    }
+    return `<div class="qsum-top">${dial(filed, total, 'Jobs filed')}<div><b>${filed} of ${total} filed</b><span class="muted">${c.queue.order.length ? `${c.queue.order.length} waiting in line` : c.running ? 'One running, none waiting' : 'Nothing in line'}</span></div></div>
+      <div class="qsum-bar" role="img" aria-label="Jobs by status: ${groups.filter((g) => g.n).map((g) => `${g.label} ${g.n}`).join(', ')}">${bar}</div>
+      <ul class="qsum-legend">${legend}</ul>${now}`;
   }
 
   /* The progress bar on a running job (src/progress.mjs): written files are real progress, the clock is an estimate. */
@@ -677,7 +711,11 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
       ${done < files ? indeterminate('Claude Code is working') : ''}
       ${e.basis === 'guess' ? '<p class="muted progfoot">The time is an early guess. After a run or two it learns how long jobs take on this computer.</p>' : ''}</div>`;
   }
-  setInterval(() => { if (state.tab === 'queue' && $('#qprog')) drawProgress(); }, 1000);
+  setInterval(() => {
+    if (state.tab !== 'queue') return;
+    if ($('#qprog')) drawProgress();
+    if (state.ctl?.running && $('#qsum')) $('#qsum').innerHTML = queueSummary(state.ctl);
+  }, 1000);
   setInterval(() => { if (state.ctl?.running) countFiles().catch(() => {}); }, 3000);
 
   /* The terminal: one xterm, kept across redraws and moved into the Queue page's slot. */

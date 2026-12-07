@@ -471,6 +471,10 @@ test('Generate: the ticket is written, Claude Code runs in the terminal, Finishe
   assert.match(await page.locator('#qprog').textContent(), /2 of 2 files written/);
   assert.equal(await page.locator('#qprog .pseg i.on').count(), 2);
   assert.equal(await page.locator('#qprog .pind').count(), 0, 'nothing left to count: no busy bar');
+  // The overview under the job list counts the real statuses.
+  await page.waitForFunction(() => /2 of 2 files written/.test(document.querySelector('#qsum .qsum-now')?.textContent ?? ''), null, { timeout: 5000 });
+  assert.match(await page.locator('#qsum').textContent(), /0 of 1 filed/);
+  assert.match(await page.locator('#qsum .qsum-legend').textContent(), /In progress1/);
   await shot(page, 'queue-progress');
   assert.equal(await page.evaluate(() => window.__badge), '1');
   await page.waitForTimeout(300);
@@ -483,6 +487,8 @@ test('Generate: the ticket is written, Claude Code runs in the terminal, Finishe
   const sha = (await import('node:crypto')).createHash('sha256').update(readFileSync(join(dir, 'job.json'))).digest('hex');
   await fs.writeFile(join(dir, 'receipt.json'), JSON.stringify({ schema: 'shull.generation/1', kind: 'receipt', jobId, ticketSha256: sha, writtenAt: new Date(Date.now() + 2000).toISOString(), state: 'ready', problems: [], outputs: [], unexpected: [] }));
   await page.locator('.qdetail .st.big', { hasText: 'ready to file' }).waitFor({ timeout: 10000 });
+  assert.match(await page.locator('#qsum .qsum-legend').textContent(), /Ready for review1/);
+  assert.equal(await page.locator('#qsum .qsum-now').count(), 0, 'nothing running: no Now block');
   assert.equal(await page.evaluate(() => window.__badge), '');
   await page.getByRole('button', { name: 'Open folder' }).click();
   assert.equal(await page.evaluate(() => window.__opened), dir);
