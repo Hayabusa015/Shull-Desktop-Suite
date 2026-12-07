@@ -1,7 +1,7 @@
 {
   "$comment": "Shull Desktop Suite identity palette: Laboratory Graphite. The ONLY place a suite hex value is written. Course colours are NOT here: they come from Hayabusa015/WorkWork brand/tokens.json (see ADR-0010, ADR-0026). Screen only.",
   "version": 3,
-  "source": "Matthew Shull, Laboratory Graphite design brief, 2026-12-07. ADR-0026 (supersedes ADR-0025 and the palette of ADR-0011).",
+  "source": "Matthew Shull, Laboratory Graphite design brief, 2026-12-07. ADR-0026 (supersedes the Photon Matrix palette and the palette of ADR-0011).",
   "colors": {
     "graphite": {
       "hex": "#1A1D20",
