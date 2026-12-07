@@ -270,6 +270,13 @@ export function editLesson(lesson, change, now) {
   return { ...clone(lesson), ...clone(change), updatedAt: stamp(now) };
 }
 
+/** Put a lesson on another day by hand (drag and drop). Taught lessons stay where they were taught. */
+export function placeLesson(lesson, date, order, now) {
+  if (lesson.status === 'taught') throw new Error('A taught lesson stays on the day it was taught.');
+  if (!isDate(date)) throw new Error(`Not a date: ${date}`);
+  return { ...clone(lesson), date, order, updatedAt: stamp(now) };
+}
+
 /**
  * Remove a lesson from the plan, or put it back. Never a real delete: the card stays in storage with
  * `removed: true` so it can be restored (the store deliberately has no delete; ADR-0024).

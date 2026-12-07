@@ -4,7 +4,7 @@
  * overwriting work done on the other computer. Nothing here deletes a lesson.
  *
  * Every action resolves { ok, message?, conflicts? } and leaves the session as it was on failure. */
-import { setRemoved, duplicateExtras, isDuplicateOf, newYear, newClass, addClass, newLesson, editLesson, bump, cancelDay, addDaysOff, upgrade, useShullTemplate, carryClasses, rollOver, classDays } from './planner.mjs';
+import { placeLesson, setRemoved, duplicateExtras, isDuplicateOf, newYear, newClass, addClass, newLesson, editLesson, bump, cancelDay, addDaysOff, upgrade, useShullTemplate, carryClasses, rollOver, classDays } from './planner.mjs';
 import { nextFreeDay } from './plannerview.mjs';
 
 export function plannerSession(store, { now = () => new Date().toISOString() } = {}) {
@@ -166,6 +166,42 @@ export function plannerSession(store, { now = () => new Date().toISOString() } =
       const n = saved.saved.length;
       return { ok: !saved.conflicts.length, conflicts: saved.conflicts,
         message: `${n} lesson${n === 1 ? '' : 's'} moved ${by > 0 ? 'forward' : 'back'} ${Math.abs(by)} class day${Math.abs(by) === 1 ? '' : 's'}${r.overflow.length ? `; ${r.overflow.length} went past the last day and are unscheduled` : ''}.${saved.conflicts.length ? ` ${saved.conflicts.length} had been changed on another computer and stayed put.` : ''}` };
+    }),
+
+    /**
+     * Drag a lesson to a day of its own class. `mode` says what to do when that day already has a lesson:
+     *   'move'     nothing there: just place it
+     *   'replace'  the lessons there are removed (kept, can be put back) and this one takes the day
+     *   'forward'  the lessons there, and every later lesson of the class, move one class day later
+     *   'back'     the lessons there move one class day earlier
+     * Days off are skipped (class days are counted), and taught lessons never move.
+     */
+    moveLesson: ({ lessonId, date, mode = 'move' }) => wrap(async () => {
+      const l = s.lessons.find((x) => x.id === lessonId);
+      if (!l) return { ok: false, message: 'That lesson isn\'t open.' };
+      const cls = s.year.classes.find((c) => c.id === l.classId);
+      if (!classDays(s.year, cls).includes(date)) return { ok: false, message: `${cls.name} doesn't meet on that day.` };
+      if (l.date === date) return { ok: true, message: null, unchanged: true };
+      const others = s.lessons.filter((x) => x.id !== l.id);
+      const there = others.filter((x) => x.classId === cls.id && x.date === date);
+      let list = others, shifted = [], gone = [];
+      if (there.length && mode === 'replace') gone = there.map((x) => setRemoved(x, true, now()));
+      else if (there.length && mode === 'forward') { const r = bump(others, s.year, cls, { by: 1, from: date, now: now() }); list = r.lessons; shifted = r.moved; }
+      else if (there.length && mode === 'back') for (const e of there) { const r = bump(list, s.year, cls, { by: -1, lessonId: e.id, now: now() }); list = r.lessons; shifted.push(...r.moved); }
+      else if (there.length) return { ok: false, message: 'Choose what happens to the lesson already there.' };
+      const order = list.filter((x) => x.classId === cls.id && x.date === date && !gone.some((g) => g.id === x.id)).length;
+      const placed = placeLesson(l, date, order, now());
+      const changed = [placed, ...gone, ...list.filter((x) => shifted.includes(x.id))];
+      const r = await saveLessons(changed);
+      const ok = (x) => r.saved.includes(x.id);
+      s.removed.push(...gone.filter(ok));
+      s.lessons = s.lessons.filter((x) => !(gone.some((g) => g.id === x.id) && ok(x)));
+      replace(changed.filter((x) => ok(x) && !x.removed));
+      const n = shifted.filter((id) => r.saved.includes(id)).length;
+      return { ok: !r.conflicts.length, conflicts: r.conflicts, removed: gone.filter(ok).map((x) => x.id),
+        message: r.conflicts.length ? `${r.conflicts.length} lesson${r.conflicts.length === 1 ? ' was' : 's were'} changed on another computer and stayed put.`
+          : mode === 'replace' && gone.length ? `Moved here, replacing ${gone.length} lesson${gone.length === 1 ? '' : 's'}.`
+          : n ? `Moved here; ${n} lesson${n === 1 ? '' : 's'} moved ${mode === 'forward' ? 'forward' : 'back'} a class day.` : 'Moved.' };
     }),
 
     /** Take lessons out of the plan (kept in storage; restore brings them back). */

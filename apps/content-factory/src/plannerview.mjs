@@ -144,16 +144,35 @@ export function nextFreeDay(year, lessons, cls, from = year.start) {
 
 const courseOf = (year, classId) => year.classes.find((c) => c.id === classId)?.course ?? '';
 
-function lessonChip(h, year, l, courses, resources) {
+export const DENSITIES = [['compact', 'Compact'], ['semi', 'Semi'], ['full', 'Full']];
+
+/**
+ * A lesson card. `density` is how much of the lesson it shows: compact (the title), semi (plus the unit
+ * code, I can statement and its parts' kinds), full (everything written, in full).
+ */
+function lessonChip(h, year, l, courses, resources, density = 'semi') {
   const problems = lessonProblems(l, { year, courses });
   const made = l.section?.code ? resourcesFor(resources, l.section).length : 0;
-  return `<button type="button" class="lcard press ${l.status}" data-act="pl-open" data-id="${h.esc(l.id)}" data-course="${h.esc(courseOf(year, l.classId))}">
-    <b>${h.esc(lessonTitle(l, courses))}</b>
-    ${l.fields?.topic && l.section?.code ? `<span class="lcode">${h.esc(l.section.code)}</span>` : ''}
-    ${l.drafts?.length ? `<span class="ldraft" title="Has a drafted I can statement to check">draft</span>` : ''}
-    ${l.status !== 'planned' ? `<span class="lstatus">${h.esc(l.status)}</span>` : ''}
-    ${l.resources.length || made ? `<span class="lres">${h.icon('library', { size: 13 })}${l.resources.length}</span>` : ''}
-    ${problems.length ? `<span class="lwarn" title="${h.esc(problems.map((p) => p.message).join(' '))}">${h.icon('warn', { size: 13 })}</span>` : ''}
+  const cls = year.classes.find((c) => c.id === l.classId);
+  const tpl = year.templates.find((t) => t.id === cls?.templateId) ?? year.templates[0];
+  const text = (f) => String(l.fields?.[f.id] ?? '').trim();
+  const ican = tpl?.fields.find((f) => f.kind === 'ican'), parts = tpl?.fields.find((f) => f.kind === 'parts');
+  const list = Array.isArray(l.fields?.[parts?.id]) ? l.fields[parts.id] : [];
+  const draft = l.drafts?.length ? `<span class="ldraft" title="Has a drafted I can statement to check">draft</span>` : '';
+  let detail = '';
+  if (density === 'semi') {
+    detail = `${ican && text(ican) ? `<span class="ldetail lican">${h.esc(text(ican))}</span>` : ''}${list.length ? `<span class="lkinds">${[...new Set(list.map((p) => p.kind))].map((k) => `<i>${h.esc(k)}</i>`).join('')}</span>` : ''}`;
+  } else if (density === 'full') {
+    const more = (tpl?.fields ?? []).filter((f) => ['assessment', 'materials', 'prep'].includes(f.id) && text(f));
+    detail = `${ican && text(ican) ? `<span class="ldetail lican">${h.esc(text(ican))}</span>` : ''}${list.length ? `<ul class="lparts">${list.map((p) => `<li><b>${h.esc(p.kind)}</b> ${h.esc(p.text)}</li>`).join('')}</ul>` : ''}${more.map((f) => `<span class="ldetail"><em>${h.esc(f.label)}</em> ${h.esc(text(f))}</span>`).join('')}`;
+  }
+  const code = l.fields?.topic && l.section?.code ? `<span class="lcode">${h.esc(l.section.code)}</span>` : '';
+  const drag = l.status === 'taught' ? '' : ' draggable="true"';
+  const badges = density === 'compact'
+    ? `${draft ? '<span class="ldot" title="Has a drafted I can statement to check"></span>' : ''}${problems.length ? `<span class="lwarn" title="${h.esc(problems.map((p) => p.message).join(' '))}">${h.icon('warn', { size: 12 })}</span>` : ''}`
+    : `${code}${draft}${l.status !== 'planned' ? `<span class="lstatus">${h.esc(l.status)}</span>` : ''}${l.resources.length || made ? `<span class="lres">${h.icon('library', { size: 13 })}${l.resources.length}</span>` : ''}${problems.length ? `<span class="lwarn" title="${h.esc(problems.map((p) => p.message).join(' '))}">${h.icon('warn', { size: 13 })}</span>` : ''}`;
+  return `<button type="button" class="lcard press ${l.status} d-${density}" data-act="pl-open" data-id="${h.esc(l.id)}" data-course="${h.esc(courseOf(year, l.classId))}"${drag}>
+    <b>${h.esc(lessonTitle(l, courses))}</b>${badges}${detail}
   </button>`;
 }
 
@@ -189,6 +208,22 @@ export function popHtml(h, { year, lesson: l, courses = [] }) {
   </div>`;
 }
 
+/** What to do when a dragged lesson lands on a day that already has one. Opens where the mouse was let go. */
+export function dropHtml(h, { year, drop, lessons, courses = [] }) {
+  const l = lessons.find((x) => x.id === drop.id);
+  const there = lessons.filter((x) => x.id !== drop.id && x.classId === drop.classId && x.date === drop.date);
+  if (!l || !there.length) return '';
+  const names = there.map((x) => lessonTitle(x, courses)).join(', ');
+  const btn = (mode, text, tip) => `<button type="button" class="btn press" data-act="pl-drop" data-mode="${mode}" title="${h.esc(tip)}">${text}</button>`;
+  return `<div class="pldrop" role="dialog" aria-label="Where this lesson goes" style="left:${Math.round(drop.x)}px;top:${Math.round(drop.y)}px">
+    <p><b>${h.esc(lessonTitle(l, courses))}</b> on <b>${h.esc(dayLabel(drop.date))}</b>, where ${h.esc(names)} already ${there.length === 1 ? 'is' : 'are'}:</p>
+    ${btn('replace', 'Replace it', 'The lesson there is removed (kept, so you can put it back)')}
+    ${btn('forward', 'Bump it forward', 'It, and every later lesson in this class, move one class day later')}
+    ${btn('back', 'Bump it back', 'It moves one class day earlier')}
+    <button type="button" class="btn press" data-act="pl-drop-cancel">Cancel</button>
+  </div>`;
+}
+
 /** The removed lessons, kept so they can come back. */
 function removedHtml(h, { year, removed = [], courses = [] }) {
   if (!removed.length) return '';
@@ -196,7 +231,7 @@ function removedHtml(h, { year, removed = [], courses = [] }) {
 }
 
 /** The toolbar: views, back and forward, and the year. */
-function toolbar(h, view, model, year) {
+function toolbar(h, view, model, year, density = null) {
   const views = VIEWS.map((v) => `<button type="button" class="seg-btn" data-act="pl-view" data-view="${v}" aria-pressed="${v === view}">${v[0].toUpperCase() + v.slice(1)}</button>`).join('');
   return `<div class="pltools">
     <div class="segs" role="group" aria-label="View">${views}</div>
@@ -206,25 +241,26 @@ function toolbar(h, view, model, year) {
       <button type="button" class="icon-btn press" data-act="pl-go" data-date="${h.esc(model.next ?? '')}" ${model.next ? '' : 'disabled'} aria-label="Forward">${h.icon('caret')}</button>
       <button type="button" class="btn press" data-act="pl-today">Today</button>
     </div>
+    ${density ? `<div class="segs" role="group" aria-label="How much of each lesson to show">${DENSITIES.map(([d, t]) => `<button type="button" class="seg-btn" data-act="pl-density" data-density="${d}" aria-pressed="${d === density}">${t}</button>`).join('')}</div>` : ''}
     ${scanButton(h)}
     <span class="muted">${h.esc(year.label)} · ${h.esc(dayLabel(year.start))} to ${h.esc(dayLabel(year.end))}</span>
   </div>`;
 }
 
-export function weekHtml(h, { year, lessons, date, courses, resources }) {
+export function weekHtml(h, { year, lessons, date, courses, resources, density = 'semi' }) {
   const m = weekModel(year, lessons, date);
   const head = m.days.map((d) => `<th scope="col" class="${d.off || d.outside ? 'off' : ''}">${dayHead(h, d)}</th>`).join('');
   const rows = m.rows.map((r) => `<tr data-course="${h.esc(r.cls.course)}"><th scope="row"><span class="cdot"></span>${h.esc(r.cls.name)}</th>${r.cells.map((c) => {
     if (!c.meets) return `<td class="nomeet"></td>`;
     const add = `<button type="button" class="ladd press" data-act="pl-add" data-class="${h.esc(r.cls.id)}" data-date="${c.date}" aria-label="Add a lesson for ${h.esc(r.cls.name)} on ${h.esc(dayLabel(c.date))}">+</button>`;
-    return `<td class="drop" data-class="${h.esc(r.cls.id)}" data-date="${c.date}">${c.lessons.map((l) => lessonChip(h, year, l, courses, resources)).join('')}${add}</td>`;
+    return `<td class="drop" data-class="${h.esc(r.cls.id)}" data-date="${c.date}">${c.lessons.map((l) => lessonChip(h, year, l, courses, resources, density)).join('')}${add}</td>`;
   }).join('')}</tr>`).join('');
   const later = year.classes.map((cls) => ({ cls, ls: unscheduled(lessons, cls.id) })).filter((x) => x.ls.length);
   const drafts = m.rows.flatMap((r) => r.cells.flatMap((c) => c.lessons ?? [])).filter((l) => l.drafts?.length);
   const banner = drafts.length ? `<div class="notice" role="status">${h.icon('sparkle')}<span>${drafts.length} I can statement${drafts.length === 1 ? ' is a draft' : 's are drafts'} this week. Click a lesson to read and check it, or <button type="button" class="btn press" data-act="pl-approve-week" data-ids="${h.esc(drafts.map((l) => l.id).join(','))}">Mark this week checked</button></span></div>` : '';
-  return `${toolbar(h, 'week', m, year)}${banner}
+  return `${toolbar(h, 'week', m, year, density)}${banner}
     <div class="weekwrap"><table class="week"><thead><tr><th></th>${head}</tr></thead><tbody>${rows}</tbody></table></div>
-    ${later.length ? `<h3 class="sub">Unscheduled</h3><p class="muted">Pushed past the last day, or waiting for a date. Nothing is deleted.</p>${later.map((x) => `<div class="unsched" data-course="${h.esc(x.cls.course)}"><b>${h.esc(x.cls.name)}</b>${x.ls.map((l) => lessonChip(h, year, l, courses, resources)).join('')}</div>`).join('')}` : ''}`;
+    ${later.length ? `<h3 class="sub">Unscheduled</h3><p class="muted">Pushed past the last day, or waiting for a date. Drag one onto a day to schedule it.</p>${later.map((x) => `<div class="unsched" data-course="${h.esc(x.cls.course)}"><b>${h.esc(x.cls.name)}</b>${x.ls.map((l) => lessonChip(h, year, l, courses, resources, 'semi')).join('')}</div>`).join('')}` : ''}`;
 }
 
 export function dayHtml(h, { year, lessons, date, courses, resources }) {
@@ -241,7 +277,7 @@ function dayLesson(h, year, l, courses, resources) {
   const tpl = year.templates.find((t) => t.id === cls?.templateId) ?? year.templates[0];
   const lines = tpl.fields.filter((f) => ['text', 'agenda', 'ican', 'parts'].includes(f.kind) && f.id !== 'topic')
     .map((f) => [f.label + (f.kind === 'ican' && l.drafts?.includes('ican') ? ' (draft)' : ''), f.kind === 'parts' ? partsToText(l.fields?.[f.id]) : String(l.fields?.[f.id] ?? '').trim()]).filter(([, v]) => v);
-  return `<div class="dlesson">${lessonChip(h, year, l, courses, resources)}${lines.length ? `<dl>${lines.map(([k, v]) => `<dt>${h.esc(k)}</dt><dd>${h.esc(v)}</dd>`).join('')}</dl>` : ''}</div>`;
+  return `<div class="dlesson">${lessonChip(h, year, l, courses, resources, 'compact')}${lines.length ? `<dl>${lines.map(([k, v]) => `<dt>${h.esc(k)}</dt><dd>${h.esc(v)}</dd>`).join('')}</dl>` : ''}</div>`;
 }
 
 export function monthHtml(h, { year, lessons, date, courses }) {
@@ -471,7 +507,7 @@ export function plannerHtml(h, ctx) {
     ${dupeBanner}
     ${scanHtml(h, ctx)}
     ${year.classes.length ? body : '<p class="lede">Add a class for each course you teach (below), then scan a week or add lessons by hand.</p>'}
-    ${editor}${pop}
+    ${editor}${pop}${ctx.drop ? dropHtml(h, { year, drop: ctx.drop, lessons: ctx.lessons, courses: ctx.courses }) : ''}
     ${removedHtml(h, { year, removed: ctx.removed ?? [], courses: ctx.courses })}
     <details class="plsettings" ${year.classes.length ? '' : 'open'}><summary>Classes and calendar</summary>${yearEditHtml(h, { ...ctx, error: ctx.yearError })}</details></div>`;
 }

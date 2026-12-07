@@ -246,3 +246,40 @@ test('a double click cannot double-add; exact copies are found and removed; remo
   assert.equal(s.state.lessons.find((l) => l.id === did).drafts, undefined);
   assert.equal((await s.approve([did])).ok, false);
 });
+
+test('dragging a lesson to a day: empty day, replace, bump forward, bump back, other classes untouched', async () => {
+  const f = fakeDb();
+  let t = 0;
+  const s = plannerSession(plannerStore(f.db, 'u1'), { now: () => `2026-08-02T00:00:${String(t++).padStart(2, '0')}.000Z` });
+  await s.createYear({ start: '2026-08-24', end: '2027-06-03' });
+  await s.addClass({ name: 'Physics', course: 'physics', meets: [1, 2, 3, 4, 5] });
+  await s.addClass({ name: 'Geology', course: 'geology', meets: [1, 2, 3, 4, 5] });
+  const [P, G] = s.state.year.classes.map((c) => c.id);
+  const days = ['2026-08-24', '2026-08-25', '2026-08-26', '2026-08-27'];
+  const add = async (classId, date, topic) => (await s.addLessons([newLesson({ classId, date, fields: { topic }, now: NOW })])) && s.state.lessons.find((l) => l.classId === classId && l.fields.topic === topic);
+  const a = await add(P, days[0], 'A'), b = await add(P, days[1], 'B'), c = await add(P, days[2], 'C'), g = await add(G, days[1], 'G');
+  const date = (l) => s.state.lessons.find((x) => x.id === l.id).date;
+  // An empty day: just moved.
+  assert.ok((await s.moveLesson({ lessonId: a.id, date: days[3], mode: 'move' })).ok);
+  assert.equal(date(a), days[3]);
+  // Onto B with no choice made: refused, nothing changes.
+  assert.equal((await s.moveLesson({ lessonId: a.id, date: days[1] })).ok, false);
+  assert.equal(date(a), days[3]);
+  // Bump forward: B and the later lessons (C, and A's old day is empty) move one class day.
+  assert.ok((await s.moveLesson({ lessonId: a.id, date: days[1], mode: 'forward' })).ok);
+  assert.equal(date(a), days[1]); assert.equal(date(b), days[2]); assert.equal(date(c), days[3]);
+  assert.equal(date(g), days[1], 'another class is not touched');
+  // Bump back: B moves one class day earlier; A takes its day.
+  assert.ok((await s.moveLesson({ lessonId: c.id, date: days[2], mode: 'back' })).ok);
+  assert.equal(date(c), days[2]); assert.equal(date(b), days[1], 'B moved back onto A\'s day (a day may hold two)');
+  // Replace: the lesson there is removed, kept, and can be put back.
+  const r = await s.moveLesson({ lessonId: c.id, date: days[1], mode: 'replace' });
+  assert.equal(r.removed.length, 2);
+  assert.deepEqual(s.state.lessons.filter((l) => l.classId === P).map((l) => l.id), [c.id]);
+  assert.equal(s.state.removed.length, 2);
+  assert.ok((await s.restoreLessons(r.removed)).ok);
+  // Only the lesson's own class days; a taught lesson stays.
+  assert.equal((await s.moveLesson({ lessonId: c.id, date: '2026-08-29' })).ok, false, 'a Saturday');
+  await s.saveLesson(g.id, { status: 'taught' });
+  assert.equal((await s.moveLesson({ lessonId: g.id, date: days[3] })).ok, false);
+});

@@ -960,3 +960,60 @@ test('small windows: every tab fits, with nothing overlapping or poking out', { 
   assert.deepEqual(problems, []);
   await page.close();
 });
+
+test('Planner: three levels of detail, and dragging a lesson to a day with a choice when one is there', async () => {
+  const { page, errors } = await open({ home: freshHome(), installed: true, planner: true });
+  await page.locator('.tab[data-tab="planner"]').click();
+  const { start, end } = plannerDates();
+  await page.getByLabel('First day').fill(start);
+  await page.getByLabel('Last day').fill(end);
+  await page.getByRole('button', { name: 'Create the year' }).click();
+  await page.locator('form[data-form="pl-class"]').getByLabel('Name').fill('Physics');
+  await page.locator('form[data-form="pl-class"] select[name="course"]').selectOption('physics');
+  await page.getByRole('button', { name: 'Add class' }).click();
+  await page.locator('table.week').waitFor();
+  const adds = page.locator('.week .ladd');
+  for (const [i, topic] of ['Alpha', 'Bravo'].entries()) {
+    await adds.nth(i).click({ force: true });
+    await page.getByLabel('Lesson topic').fill(topic);
+    await page.getByLabel('The lesson').fill('Notes: Taking notes\nLab: Friction');
+    await page.getByRole('button', { name: 'Save' }).click();
+    await page.locator('.lcard', { hasText: topic }).waitFor();
+  }
+  // Detail: compact shows the title only; semi adds the kinds of parts; full lists them.
+  await page.getByRole('button', { name: 'Compact' }).click();
+  assert.equal(await page.locator('.lcard.d-compact').count(), 2);
+  assert.equal(await page.locator('.lcard .lkinds').count(), 0);
+  await page.getByRole('button', { name: 'Semi' }).click();
+  assert.equal(await page.locator('.lcard .lkinds').count(), 2);
+  await page.getByRole('button', { name: 'Full' }).click();
+  await page.locator('.lcard .lparts').first().waitFor();
+  assert.match(await page.locator('.lcard', { hasText: 'Alpha' }).innerText(), /Friction/);
+  await page.getByRole('button', { name: 'Semi' }).click();
+  // Drag Alpha onto Bravo's day: the day glows, and letting go asks what to do.
+  const cell = (t) => page.locator('.week td.drop', { has: page.locator('.lcard', { hasText: t }) });
+  const bravoDate = await cell('Bravo').getAttribute('data-date');
+  const alphaDate = await cell('Alpha').getAttribute('data-date');
+  const target = cell('Bravo');
+  await page.locator('.lcard', { hasText: 'Alpha' }).dispatchEvent('dragstart', { dataTransfer: await page.evaluateHandle(() => new DataTransfer()) });
+  const dt = await page.evaluateHandle(() => new DataTransfer());
+  await target.dispatchEvent('dragover', { dataTransfer: dt });
+  assert.ok(await target.evaluate((e) => e.classList.contains('dropping')), 'the day under the lesson glows');
+  await target.dispatchEvent('drop', { dataTransfer: dt, clientX: 600, clientY: 300 });
+  const ask = page.locator('.pldrop');
+  await ask.waitFor();
+  await shot(page, 'planner-drop');
+  for (const name of ['Replace it', 'Bump it forward', 'Bump it back', 'Cancel']) await ask.getByRole('button', { name }).waitFor();
+  await ask.getByRole('button', { name: 'Cancel' }).click();
+  assert.equal(await cell('Alpha').getAttribute('data-date'), alphaDate, 'cancel leaves it where it was');
+  // Bump it forward: Alpha takes Bravo's day, Bravo moves on.
+  await page.locator('.lcard', { hasText: 'Alpha' }).dispatchEvent('dragstart', { dataTransfer: await page.evaluateHandle(() => new DataTransfer()) });
+  await target.dispatchEvent('dragover', { dataTransfer: dt });
+  await target.dispatchEvent('drop', { dataTransfer: dt, clientX: 600, clientY: 300 });
+  await page.locator('.pldrop').getByRole('button', { name: 'Bump it forward' }).click();
+  await page.getByText(/Moved here; 1 lesson moved forward a class day/).waitFor();
+  assert.equal(await cell('Alpha').getAttribute('data-date'), bravoDate);
+  assert.ok((await cell('Bravo').getAttribute('data-date')) > bravoDate);
+  assert.deepEqual(errors, []);
+  await page.close();
+});

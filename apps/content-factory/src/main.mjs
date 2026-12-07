@@ -59,7 +59,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     library: null, codes: pref('codes', {}), split: pref('split', null),
     ctl: null, viewJob: pref('viewJob', null), generating: false,
     reviewCount: 0, fileKeys: new Map(), reviews: {}, reviewJob: pref('reviewJob', null), pdf: new Map(), reviewNote: {}, justFiled: new Set(),
-    planner: { session: null, ready: false, unavailable: null, scan: null, view: pref('plView', 'week'), date: null, editing: null, pop: null, undo: null, busy: false, conflict: null, mine: null, notice: null, yearError: null, editError: null, draft: {} },
+    planner: { session: null, ready: false, unavailable: null, scan: null, view: pref('plView', 'week'), date: null, editing: null, pop: null, drop: null, dragId: null, density: pref('plDensity', 'semi'), undo: null, busy: false, conflict: null, mine: null, notice: null, yearError: null, editError: null, draft: {} },
     gallery: null, variant: pref('variant', 'student'), template: pref('template', null), images: new Map(), pages: null,
   };
 
@@ -1420,7 +1420,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     return plannerHtml(H, {
       unavailable: P.unavailable, year: st?.year ?? null, lessons: st?.lessons ?? [], courses: plCourses(), resources: plResources(),
       view: P.view, date: P.date ?? todayIso(), editing: P.editing, conflict: P.conflict, editError: P.editError,
-      pop: P.pop, undo: P.undo, removed: st?.removed ?? [], duplicates: P.session ? P.session.duplicates().length : 0,
+      pop: P.pop, drop: P.drop, density: P.density, undo: P.undo, removed: st?.removed ?? [], duplicates: P.session ? P.session.duplicates().length : 0,
       notice: P.notice, yearError: P.yearError, draft: P.draft, scan: P.scan, years: st?.years ?? [],
     });
   }
@@ -1444,11 +1444,39 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
   const plRedraw = () => { if (state.tab === 'planner') { const y = $('#main').scrollTop; renderMain(); $('#main').scrollTop = y; placePop(); } };
   $('#main').addEventListener('scroll', () => { if (state.planner.pop) placePop(); }, { passive: true });
   addEventListener('resize', () => { if (state.planner.pop) placePop(); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && state.planner.pop) { state.planner.pop = null; plRedraw(); } });
-  document.addEventListener('click', (e) => { // a click anywhere else closes the lesson window
-    if (!state.planner.pop || e.target.closest('.plpop, .lcard')) return;
-    state.planner.pop = null; plRedraw();
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && (state.planner.pop || state.planner.drop)) { state.planner.pop = null; state.planner.drop = null; plRedraw(); } });
+  document.addEventListener('click', (e) => { // a click anywhere else closes the lesson window and the drop question
+    const P = state.planner;
+    if (P.drop && !e.target.closest('.pldrop')) { P.drop = null; plRedraw(); return; }
+    if (!P.pop || e.target.closest('.plpop, .lcard')) return;
+    P.pop = null; plRedraw();
   });
+  // Dragging a lesson to another day of its own class: the day under the mouse glows.
+  const dropCell = (e) => {
+    const P = state.planner, td = e.target.closest?.('td.drop');
+    const l = P.dragId && P.session?.state.lessons.find((x) => x.id === P.dragId);
+    return td && l && td.dataset.class === l.classId ? td : null;
+  };
+  const unglow = () => document.querySelectorAll('td.drop.dropping').forEach((t) => t.classList.remove('dropping'));
+  document.addEventListener('dragstart', (e) => {
+    const c = e.target.closest?.('.lcard[data-id]'); if (!c || state.tab !== 'planner') return;
+    state.planner.dragId = c.dataset.id; state.planner.pop = null;
+    e.dataTransfer.setData('text/x-shull-lesson', c.dataset.id); e.dataTransfer.effectAllowed = 'move';
+    requestAnimationFrame(() => c.classList.add('dragging'));
+  });
+  document.addEventListener('dragover', (e) => {
+    const td = dropCell(e); if (!td) return;
+    e.preventDefault(); e.dataTransfer.dropEffect = 'move';
+    if (!td.classList.contains('dropping')) { unglow(); td.classList.add('dropping'); }
+  });
+  document.addEventListener('dragleave', (e) => { const td = e.target.closest?.('td.drop'); if (td && !td.contains(e.relatedTarget)) td.classList.remove('dropping'); });
+  document.addEventListener('drop', (e) => {
+    const td = dropCell(e); if (!td) return;
+    e.preventDefault(); unglow();
+    const id = state.planner.dragId; state.planner.dragId = null;
+    plannerAct('pl-move', { dataset: { id, date: td.dataset.date, x: e.clientX, y: e.clientY } }).catch(fail);
+  });
+  document.addEventListener('dragend', () => { state.planner.dragId = null; unglow(); document.querySelectorAll('.lcard.dragging').forEach((c) => c.classList.remove('dragging')); });
   const plLesson = (id) => state.planner.session.state.lessons.find((l) => l.id === id);
   /** Click actions inside the Planner. Returns true when it handled the click. */
   async function plannerAct(act, b) {
@@ -1473,6 +1501,19 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     else if (act === 'pl-today') P.date = todayIso();
     else if (act === 'pl-open') { P.pop = P.pop === b.dataset.id ? null : b.dataset.id; P.editing = null; }
     else if (act === 'pl-pop-close') P.pop = null;
+    else if (act === 'pl-density') { P.density = ['compact', 'semi', 'full'].includes(b.dataset.density) ? b.dataset.density : 'semi'; keep('plDensity', P.density); P.pop = null; }
+    else if (act === 'pl-move') {
+      // A lesson was dropped on a day: place it, or ask what to do when that day already has a lesson.
+      const l = plLesson(b.dataset.id);
+      const busyDay = l && S.state.lessons.some((x) => x.id !== l.id && x.classId === l.classId && x.date === b.dataset.date);
+      if (!l || l.date === b.dataset.date) { /* nothing to do */ }
+      else if (busyDay) P.drop = { id: l.id, classId: l.classId, date: b.dataset.date, x: Math.min(Number(b.dataset.x) || 0, innerWidth - 290), y: Math.min(Number(b.dataset.y) || 0, innerHeight - 250) };
+      else { const r = await S.moveLesson({ lessonId: l.id, date: b.dataset.date, mode: 'move' }); report(r); if (!r.ok) toast(r.message); }
+      P.pop = null;
+    } else if (act === 'pl-drop') {
+      const d = P.drop; P.drop = null;
+      if (d) { const r = await S.moveLesson({ lessonId: d.id, date: d.date, mode: b.dataset.mode }); P.undo = r.removed?.length ? r.removed : null; report(r); if (!r.ok && !r.conflicts?.length) toast(r.message); }
+    } else if (act === 'pl-drop-cancel') P.drop = null;
     else if (act === 'pl-edit') { P.editing = structuredClone(plLesson(b.dataset.id)); P.pop = null; P.conflict = null; P.editError = null; }
     else if (act === 'pl-close') { P.editing = null; P.conflict = null; }
     else if (act === 'pl-remove') {
