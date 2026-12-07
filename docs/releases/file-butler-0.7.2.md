@@ -3,10 +3,11 @@
 Includes everything in 0.7.1. This release changes the look.
 
 ## New
-- **Photon Matrix theme.** Near-black matte surfaces, lime for primary buttons, the active tab, selection and progress, and blue for secondary actions, links and keyboard focus. The warm sand look, glass panels and dune backdrops are gone. Glows are small and still: on the active tab, primary buttons and focus.
-- **Same look as Content Factory.** Both apps now share one theme, so they match.
+- **Laboratory Graphite theme.** Matte graphite surfaces, muted laboratory green for primary buttons, the active tab, selection and progress, and desaturated steel blue for secondary actions, links and keyboard focus. Small corners, thin borders, soft glows only on active controls.
+- **Frosted glass on floating surfaces.** The title bar, sidebar, dialogs, menus and pop-ups are translucent and blurred. Turn on Windows "Transparency effects: off" and they become solid.
+- **New icon.** An orbit ring and waveform mark, readable at taskbar size. Replaces the sparkle.
+- **Same look as Content Factory.** Both apps share one theme.
 - Course colours (Chemistry, Physics, Geology) are unchanged and only appear on course items.
-- Light theme still works. Animations are switched off if Windows is set to reduce motion.
 
 ## Safety
 Nothing about filing, scanning or your files changed in this release.

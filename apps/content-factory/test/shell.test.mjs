@@ -15,7 +15,7 @@ import { workworkDir } from './helpers.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../..');
 const map = JSON.parse(readFileSync(join(here, '../publish.json'), 'utf8')).files;
-const TYPES = { html: 'text/html', css: 'text/css', mjs: 'text/javascript' };
+const TYPES = { svg: 'image/svg+xml', html: 'text/html', css: 'text/css', mjs: 'text/javascript' };
 const ww = workworkDir();
 const SHOT = process.env.SHOT_DIR;
 let server, browser, url;

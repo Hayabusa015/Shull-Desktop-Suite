@@ -1,44 +1,101 @@
 {
-  "$comment": "Shull Desktop Suite identity palette: Photon Matrix. The ONLY place a suite hex value is written. Course colours are NOT here: they come from Hayabusa015/WorkWork brand/tokens.json (see ADR-0010, ADR-0025). Screen only.",
-  "version": 2,
-  "source": "Matthew Shull, Photon Matrix design brief, 2026-12-07. ADR-0025 (supersedes the palette of ADR-0011).",
+  "$comment": "Shull Desktop Suite identity palette: Laboratory Graphite. The ONLY place a suite hex value is written. Course colours are NOT here: they come from Hayabusa015/WorkWork brand/tokens.json (see ADR-0010, ADR-0026). Screen only.",
+  "version": 3,
+  "source": "Matthew Shull, Laboratory Graphite design brief, 2026-12-07. ADR-0026 (supersedes ADR-0025 and the palette of ADR-0011).",
   "colors": {
-    "obsidian": { "hex": "#101318", "name": "Obsidian Black", "role": "main canvas, windows, large areas" },
-    "surface":  { "hex": "#141920", "name": "Secondary surface", "role": "sidebar, panels one step above the canvas" },
-    "elevated": { "hex": "#181D25", "name": "Elevated surface", "role": "cards, dialogs, menus" },
-    "hover":    { "hex": "#202733", "name": "Hover surface", "role": "hover and pressed rows and buttons" },
-    "border":   { "hex": "#2B3340", "name": "Standard border", "role": "thin low-contrast borders" },
-    "photon":   { "hex": "#F5F8FF", "name": "Photon White", "role": "primary text; light ground" },
-    "slate":    { "hex": "#B4BECE", "name": "Secondary text", "role": "secondary text" },
-    "muted":    { "hex": "#919BAB", "name": "Muted text", "role": "captions, placeholders, disabled" },
-    "lime":     { "hex": "#9EEB46", "name": "Photon Lime", "role": "primary accent: primary buttons, active nav, selected controls, progress, success" },
-    "blue":     { "hex": "#6699FF", "name": "Matrix Blue", "role": "secondary accent: secondary actions, information, links, keyboard focus" },
-    "danger":   { "hex": "#E07A5F", "name": "Status: danger", "role": "errors, failures, destructive actions. Always with an icon and words, never colour alone. (The value Content Factory already used, now in one place.)" },
-    "caution":  { "hex": "#E0A43A", "name": "Status: caution", "role": "warnings that need attention. Always with an icon and words, never colour alone. (The value Content Factory already used.)" }
+    "graphite": {
+      "hex": "#1A1D20",
+      "name": "Graphite Black",
+      "role": "main canvas, panels, navigation, workspace"
+    },
+    "recessed": {
+      "hex": "#15181B",
+      "name": "Recessed surface",
+      "role": "inputs, wells, terminal, areas set into the canvas"
+    },
+    "surface": {
+      "hex": "#22262A",
+      "name": "Secondary surface",
+      "role": "sidebar, panels one step above the canvas"
+    },
+    "elevated": {
+      "hex": "#282D32",
+      "name": "Elevated surface",
+      "role": "cards, dialogs, menus"
+    },
+    "hover": {
+      "hex": "#30363C",
+      "name": "Hover surface",
+      "role": "hover and pressed rows and buttons"
+    },
+    "border": {
+      "hex": "#363C42",
+      "name": "Standard border",
+      "role": "thin borders"
+    },
+    "porcelain": {
+      "hex": "#F4F5F6",
+      "name": "Porcelain White",
+      "role": "primary text; light ground"
+    },
+    "text2": {
+      "hex": "#B8BFC6",
+      "name": "Secondary text",
+      "role": "secondary text"
+    },
+    "muted": {
+      "hex": "#939CA5",
+      "name": "Muted text",
+      "role": "captions, placeholders, disabled"
+    },
+    "green": {
+      "hex": "#A6C879",
+      "name": "Laboratory Green",
+      "role": "primary accent: primary buttons, active tabs, selected items, progress, success"
+    },
+    "blue": {
+      "hex": "#7395B5",
+      "name": "Instrument Blue",
+      "role": "secondary accent: secondary buttons, information, links, keyboard focus"
+    },
+    "danger": {
+      "hex": "#E07A5F",
+      "name": "Status: danger",
+      "role": "errors, failures, destructive actions. Always with an icon and words, never colour alone."
+    },
+    "caution": {
+      "hex": "#E0A43A",
+      "name": "Status: caution",
+      "role": "warnings that need attention. Always with an icon and words, never colour alone."
+    }
   },
   "contrast": {
     "$comment": "WCAG 2.x ratios, computed by gen-tokens.mjs --check (fails if these drift). AA text is 4.5.",
-    "obsidian/photon": 17.51,
-    "obsidian/lime": 12.78,
-    "obsidian/blue": 6.7,
-    "elevated/photon": 15.91,
-    "elevated/slate": 9.02,
-    "elevated/muted": 6.03,
-    "hover/slate": 8,
-    "hover/muted": 5.35,
-    "elevated/lime": 11.62,
-    "elevated/blue": 6.09,
-    "elevated/danger": 5.73,
-    "elevated/caution": 7.69,
-    "photon/lime": 1.37,
-    "photon/blue": 2.61,
-    "photon/muted": 2.64
+    "graphite/porcelain": 15.51,
+    "graphite/green": 9.0,
+    "graphite/blue": 5.4,
+    "surface/porcelain": 13.95,
+    "surface/text2": 8.2,
+    "surface/muted": 5.47,
+    "elevated/porcelain": 12.73,
+    "elevated/text2": 7.48,
+    "elevated/muted": 4.99,
+    "hover/text2": 6.58,
+    "hover/muted": 4.39,
+    "elevated/green": 7.38,
+    "elevated/blue": 4.43,
+    "elevated/danger": 4.71,
+    "elevated/caution": 6.31,
+    "porcelain/green": 1.72,
+    "porcelain/blue": 2.87,
+    "porcelain/muted": 2.55
   },
   "rules": [
-    "Dark is the design. Lime and blue may be text, icons, borders and fills on the dark surfaces (all above 4.5 except where listed).",
-    "Light theme (kept so the app still has one): lime and blue are fills and borders ONLY. They fail as text on Photon (1.37, 2.61); text on and beside them is Obsidian.",
-    "Primary button: lime fill, obsidian text (12.78) in both themes.",
-    "Glows are localized (active nav, primary buttons, focus, important states), never on every card, and never pulse.",
-    "Course accents (Chemistry, Physics, Geology) come from WorkWork and show only on course elements; application controls are lime and blue whatever course is selected."
+    "Dark is the design. Green and blue may be text, icons, borders and fills on the dark surfaces.",
+    "Light theme (kept so the app still has one): green and blue are fills and borders ONLY; text on and beside them is graphite.",
+    "Primary button: green fill, graphite text, in both themes. Secondary button: blue fill or outline, graphite text on solid blue.",
+    "Glows are soft equipment light, only on active controls, focused inputs, hovered primary actions and status indicators; they never pulse.",
+    "Do not raise saturation or substitute brighter alternatives for the four brand colours.",
+    "Course accents (Chemistry, Physics, Geology) come from WorkWork and show only on course elements; application controls are green and blue whatever course is selected."
   ]
 }

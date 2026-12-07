@@ -181,7 +181,7 @@ function dayHead(h, d) {
 }
 
 /** "Scan a week": a file picker for a scan (PDF) or a photo. A label, so the browser opens it natively. */
-export const scanButton = (h, text = 'Scan a week', cls = 'primary') => `<label class="btn ${cls} press scanbtn">${h.icon('sparkle')}${h.esc(text)}<input type="file" class="pl-scanfile" accept="image/*,application/pdf" hidden></label>`;
+export const scanButton = (h, text = 'Scan a week', cls = 'primary') => `<label class="btn ${cls} press scanbtn">${h.icon('pulse')}${h.esc(text)}<input type="file" class="pl-scanfile" accept="image/*,application/pdf" hidden></label>`;
 
 /** The small window beside a clicked lesson: what it is, check it, move it, edit it, remove it. */
 export function popHtml(h, { year, lesson: l, courses = [] }) {
@@ -288,7 +288,7 @@ export function weekHtml(h, { year, lessons, date, courses, resources, density =
   }).join('')}</tr>`).join('');
   const later = year.classes.map((cls) => ({ cls, ls: unscheduled(lessons, cls.id) })).filter((x) => x.ls.length);
   const drafts = m.rows.flatMap((r) => r.cells.flatMap((c) => c.lessons ?? [])).filter((l) => l.drafts?.length);
-  const banner = drafts.length ? `<div class="notice" role="status">${h.icon('sparkle')}<span>${drafts.length} I can statement${drafts.length === 1 ? ' is a draft' : 's are drafts'} this week. Click a lesson to read and check it, or <button type="button" class="btn press" data-act="pl-approve-week" data-ids="${h.esc(drafts.map((l) => l.id).join(','))}">Mark this week checked</button></span></div>` : '';
+  const banner = drafts.length ? `<div class="notice" role="status">${h.icon('pulse')}<span>${drafts.length} I can statement${drafts.length === 1 ? ' is a draft' : 's are drafts'} this week. Click a lesson to read and check it, or <button type="button" class="btn press" data-act="pl-approve-week" data-ids="${h.esc(drafts.map((l) => l.id).join(','))}">Mark this week checked</button></span></div>` : '';
   return `${toolbar(h, 'week', m, year, density)}${banner}
     <div class="weekwrap"><table class="week"><thead><tr><th></th>${head}</tr></thead><tbody>${rows}</tbody></table></div>
     ${later.length ? `<h3 class="sub">Unscheduled</h3><p class="muted">Pushed past the last day, or waiting for a date. Drag one onto a day to schedule it.</p>${later.map((x) => `<div class="unsched" data-course="${h.esc(x.cls.course)}"><b>${h.esc(x.cls.name)}</b>${x.ls.map((l) => lessonChip(h, year, l, courses, resources, 'semi')).join('')}</div>`).join('')}` : ''}`;
@@ -489,14 +489,14 @@ export function editorHtml(h, { year, lesson, courses, resources, conflict = nul
       return `<div class="pfield"><label for="${id}">${h.esc(f.label)}</label><textarea id="${id}" name="f:${f.id}" rows="2">${h.esc(lesson.fields?.[f.id] ?? '')}</textarea>
         <div class="presdrop" data-drop="resources">${attached.length ? attached.map((r) => `<span class="pres ${r.missing ? 'gone' : ''}">${h.icon('library', { size: 13 })}${h.esc(r.title)}${r.missing ? ' (not in the library now)' : ''}<button type="button" class="x press" data-act="pl-unres" data-res="${h.esc(r.resourceId)}" aria-label="Remove ${h.esc(r.title)}">${h.icon('x', { size: 12 })}</button></span>`).join('') : '<span class="muted">No resources attached. Drag one here, or add it below.</span>'}</div>
         ${offer.length ? `<div class="poffer"><span class="muted">From the library for ${h.esc(lesson.section.code)}:</span>${offer.map((r) => `<button type="button" class="pres add press" draggable="true" data-act="pl-res" data-res="${h.esc(r.resourceId)}">${h.icon('library', { size: 13 })}${h.esc(r.title)}</button>`).join('')}</div>` : ''}
-        ${needsMaking(resources, lesson.section) ? `<p class="pmake"><span class="muted">Nothing is filed for ${h.esc(lesson.section.code)} yet.</span> <button type="button" class="btn press" data-act="pl-make">${h.icon('sparkle')}Make it</button></p>` : ''}</div>`;
+        ${needsMaking(resources, lesson.section) ? `<p class="pmake"><span class="muted">Nothing is filed for ${h.esc(lesson.section.code)} yet.</span> <button type="button" class="btn press" data-act="pl-make">${h.icon('pulse')}Make it</button></p>` : ''}</div>`;
     }
     if (f.kind === 'ican') {
       const draft = lesson.drafts?.includes('ican');
       return `<div class="pfield ican"><label for="${id}">${h.esc(f.label)} ${draft ? '<span class="ldraft">draft</span>' : ''}</label>
         <textarea id="${id}" name="f:${f.id}" rows="2" placeholder="I can …">${h.esc(lesson.fields?.[f.id] ?? '')}</textarea>
         <div class="prow">${draft ? `<label class="chk"><input type="checkbox" name="ican-ok"> I've checked this I can statement</label>` : ''}
-        <button type="button" class="btn press" data-act="pl-ican">${h.icon('sparkle')}${lesson.fields?.[f.id] ? 'Draft a new one' : 'Draft one'}</button></div>
+        <button type="button" class="btn press" data-act="pl-ican">${h.icon('pulse')}${lesson.fields?.[f.id] ? 'Draft a new one' : 'Draft one'}</button></div>
         ${draft ? '<p class="muted">Claude drafted this. It stays marked as a draft until you check it.</p>' : ''}</div>`;
     }
     if (f.kind === 'parts') {

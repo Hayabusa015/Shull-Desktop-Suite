@@ -1,0 +1,155 @@
+/* Laboratory Graphite: the suite's one theme layer (ADR-0026). Loaded AFTER each app's own stylesheet so File
+ * Butler and Content Factory look the same. Every colour is a token from tokens.generated.css (which is
+ * generated from suite-tokens.json, the only place a hex is written); nothing here is a colour literal.
+ *
+ * Laboratory Green leads (primary actions, active navigation, selection, progress, success). Instrument Blue supports
+ * (secondary actions, information, links, keyboard focus). Surfaces are matte graphite; hierarchy is a
+ * brightness step, not blur or gradient. Glows are localized and never pulse. Course colours appear only
+ * on course elements, so application controls look the same whichever course is selected. */
+:root, [data-theme="dark"], [data-theme="light"] {
+  --r-lg: 8px; --r: 6px; --r-sm: 4px;           /* controlled radii, 4–8px */
+  --t: 150ms;                                  /* every transition is 120–180 ms */
+  --ease-lab: cubic-bezier(.2, .7, .2, 1);
+  /* The names both apps already use, now pointing at Laboratory Graphite tokens. */
+  --glass: var(--surface);
+  --glass-2: var(--surface-2);
+  --glass-strong: var(--surface-2);
+  --hover: var(--surface-hover);
+  --selected: color-mix(in srgb, var(--accent) 14%, var(--surface-2));
+  --selected-strong: color-mix(in srgb, var(--accent) 22%, var(--surface-2));
+  --hairline: var(--border);
+  --hairline-strong: color-mix(in srgb, var(--border) 65%, var(--text-muted));
+  --ok: var(--accent);
+  --ok-fill: color-mix(in srgb, var(--accent) 16%, transparent);
+  --info: var(--support);
+  --info-fill: color-mix(in srgb, var(--support) 14%, transparent);
+  /* Status colours (danger, caution) are never colour alone: always an icon and words as well. */
+  --warn: var(--caution-text);
+  --semantic-danger: var(--danger-text);
+  --shadow: 0 8px 20px color-mix(in srgb, black 35%, transparent);
+}
+body { background: var(--bg); background-attachment: scroll; color: var(--text); }
+::selection { background: color-mix(in srgb, var(--support) 35%, transparent); }
+a { color: var(--support-text); }
+a:hover { color: var(--text); }
+
+/* Focus: blue, with a restrained glow, on every keyboard-focusable control. */
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; box-shadow: var(--glow-blue); }
+input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
+
+/* Surfaces: cards and panels are matte (a thin border, no gradient, no blur); the glass layer below covers the floating ones. */
+.titlebar, .statusbar { background: var(--surface); backdrop-filter: none; -webkit-backdrop-filter: none; }
+.card, .side-card, .panel, .qitem, .tcard, .filecard, .sidebar, .dcard {
+  background: var(--surface-2); background-image: none; border-color: var(--border); box-shadow: none;
+}
+.sidebar, .side-card { background: var(--surface); }
+.tcard.chosen { border-color: var(--course, var(--accent)); box-shadow: 0 0 0 1px var(--course, var(--accent)); }
+.brand-tile { background: none; box-shadow: none; padding: 0; border-radius: var(--r-lg); overflow: hidden; }
+.brand-tile img { display: block; width: 100%; height: 100%; }
+.page-title { text-shadow: none; }
+.notice { background: var(--surface-2); border-color: var(--border); }
+.notice svg { color: var(--support-text); }
+
+/* Buttons. Primary: green, dark text, a quiet glow that rises on hover. Secondary: an elevated surface. */
+.btn { background: var(--surface-2); border-color: var(--border); color: var(--text); transition: background var(--t) var(--ease-lab), border-color var(--t) var(--ease-lab), box-shadow var(--t) var(--ease-lab), transform 120ms var(--ease-lab); }
+.btn:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--hairline-strong); box-shadow: none; }
+.btn.primary, .btn.primary:hover {
+  background: var(--accent); background-image: none; border-color: var(--accent); color: var(--on-accent);
+  box-shadow: var(--glow-subtle); filter: none;
+}
+.btn.primary:hover:not(:disabled) { box-shadow: var(--glow-hover); }
+.btn.primary:active:not(:disabled) { box-shadow: var(--glow-hover); }
+.btn.support { background: var(--info-fill); border-color: var(--support); color: var(--support-text); }
+.btn.support:hover:not(:disabled) { box-shadow: var(--glow-blue-hover); }
+.btn.support.solid { background: var(--support); color: var(--on-accent); border-color: var(--support); box-shadow: var(--glow-blue); }
+.btn:disabled, button:disabled { opacity: .5; cursor: not-allowed; box-shadow: none; }
+.btn.danger { color: var(--text); border-color: var(--hairline-strong); }
+.icon-btn:hover:not(:disabled) { background: var(--surface-hover); }
+.press { transition: transform 120ms var(--ease-lab), background var(--t), border-color var(--t), box-shadow var(--t); }
+
+/* Navigation: the active tab and the sidebar's selected row are green. */
+.tab:hover { background: var(--surface-hover); }
+.tab-glow, .side-glow {
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface-2)); background-image: none;
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent); box-shadow: var(--glow-subtle);
+}
+.tab[aria-current="page"], .tab[aria-current="page"] .tab-icon, .tab[aria-current="page"] svg { color: var(--accent-text); filter: none; }
+.tree-row:hover { background: var(--surface-hover); }
+.tree-row[aria-current="true"], .tree-row[aria-current=true] { background: var(--selected); box-shadow: inset 2px 0 0 var(--accent); }
+.seg-btn[aria-pressed="true"], .seg-btn[aria-selected="true"] { background: color-mix(in srgb, var(--accent) 18%, var(--surface-2)); color: var(--text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); }
+
+/* Forms. */
+input, select, textarea { background: var(--surface); border: 1px solid var(--border); color: var(--text); border-radius: var(--r); transition: border-color var(--t), box-shadow var(--t); }
+input::placeholder, textarea::placeholder { color: var(--text-muted); }
+input:hover:not(:disabled), select:hover:not(:disabled), textarea:hover:not(:disabled) { border-color: var(--hairline-strong); }
+input:focus-visible, select:focus-visible, textarea:focus-visible { border-color: var(--focus); }
+input:disabled, select:disabled, textarea:disabled { opacity: .5; cursor: not-allowed; }
+select option { background: var(--surface-2); color: var(--text); }
+input[type="date"] { color-scheme: dark; }
+[data-theme="light"] input[type="date"] { color-scheme: light; }
+
+/* Status lights, progress: green. */
+.dot.ok, .dot-ok, .tab .status-dot.ok { background: var(--accent); box-shadow: var(--glow-subtle); }
+.progbar { background: var(--surface-hover); }
+.progbar i, .update-progress .bar > span { background: var(--accent); box-shadow: var(--glow-subtle); }
+
+/* Scrollbars. */
+::-webkit-scrollbar-thumb { background: var(--hairline-strong); }
+::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 1ms !important; animation-duration: 1ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; }
+}
+
+/* No lit-pane edge on panels (File Butler's earlier finish); glass below is the one translucent treatment. */
+.panel, .side-card, .wizard, .dialog, .palette, .menu { background-image: none; }
+.panel::after, .side-card::after, .wizard::after, .dialog::after, .palette::after { display: none; }
+
+/* Frosted glass (Design-Armoury: Philosophy.md "Look", vault/Loved/frosted-glassmorphism.md). The recipe is a
+ * translucent fill, a background blur with a little extra saturation, a hairline light edge and a soft shadow.
+ * Kept to the few surfaces that float or frame the work (title bar, sidebar, status bar, dialogs, menus,
+ * popovers, toasts). Cards and tables stay matte so reading text never sits on a busy backdrop.
+ * The canvas carries two faint tints of the brand green and blue so the glass has something to frost. */
+:root, [data-theme="dark"] {
+  --glass-fill: color-mix(in srgb, var(--surface) 64%, transparent);
+  --glass-fill-strong: color-mix(in srgb, var(--surface-2) 78%, transparent);
+  --glass-edge: color-mix(in srgb, var(--text) 11%, transparent);
+  --glass-blur: blur(14px) saturate(1.25);
+  --glass-shadow: 0 8px 24px color-mix(in srgb, black 32%, transparent), inset 0 1px 0 color-mix(in srgb, var(--text) 7%, transparent);
+  --spring: cubic-bezier(.34, 1.35, .5, 1);
+}
+[data-theme="light"] {
+  --glass-fill: color-mix(in srgb, var(--surface-2) 66%, transparent);
+  --glass-fill-strong: color-mix(in srgb, var(--surface-2) 82%, transparent);
+  --glass-edge: color-mix(in srgb, var(--text) 12%, transparent);
+  --glass-blur: blur(14px) saturate(1.15);
+  --glass-shadow: 0 8px 22px color-mix(in srgb, var(--text) 12%, transparent), inset 0 1px 0 color-mix(in srgb, white 70%, transparent);
+}
+body {
+  background:
+    radial-gradient(760px 420px at 6% 108%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 70%),
+    radial-gradient(700px 400px at 98% -6%, color-mix(in srgb, var(--support) 11%, transparent), transparent 70%),
+    var(--bg);
+  background-attachment: fixed;
+}
+.titlebar, .statusbar, .sidebar, .side-card {
+  background: var(--glass-fill); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+  border-color: var(--glass-edge);
+}
+.dialog, .menu, .palette, .plpop, .pldrop, .toast, .wizard, .popover {
+  background: var(--glass-fill-strong); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow);
+  background-image: var(--grain, none); background-blend-mode: soft-light;
+}
+.wiz-overlay, .overlay, .scrim { background: color-mix(in srgb, var(--bg) 55%, transparent); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
+.press:active:not(:disabled) { transform: scale(.98); transition-timing-function: var(--spring); }
+/* Reduced transparency (or no blur support): solid surfaces, same hierarchy. */
+@media (prefers-reduced-transparency: reduce) {
+  .titlebar, .statusbar, .sidebar, .side-card { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .dialog, .menu, .palette, .plpop, .pldrop, .toast, .wizard, .popover { background: var(--surface-2); -webkit-backdrop-filter: none; backdrop-filter: none; background-image: none; }
+  .wiz-overlay, .overlay, .scrim { -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .titlebar, .statusbar, .sidebar, .side-card { background: var(--surface); }
+  .dialog, .menu, .palette, .plpop, .pldrop, .toast, .wizard, .popover { background: var(--surface-2); }
+}

@@ -84,7 +84,6 @@ export const Usb = mk(P.Usb, 'Usb');
 export const User = mk(P.User, 'User');
 export const X = mk(P.X, 'X');
 export const SidebarToggle = mk(P.SidebarSimple, 'SidebarToggle');
-export const Sparkle = mk(P.Sparkle, 'Sparkle');
 export const Broom = mk(P.Broom, 'Broom');
 export const ArrowDown = mk(P.ArrowDown, 'ArrowDown');
 export const ArrowUp = mk(P.ArrowUp, 'ArrowUp');

@@ -1,4 +1,5 @@
-import { Activity, CloudUpload, Copy, FolderOpen, History, Inbox, ListChecks, Package, Minus, Search, Settings, Square, X, Check } from '../lib/icons';
+import logo from '@shull/design-system/logo.svg';
+import { Activity, CloudUpload, FolderOpen, History, Inbox, ListChecks, Package, Minus, Search, Settings, Square, X, Check } from '../lib/icons';
 import { AnimatePresence, motion } from 'motion/react';
 import type { Icon } from '../lib/icons';
 import { glide } from '../lib/motion';
@@ -21,7 +22,7 @@ export function TitleBar({ view, onView, inbox, ready = 0, teaching = false, bac
   return (
     <header className="titlebar" data-tauri-drag-region>
       <div className="brand" data-tauri-drag-region>
-        <div className="brand-tile" aria-hidden><Copy size={20} strokeWidth={2.4} /></div>
+        <div className="brand-tile" aria-hidden><img src={logo} alt="" width={40} height={40} /></div>
         <div data-tauri-drag-region>
           <div className="brand-name">Shull File Butler</div>
           <div className="brand-sub">Shull Desktop Suite</div>

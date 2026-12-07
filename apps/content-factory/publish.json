@@ -11,8 +11,8 @@
       "path": "apps/content-factory/app.css"
     },
     {
-      "as": "photon.css",
-      "path": "packages/design-system/photon-matrix.css"
+      "as": "theme.css",
+      "path": "packages/design-system/laboratory-graphite.css"
     },
     {
       "as": "tokens.css",
@@ -117,6 +117,10 @@
     {
       "as": "vendor/xterm.css",
       "path": "apps/content-factory/node_modules/@xterm/xterm/css/xterm.css"
+    },
+    {
+      "as": "logo.svg",
+      "path": "packages/design-system/logo.svg"
     }
   ]
 }

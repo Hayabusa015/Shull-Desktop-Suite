@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Shull">
+  <!-- Laboratory Graphite mark: orbit ring and nodes in Instrument Blue, waveform in Laboratory Green, on Graphite. -->
+  <defs>
+    <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#86A8C6"/><stop offset="1" stop-color="#5E7F9E"/></linearGradient>
+    <radialGradient id="lift" cx=".35" cy=".25" r=".9"><stop offset="0" stop-color="#262B30"/><stop offset="1" stop-color="#1A1D20"/></radialGradient>
+  </defs>
+  <rect x="4" y="4" width="248" height="248" rx="44" fill="url(#lift)"/>
+  <circle cx="128" cy="128" r="88" fill="none" stroke="url(#ring)" stroke-width="9"/>
+  <circle cx="189" cy="65" r="12" fill="#7395B5"/><circle cx="189" cy="65" r="4.5" fill="#F4F5F6" fill-opacity=".7"/>
+  <circle cx="67" cy="191" r="12" fill="#7395B5"/><circle cx="67" cy="191" r="4.5" fill="#F4F5F6" fill-opacity=".7"/>
+  <path d="M16 134 H74 L94 94 L116 178 L140 54 L164 178 L186 94 L206 134 H240" fill="none" stroke="#A6C879" stroke-width="12" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M16 131 H74 L94 91 L116 175 L140 51 L164 175 L186 91 L206 131 H240" fill="none" stroke="#F4F5F6" stroke-opacity=".28" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

@@ -34,7 +34,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
   const COURSE_ICON = { chemistry: 'flask', physics: 'atom', geology: 'mountains' };
 
   const TABS = [
-    { id: 'create', label: 'Create', icon: 'sparkle' },
+    { id: 'create', label: 'Create', icon: 'pulse' },
     { id: 'planner', label: 'Planner', icon: 'calendar' },
     { id: 'map', label: 'Unit map', icon: 'grid' },
     { id: 'queue', label: 'Queue', icon: 'queue' },
@@ -81,38 +81,23 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
   };
 
   /* ---------- app icon: drawn, never a stock tile ---------- */
+  /* The app icon: the shared Laboratory Graphite mark (packages/design-system/logo.svg), drawn here
+   * because the host wants a data URL synchronously. Same shapes, same colours as the SVG. */
   function drawIcon(px = 256) {
     const c = document.createElement('canvas');
     c.width = c.height = px;
     const g = c.getContext('2d');
-    const s = px / 256;
-    g.scale(s, s);
-    const r = 58;
-    g.beginPath();
-    g.roundRect(8, 8, 240, 240, r);
-    g.fillStyle = '#9EEB46'; // Photon Matrix lime (tokens.generated.css --sds-lime)
-    g.fill();
-    g.strokeStyle = 'rgba(255,255,255,.35)';
-    g.lineWidth = 3;
-    g.stroke();
-    // The sparkle, in ink.
-    const d = ICONS.sparkle.regular.match(/d="([^"]+)"/)[1];
-    g.save();
-    g.translate(40, 34);
-    g.scale(0.7, 0.7);
-    g.fillStyle = '#101318'; // obsidian
-    g.fill(new Path2D(d));
-    g.restore();
-    // The three course accents.
-    ['#FF6B1A', '#F5B82E', '#16B8A6'].forEach((col, i) => {
-      g.beginPath();
-      g.arc(92 + i * 36, 214, 10, 0, Math.PI * 2);
-      g.fillStyle = col;
-      g.fill();
-    });
+    g.scale(px / 256, px / 256);
+    g.beginPath(); g.roundRect(4, 4, 248, 248, 44); g.fillStyle = '#1A1D20'; g.fill();
+    g.lineWidth = 9; g.strokeStyle = '#7395B5';
+    g.beginPath(); g.arc(128, 128, 88, 0, Math.PI * 2); g.stroke();
+    g.fillStyle = '#7395B5';
+    for (const [x, y] of [[189, 65], [67, 191]]) { g.beginPath(); g.arc(x, y, 12, 0, Math.PI * 2); g.fill(); }
+    const wave = new Path2D('M16 134 H74 L94 94 L116 178 L140 54 L164 178 L186 94 L206 134 H240');
+    g.lineJoin = g.lineCap = 'round'; g.lineWidth = 12; g.strokeStyle = '#A6C879'; g.stroke(wave);
     return c.toDataURL('image/png');
   }
-  $('#brand-tile').innerHTML = icon('sparkle', { size: 22, duo: true });
+  $('#brand-tile').innerHTML = '<img src="logo.svg" alt="" width="40" height="40">';
 
   /* ---------- tabs ---------- */
   function renderTabs() {
@@ -505,7 +490,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     const j = currentJob(course, unit);
     if (j.problems.length) return '<span class="muted">Fix what the preview says, then generate.</span>';
     const busyNow = state.ctl?.running;
-    return `<span class="genwrap">${busyNow ? '<span class="muted">A job is running; this one waits its turn.</span>' : ''}<button class="btn primary press${state.generating ? ' busy' : ''}" data-act="generate" ${state.generating ? 'disabled' : ''}>${icon('sparkle', { size: 16 })}${busyNow ? 'Add to the queue' : 'Generate'}</button></span>`;
+    return `<span class="genwrap">${busyNow ? '<span class="muted">A job is running; this one waits its turn.</span>' : ''}<button class="btn primary press${state.generating ? ' busy' : ''}" data-act="generate" ${state.generating ? 'disabled' : ''}>${icon('pulse', { size: 16 })}${busyNow ? 'Add to the queue' : 'Generate'}</button></span>`;
   }
 
   async function startControl() {
@@ -1022,7 +1007,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
       <ul class="files"><li><span class="rline">${esc(j.resource.title)}</span><ul>${files}</ul></li></ul>
       <details class="ticket"><summary>The prompt</summary><pre>${esc(j.prompt)}</pre></details>
       <details class="ticket"><summary>The job ticket File Butler will read</summary><pre>${esc(JSON.stringify(j.shown, null, 2))}</pre></details>
-      <div class="pickbar${j.problems.length ? '' : ' ready'}"><span>${j.problems.length ? 'Fix what is above, then generate.' : esc(`Revision · ${j.resource.title}`)}</span>${j.problems.length ? '' : `<span class="genwrap">${busyNow ? '<span class="muted">A job is running; this one waits its turn.</span>' : ''}<button class="btn primary press${state.generating ? ' busy' : ''}" data-act="generate-revision" ${state.generating ? 'disabled' : ''}>${icon('sparkle', { size: 16 })}${busyNow ? 'Add to the queue' : 'Generate'}</button></span>`}</div>`;
+      <div class="pickbar${j.problems.length ? '' : ' ready'}"><span>${j.problems.length ? 'Fix what is above, then generate.' : esc(`Revision · ${j.resource.title}`)}</span>${j.problems.length ? '' : `<span class="genwrap">${busyNow ? '<span class="muted">A job is running; this one waits its turn.</span>' : ''}<button class="btn primary press${state.generating ? ' busy' : ''}" data-act="generate-revision" ${state.generating ? 'disabled' : ''}>${icon('pulse', { size: 16 })}${busyNow ? 'Add to the queue' : 'Generate'}</button></span>`}</div>`;
   }
 
   const redrawRevise = () => { if (state.tab === 'library' && state.revise) { const el = $('#revpreview'); if (el) el.innerHTML = revisePreview(reviseJob()); else renderMain(); } };

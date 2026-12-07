@@ -10,7 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const NAMES = {
-  sparkle: 'Sparkle', calendar: 'CalendarDots', grid: 'SquaresFour', queue: 'Queue', review: 'Eye',
+  pulse: 'Pulse', calendar: 'CalendarDots', grid: 'SquaresFour', queue: 'Queue', review: 'Eye',
   library: 'Books', rules: 'ListChecks', settings: 'Gear', check: 'Check', warn: 'Warning', x: 'X',
   folder: 'FolderOpen', terminal: 'TerminalWindow', caret: 'CaretRight', sidebar: 'SidebarSimple',
   flask: 'Flask', atom: 'Atom', mountains: 'Mountains', cloud: 'Cloud', git: 'GitBranch', refresh: 'ArrowsClockwise',
