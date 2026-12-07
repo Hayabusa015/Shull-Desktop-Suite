@@ -206,6 +206,57 @@ export function removeDaysOff(year, from) {
   return { ...clone(year), daysOff: year.daysOff.filter((d) => d.from !== from).map(clone) };
 }
 
+/** Change a day off or break: its dates and its name. `key` is its current first day. */
+export function updateDaysOff(year, key, { from, to = from, label }) {
+  if (!year.daysOff.some((d) => d.from === key)) throw new Error('That day off isn\'t on the calendar.');
+  if (!isDate(from) || !isDate(to) || to < from) throw new Error('A day off needs a date (and an end date after it for a break).');
+  const daysOff = year.daysOff.map((d) => (d.from === key ? { from, to, label: String(label ?? '').trim() || d.label } : clone(d))).sort((a, b) => a.from.localeCompare(b.from));
+  return { ...clone(year), daysOff };
+}
+
+/* The n-th (1..4) or last (-1) given weekday (1 = Monday) of a month: Labor Day is the 1st Monday of September. */
+function nthWeekday(y, month, wd, n) {
+  const first = `${y}-${String(month).padStart(2, '0')}-01`;
+  if (n > 0) return addDays(first, (wd - weekday(first) + 7) % 7 + (n - 1) * 7);
+  const last = addDays(`${month === 12 ? y + 1 : y}-${String(month === 12 ? 1 : month + 1).padStart(2, '0')}-01`, -1);
+  return addDays(last, -((weekday(last) - wd + 7) % 7));
+}
+/** Easter Sunday (the anonymous Gregorian algorithm), as a date. */
+function easter(y) {
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31), day = ((h + l - 7 * m + 114) % 31) + 1;
+  return `${y}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+/**
+ * Days off a school year commonly has, worked out for this year's dates, for Matt to tick. They are
+ * a starting point: districts differ, so every one can be edited after it is added. Only those inside the
+ * year are offered, and `added` marks ones already fully on the calendar.
+ */
+export function commonDaysOff(year) {
+  const y0 = Number(year.start.slice(0, 4)), y1 = Number(year.end.slice(0, 4));
+  const out = [];
+  const one = (id, label, date, note) => out.push({ id, label, from: date, to: date, note });
+  const span = (id, label, from, to, note) => out.push({ id, label, from, to, note });
+  for (let y = y0; y <= y1; y++) {
+    const gf = addDays(easter(y), -2);
+    one(`labor-${y}`, 'Labor Day', nthWeekday(y, 9, 1, 1));
+    one(`election-${y}`, 'Election Day', addDays(nthWeekday(y, 11, 1, 1), 1), 'Many Ohio schools close for it or use it as a staff day.');
+    one(`veterans-${y}`, 'Veterans Day', `${y}-11-11`, 'Only when it falls on a school day; check your calendar.');
+    const tg = nthWeekday(y, 11, 4, 4);
+    span(`thanksgiving-${y}`, 'Thanksgiving break', addDays(tg, -1), addDays(tg, 1), 'Wednesday to Friday.');
+    span(`winter-${y}`, 'Winter break', `${y}-12-22`, `${y + 1}-01-01`, 'Dates vary a lot by district: edit after adding.');
+    one(`mlk-${y}`, 'Martin Luther King Jr. Day', nthWeekday(y, 1, 1, 3));
+    one(`presidents-${y}`, "Presidents' Day", nthWeekday(y, 2, 1, 3));
+    span(`spring-${y}`, 'Spring break', addDays(gf, -4), gf, 'The week of Good Friday. Edit if yours is a different week.');
+    one(`memorial-${y}`, 'Memorial Day', nthWeekday(y, 5, 1, -1));
+  }
+  const have = (from, to) => daysBetween(from, to).every((d) => dayOff(year, d) || [6, 7].includes(weekday(d)));
+  return out.filter((c) => c.to >= year.start && c.from <= year.end && (c.from !== c.to || weekday(c.from) < 6)).sort((a, b) => a.from.localeCompare(b.from))
+    .map((c) => ({ ...c, added: have(c.from, c.to) }));
+}
+
 /** A shortened day still has class; it is shown on the card (early release, assembly schedule). */
 export function setShortDay(year, { date, label = 'Shortened day', minutes = null }) {
   if (!isDate(date)) throw new Error(`Not a date: ${date}`);

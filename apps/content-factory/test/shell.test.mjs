@@ -771,7 +771,7 @@ test('Planner in a plain browser: start a year, add a class, plan, bump, and a s
   const d1 = await cellOf('Balance equations');
   assert.ok(d1 > firstDay, 'moved off its first day');
   // A snow day on the lesson's day: it moves forward again, and the day shows as off.
-  await page.locator('.plsettings > summary').click();
+  if (!(await page.locator('.plsettings').evaluate((e) => e.open))) await page.locator('.plsettings > summary').click();
   await page.getByLabel('From').fill(d1);
   await page.getByLabel('What').fill('Snow day');
   await page.getByLabel('Cancelled day (lessons move forward)').check();
@@ -1014,6 +1014,50 @@ test('Planner: three levels of detail, and dragging a lesson to a day with a cho
   await page.getByText(/Moved here; 1 lesson moved forward a class day/).waitFor();
   assert.equal(await cell('Alpha').getAttribute('data-date'), bravoDate);
   assert.ok((await cell('Bravo').getAttribute('data-date')) > bravoDate);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('Planner: breaks look different, can be edited, and common days off can be ticked', async () => {
+  const { page, errors } = await open({ home: freshHome(), installed: false, planner: true });
+  await page.locator('.tab[data-tab="planner"]').click();
+  await page.getByLabel('First day').fill('2026-08-24');
+  await page.getByLabel('Last day').fill('2027-06-03');
+  await page.getByRole('button', { name: 'Create the year' }).click();
+  await page.locator('form[data-form="pl-class"]').getByLabel('Name').fill('Physics');
+  await page.locator('form[data-form="pl-class"] select[name="course"]').selectOption('physics');
+  await page.getByRole('button', { name: 'Add class' }).click();
+  await page.locator('table.week').waitFor();
+  if (!(await page.locator('.plsettings').evaluate((e) => e.open))) await page.locator('.plsettings > summary').click();
+  await page.getByRole('tab', { name: 'Common days off' }).click();
+  const box = (t) => page.locator('.plcommon label', { hasText: t }).locator('input');
+  await box('Labor Day').check();
+  await box('Thanksgiving break').check();
+  await box('Winter break').check();
+  await page.getByRole('button', { name: 'Add the ticked days off' }).click();
+  await page.getByText('3 days off added.').waitFor();
+  assert.ok(await box('Labor Day').isDisabled(), 'what is already on the calendar can\'t be added twice');
+  // Back on the first tab the days off are listed and editable; a break is renamed and re-dated.
+  await page.getByRole('tab', { name: 'Classes and days off' }).click();
+  const row = page.locator('.offrow', { hasText: 'Winter break' });
+  await row.locator('summary').click();
+  await row.getByLabel('What').fill('Christmas break');
+  await row.getByLabel('From').fill('2026-12-21');
+  await row.getByRole('button', { name: 'Save' }).click();
+  await page.locator('.offrow', { hasText: 'Christmas break' }).waitFor();
+  // The month view shows it apart from a teaching day: a sage wash and a label.
+  await page.getByRole('button', { name: 'Month' }).click();
+  await page.getByRole('button', { name: 'Forward' }).click();
+  for (let i = 0; i < 3 && !(await page.locator('.month td.brk').count()); i++) await page.getByRole('button', { name: 'Forward' }).click();
+  await page.locator('.month td.brk .doff').first().waitFor();
+  assert.ok((await page.locator('.month td.brk').count()) > 2);
+  await shot(page, 'planner-break');
+  // And one can be removed again.
+  await page.locator('.plsettings').evaluate((e) => { e.open = true; });
+  const gone = page.locator('.offrow', { hasText: 'Labor Day' });
+  await gone.locator('summary').click();
+  await gone.getByRole('button', { name: 'Remove' }).click();
+  await page.getByText('Taken off the calendar.').waitFor();
   assert.deepEqual(errors, []);
   await page.close();
 });

@@ -2,7 +2,7 @@
  * Today card, and the lesson card editor. Pure: models are plain data, and the HTML functions take
  * `esc` and `icon` from the page, so all of it is tested in Node. The data model is planner.mjs
  * (ADR-0024); saving is plannersession.mjs. */
-import { addDays, mondayOf, weekday, dayOff, isSchoolDay, classDays, toMs, fromMs, sequence, lessonProblems, STATUSES, PART_KINDS, partsFromText, partsToText } from './planner.mjs';
+import { commonDaysOff, addDays, mondayOf, weekday, dayOff, isSchoolDay, classDays, toMs, fromMs, sequence, lessonProblems, STATUSES, PART_KINDS, partsFromText, partsToText } from './planner.mjs';
 
 const WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -249,9 +249,9 @@ function toolbar(h, view, model, year, density = null) {
 
 export function weekHtml(h, { year, lessons, date, courses, resources, density = 'semi' }) {
   const m = weekModel(year, lessons, date);
-  const head = m.days.map((d) => `<th scope="col" class="${d.off || d.outside ? 'off' : ''}">${dayHead(h, d)}</th>`).join('');
+  const head = m.days.map((d) => `<th scope="col" class="${d.off ? 'brk' : d.outside ? 'off' : ''}">${dayHead(h, d)}</th>`).join('');
   const rows = m.rows.map((r) => `<tr data-course="${h.esc(r.cls.course)}"><th scope="row"><span class="cdot"></span>${h.esc(r.cls.name)}</th>${r.cells.map((c) => {
-    if (!c.meets) return `<td class="nomeet"></td>`;
+    if (!c.meets) return `<td class="nomeet${m.days.find((d) => d.date === c.date)?.off ? ' brk' : ''}"></td>`;
     const add = `<button type="button" class="ladd press" data-act="pl-add" data-class="${h.esc(r.cls.id)}" data-date="${c.date}" aria-label="Add a lesson for ${h.esc(r.cls.name)} on ${h.esc(dayLabel(c.date))}">+</button>`;
     return `<td class="drop" data-class="${h.esc(r.cls.id)}" data-date="${c.date}">${c.lessons.map((l) => lessonChip(h, year, l, courses, resources, density)).join('')}${add}</td>`;
   }).join('')}</tr>`).join('');
@@ -283,7 +283,7 @@ function dayLesson(h, year, l, courses, resources) {
 export function monthHtml(h, { year, lessons, date, courses }) {
   const m = monthModel(year, lessons, date);
   const head = shownWeekdays(year).map((wd) => `<th scope="col">${WD[wd - 1]}</th>`).join('');
-  const rows = m.weeks.map((w) => `<tr>${w.map((d) => `<td class="${d.inMonth ? '' : 'out'} ${d.off || d.outside ? 'off' : ''}"><button type="button" class="mday press" data-act="pl-day" data-date="${d.date}"><span class="mnum">${Number(d.date.slice(8, 10))}</span>${d.off && d.inMonth ? `<span class="doff">${h.esc(d.off)}</span>` : ''}${d.classes.map((x) => `<span class="mcls" data-course="${h.esc(x.cls.course)}" title="${h.esc(`${x.cls.name}: ${x.lessons.map((l) => lessonTitle(l, courses)).join(', ')}`)}"><i class="cdot"></i>${h.esc(lessonTitle(x.lessons[0], courses))}${x.lessons.length > 1 ? ` +${x.lessons.length - 1}` : ''}</span>`).join('')}</button></td>`).join('')}</tr>`).join('');
+  const rows = m.weeks.map((w) => `<tr>${w.map((d) => `<td class="${d.inMonth ? '' : 'out'} ${d.off ? 'brk' : d.outside ? 'off' : ''}"><button type="button" class="mday press" data-act="pl-day" data-date="${d.date}"><span class="mnum">${Number(d.date.slice(8, 10))}</span>${d.off && d.inMonth ? `<span class="doff">${h.esc(d.off)}</span>` : ''}${d.classes.map((x) => `<span class="mcls" data-course="${h.esc(x.cls.course)}" title="${h.esc(`${x.cls.name}: ${x.lessons.map((l) => lessonTitle(l, courses)).join(', ')}`)}"><i class="cdot"></i>${h.esc(lessonTitle(x.lessons[0], courses))}${x.lessons.length > 1 ? ` +${x.lessons.length - 1}` : ''}</span>`).join('')}</button></td>`).join('')}</tr>`).join('');
   return `${toolbar(h, 'month', m, year)}<div class="weekwrap"><table class="month"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
@@ -307,7 +307,7 @@ export function yearSetupHtml(h, { draft = {}, error = null }) {
 }
 
 /** Classes and days off: the parts of the year the week grid needs. */
-export function yearEditHtml(h, { year, years = [], courses, error = null }) {
+export function yearEditHtml(h, { year, years = [], courses, error = null, stab = 'classes' }) {
   const yopts = (years.length ? years : [year]).map((y) => `<option value="${h.esc(y.id)}" ${y.id === year.id ? 'selected' : ''}>${h.esc(y.label)}</option>`).join('');
   const yearsHtml = `<h3>School years</h3>
     <form data-form="pl-open-year" class="plform"><label>Year <select name="year">${yopts}</select></label><button type="submit" class="btn press">Open</button></form>
@@ -319,7 +319,7 @@ export function yearEditHtml(h, { year, years = [], courses, error = null }) {
     </form>`;
   const opts = courses.map((c) => `<option value="${h.esc(c.slug)}">${h.esc(c.name)}</option>`).join('');
   const wd = shownWeekdays(year).map((d) => `<label class="chk"><input type="checkbox" name="meets" value="${d}" checked>${WD[d - 1]}</label>`).join('');
-  return `<div class="card plyear"><h3>Classes</h3>
+  const classesHtml = `<h3>Classes</h3>
     ${year.classes.length ? `<ul class="plist">${year.classes.map((c) => `<li data-course="${h.esc(c.course)}"><i class="cdot"></i><b>${h.esc(c.name)}</b> <span class="muted">${h.esc(c.meets.map((d) => WD[d - 1]).join(' '))}</span>
         <details class="cledit"><summary class="btn press">Edit</summary>
           <form data-form="pl-class-edit" data-class="${h.esc(c.id)}" class="plform">
@@ -335,14 +335,37 @@ export function yearEditHtml(h, { year, years = [], courses, error = null }) {
       <button type="submit" class="btn press">Add class</button>
     </form>
     <h3>Days off</h3>
-    ${year.daysOff.length ? `<ul class="plist">${year.daysOff.map((d) => `<li><b>${h.esc(d.label)}</b> <span class="muted">${h.esc(d.from === d.to ? dayLabel(d.from) : `${dayLabel(d.from)} to ${dayLabel(d.to)}`)}</span></li>`).join('')}</ul>` : '<p class="muted">None yet.</p>'}
+    ${year.daysOff.length ? `<ul class="plist">${year.daysOff.map((d) => `<li class="offrow"><span><b>${h.esc(d.label)}</b> <span class="muted">${h.esc(d.from === d.to ? dayLabel(d.from) : `${dayLabel(d.from)} to ${dayLabel(d.to)}`)}</span></span>
+        <details class="cledit"><summary class="btn press">Edit</summary>
+          <form data-form="pl-off-edit" data-key="${h.esc(d.from)}" class="plform">
+            <label>What <input name="label" value="${h.esc(d.label)}" required></label>
+            <label>From <input type="date" name="from" value="${h.esc(d.from)}" required></label>
+            <label>To <input type="date" name="to" value="${h.esc(d.to)}" required></label>
+            <button type="submit" class="btn primary press">Save</button>
+            <button type="button" class="btn danger press" data-act="pl-off-remove" data-key="${h.esc(d.from)}">Remove</button>
+          </form></details></li>`).join('')}</ul>` : '<p class="muted">No days off yet. Tick common ones on the "Common days off" tab, or add your own below.</p>'}
     <form data-form="pl-off" class="plform">
       <label>From <input type="date" name="from" min="${year.start}" max="${year.end}" required></label>
       <label>To <input type="date" name="to" min="${year.start}" max="${year.end}"></label>
       <label>What <input name="label" placeholder="Thanksgiving break"></label>
       <label class="chk"><input type="checkbox" name="cancel"> Cancelled day (lessons move forward)</label>
       <button type="submit" class="btn press">Add</button>
-    </form>${yearsHtml}${error ? `<p class="err" role="alert">${h.esc(error)}</p>` : ''}</div>`;
+    </form>`;
+  const commonHtml = () => {
+    const list = commonDaysOff(year);
+    const span = (c) => (c.from === c.to ? dayLabel(c.from) : `${dayLabel(c.from)} to ${dayLabel(c.to)}`);
+    return `<h3>Common days off</h3><p class="muted">Typical days off for ${h.esc(year.label)}, worked out from its dates. Districts differ, so tick what applies; each can be edited after it's added.</p>
+      <form data-form="pl-common" class="plcommon">
+        <ul class="plist">${list.map((c) => `<li><label class="chk ${c.added ? 'off' : ''}"><input type="checkbox" name="ids" value="${h.esc(c.id)}" ${c.added ? 'disabled' : ''}> <b>${h.esc(c.label)}</b> <span class="muted">${h.esc(span(c))}${c.added ? ' · already on the calendar' : ''}</span></label>${c.note ? `<p class="muted cnote">${h.esc(c.note)}</p>` : ''}</li>`).join('') || '<li class="muted">Nothing common falls inside this year.</li>'}</ul>
+        <label class="chk"><input type="checkbox" name="move"> Move the plan forward past these days (like a snow day)</label>
+        <p class="muted cnote">Left unticked, lessons already planned on those days stay where they are and are flagged.</p>
+        <button type="submit" class="btn primary press">Add the ticked days off</button>
+      </form>`;
+  };
+  const tabs = [['classes', 'Classes and days off'], ['common', 'Common days off'], ['years', 'School years']];
+  const tab = tabs.some(([k]) => k === stab) ? stab : 'classes';
+  const tabBar = `<div class="segs" role="tablist" aria-label="Calendar settings">${tabs.map(([k, t]) => `<button type="button" role="tab" class="seg-btn" data-act="pl-stab" data-stab="${k}" aria-selected="${k === tab}" aria-pressed="${k === tab}">${t}</button>`).join('')}</div>`;
+  return `<div class="card plyear">${tabBar}${tab === 'common' ? commonHtml() : tab === 'years' ? yearsHtml : classesHtml}${error ? `<p class="err" role="alert">${h.esc(error)}</p>` : ''}</div>`;
 }
 
 /* ---------- scan a week ---------- */
@@ -509,7 +532,7 @@ export function plannerHtml(h, ctx) {
     ${year.classes.length ? body : '<p class="lede">Add a class for each course you teach (below), then scan a week or add lessons by hand.</p>'}
     ${editor}${pop}${ctx.drop ? dropHtml(h, { year, drop: ctx.drop, lessons: ctx.lessons, courses: ctx.courses }) : ''}
     ${removedHtml(h, { year, removed: ctx.removed ?? [], courses: ctx.courses })}
-    <details class="plsettings" ${year.classes.length ? '' : 'open'}><summary>Classes and calendar</summary>${yearEditHtml(h, { ...ctx, error: ctx.yearError })}</details></div>`;
+    <details class="plsettings" ${year.classes.length && !ctx.settingsOpen ? '' : 'open'}><summary>Classes and calendar</summary>${yearEditHtml(h, { ...ctx, error: ctx.yearError, stab: ctx.stab })}</details></div>`;
 }
 
 export const _test = { dayInfo, toMs };

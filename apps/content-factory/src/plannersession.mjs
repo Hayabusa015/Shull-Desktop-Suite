@@ -4,7 +4,7 @@
  * overwriting work done on the other computer. Nothing here deletes a lesson.
  *
  * Every action resolves { ok, message?, conflicts? } and leaves the session as it was on failure. */
-import { placeLesson, setRemoved, duplicateExtras, isDuplicateOf, newYear, newClass, addClass, newLesson, editLesson, bump, cancelDay, addDaysOff, upgrade, useShullTemplate, carryClasses, rollOver, classDays } from './planner.mjs';
+import { updateDaysOff, removeDaysOff, commonDaysOff, relay, placeLesson, setRemoved, duplicateExtras, isDuplicateOf, newYear, newClass, addClass, newLesson, editLesson, bump, cancelDay, addDaysOff, upgrade, useShullTemplate, carryClasses, rollOver, classDays } from './planner.mjs';
 import { nextFreeDay } from './plannerview.mjs';
 
 export function plannerSession(store, { now = () => new Date().toISOString() } = {}) {
@@ -117,6 +117,41 @@ export function plannerSession(store, { now = () => new Date().toISOString() } =
       const y = addDaysOff(s.year, { from, to: to || from, label: label || 'Day off' });
       const r = await saveYear({ ...y, updatedAt: now() });
       return r.saved ? { ok: true } : { ok: false, message: 'The year was changed on another computer. Reopen the Planner to see it.' };
+    }),
+
+    /** Rename or re-date a day off or break. */
+    updateDaysOff: (key, change) => wrap(async () => {
+      const y = updateDaysOff(s.year, key, change);
+      const r = await saveYear({ ...y, updatedAt: now() });
+      return r.saved ? { ok: true, message: 'Saved.' } : { ok: false, message: 'The year was changed on another computer. Reopen the Planner to see it.' };
+    }),
+    /** Take a day off or break off the calendar (lessons are not moved). */
+    removeDaysOff: (key) => wrap(async () => {
+      const y = removeDaysOff(s.year, key);
+      const r = await saveYear({ ...y, updatedAt: now() });
+      return r.saved ? { ok: true, message: 'Taken off the calendar.' } : { ok: false, message: 'The year was changed on another computer. Reopen the Planner to see it.' };
+    }),
+    /**
+     * Add ticked common days off. With `movePlan`, every class's plan keeps its place in its sequence of
+     * class days, so the lessons after a new break move forward past it (as for a snow day).
+     */
+    addCommonDaysOff: (ids, { movePlan = false } = {}) => wrap(async () => {
+      const picked = commonDaysOff(s.year).filter((c) => ids.includes(c.id) && !c.added);
+      if (!picked.length) return { ok: false, message: 'Tick at least one that isn\'t on the calendar yet.' };
+      let y = s.year;
+      for (const c of picked) y = addDaysOff(y, { from: c.from, to: c.to, label: c.label });
+      y = { ...y, updatedAt: now() };
+      const moved = movePlan ? relay(s.lessons, s.year, y, { from: picked[0].from, now: now() }) : null;
+      const r = await saveYear(y);
+      if (!r.saved) return { ok: false, message: 'The year was changed on another computer. Reopen the Planner to see it.' };
+      let n = 0, over = 0;
+      if (moved) {
+        const ch = moved.lessons.filter((l) => moved.moved.includes(l.id));
+        const sv = await saveLessons(ch);
+        replace(ch.filter((l) => sv.saved.includes(l.id)));
+        n = sv.saved.length; over = moved.overflow.length;
+      }
+      return { ok: true, added: picked.length, message: `${picked.length} day${picked.length === 1 ? '' : 's'} off added.${moved ? ` ${n} lesson${n === 1 ? '' : 's'} moved forward${over ? `; ${over} went past the last day and are unscheduled` : ''}.` : ''}` };
     }),
 
     /** A new lesson on a date, or on the class's next free day. */

@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { newYear, newClass, addClass, newLesson, useShullTemplate, defaultTemplate, partsFromText, partsToText, classDays } from '../src/planner.mjs';
+import { commonDaysOff, newYear, newClass, addClass, newLesson, useShullTemplate, defaultTemplate, partsFromText, partsToText, classDays } from '../src/planner.mjs';
 import { scanInstructions, guessClass, parseWeekOf, readScan, moveProposal, proposalLessons, cleanIcan, icanRequest, checkedSection } from '../src/planscan.mjs';
 import { editorHtml, readEditor, scanHtml, readScanForm, lessonTitle } from '../src/plannerview.mjs';
 import { plannerStore } from '../src/plannerstore.mjs';
@@ -282,4 +282,35 @@ test('dragging a lesson to a day: empty day, replace, bump forward, bump back, o
   assert.equal((await s.moveLesson({ lessonId: c.id, date: '2026-08-29' })).ok, false, 'a Saturday');
   await s.saveLesson(g.id, { status: 'taught' });
   assert.equal((await s.moveLesson({ lessonId: g.id, date: days[3] })).ok, false);
+});
+
+test('common days off are worked out for the year, can be added once, and a day off can be edited and removed', async () => {
+  const y = newYear({ start: '2026-08-24', end: '2027-06-03', now: NOW });
+  const list = commonDaysOff(y);
+  const find = (id) => list.find((c) => c.id === id);
+  assert.equal(find('labor-2026').from, '2026-09-07');
+  assert.deepEqual([find('thanksgiving-2026').from, find('thanksgiving-2026').to], ['2026-11-25', '2026-11-27']);
+  assert.equal(find('mlk-2027').from, '2027-01-18');
+  assert.deepEqual([find('spring-2027').from, find('spring-2027').to], ['2027-03-22', '2027-03-26'], 'the week of Good Friday 2027');
+  assert.equal(find('memorial-2027').from, '2027-05-31');
+  assert.ok(!list.some((c) => c.from < y.start || c.from > y.end), 'only days inside the year');
+  const f = fakeDb();
+  const s = plannerSession(plannerStore(f.db, 'u1'), { now: () => NOW });
+  await s.createYear({ start: '2026-08-24', end: '2027-06-03' });
+  await s.addClass({ name: 'Physics', course: 'physics', meets: [1, 2, 3, 4, 5] });
+  const id = s.state.year.classes[0].id;
+  await s.addLessons([newLesson({ classId: id, date: '2026-11-26', fields: { topic: 'Friction' }, now: NOW }), newLesson({ classId: id, date: '2026-11-30', fields: { topic: 'Tension' }, now: NOW })]);
+  assert.equal((await s.addCommonDaysOff([])).ok, false);
+  const r = await s.addCommonDaysOff(['labor-2026', 'thanksgiving-2026'], { movePlan: true });
+  assert.ok(r.ok, r.message);
+  assert.equal(s.state.year.daysOff.length, 2);
+  assert.ok(commonDaysOff(s.state.year).find((c) => c.id === 'labor-2026').added);
+  assert.equal((await s.addCommonDaysOff(['labor-2026'])).ok, false, 'already there');
+  assert.equal(s.state.lessons.find((l) => l.fields.topic === 'Friction').date, '2026-12-02', 'three class days (Labor Day, and Wed and Thu of Thanksgiving) were lost before it, so it lands three class days later');
+  // Edit and remove.
+  assert.ok((await s.updateDaysOff('2026-09-07', { from: '2026-09-08', to: '2026-09-08', label: 'Fair day' })).ok);
+  assert.equal(s.state.year.daysOff[0].label, 'Fair day');
+  assert.equal((await s.updateDaysOff('nope', { from: '2026-09-08' })).ok, false);
+  assert.ok((await s.removeDaysOff('2026-09-08')).ok);
+  assert.equal(s.state.year.daysOff.length, 1);
 });

@@ -59,7 +59,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     library: null, codes: pref('codes', {}), split: pref('split', null),
     ctl: null, viewJob: pref('viewJob', null), generating: false,
     reviewCount: 0, fileKeys: new Map(), reviews: {}, reviewJob: pref('reviewJob', null), pdf: new Map(), reviewNote: {}, justFiled: new Set(),
-    planner: { session: null, ready: false, unavailable: null, scan: null, view: pref('plView', 'week'), date: null, editing: null, pop: null, drop: null, dragId: null, density: pref('plDensity', 'semi'), undo: null, busy: false, conflict: null, mine: null, notice: null, yearError: null, editError: null, draft: {} },
+    planner: { session: null, ready: false, unavailable: null, scan: null, view: pref('plView', 'week'), date: null, editing: null, stab: 'classes', settingsOpen: false, pop: null, drop: null, dragId: null, density: pref('plDensity', 'semi'), undo: null, busy: false, conflict: null, mine: null, notice: null, yearError: null, editError: null, draft: {} },
     gallery: null, variant: pref('variant', 'student'), template: pref('template', null), images: new Map(), pages: null,
   };
 
@@ -1420,7 +1420,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     return plannerHtml(H, {
       unavailable: P.unavailable, year: st?.year ?? null, lessons: st?.lessons ?? [], courses: plCourses(), resources: plResources(),
       view: P.view, date: P.date ?? todayIso(), editing: P.editing, conflict: P.conflict, editError: P.editError,
-      pop: P.pop, drop: P.drop, density: P.density, undo: P.undo, removed: st?.removed ?? [], duplicates: P.session ? P.session.duplicates().length : 0,
+      stab: P.stab, settingsOpen: P.settingsOpen, pop: P.pop, drop: P.drop, density: P.density, undo: P.undo, removed: st?.removed ?? [], duplicates: P.session ? P.session.duplicates().length : 0,
       notice: P.notice, yearError: P.yearError, draft: P.draft, scan: P.scan, years: st?.years ?? [],
     });
   }
@@ -1444,6 +1444,8 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
   const plRedraw = () => { if (state.tab === 'planner') { const y = $('#main').scrollTop; renderMain(); $('#main').scrollTop = y; placePop(); } };
   $('#main').addEventListener('scroll', () => { if (state.planner.pop) placePop(); }, { passive: true });
   addEventListener('resize', () => { if (state.planner.pop) placePop(); });
+  // Remember whether the calendar settings are open, so a save doesn't fold them away.
+  document.addEventListener('toggle', (e) => { if (e.target.classList?.contains('plsettings')) state.planner.settingsOpen = e.target.open; }, true);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && (state.planner.pop || state.planner.drop)) { state.planner.pop = null; state.planner.drop = null; plRedraw(); } });
   document.addEventListener('click', (e) => { // a click anywhere else closes the lesson window and the drop question
     const P = state.planner;
@@ -1501,6 +1503,8 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     else if (act === 'pl-today') P.date = todayIso();
     else if (act === 'pl-open') { P.pop = P.pop === b.dataset.id ? null : b.dataset.id; P.editing = null; }
     else if (act === 'pl-pop-close') P.pop = null;
+    else if (act === 'pl-stab') { P.stab = b.dataset.stab; P.settingsOpen = true; }
+    else if (act === 'pl-off-remove') { const r = await S.removeDaysOff(b.dataset.key); P.settingsOpen = true; P.yearError = r.ok ? null : r.message; if (r.ok) P.notice = r.message; }
     else if (act === 'pl-density') { P.density = ['compact', 'semi', 'full'].includes(b.dataset.density) ? b.dataset.density : 'semi'; keep('plDensity', P.density); P.pop = null; }
     else if (act === 'pl-move') {
       // A lesson was dropped on a day: place it, or ask what to do when that day already has a lesson.
@@ -1600,6 +1604,12 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
       const r = await S.addDaysOff({ from: fd.get('from'), to: fd.get('to') || null, label: String(fd.get('label') ?? '').trim(), cancel: fd.get('cancel') === 'on' });
       P.yearError = r.ok || r.conflicts ? null : r.message;
       if (r.message && r.ok !== false) P.notice = r.message; else if (r.conflicts) P.notice = r.message;
+    } else if (k === 'pl-off-edit') {
+      const r = await S.updateDaysOff(f.dataset.key, { from: fd.get('from'), to: fd.get('to') || fd.get('from'), label: String(fd.get('label') ?? '') });
+      P.settingsOpen = true; P.yearError = r.ok ? null : r.message; if (r.ok) P.notice = 'Saved.';
+    } else if (k === 'pl-common') {
+      const r = await S.addCommonDaysOff(fd.getAll('ids'), { movePlan: fd.get('move') === 'on' });
+      P.settingsOpen = true; P.yearError = r.ok ? null : r.message; if (r.ok) P.notice = r.message;
     } else if (k === 'pl-open-year') {
       const r = await S.openYear(String(fd.get('year')));
       P.yearError = r.ok ? null : r.message; P.editing = null; P.date = null;
