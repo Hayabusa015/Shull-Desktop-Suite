@@ -17,6 +17,7 @@ import { TEMPLATES, planJob, buildTicket, buildPrompt, formsFor, optionsFor, can
 import { OBJECTIVES, familyOf, listResources, planRevision, buildRevisionTicket, buildRevisionPrompt } from './revise.mjs';
 import { STATUSES, statusInfo, COLUMNS, unitGrid, courseCells, progress, missing } from './unitmap.mjs';
 import { estimate, secondsPerFile, filesDone, clock } from './progress.mjs';
+import { submitButton, jobPhase, jobStages, pipeline, segments, satinBar, indeterminate, dial, skeleton, loader, fillButton, installRipple } from './ui.mjs';
 import { plannerStore } from './plannerstore.mjs';
 import { plannerSession } from './plannersession.mjs';
 import { plannerHtml, todayHtml, readEditor, readScanForm, VIEWS as PLANNER_VIEWS } from './plannerview.mjs';
@@ -72,13 +73,19 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
 
   /* ---------- toast ---------- */
   let toastTimer;
-  const toast = (msg) => {
+  /** A small notification. `tone`: info | ok | bad. `action`: {label, act} runs through the normal click handler (Undo, Retry, Open). */
+  const TOAST_ICON = { ok: '<path d="M3 8.5l3.2 3.2L13 4.8"/>', bad: '<path d="M8 2l6.5 11.5h-13zM8 6.5v3M8 11.6v.1"/>', info: '<path d="M8 7v5M8 4.4v.1"/>' };
+  const toast = (msg, { tone = 'info', action = null } = {}) => {
     const t = $('#toast');
-    t.textContent = msg;
+    t.className = `toast ${tone}`;
+    t.innerHTML = `<span class="t-ico"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${TOAST_ICON[tone] ?? TOAST_ICON.info}</svg></span><span class="t-msg">${esc(msg)}</span>${action ? `<button type="button" class="btn press edge t-act" data-act="${esc(action.act)}">${esc(action.label)}</button>` : ''}`;
+    t.hidden = true; void t.offsetWidth; // restart the entrance
     t.hidden = false;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { t.hidden = true; }, 5200);
   };
+
+  installRipple();
 
   /* ---------- app icon: drawn, never a stock tile ---------- */
   /* The app icon: the shared Laboratory Graphite mark (packages/design-system/logo.svg), drawn here
@@ -89,12 +96,12 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     const g = c.getContext('2d');
     g.scale(px / 256, px / 256);
     g.beginPath(); g.roundRect(4, 4, 248, 248, 44); g.fillStyle = '#1A1D20'; g.fill();
-    g.lineWidth = 9; g.strokeStyle = '#7395B5';
+    g.lineWidth = 9; g.strokeStyle = '#6B95BD';
     g.beginPath(); g.arc(128, 128, 88, 0, Math.PI * 2); g.stroke();
-    g.fillStyle = '#7395B5';
+    g.fillStyle = '#6B95BD';
     for (const [x, y] of [[189, 65], [67, 191]]) { g.beginPath(); g.arc(x, y, 12, 0, Math.PI * 2); g.fill(); }
     const wave = new Path2D('M16 134 H74 L94 94 L116 178 L140 54 L164 178 L186 94 L206 134 H240');
-    g.lineJoin = g.lineCap = 'round'; g.lineWidth = 12; g.strokeStyle = '#A6C879'; g.stroke(wave);
+    g.lineJoin = g.lineCap = 'round'; g.lineWidth = 12; g.strokeStyle = '#A7D26F'; g.stroke(wave);
     return c.toDataURL('image/png');
   }
   $('#brand-tile').innerHTML = '<img src="logo.svg" alt="" width="40" height="40">';
@@ -490,7 +497,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     const j = currentJob(course, unit);
     if (j.problems.length) return '<span class="muted">Fix what the preview says, then generate.</span>';
     const busyNow = state.ctl?.running;
-    return `<span class="genwrap">${busyNow ? '<span class="muted">A job is running; this one waits its turn.</span>' : ''}<button class="btn primary press${state.generating ? ' busy' : ''}" data-act="generate" ${state.generating ? 'disabled' : ''}>${icon('pulse', { size: 16 })}${busyNow ? 'Add to the queue' : 'Generate'}</button></span>`;
+    return `<span class="genwrap">${busyNow ? '<span class="muted">A job is running; this one waits its turn.</span>' : ''}${genButton('generate', busyNow)}</span>`;
   }
 
   async function startControl() {
@@ -519,16 +526,25 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     state.desktop?.app?.dock?.setBadge?.(n ? String(n) : '').catch(() => {});
   }
 
+  /** The Generate control: idle, busy while really checking and queuing, or failed with the reason and a retry. */
+  function genButton(act, busyNow) {
+    const label = busyNow ? 'Add to the queue' : 'Generate';
+    if (state.generating) return submitButton({ phase: 'queued', label: 'Checking and queuing', act });
+    if (state.genError?.act === act) return submitButton({ phase: 'failed', label: "Couldn't generate", act, reason: state.genError.message, retryAct: act });
+    return submitButton({ phase: 'idle', label, act, icon: icon('pulse', { size: 16 }) });
+  }
+
   /**
    * Generate a job: bring WorkWork up to date (unless a job is running on it), then make the ticket and
    * prompt with `make({pulled, jobId})`, check the ticket and queue it. Create and Revision mode share it.
    * @param {(o: {pulled: boolean, jobId: string, createdAt: string}) => {ticket: object, prompt: string}} make
    * @param {() => void} redraw
+   * @param {string} act which button asked, so a failure shows on that button
    */
-  async function runGenerate(make, redraw) {
+  async function runGenerate(make, redraw, act = 'generate') {
     const ctl = state.ctl;
     if (!ctl) throw new Error('Content Factory isn\'t set up on this computer yet.');
-    state.generating = true; redraw();
+    state.generating = true; state.genError = null; redraw();
     try {
       let pulled = false;
       // Only a clone of Hayabusa015/WorkWork is pulled (as Settings' Update button), and never under a running job.
@@ -552,7 +568,10 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
       state.promptEdit = null;
       state.viewJob = jobId; keep('viewJob', jobId);
       $('.tab[data-tab="queue"]').click();
-      toast(ctl.running === jobId ? 'Started. Claude Code is working in the terminal.' : 'Added to the queue.');
+      toast(ctl.running === jobId ? 'Started. Claude Code is working in the terminal.' : 'Added to the queue.', { tone: 'ok' });
+    } catch (e) {
+      state.genError = { act, message: String(e?.message ?? e).replace(/^E[A-Z]+:\s*/, '') };
+      throw e;
     } finally {
       state.generating = false;
       redraw();
@@ -610,6 +629,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     const btn = (act, label, cls = '') => `<button class="btn press ${cls}" data-act="${act}" data-id="${j.ticket.jobId}">${label}</button>`;
     $('#qjob').innerHTML = `<div class="qjtop"><div><h2 class="sub" style="margin:0">${esc(t.title)}</h2><p class="muted" style="margin:2px 0 0">${esc(t.where)} · ${outs.length} file${outs.length === 1 ? '' : 's'} · ${run?.attempt ? `attempt ${run.attempt}` : 'not started'}</p></div>
       <span class="st big ${st.tone}"><i></i>${esc(st.label)}</span></div>
+      ${pipeline(jobStages(st.key), 'Where this job is')}
       <div class="qacts">
         ${st.key === 'generating' ? btn('finish-job', `${icon('check', { size: 16 })}Finished – hand to File Butler`, 'primary') : ''}
         ${a.resume ? btn('resume', 'Resume', st.key === 'interrupted' ? 'primary' : '') : ''}
@@ -648,10 +668,14 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     const others = Object.fromEntries(Object.entries(c.queue.runs).filter(([id]) => id !== c.running));
     const elapsed = (Date.now() - Date.parse(run.startedAt)) / 1000;
     const e = estimate({ elapsed, files, done: progFiles.id === c.running ? progFiles.n : 0, perFile: secondsPerFile(others, c.jobs) });
-    el.innerHTML = `<div class="prog" role="progressbar" aria-label="Estimated progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${e.percent}">
+    const done = progFiles.id === c.running ? Math.min(progFiles.n, files) : 0;
+    // Only written files are counted; until one exists the bar is indeterminate. The time left stays words, marked an estimate.
+    el.innerHTML = `<div class="prog">
       <div class="progtop"><b>${esc(e.stage)}</b><span class="muted">${esc(clock(elapsed))} so far${e.note ? ` · ${esc(e.note)}` : ''}</span></div>
-      <div class="progbar"><i style="width:${e.percent}%"></i><u></u></div>
-      ${e.basis === 'guess' ? '<p class="muted progfoot">An early guess. After a run or two it learns how long jobs take on this computer.</p>' : ''}</div>`;
+      ${segments(Array.from({ length: files }, (_, i) => (i < done ? 'on' : '')), 'Files written')}
+      <p class="muted progfoot">${done} of ${files} file${files === 1 ? '' : 's'} written.</p>
+      ${done < files ? indeterminate('Claude Code is working') : ''}
+      ${e.basis === 'guess' ? '<p class="muted progfoot">The time is an early guess. After a run or two it learns how long jobs take on this computer.</p>' : ''}</div>`;
   }
   setInterval(() => { if (state.tab === 'queue' && $('#qprog')) drawProgress(); }, 1000);
   setInterval(() => { if (state.ctl?.running) countFiles().catch(() => {}); }, 3000);
@@ -816,7 +840,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
         ${(p.student?.version || p.key?.version) ? `<div class="pairhead">Version ${esc(p.student?.version ?? p.key?.version)}${p.student?.differentiation ? ` · ${esc(p.student.differentiation)}` : ''}</div>` : (p.student?.differentiation ? `<div class="pairhead">${esc(p.student.differentiation)}</div>` : '')}
         <div class="pcols">${pageColumn(job, p.student, 'Student')}${pageColumn(job, p.key, 'Key')}</div></div>`).join('') : `<p class="muted">This document has no PDF to preview: ${d.outputs.map((o) => esc(o.expectedName)).join(', ')}.</p>`}</div>`;
     }).join('');
-    const dbtn = (k, label) => { const a = canDecide(job, k, state.reviews); return `<button class="btn press${dec?.state === k ? ' primary' : ''}" data-act="decide" data-d="${k}" data-id="${job.ticket.jobId}" ${a.can ? '' : 'disabled'} ${a.why ? `title="${esc(a.why)}"` : ''}>${label}</button>`; };
+    const dbtn = (k, label) => { const a = canDecide(job, k, state.reviews); return `<button class="btn press ripple${dec?.state === k ? ' primary' : ''}" data-act="decide" data-d="${k}" data-id="${job.ticket.jobId}" ${a.can ? '' : 'disabled'} ${a.why ? `title="${esc(a.why)}"` : ''}>${label}</button>`; };
     const lastWhy = ['approved', 'ready-for-class'].map((k) => canDecide(job, k, state.reviews)).find((a) => !a.can)?.why;
     const going = fs.key === 'filing' || fs.key === 'requested';
     return `<div class="qjtop"><div><h2 class="sub" style="margin:0">${esc(t.title)}</h2><p class="muted" style="margin:2px 0 0">${esc(t.where)} · ${docs.flatMap((d) => d.outputs).length} files</p></div>
@@ -886,14 +910,19 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     const dash = courseList(state.pack).map((c) => {
       const p = progress(courseCells({ course: c, columns: cols, ...data }));
       return `<button class="dcard" data-course="${c.slug}" data-act="map-course" data-c="${c.slug}" aria-pressed="${c.slug === course.slug}">
-        <span class="dtop">${icon(COURSE_ICON[c.slug], { size: 18, duo: true })}<strong>${esc(c.name)}</strong><span class="muted">${p.done} finished · ${p.started} started</span></span>${bar(p)}</button>`;
+        <span class="dtop">${icon(COURSE_ICON[c.slug], { size: 18, duo: true })}<strong>${esc(c.name)}</strong><span class="muted">${p.done} finished · ${p.started} started</span>${dial(p.done, p.total, `${c.name} finished`)}</span>${bar(p)}</button>`;
     }).join('');
     const units = course.units.filter((u) => u.sections.length).map((u) => `<button class="uchip" data-act="map-unit" data-c="${course.slug}" data-u="${u.number}" aria-pressed="${u.number === unit.number}" title="${esc(u.title)}">${ring(unitProgress(course, u))}<span>U${u.number}</span></button>`).join('');
     const grid = unitGrid({ course, unit, columns: cols, ...data });
     const p = progress(grid.flatMap((r) => r.cells));
     const gaps = missing(grid);
     const head = cols.map((c) => `<th scope="col">${esc(c.label)}</th>`).join('');
-    const rows = grid.map((r) => `<tr><th scope="row"><b>${esc(r.code)}</b><span>${esc(r.title)}</span></th>${r.cells.map((c) => {
+    const segOf = (k) => (['approved', 'ready-for-class'].includes(k) ? 'on' : ['generated', 'needs-review', 'filed', 'generating'].includes(k) ? 'part' : ['attention', 'needs-revision'].includes(k) ? 'bad' : '');
+    // Reached a stage = at it or past it, in the app's own order (Generated, Needs review, Filed, Approved).
+    const RANK = { generating: 0, generated: 1, attention: 1, 'needs-review': 2, 'needs-revision': 2, filed: 3, approved: 4, 'ready-for-class': 4 };
+    const cellsAll = grid.flatMap((r) => r.cells), reached = (n) => cellsAll.filter((c) => (RANK[c.key] ?? -1) >= n).length;
+    const stages = [['Generated', 1], ['Reviewed', 2], ['Filed', 3], ['Approved', 4]].map(([label, n]) => ({ label, n: reached(n), state: reached(n) ? 'done' : '' }));
+    const rows = grid.map((r) => `<tr><th scope="row"><b>${esc(r.code)}</b><span>${esc(r.title)}</span>${segments(r.cells.map((c) => segOf(c.key)), `${r.code} approved`, 'mini')}</th>${r.cells.map((c) => {
       const st = statusInfo(c.key);
       return `<td><button class="mcell ${c.key} ${st.tone}" data-act="map-cell" data-code="${esc(r.code)}" data-type="${esc(c.type)}" data-job="${esc(c.jobId ?? '')}" data-res="${esc(c.resourceId ?? '')}" data-key="${c.key}" title="${esc(`${r.code} ${typeLabel(c.type)}: ${st.label}`)}" aria-label="${esc(`${r.code} ${typeLabel(c.type)}: ${st.label}`)}"><i></i><span>${esc(st.label)}</span></button></td>`;
     }).join('')}</tr>`).join('');
@@ -904,6 +933,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
       <div class="dash">${plannerToday()}${dash}</div>
       <h2 class="sub">${esc(course.name)} · Unit ${unit.number}: ${esc(unit.title)}</h2>
       <div class="uchips" role="group" aria-label="Unit">${units}</div>
+      <div class="unitpipe">${pipeline(stages, `Unit ${unit.number} documents`)}</div>
       <div class="mapwrap"><table class="map"><thead><tr><th></th>${head}</tr></thead><tbody>${rows}</tbody></table></div>
       <div class="legend">${legend}</div>
       <p class="muted">${p.started} of ${p.total} squares started · ${p.done} finished. A square is "not started" until a job or a filed document exists for it.</p>
@@ -1007,7 +1037,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
       <ul class="files"><li><span class="rline">${esc(j.resource.title)}</span><ul>${files}</ul></li></ul>
       <details class="ticket"><summary>The prompt</summary><pre>${esc(j.prompt)}</pre></details>
       <details class="ticket"><summary>The job ticket File Butler will read</summary><pre>${esc(JSON.stringify(j.shown, null, 2))}</pre></details>
-      <div class="pickbar${j.problems.length ? '' : ' ready'}"><span>${j.problems.length ? 'Fix what is above, then generate.' : esc(`Revision · ${j.resource.title}`)}</span>${j.problems.length ? '' : `<span class="genwrap">${busyNow ? '<span class="muted">A job is running; this one waits its turn.</span>' : ''}<button class="btn primary press${state.generating ? ' busy' : ''}" data-act="generate-revision" ${state.generating ? 'disabled' : ''}>${icon('pulse', { size: 16 })}${busyNow ? 'Add to the queue' : 'Generate'}</button></span>`}</div>`;
+      <div class="pickbar${j.problems.length ? '' : ' ready'}"><span>${j.problems.length ? 'Fix what is above, then generate.' : esc(`Revision · ${j.resource.title}`)}</span>${j.problems.length ? '' : `<span class="genwrap">${busyNow ? '<span class="muted">A job is running; this one waits its turn.</span>' : ''}${genButton('generate-revision', busyNow)}</span>`}</div>`;
   }
 
   const redrawRevise = () => { if (state.tab === 'library' && state.revise) { const el = $('#revpreview'); if (el) el.innerHTML = revisePreview(reviseJob()); else renderMain(); } };
@@ -1019,7 +1049,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     const j = reviseJob();
     if (j.problems.length) throw new Error(j.problems.join(' '));
     return { ticket: j.make({ jobId, createdAt, pulled }), prompt: j.prompt, copies: startingCopies(j.resource) };
-  }, () => { if (state.tab === 'library') renderMain(); });
+  }, () => { if (state.tab === 'library') renderMain(); }, 'generate-revision');
 
   /** Needs revision, from a filed job: the document it filed is revised, with the reviewer's note. */
   function reviseFromJob(jobId) {
@@ -1033,7 +1063,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
   /* ---------- the template gallery (playbook C2): WorkWork's own rendered previews ---------- */
   function galleryView(course) {
     const g = state.gallery;
-    if (!g) return '<h2 class="sub">Template</h2><p class="lede">Loading WorkWork\'s template previews…</p>';
+    if (!g) return `<h2 class="sub">Template</h2>${loader("Loading WorkWork's template previews…")}`;
     if (g.problem) return `<h2 class="sub">Template</h2><div class="notice">${icon('warn')}<span>${esc(g.problem)}</span></div>`;
     const keys = hasKeys(g.families);
     const cards = g.families.map((f, i) => {
@@ -1045,7 +1075,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
         state.variant === 'key' && pick?.noKey ? 'No key preview for this one.' : ''].filter(Boolean).join(' ');
       return `<li class="tcard${chosen ? ' chosen' : ''}${f.built ? '' : ' unbuilt'}" style="--i:${i}">
         <button class="tprev" data-act="pages" data-fam="${esc(f.id)}" aria-label="See every page of the ${esc(f.name)} preview">
-          ${src ? `<img src="${src}" alt="Page 1 of the ${esc(f.name)} preview" />` : '<span class="tload">Loading preview…</span>'}
+          ${src ? `<img src="${src}" alt="Page 1 of the ${esc(f.name)} preview" />` : '<span class="tload skel block" aria-label="Loading preview"></span>'}
           <span class="tpages">${icon('grid', { size: 14 })}${pick?.item.images.length ?? 0} of ${pick?.item.total ?? '?'} pages</span>
         </button>
         <div class="tbody">
@@ -1054,7 +1084,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
           ${notes ? `<p class="tnote">${notes}</p>` : ''}
           <div class="trow">
             <span class="pill ${f.built ? 'ok' : 'wait'}">${f.built ? 'WorkWork builds this' : `Not built yet (${esc(f.status ?? 'unknown')})`}</span>
-            <button class="btn${chosen ? ' primary' : ''}" data-act="pick" data-fam="${esc(f.id)}" aria-pressed="${chosen}">${chosen ? icon('check', { size: 16 }) + 'Chosen' : 'Choose'}</button>
+            ${fillButton(chosen ? icon('check', { size: 16 }) + 'Chosen' : 'Choose', `data-act="pick" data-fam="${esc(f.id)}" aria-pressed="${chosen}"`)}
           </div>
         </div></li>`;
     }).join('');
@@ -1096,7 +1126,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     const p = state.pages;
     m.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(p.name)} preview">
       <div class="sheet-head"><div><strong>${esc(p.name)}</strong><span>${esc(p.title ?? '')}</span></div><button class="btn" data-act="close-pages">${icon('x', { size: 16 })}Close</button></div>
-      <div class="sheet-pages">${p.images.map((n, i) => state.images.get(n) ? `<img src="${state.images.get(n)}" alt="Page ${i + 1}" />` : '<div class="tload page">Loading…</div>').join('')}</div></div>`;
+      <div class="sheet-pages">${p.images.map((n, i) => state.images.get(n) ? `<img src="${state.images.get(n)}" alt="Page ${i + 1}" />` : '<div class="tload page skel block" aria-label="Loading page"></div>').join('')}</div></div>`;
     m.querySelector('[data-act=close-pages]').focus();
   }
 
@@ -1122,7 +1152,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     state.busy[key] = true; renderMain();
     try { return await fn(); } finally { state.busy[key] = false; renderMain(); }
   };
-  const fail = (e) => toast(String(e?.message ?? e).replace(/^E[A-Z]+:\s*/, ''));
+  const fail = (e) => toast(String(e?.message ?? e).replace(/^E[A-Z]+:\s*/, ''), { tone: 'bad', action: state.genError ? { label: 'Try again', act: state.genError.act } : null });
 
   async function runChecks() {
     await busy('check', async () => {
@@ -1484,7 +1514,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     if (!act.startsWith('pl-')) return false;
     if (act === 'pl-day') { P.view = 'day'; keep('plView', 'day'); P.date = b.dataset.date || null; if (state.tab !== 'planner') $('.tab[data-tab="planner"]').click(); else plRedraw(); return true; }
     if (!S) return true;
-    const report = (r) => { P.notice = r.message ?? null; if (r.conflicts?.length) toast(r.message); };
+    const report = (r) => { P.notice = r.message ?? null; if (r.conflicts?.length) toast(r.message, { tone: 'bad' }); };
     if (!['pl-remove', 'pl-dedupe', 'pl-undo'].includes(act)) P.undo = null;
     if (act === 'pl-view') { P.view = PLANNER_VIEWS.includes(b.dataset.view) ? b.dataset.view : 'week'; keep('plView', P.view); }
     else if (act === 'pl-go') { if (b.dataset.date) P.date = b.dataset.date; }

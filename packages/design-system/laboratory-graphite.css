@@ -8,8 +8,9 @@
  * on course elements, so application controls look the same whichever course is selected. */
 :root, [data-theme="dark"], [data-theme="light"] {
   --r-lg: 8px; --r: 6px; --r-sm: 4px;           /* controlled radii, 4–8px */
-  --t: 150ms;                                  /* every transition is 120–180 ms */
-  --ease-lab: cubic-bezier(.2, .7, .2, 1);
+  --t: var(--dur-hover);                       /* motion tokens: tokens.generated.css (suite-tokens.json "motion") */
+  --ease-lab: var(--ease);
+  --spring: var(--ease);                       /* no bounce: older rules that asked for a spring get the default easing */
   /* The names both apps already use, now pointing at Laboratory Graphite tokens. */
   --glass: var(--surface);
   --glass-2: var(--surface-2);
@@ -51,7 +52,7 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
 .notice svg { color: var(--support-text); }
 
 /* Buttons. Primary: green, dark text, a quiet glow that rises on hover. Secondary: an elevated surface. */
-.btn { background: var(--surface-2); border-color: var(--border); color: var(--text); transition: background var(--t) var(--ease-lab), border-color var(--t) var(--ease-lab), box-shadow var(--t) var(--ease-lab), transform 120ms var(--ease-lab); }
+.btn { background: var(--surface-2); border-color: var(--border); color: var(--text); transition: background var(--t) var(--ease-lab), border-color var(--t) var(--ease-lab), box-shadow var(--t) var(--ease-lab), transform var(--dur-press) var(--ease); }
 .btn:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--hairline-strong); box-shadow: none; }
 .btn.primary, .btn.primary:hover {
   background: var(--accent); background-image: none; border-color: var(--accent); color: var(--on-accent);
@@ -65,7 +66,7 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
 .btn:disabled, button:disabled { opacity: .5; cursor: not-allowed; box-shadow: none; }
 .btn.danger { color: var(--text); border-color: var(--hairline-strong); }
 .icon-btn:hover:not(:disabled) { background: var(--surface-hover); }
-.press { transition: transform 120ms var(--ease-lab), background var(--t), border-color var(--t), box-shadow var(--t); }
+.press { transition: transform var(--dur-press) var(--ease), background var(--t), border-color var(--t), box-shadow var(--t); }
 
 /* Navigation: the active tab and the sidebar's selected row are green. */
 .tab:hover { background: var(--surface-hover); }
@@ -116,7 +117,6 @@ input[type="date"] { color-scheme: dark; }
   --glass-edge: color-mix(in srgb, var(--text) 11%, transparent);
   --glass-blur: blur(14px) saturate(1.25);
   --glass-shadow: 0 8px 24px color-mix(in srgb, black 32%, transparent), inset 0 1px 0 color-mix(in srgb, var(--text) 7%, transparent);
-  --spring: cubic-bezier(.34, 1.35, .5, 1);
 }
 [data-theme="light"] {
   --glass-fill: color-mix(in srgb, var(--surface-2) 66%, transparent);
@@ -142,7 +142,6 @@ body {
   background-image: var(--grain, none); background-blend-mode: soft-light;
 }
 .wiz-overlay, .overlay, .scrim { background: color-mix(in srgb, var(--bg) 55%, transparent); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
-.press:active:not(:disabled) { transform: scale(.98); transition-timing-function: var(--spring); }
 /* Reduced transparency (or no blur support): solid surfaces, same hierarchy. */
 @media (prefers-reduced-transparency: reduce) {
   .titlebar, .statusbar, .sidebar, .side-card { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
@@ -153,3 +152,203 @@ body {
   .titlebar, .statusbar, .sidebar, .side-card { background: var(--surface); }
   .dialog, .menu, .palette, .plpop, .pldrop, .toast, .wizard, .popover { background: var(--surface-2); }
 }
+
+/* =====================================================================================================
+ * Interaction and motion system (Matt's brief, 2026-12-07). Timings are the --dur-* tokens; easing is
+ * --ease. Nothing loops unless real work is under way (indeterminate bars, the loader, a running job).
+ * Transforms and shadows only: no animation changes an element's size or position in the layout.
+ * ===================================================================================================== */
+
+/* ---------- Buttons: one base, states shared by every variant ---------- */
+.btn { position: relative; isolation: isolate;
+  transition: background var(--dur-hover) var(--ease), border-color var(--dur-hover) var(--ease), color var(--dur-hover) var(--ease),
+    box-shadow var(--dur-hover) var(--ease), transform var(--dur-press) var(--ease); }
+.btn:active:not(:disabled) { transform: translateY(1px); }
+.btn[aria-busy="true"] { cursor: progress; pointer-events: none; }
+.btn[aria-busy="true"]::after { content: ''; width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: lg-spin .8s linear infinite; flex: none; }
+.btn.is-success { background: var(--ok-fill); border-color: var(--accent); color: var(--text); }
+.btn.is-error { background: color-mix(in srgb, var(--danger) 12%, var(--surface-2)); border-color: var(--danger); color: var(--text); }
+
+/* Satin press (primary): a soft top light and a lower shade, so the face reads as a pressed control. */
+.btn.primary, .btn.primary:hover {
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--sds-porcelain) 38%, transparent), inset 0 -2px 0 color-mix(in srgb, var(--sds-graphite) 18%, transparent), var(--glow-subtle);
+}
+.btn.primary:hover:not(:disabled) { box-shadow: inset 0 1px 0 color-mix(in srgb, var(--sds-porcelain) 45%, transparent), inset 0 -2px 0 color-mix(in srgb, var(--sds-graphite) 18%, transparent), var(--glow-hover); }
+.btn.primary:active:not(:disabled) { box-shadow: inset 0 2px 4px color-mix(in srgb, var(--sds-graphite) 28%, transparent); }
+
+/* Fluid fill: adapted from Uiverse.io (credit below). Used for buttons that open or choose something. */
+/* From Uiverse.io by adamgiebl - https://uiverse.io/adamgiebl/curly-wombat-58
+   MIT License, Copyright (c) adamgiebl (Adam Giebl)
+   Scoped to .btn.fill; royalblue becomes Instrument Blue, the light bar a graphite hover surface, the
+   4px border 2px at this size. Same rotating bar, same 0.3s, same hover and press behaviour. */
+.btn.fill { overflow: hidden; z-index: 1; background: transparent; border-color: transparent; color: var(--support-text); font-weight: 600; }
+.btn.fill > .btn-fill { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: transparent; z-index: -1; border: 2px solid var(--support); border-radius: inherit; pointer-events: none; overflow: hidden; }
+.btn.fill > .btn-fill::before { content: ""; display: block; position: absolute; width: 8%; height: 500%; background: var(--surface-hover); top: 50%; left: 50%; transform: translate(-50%, -50%) rotate(-60deg); transition: all 0.3s; }
+.btn.fill:hover:not(:disabled) > .btn-fill::before { transform: translate(-50%, -50%) rotate(-90deg); width: 100%; background: var(--support); }
+.btn.fill:hover:not(:disabled) { color: var(--on-accent); background: transparent; border-color: transparent; box-shadow: var(--glow-blue); }
+.btn.fill:active:not(:disabled) > .btn-fill::before { background: color-mix(in srgb, var(--support) 80%, var(--sds-graphite)); }
+.btn.fill[aria-pressed="true"] { color: var(--on-accent); }
+.btn.fill[aria-pressed="true"] > .btn-fill { border-color: var(--accent); }
+.btn.fill[aria-pressed="true"] > .btn-fill::before { transform: translate(-50%, -50%) rotate(-90deg); width: 100%; background: var(--accent); }
+
+/* Light sweep (submission): one pass of light across the face on hover, never on a loop. */
+.btn.sweep { overflow: hidden; }
+.btn.sweep::before { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; transform: translateX(-110%);
+  background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--sds-porcelain) 30%, transparent) 50%, transparent 70%); }
+.btn.sweep:hover:not(:disabled)::before { transform: translateX(110%); transition: transform var(--dur-completion) var(--ease); }
+
+/* Illuminated edge (secondary): a blue rim that brightens and glows softly on hover and focus. */
+.btn.edge, .btn.support { background: color-mix(in srgb, var(--support) 10%, var(--surface-2)); border-color: color-mix(in srgb, var(--support) 70%, var(--border)); color: var(--support-text); font-weight: 600; }
+.btn.edge:hover:not(:disabled), .btn.edge:focus-visible, .btn.support:hover:not(:disabled) { border-color: var(--support); box-shadow: inset 0 0 0 1px var(--support), var(--glow-blue-hover); background: color-mix(in srgb, var(--support) 16%, var(--surface-2)); }
+
+/* Directional arrow: the arrow moves 3px the way it points. */
+.btn .arr { display: inline-block; transition: transform var(--dur-hover) var(--ease); }
+.btn.arrow:hover:not(:disabled) .arr.r, .btn:hover:not(:disabled) .arr.r { transform: translateX(3px); }
+.btn.arrow:hover:not(:disabled) .arr.l, .btn:hover:not(:disabled) .arr.l { transform: translateX(-3px); }
+
+/* Sliding underline (navigation within a page): the line grows from the left under the active item. */
+.navlink { position: relative; background: none; border: 0; color: var(--text-2); font: inherit; font-weight: 600; padding: 8px 2px; cursor: pointer; transition: color var(--dur-hover) var(--ease); }
+.navlink::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; border-radius: 2px; background: var(--accent); transform: scaleX(0); transform-origin: left; transition: transform var(--dur-navigation) var(--ease); }
+.navlink:hover { color: var(--text); }
+.navlink:hover::after { transform: scaleX(.35); }
+.navlink[aria-selected="true"], .navlink[aria-current="page"] { color: var(--text); }
+.navlink[aria-selected="true"]::after, .navlink[aria-current="page"]::after { transform: scaleX(1); }
+
+/* Click ripple (confirmation): one ring from the click point, added by ui.mjs. */
+.btn.ripple { overflow: hidden; }
+.btn .rip { position: absolute; z-index: -1; border-radius: 50%; pointer-events: none; background: currentColor; opacity: .22; transform: scale(0); animation: lg-ripple var(--dur-completion) var(--ease) forwards; }
+@keyframes lg-ripple { to { transform: scale(1); opacity: 0; } }
+
+/* ---------- Stateful submission control (ui.mjs submitButton) ---------- */
+.submit { min-width: 200px; justify-content: center; overflow: hidden; }
+.submit .submit-label { display: inline-flex; align-items: center; gap: 8px; }
+.submit .submit-ind { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; overflow: hidden; background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.submit .submit-ind::before { content: ''; position: absolute; top: 0; bottom: 0; width: 35%; background: var(--accent); animation: lg-ind 1.3s var(--ease) infinite; }
+.submit[data-phase="queued"], .submit[data-phase="processing"], .submit[data-phase="validating"] {
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface-2)); border-color: color-mix(in srgb, var(--accent) 65%, transparent); color: var(--text); box-shadow: none; cursor: progress; }
+.submit[data-phase="completed"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.submit[data-phase="failed"] { background: color-mix(in srgb, var(--danger) 12%, var(--surface-2)); border-color: var(--danger); color: var(--text); box-shadow: none; }
+.submit-check path { stroke-dasharray: 24; stroke-dashoffset: 24; animation: lg-draw var(--dur-completion) var(--ease) forwards; }
+.submit-wrap { display: inline-grid; gap: 6px; justify-items: end; }
+.submit-reason { display: flex; align-items: center; gap: 8px; max-width: 460px; font-size: 13px; color: var(--text-2); text-align: right; }
+.submit-reason svg { color: var(--danger-text); flex: none; }
+
+/* ---------- Progress ---------- */
+.pbar { position: relative; height: 8px; border-radius: 4px; background: var(--recessed); box-shadow: inset 0 1px 2px color-mix(in srgb, black 35%, transparent); overflow: hidden; }
+.pbar > i { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--accent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--sds-porcelain) 35%, transparent); transition: width var(--dur-progress) var(--ease); }
+.pind { position: relative; height: 6px; border-radius: 3px; background: var(--recessed); overflow: hidden; }
+.pind::before { content: ''; position: absolute; top: 0; bottom: 0; width: 32%; border-radius: inherit; background: var(--accent); animation: lg-ind 1.3s var(--ease) infinite; }
+@keyframes lg-ind { from { left: -35%; } to { left: 100%; } }
+.pseg { display: flex; gap: 3px; height: 8px; }
+.pseg > i { flex: 1; border-radius: 2px; background: var(--surface-hover); transition: background var(--dur-progress) var(--ease); }
+.pseg > i.on { background: var(--accent); }
+.pseg > i.part { background: color-mix(in srgb, var(--accent) 45%, var(--surface-hover)); }
+.pseg > i.bad { background: var(--danger); }
+.pseg.mini { height: 5px; gap: 2px; width: 72px; }
+.pipe { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0; }
+.pipe li { position: relative; display: grid; justify-items: center; gap: 6px; text-align: center; font-size: 12.5px; color: var(--text-muted); }
+.pipe li::before { content: ''; position: absolute; top: 7px; left: calc(-50% + 9px); right: calc(50% + 9px); height: 2px; background: var(--border); transition: background var(--dur-progress) var(--ease); }
+.pipe li:first-child::before { display: none; }
+.pipe li > b { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--hairline-strong); background: var(--bg); transition: background var(--dur-progress) var(--ease), border-color var(--dur-progress) var(--ease), box-shadow var(--dur-progress) var(--ease); }
+.pipe li.done, .pipe li.now { color: var(--text-2); }
+.pipe li.done > b { background: var(--accent); border-color: var(--accent); }
+.pipe li.done::before, .pipe li.now::before { background: var(--accent); }
+.pipe li.now > b { border-color: var(--accent); box-shadow: var(--glow-hover); }
+.pipe li.now { color: var(--text); font-weight: 650; }
+.pipe li.fail > b { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 30%, var(--bg)); }
+.pipe li.fail { color: var(--text); font-weight: 650; }
+.pipe .n { font-variant-numeric: tabular-nums; color: var(--text); font-weight: 650; }
+.dial { width: 44px; height: 44px; flex: none; }
+.dial circle { fill: none; stroke-width: 5; }
+.dial .track { stroke: var(--surface-hover); }
+.dial .val { stroke: var(--accent); stroke-linecap: round; transition: stroke-dashoffset var(--dur-progress) var(--ease); transform: rotate(-90deg); transform-origin: 50% 50%; }
+.dial text { fill: var(--text); font: 650 12px var(--font-body); }
+.mtrack { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
+.mtrack li { position: relative; display: grid; grid-template-columns: 18px 1fr; gap: 10px; padding: 0 0 14px; color: var(--text-2); }
+.mtrack li::before { content: ''; position: absolute; left: 8px; top: 18px; bottom: 0; width: 2px; background: var(--border); }
+.mtrack li:last-child::before { display: none; }
+.mtrack li > b { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--hairline-strong); background: var(--bg); display: grid; place-items: center; }
+.mtrack li.done > b { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.mtrack li.done::before { background: var(--accent); }
+.mtrack li.now > b { border-color: var(--accent); box-shadow: var(--glow-hover); }
+.mtrack li.now { color: var(--text); font-weight: 650; }
+
+/* ---------- Cards: hover lift, border, selection tint, press, focus ---------- */
+.tcard, .ucard, .uchip, .sec, .qitem, .dcard, .mcell, .lcard, .card.pick {
+  transition: transform var(--dur-hover) var(--ease), box-shadow var(--dur-hover) var(--ease), border-color var(--dur-hover) var(--ease), background var(--dur-selection) var(--ease); }
+.tcard:hover, .ucard:hover, .sec:hover, .dcard:hover, .mcell:hover, .lcard:hover {
+  transform: translateY(-1px); border-color: var(--hairline-strong); box-shadow: 0 6px 16px -6px color-mix(in srgb, black 55%, transparent); }
+.tcard:active, .ucard:active, .uchip:active, .sec:active, .qitem:active, .dcard:active, .mcell:active, .lcard:active { transform: translateY(0) scale(.995); transition-duration: var(--dur-press); }
+.ucard[aria-pressed="true"], .uchip[aria-pressed="true"], .sec[aria-pressed="true"], .dcard[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--course, var(--accent)) 14%, var(--surface-2)); border-color: var(--course, var(--accent)); }
+.tcard:focus-within, .ucard:focus-visible, .uchip:focus-visible, .sec:focus-visible, .qitem:focus-visible, .dcard:focus-visible, .mcell:focus-visible, .lcard:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.tcard:focus-within:not(:has(:focus-visible)) { outline: none; }
+[draggable="true"] { cursor: grab; }
+.dragging { opacity: .55; transform: scale(.98); transition: opacity var(--dur-selection) var(--ease), transform var(--dur-selection) var(--ease); }
+
+/* Animated checkbox confirmation. */
+input[type="checkbox"] { -webkit-appearance: none; appearance: none; width: 18px; height: 18px; min-width: 18px; min-height: 0; padding: 0; margin: 0; box-sizing: border-box; flex: none; display: inline-grid; place-items: center; vertical-align: middle;
+  border: 1.5px solid var(--hairline-strong); border-radius: 4px; background: var(--recessed); cursor: pointer;
+  transition: background var(--dur-selection) var(--ease), border-color var(--dur-selection) var(--ease), box-shadow var(--dur-selection) var(--ease); }
+input[type="checkbox"]::after { content: ''; width: 5px; height: 9px; margin-top: -2px; border: solid var(--on-accent); border-width: 0 2px 2px 0; transform: rotate(45deg) scale(0); transition: transform var(--dur-selection) var(--ease); }
+input[type="checkbox"]:hover:not(:disabled) { border-color: var(--accent); }
+input[type="checkbox"]:checked { background: var(--accent); border-color: var(--accent); box-shadow: var(--glow-subtle); }
+input[type="checkbox"]:checked::after { transform: rotate(45deg) scale(1); }
+input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
+
+/* ---------- Navigation ---------- */
+.tab-glow, .side-glow { transition: transform var(--dur-navigation) var(--ease), width var(--dur-navigation) var(--ease), opacity var(--dur-hover) var(--ease); }
+.tab { transition: color var(--dur-hover) var(--ease), background var(--dur-hover) var(--ease); }
+.expand-in { animation: lg-expand var(--dur-expansion) var(--ease) both; }
+@keyframes lg-expand { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+
+/* ---------- Loading: skeletons and the logo loader ---------- */
+.skel { display: block; border-radius: 4px; background: var(--surface-hover); animation: lg-breathe 1.4s var(--ease) infinite alternate; }
+.skel.line { height: 12px; margin: 8px 0; }
+.skel.line.short { width: 45%; }
+.skel.block { height: 100%; min-height: 120px; }
+@keyframes lg-breathe { from { opacity: .55; } to { opacity: 1; } }
+.lg-loader { display: inline-grid; place-items: center; gap: 10px; color: var(--text-2); font-size: 13px; }
+.lg-loader svg { width: 56px; height: 56px; }
+.lg-loader .ring { fill: none; stroke: var(--support); stroke-width: 9; opacity: .9; }
+.lg-loader .node { fill: var(--support); }
+.lg-loader .wave { fill: none; stroke: var(--accent); stroke-width: 12; stroke-linejoin: round; stroke-linecap: round; stroke-dasharray: 520; stroke-dashoffset: 520; animation: lg-wave 1.6s var(--ease) infinite; }
+.lg-loader .orbit { transform-origin: 128px 128px; animation: lg-spin 2.4s linear infinite; }
+@keyframes lg-wave { 0% { stroke-dashoffset: 520; } 55% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: -520; } }
+@keyframes lg-spin { to { transform: rotate(360deg); } }
+@keyframes lg-draw { to { stroke-dashoffset: 0; } }
+
+/* ---------- Notifications ---------- */
+.toast { display: flex; align-items: center; gap: 12px; animation: lg-toast var(--dur-completion) var(--ease) both; }
+.toast .t-ico { flex: none; display: grid; color: var(--accent-text); }
+.toast.bad .t-ico { color: var(--danger-text); }
+.toast.info .t-ico { color: var(--support-text); }
+.toast .t-ico path { stroke-dasharray: 24; stroke-dashoffset: 24; animation: lg-draw var(--dur-completion) var(--ease) var(--dur-hover) forwards; }
+.toast .t-msg { flex: 1; min-width: 0; }
+.toast .t-act { flex: none; padding: 5px 12px; min-height: 0; font-size: 13px; }
+@keyframes lg-toast { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  :root, [data-theme] { --dur-press: 1ms; --dur-hover: 1ms; --dur-selection: 1ms; --dur-navigation: 1ms; --dur-expansion: 1ms; --dur-progress: 1ms; --dur-completion: 1ms; }
+  .pind::before, .submit .submit-ind::before { animation: none; left: 0; width: 100%; opacity: .55; }
+  .lg-loader .wave { animation: none; stroke-dashoffset: 0; } .lg-loader .orbit { animation: none; }
+  .skel { animation: none; }
+  .tcard:hover, .ucard:hover, .sec:hover, .dcard:hover, .mcell:hover, .lcard:hover { transform: none; }
+}
+
+/* From Uiverse.io by uiverse-astronaut (segmented control, "cairn-seg"). Renamed .seg-pill so it can't clash;
+   colours are Laboratory Graphite (char -> surface, hairline -> border, fog -> muted text, bone/lichen -> the green
+   accent for the active tab and chips); the app's own font instead of Inter. Same shape, spacing and transitions. */
+.seg-pill { display: inline-flex; align-items: center; height: 44px; padding: 4px; background-color: var(--surface); border-radius: 9999px; border: 1px solid var(--border); }
+.seg-pill__tab { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 100%; padding: 0 18px; background: transparent; border: 0; border-radius: 9999px;
+  color: var(--text-muted); font: inherit; font-weight: 500; font-size: 14px; cursor: pointer; white-space: nowrap;
+  transition: background-color var(--dur-selection) var(--ease), color var(--dur-selection) var(--ease), box-shadow var(--dur-selection) var(--ease); }
+.seg-pill__tab:hover { color: var(--text); }
+.seg-pill__tab.is-active { background-color: var(--accent); color: var(--on-accent); font-weight: 600;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--sds-porcelain) 30%, transparent), 0 8px 24px -16px color-mix(in srgb, black 65%, transparent), 0 2px 6px -2px color-mix(in srgb, black 45%, transparent), var(--glow-subtle); }
+.seg-pill__chip { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; background-color: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent-text);
+  border: 1px solid transparent; border-radius: 9999px; font-weight: 600; font-size: 11px; letter-spacing: 0.04em; font-variant-numeric: tabular-nums; }
+.seg-pill__tab.is-active .seg-pill__chip { background-color: color-mix(in srgb, var(--sds-graphite) 12%, transparent); color: var(--on-accent); border-color: transparent; }
+.seg-pill__tab:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+[data-theme="light"] .seg-pill__tab:not(.is-active) .seg-pill__chip { color: var(--text); }

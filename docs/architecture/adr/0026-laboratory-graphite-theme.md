@@ -27,3 +27,19 @@ blue. Muted text on hover surfaces is 4.39:1 and is never used for essential tex
 
 ## Not found
 Design-Armoury holds no toolbar notes (searched). The icon-rail sidebar note and the glass notes were applied.
+
+## Amendment, 2026-12-07: bolder accents, interaction and motion system
+- Green and blue made slightly bolder at Matt's request (saturation ×1.25, same lightness): `#A7D26F`, `#6B95BD`.
+- Motion tokens live in `suite-tokens.json` (`motion`): press 90 ms, hover 150, selection 200, navigation 220,
+  expansion 250, progress 350, completion 450; easing `cubic-bezier(0.22, 1, 0.36, 1)`. No bounce. Reduced motion
+  collapses every duration.
+- Buttons (shared theme): satin primary, fluid fill (adapted from Uiverse.io, adamgiebl, MIT, credited in the CSS),
+  light sweep, illuminated edge, directional arrow, sliding-underline in-page tabs, click ripple. Shared states:
+  hover, pressed, focus, loading (`aria-busy`), disabled, success, error.
+- Planner view switch: segmented control adapted from Uiverse.io (uiverse-astronaut), labelled Daily, Weekly, Monthly,
+  each chip a real count of lessons in that span.
+- Content Factory `src/ui.mjs`: the stateful submission button (idle, queued, processing, validating, completed,
+  failed) driven by real job states, and the progress pieces (satin, segmented, indeterminate, pipeline, dial,
+  milestones), the logo loader and skeletons.
+- **No invented progress.** A running job shows only files actually written (segmented) plus an indeterminate bar;
+  the time left stays words marked "estimate". This replaces the earlier time-based percentage bar.

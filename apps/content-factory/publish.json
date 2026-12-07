@@ -121,6 +121,10 @@
     {
       "as": "logo.svg",
       "path": "packages/design-system/logo.svg"
+    },
+    {
+      "as": "src/ui.mjs",
+      "path": "apps/content-factory/src/ui.mjs"
     }
   ]
 }

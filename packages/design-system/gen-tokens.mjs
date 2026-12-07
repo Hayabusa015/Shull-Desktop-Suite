@@ -47,6 +47,8 @@ for (const [slug, course] of Object.entries(brand.courses)) {
     if (course[role]?.hex) lines.push(`  --course-${slug}-${role.replace('Deep', '-deep')}: ${course[role].hex};`);
   }
 }
+const M = suite.motion ?? {};
+for (const [k, v] of Object.entries(M)) if (!k.startsWith('$')) lines.push(k === 'ease' ? `  --ease: ${v};` : `  --dur-${k}: ${v};`);
 lines.push('}');
 /* Themes (Laboratory Graphite, ADR-0026). Every colour is a token from suite-tokens.json; mixes only. */
 const dark = {
@@ -65,10 +67,10 @@ const dark = {
   'support-fill': 'color-mix(in srgb, var(--sds-elevated) 88%, var(--sds-blue))',
   'focus': 'var(--sds-blue)',
   'danger': 'var(--sds-danger)', 'danger-text': 'var(--sds-danger)', 'caution': 'var(--sds-caution)', 'caution-text': 'var(--sds-caution)',
-  'glow-subtle': '0 0 12px rgba(166, 200, 121, 0.10)',
-  'glow-hover': '0 0 16px rgba(166, 200, 121, 0.18)',
-  'glow-blue': '0 0 12px rgba(115, 149, 181, 0.12)',
-  'glow-blue-hover': '0 0 16px rgba(115, 149, 181, 0.20)',
+  'glow-subtle': '0 0 12px rgba(167, 210, 111, 0.10)',
+  'glow-hover': '0 0 16px rgba(167, 210, 111, 0.18)',
+  'glow-blue': '0 0 12px rgba(107, 149, 189, 0.12)',
+  'glow-blue-hover': '0 0 16px rgba(107, 149, 189, 0.20)',
 };
 const light = {
   'bg': 'color-mix(in srgb, var(--sds-porcelain) 94%, var(--sds-blue))',
@@ -87,10 +89,10 @@ const light = {
   'support-fill': 'color-mix(in srgb, var(--sds-porcelain) 80%, var(--sds-blue))',
   'focus': 'color-mix(in srgb, var(--sds-blue) 70%, var(--sds-graphite))',
   'danger': 'var(--sds-danger)', 'danger-text': 'color-mix(in srgb, var(--sds-danger) 55%, var(--sds-graphite))', 'caution': 'var(--sds-caution)', 'caution-text': 'color-mix(in srgb, var(--sds-caution) 40%, var(--sds-graphite))',
-  'glow-subtle': '0 0 10px rgba(166, 200, 121, 0.24)',
-  'glow-hover': '0 0 14px rgba(166, 200, 121, 0.34)',
-  'glow-blue': '0 0 12px rgba(115, 149, 181, 0.26)',
-  'glow-blue-hover': '0 0 14px rgba(115, 149, 181, 0.34)',
+  'glow-subtle': '0 0 10px rgba(167, 210, 111, 0.24)',
+  'glow-hover': '0 0 14px rgba(167, 210, 111, 0.34)',
+  'glow-blue': '0 0 12px rgba(107, 149, 189, 0.26)',
+  'glow-blue-hover': '0 0 14px rgba(107, 149, 189, 0.34)',
 };
 const block = (sel, t) => [`${sel} {`, ...Object.entries(t).map(([k, v]) => `  --${k}: ${v};`), '}'];
 lines.push(...block(':root, [data-theme="dark"]', dark));

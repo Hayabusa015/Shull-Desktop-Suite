@@ -1,7 +1,7 @@
 {
   "$comment": "Shull Desktop Suite identity palette: Laboratory Graphite. The ONLY place a suite hex value is written. Course colours are NOT here: they come from Hayabusa015/WorkWork brand/tokens.json (see ADR-0010, ADR-0026). Screen only.",
   "version": 3,
-  "source": "Matthew Shull, Laboratory Graphite design brief, 2026-12-07. ADR-0026 (supersedes the Photon Matrix palette and the palette of ADR-0011).",
+  "source": "Matthew Shull, Laboratory Graphite design brief, 2026-12-07. ADR-0026 (supersedes the Photon Matrix palette and the palette of ADR-0011). Green and blue made slightly bolder at Matt's request, 2026-12-07 (saturation x1.25, same lightness).",
   "colors": {
     "graphite": {
       "hex": "#1A1D20",
@@ -49,12 +49,12 @@
       "role": "captions, placeholders, disabled"
     },
     "green": {
-      "hex": "#A6C879",
+      "hex": "#A7D26F",
       "name": "Laboratory Green",
       "role": "primary accent: primary buttons, active tabs, selected items, progress, success"
     },
     "blue": {
-      "hex": "#7395B5",
+      "hex": "#6B95BD",
       "name": "Instrument Blue",
       "role": "secondary accent: secondary buttons, information, links, keyboard focus"
     },
@@ -72,8 +72,8 @@
   "contrast": {
     "$comment": "WCAG 2.x ratios, computed by gen-tokens.mjs --check (fails if these drift). AA text is 4.5.",
     "graphite/porcelain": 15.51,
-    "graphite/green": 9.0,
-    "graphite/blue": 5.4,
+    "graphite/green": 9.75,
+    "graphite/blue": 5.37,
     "surface/porcelain": 13.95,
     "surface/text2": 8.2,
     "surface/muted": 5.47,
@@ -82,12 +82,12 @@
     "elevated/muted": 4.99,
     "hover/text2": 6.58,
     "hover/muted": 4.39,
-    "elevated/green": 7.38,
-    "elevated/blue": 4.43,
+    "elevated/green": 8.0,
+    "elevated/blue": 4.41,
     "elevated/danger": 4.71,
     "elevated/caution": 6.31,
-    "porcelain/green": 1.72,
-    "porcelain/blue": 2.87,
+    "porcelain/green": 1.59,
+    "porcelain/blue": 2.89,
     "porcelain/muted": 2.55
   },
   "rules": [
@@ -95,7 +95,18 @@
     "Light theme (kept so the app still has one): green and blue are fills and borders ONLY; text on and beside them is graphite.",
     "Primary button: green fill, graphite text, in both themes. Secondary button: blue fill or outline, graphite text on solid blue.",
     "Glows are soft equipment light, only on active controls, focused inputs, hovered primary actions and status indicators; they never pulse.",
-    "Do not raise saturation or substitute brighter alternatives for the four brand colours.",
-    "Course accents (Chemistry, Physics, Geology) come from WorkWork and show only on course elements; application controls are green and blue whatever course is selected."
-  ]
+    "Course accents (Chemistry, Physics, Geology) come from WorkWork and show only on course elements; application controls are green and blue whatever course is selected.",
+    "The four brand colours change only by Matt's instruction (last: green and blue made slightly bolder, 2026-12-07)."
+  ],
+  "motion": {
+    "$comment": "Motion tokens (Matt's Interaction and Motion brief, 2026-12-07). Emitted as --dur-* and --ease. Reduced motion collapses them.",
+    "press": "90ms",
+    "hover": "150ms",
+    "selection": "200ms",
+    "navigation": "220ms",
+    "expansion": "250ms",
+    "progress": "350ms",
+    "completion": "450ms",
+    "ease": "cubic-bezier(0.22, 1, 0.36, 1)"
+  }
 }

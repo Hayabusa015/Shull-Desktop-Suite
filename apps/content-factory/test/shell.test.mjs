@@ -464,11 +464,13 @@ test('Generate: the ticket is written, Claude Code runs in the terminal, Finishe
   assert.equal(existsSync(join(dir, 'finished.json')), false);
   assert.match(await page.locator('.qdetail .st.big').textContent(), /Generating/);
   // The progress bar: an estimate, labelled so, that moves once the files exist.
-  await page.locator('#qprog .prog[role=progressbar]').waitFor();
+  await page.locator('#qprog .prog .pseg').waitFor();
   assert.match(await page.locator('#qprog').textContent(), /so far/);
   await page.waitForFunction(() => /Saving the last touches/.test(document.querySelector('#qprog')?.textContent ?? ''), null, { timeout: 15000 });
-  assert.ok(Number(await page.locator('#qprog .prog').getAttribute('aria-valuenow')) >= 90, 'both files written: nearly there, not 100');
-  assert.ok(Number(await page.locator('#qprog .prog').getAttribute('aria-valuenow')) < 100);
+  // Only counted files show as progress (Matt, 2026-12-07: no invented percentages).
+  assert.match(await page.locator('#qprog').textContent(), /2 of 2 files written/);
+  assert.equal(await page.locator('#qprog .pseg i.on').count(), 2);
+  assert.equal(await page.locator('#qprog .pind').count(), 0, 'nothing left to count: no busy bar');
   await shot(page, 'queue-progress');
   assert.equal(await page.evaluate(() => window.__badge), '1');
   await page.waitForTimeout(300);
@@ -783,10 +785,10 @@ test('Planner in a plain browser: start a year, add a class, plan, bump, and a s
   assert.equal(stored.length, 2);
   assert.ok(stored[0] > d1);
   // Month and day views.
-  await page.getByRole('button', { name: 'Month', exact: true }).click();
+  await page.getByRole('button', { name: /^Monthly/ }).click();
   await page.locator('table.month').waitFor();
   await shot(page, 'planner-month');
-  await page.getByRole('button', { name: 'Day', exact: true }).click();
+  await page.getByRole('button', { name: /^Daily/ }).click();
   await page.locator('.dayview').waitFor();
   assert.deepEqual(errors, []);
   await page.close();
@@ -1046,7 +1048,7 @@ test('Planner: breaks look different, can be edited, and common days off can be 
   await row.getByRole('button', { name: 'Save' }).click();
   await page.locator('.offrow', { hasText: 'Christmas break' }).waitFor();
   // The month view shows it apart from a teaching day: a sage wash and a label.
-  await page.getByRole('button', { name: 'Month' }).click();
+  await page.getByRole('button', { name: /^Monthly/ }).click();
   await page.getByRole('button', { name: 'Forward' }).click();
   for (let i = 0; i < 3 && !(await page.locator('.month td.brk').count()); i++) await page.getByRole('button', { name: 'Forward' }).click();
   await page.locator('.month td.brk .doff').first().waitFor();

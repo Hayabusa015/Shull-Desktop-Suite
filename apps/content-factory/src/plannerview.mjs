@@ -202,8 +202,8 @@ export function popHtml(h, { year, lesson: l, courses = [] }) {
     <div class="pop-head"><div><span class="muted">${h.esc(cls?.name ?? '')} · ${h.esc(l.date ? dayLabel(l.date) : 'Unscheduled')}</span><b>${sec}${h.esc(lessonTitle(l, courses))}</b></div>
       <button type="button" class="icon-btn press" data-act="pl-pop-close" aria-label="Close">${h.icon('x')}</button></div>
     ${rows || '<p class="muted">Nothing written yet.</p>'}
-    ${movable ? `<div class="pop-move"><button type="button" class="btn press" data-act="pl-bump" data-by="-1" title="Move this lesson one class day earlier">← Pull back</button><button type="button" class="btn press" data-act="pl-bump" data-by="1" title="Move this lesson one class day later">Bump →</button></div>
-      <div class="pop-move small"><span class="muted">From here on</span><button type="button" class="btn press" data-act="pl-bump-all" data-by="-1">← Pull back</button><button type="button" class="btn press" data-act="pl-bump-all" data-by="1">Bump →</button></div>` : ''}
+    ${movable ? `<div class="pop-move"><button type="button" class="btn press arrow" data-act="pl-bump" data-by="-1" title="Move this lesson one class day earlier"><span class="arr l">←</span> Pull back</button><button type="button" class="btn press arrow" data-act="pl-bump" data-by="1" title="Move this lesson one class day later">Bump <span class="arr r">→</span></button></div>
+      <div class="pop-move small"><span class="muted">From here on</span><button type="button" class="btn press arrow" data-act="pl-bump-all" data-by="-1"><span class="arr l">←</span> Pull back</button><button type="button" class="btn press arrow" data-act="pl-bump-all" data-by="1">Bump <span class="arr r">→</span></button></div>` : ''}
     <div class="pop-foot"><button type="button" class="btn press" data-act="pl-edit" data-id="${h.esc(l.id)}">Edit</button><button type="button" class="btn danger press" data-act="pl-remove" data-id="${h.esc(l.id)}">Remove</button></div>
   </div>`;
 }
@@ -262,10 +262,24 @@ function removedHtml(h, { year, removed = [], courses = [] }) {
 }
 
 /** The toolbar: views, back and forward, and the year. */
-function toolbar(h, view, model, year, density = null) {
-  const views = VIEWS.map((v) => `<button type="button" class="seg-btn" data-act="pl-view" data-view="${v}" aria-pressed="${v === view}">${v[0].toUpperCase() + v.slice(1)}</button>`).join('');
+/** Lessons on the plan in the day, the week (Monday to Sunday) and the month around `date`. Real counts. */
+export function viewCounts(lessons = [], date) {
+  if (!date) return { day: 0, week: 0, month: 0 };
+  const d = new Date(`${date}T00:00:00Z`), mon = new Date(d); mon.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+  const sun = new Date(mon); sun.setUTCDate(mon.getUTCDate() + 6);
+  const iso = (x) => x.toISOString().slice(0, 10), a = iso(mon), b = iso(sun);
+  const on = lessons.filter((l) => l.date && !l.removed);
+  return { day: on.filter((l) => l.date === date).length, week: on.filter((l) => l.date >= a && l.date <= b).length, month: on.filter((l) => l.date.slice(0, 7) === date.slice(0, 7)).length };
+}
+const VIEW_LABEL = { day: 'Daily', week: 'Weekly', month: 'Monthly' };
+
+function toolbar(h, view, model, year, density = null, around = null) {
+  const n = viewCounts(around?.lessons, around?.date);
+  /* From Uiverse.io by uiverse-astronaut: the segmented control (laboratory-graphite.css .seg-pill). Each chip is
+     the number of lessons planned in that day, week or month. */
+  const views = VIEWS.map((v) => `<button type="button" class="seg-pill__tab${v === view ? ' is-active' : ''}" data-act="pl-view" data-view="${v}" aria-pressed="${v === view}" aria-label="${VIEW_LABEL[v]}, ${n[v]} lesson${n[v] === 1 ? '' : 's'}">${VIEW_LABEL[v]}<span class="seg-pill__chip" aria-hidden="true">${n[v]}</span></button>`).join('');
   return `<div class="pltools">
-    <div class="segs" role="group" aria-label="View">${views}</div>
+    <div class="seg-pill" role="group" aria-label="View">${views}</div>
     <div class="plnav">
       <button type="button" class="icon-btn press" data-act="pl-go" data-date="${h.esc(model.prev ?? '')}" ${model.prev ? '' : 'disabled'} aria-label="Back"><span class="flip">${h.icon('caret')}</span></button>
       <h2 class="pltitle">${h.esc(model.title)}</h2>
@@ -289,7 +303,7 @@ export function weekHtml(h, { year, lessons, date, courses, resources, density =
   const later = year.classes.map((cls) => ({ cls, ls: unscheduled(lessons, cls.id) })).filter((x) => x.ls.length);
   const drafts = m.rows.flatMap((r) => r.cells.flatMap((c) => c.lessons ?? [])).filter((l) => l.drafts?.length);
   const banner = drafts.length ? `<div class="notice" role="status">${h.icon('pulse')}<span>${drafts.length} I can statement${drafts.length === 1 ? ' is a draft' : 's are drafts'} this week. Click a lesson to read and check it, or <button type="button" class="btn press" data-act="pl-approve-week" data-ids="${h.esc(drafts.map((l) => l.id).join(','))}">Mark this week checked</button></span></div>` : '';
-  return `${toolbar(h, 'week', m, year, density)}${banner}
+  return `${toolbar(h, 'week', m, year, density, { lessons, date })}${banner}
     <div class="weekwrap"><table class="week"><thead><tr><th></th>${head}</tr></thead><tbody>${rows}</tbody></table></div>
     ${later.length ? `<h3 class="sub">Unscheduled</h3><p class="muted">Pushed past the last day, or waiting for a date. Drag one onto a day to schedule it.</p>${later.map((x) => `<div class="unsched" data-course="${h.esc(x.cls.course)}"><b>${h.esc(x.cls.name)}</b>${x.ls.map((l) => lessonChip(h, year, l, courses, resources, 'semi')).join('')}</div>`).join('')}` : ''}`;
 }
@@ -300,7 +314,7 @@ export function dayHtml(h, { year, lessons, date, courses, resources }) {
     : m.rows.filter((r) => r.meets).map((r) => `<section class="card dayclass" data-course="${h.esc(r.cls.course)}"><h3><span class="cdot"></span>${h.esc(r.cls.name)}</h3>
       ${r.lessons.length ? r.lessons.map((l) => dayLesson(h, year, l, courses, resources)).join('') : '<p class="muted">Nothing planned yet.</p>'}
       <button type="button" class="btn press" data-act="pl-add" data-class="${h.esc(r.cls.id)}" data-date="${m.day.date}">Add a lesson</button></section>`).join('') || '<p class="muted">No class meets on this day.</p>';
-  return `${toolbar(h, 'day', m, year)}${m.day.short ? `<p class="dshort">${h.esc(m.day.short)}</p>` : ''}<div class="dayview">${body}</div>`;
+  return `${toolbar(h, 'day', m, year, null, { lessons, date })}${m.day.short ? `<p class="dshort">${h.esc(m.day.short)}</p>` : ''}<div class="dayview">${body}</div>`;
 }
 
 function dayLesson(h, year, l, courses, resources) {
@@ -315,7 +329,7 @@ export function monthHtml(h, { year, lessons, date, courses }) {
   const m = monthModel(year, lessons, date);
   const head = shownWeekdays(year).map((wd) => `<th scope="col">${WD[wd - 1]}</th>`).join('');
   const rows = m.weeks.map((w) => `<tr>${w.map((d) => `<td class="${d.inMonth ? '' : 'out'} ${d.off ? 'brk' : d.outside ? 'off' : ''}"><button type="button" class="mday press" data-act="pl-day" data-date="${d.date}"><span class="mnum">${Number(d.date.slice(8, 10))}</span>${d.off && d.inMonth ? `<span class="doff">${h.esc(d.off)}</span>` : ''}${d.classes.map((x) => `<span class="mcls" data-course="${h.esc(x.cls.course)}" title="${h.esc(`${x.cls.name}: ${x.lessons.map((l) => lessonTitle(l, courses)).join(', ')}`)}"><i class="cdot"></i>${h.esc(lessonTitle(x.lessons[0], courses))}${x.lessons.length > 1 ? ` +${x.lessons.length - 1}` : ''}</span>`).join('')}</button></td>`).join('')}</tr>`).join('');
-  return `${toolbar(h, 'month', m, year)}<div class="weekwrap"><table class="month"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></div>`;
+  return `${toolbar(h, 'month', m, year, null, { lessons, date })}<div class="weekwrap"><table class="month"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
 /** The Today card on the dashboard. */
@@ -395,7 +409,7 @@ export function yearEditHtml(h, { year, years = [], courses, error = null, stab 
   };
   const tabs = [['classes', 'Classes and days off'], ['common', 'Common days off'], ['import', 'Import lessons'], ['years', 'School years']];
   const tab = tabs.some(([k]) => k === stab) ? stab : 'classes';
-  const tabBar = `<div class="segs" role="tablist" aria-label="Calendar settings">${tabs.map(([k, t]) => `<button type="button" role="tab" class="seg-btn" data-act="pl-stab" data-stab="${k}" aria-selected="${k === tab}" aria-pressed="${k === tab}">${t}</button>`).join('')}</div>`;
+  const tabBar = `<div class="navtabs" role="tablist" aria-label="Calendar settings">${tabs.map(([k, t]) => `<button type="button" role="tab" class="navlink" data-act="pl-stab" data-stab="${k}" aria-selected="${k === tab}" aria-pressed="${k === tab}">${t}</button>`).join('')}</div>`;
   return `<div class="card plyear">${tabBar}${tab === 'common' ? commonHtml() : tab === 'import' ? importHtml(h, { year, years, imp, courses }) : tab === 'years' ? yearsHtml : classesHtml}${error ? `<p class="err" role="alert">${h.esc(error)}</p>` : ''}</div>`;
 }
 
