@@ -1,6 +1,6 @@
 [package]
 name = "file-butler"
-version = "0.7.1"
+version = "0.7.2"
 description = "Shull File Butler"
 edition.workspace = true
 license.workspace = true
