@@ -55,6 +55,29 @@ pub struct OutputError {
     pub message: String,
     /// Try again can fix it (Drive for Desktop started, a folder added, disk space freed).
     pub retryable: bool,
+    /// For `name-taken`: the file already in SHULL Science that File Butler didn't put there, so
+    /// Content Factory can offer to replace exactly that file (by path and bytes).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub taken: Option<Taken>,
+}
+
+/// A file in SHULL Science, by its path under SHULL Science and the SHA-256 of its bytes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export, rename = "JobTakenFile")]
+#[serde(rename_all = "camelCase")]
+pub struct Taken {
+    pub path: String,
+    pub sha256: String,
+}
+
+/// Matt's go-ahead, from a File request, to replace one older copy in SHULL Science.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Replace {
+    pub line: String,
+    pub path: String,
+    pub sha256: String,
 }
 
 fn err(code: &str, message: impl Into<String>, retryable: bool) -> OutputError {
@@ -66,6 +89,7 @@ fn err(code: &str, message: impl Into<String>, retryable: bool) -> OutputError {
         code: code.into(),
         message,
         retryable,
+        taken: None,
     }
 }
 
@@ -450,11 +474,24 @@ struct Job<'a> {
     ticket_sha: String,
     /// The SHULL Science folder, checked; or why there's no Drive copy.
     drive: Result<Library, OutputError>,
+    /// Older copies in SHULL Science that Matt said to replace (File request `replace`).
+    replace: Vec<Replace>,
 }
 
 /// File a job: the File button, and Try again. `shull_science` is the Drive for Desktop folder
 /// (`None` when it isn't set up: the PC copies are still made, and the receipt says Drive is missing).
 pub fn file_job(ctx: &Ctx, shull_science: Option<&Path>, job_id: &str) -> Result<Filing, String> {
+    file_job_replacing(ctx, shull_science, job_id, Vec::new())
+}
+
+/// File a job, replacing the older SHULL Science copies Matt named: each only while it is still at
+/// that path with exactly those bytes. Its bytes are kept in the document's history first.
+pub fn file_job_replacing(
+    ctx: &Ctx,
+    shull_science: Option<&Path>,
+    job_id: &str,
+    replace: Vec<Replace>,
+) -> Result<Filing, String> {
     let pack = ctx
         .pack
         .ok_or("Content Factory jobs are filed by a teaching profile; this one isn't.")?;
@@ -524,6 +561,7 @@ pub fn file_job(ctx: &Ctx, shull_science: Option<&Path>, job_id: &str) -> Result
         ticket,
         ticket_sha,
         drive,
+        replace,
     };
     job.run()
 }
@@ -1165,6 +1203,31 @@ impl Job<'_> {
     // -----------------------------------------------------------------------------------------
     // The SHULL Science copy
 
+    /// Keep an older SHULL Science copy's bytes in the document's history, then move it to the
+    /// Recycle Bin (Drive for Desktop sends it to Drive's trash), so its name is free for the new
+    /// version. Only ever for a file Matt named, still at that path with exactly those bytes.
+    fn replace_older(&self, drive_rel: &str, dst: &Path, cur: &str, file_id: Option<&str>) -> Result<(), OutputError> {
+        let fid = file_id.ok_or_else(|| {
+            err("other", format!("SHULL Science/{drive_rel} wasn't replaced: the library copy isn't tracked yet, so the older version couldn't be kept first."), true)
+        })?;
+        let _ = self.ctx.db.log_activity(
+            "drive.replace-older",
+            &format!("Keeping the older SHULL Science/{drive_rel} in the document's history, then moving it to the Recycle Bin, as asked (Content Factory job {})", short(&self.job_id)),
+            Some(&self.job_id),
+        );
+        resources::keep_as_history(&self.revs(), fid, dst, cur).map_err(|e| {
+            err("other", format!("SHULL Science/{drive_rel} wasn't replaced: its older version couldn't be kept first ({e})."), true)
+        })?;
+        if dst.exists() {
+            return Err(err(
+                "access-denied",
+                format!("The older SHULL Science/{drive_rel} is kept in the document's history, but it couldn't be moved to the Recycle Bin. Close it if it's open, then Try again."),
+                true,
+            ));
+        }
+        Ok(())
+    }
+
     fn file_drive(&self, o: &TicketOutput, row: &mut Row) -> Result<(), OutputError> {
         let dl = self.drive.as_ref().map_err(|e| e.clone())?;
         let db = self.ctx.db;
@@ -1278,7 +1341,8 @@ impl Job<'_> {
             };
         };
 
-        if dst.exists() {
+        let mut fresh = !dst.exists();
+        if !fresh {
             let cur = sha256_file(&dst).map_err(|e| err("unreadable-file", e.to_string(), true))?;
             if cur != sha {
                 // Replace only File Butler's own copy: the exact bytes it wrote last, or a write of
@@ -1293,13 +1357,24 @@ impl Job<'_> {
                     }
                     None => false,
                 };
-                if !ours {
-                    return Err(err(
+                let asked = self
+                    .replace
+                    .iter()
+                    .any(|r| r.line == o.line && r.path == drive_rel && r.sha256 == cur);
+                if !ours && asked {
+                    // Matt said to replace exactly this file: keep its bytes, recycle it, then write
+                    // the new copy as if the name were free.
+                    self.replace_older(&drive_rel, &dst, &cur, file_id.as_deref())?;
+                    fresh = true;
+                } else if !ours {
+                    let mut e = err(
                         "name-taken",
-                        format!("SHULL Science/{drive_rel} is already there and File Butler didn't put it there, so it wasn't replaced. Rename one of them, then Try again."),
+                        format!("SHULL Science/{drive_rel} is already there and File Butler didn't put it there, so it wasn't replaced. Replace the older copy, or rename one of them, then Try again."),
                         true,
-                    ));
-                }
+                    );
+                    e.taken = Some(Taken { path: drive_rel.clone(), sha256: cur });
+                    return Err(e);
+                } else {
                 let previous = match &entry {
                     Some((_, p, st)) if st == "pending" => p.clone(),
                     _ => Some(cur.clone()),
@@ -1318,8 +1393,10 @@ impl Job<'_> {
                     WriteFail::Io(e) => io_err(&e, "Couldn't write into SHULL Science"),
                     WriteFail::Crash => err("crash", CRASH_MSG, false),
                 })?;
+                }
             }
-        } else {
+        }
+        if fresh {
             let _ = db.log_activity(
                 "drive.write",
                 &format!("Copying {} into SHULL Science/{drive_rel} (Content Factory job {}, WorkWork commit {})", o.expected_name, short(&self.job_id), &self.ticket.workwork.commit[..7.min(self.ticket.workwork.commit.len())]),
