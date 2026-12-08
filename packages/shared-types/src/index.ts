@@ -46,6 +46,7 @@ export type { JobLine } from './generated/JobLine';
 export type { JobOutputError } from './generated/JobOutputError';
 export type { JobOutputFiling } from './generated/JobOutputFiling';
 export type { JobProblem } from './generated/JobProblem';
+export type { JobTakenFile } from './generated/JobTakenFile';
 export type { KeepChoice } from './generated/KeepChoice';
 export type { Layout } from './generated/Layout';
 export type { ManyProgress } from './generated/ManyProgress';
