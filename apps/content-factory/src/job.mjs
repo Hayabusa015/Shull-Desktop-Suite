@@ -127,7 +127,7 @@ export function buildPrompt({ family, course, unit, plan, notes = {}, options = 
   const L = [];
   L.push(`Start with the Overseer (\`.claude/agents/overseer.md\`). This is a classroom deliverable, so it routes through the Overseer from the start.`);
   L.push('');
-  L.push('This is a Content Factory job. It is filed under SHULL-CHG-0149 (`governance/proposals/SHULL-CHG-0149-content-factory-jobs-filing.md`, approved): the files go in the job folder, Matt approves by pressing File in Content Factory, and File Butler files them. Do not wait in this session for approval to file, and do not route to the Librarian.');
+  L.push('This is a Content Factory job. Its filing follows `standards/DRIVE_ARCHITECTURE.md` §8 item 8 (SHULL-CHG-0149): the files go in the job folder, Matt approves by pressing File in Content Factory, and File Butler files them. Do not wait in this session for approval to file, and do not route to the Librarian.');
   L.push('');
   L.push('## Job');
   L.push(`- Course: ${course.name}`);
