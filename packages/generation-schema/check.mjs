@@ -15,6 +15,11 @@ export function checkTicket(t) {
   if (t.type === 'Reference' && t.resources.some((r) => r.scope !== 'course' && t.unit === undefined)) {
     say('schema', 'A unit or section Reference needs a unit.');
   }
+  const exam = t.exam;
+  if (exam) {
+    if (t.unit !== undefined) say('schema', 'A midterm or final exam belongs to no single unit, so its ticket has no unit.');
+    if (!['Study_Guide', 'Test'].includes(t.type)) say('unknown-type', `Only a study guide or a test has a midterm or final form, not a ${t.type.replace(/_/g, ' ')}.`);
+  }
   for (const r of t.resources) {
     if (lines.has(r.line)) say('schema', `Resource line ${r.line} appears twice.`, r.line);
     lines.add(r.line);
@@ -24,9 +29,13 @@ export function checkTicket(t) {
     if (r.scope === 'unit' && r.sections.length === 1) {
       say('schema', 'A document for one section is section-level, not unit-level (NAMING.md §2).', r.line);
     }
+    if ((r.scope === 'midterm' || r.scope === 'final') !== !!exam || (exam && r.scope !== exam.scope)) {
+      say('schema', exam ? `Every document in a ${exam.scope} job is ${exam.scope}-level.` : 'Only an exam ticket has midterm or final documents.', r.line);
+    }
     for (const code of r.sections) {
-      if (Number(code.split('.')[0]) !== t.unit) {
-        say('unknown-section', `Section ${code} isn't in Unit ${t.unit}.`, r.line);
+      const u = Number(code.split('.')[0]);
+      if (exam ? !exam.units.includes(u) : u !== t.unit) {
+        say('unknown-section', exam ? `Section ${code} isn't in the units this exam covers.` : `Section ${code} isn't in Unit ${t.unit}.`, r.line);
       }
     }
     const variants = new Set();

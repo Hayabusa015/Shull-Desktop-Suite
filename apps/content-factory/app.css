@@ -714,3 +714,27 @@ td.drop.dropping { background: color-mix(in srgb, var(--course, var(--accent)) 1
 .cdoing { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cnums { display: flex; gap: 10px; flex-wrap: wrap; font-size: 11.5px; color: var(--text-muted); font-variant-numeric: tabular-nums; margin-top: 2px; }
 @media (prefers-reduced-motion: reduce) { .lane.working .bar::after, .crewcard.working .avatar::before { animation: none; } }
+
+/* ---------- midterm and final exams ---------- */
+.examseg { margin-bottom: 6px; }
+.kcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.kcard { position: relative; display: grid; gap: 4px; text-align: left; font: inherit; color: inherit; cursor: pointer; padding: 16px 48px 16px 16px; border-radius: 8px; border: 1px solid var(--hairline); background: var(--glass); }
+.kcard b { font-family: var(--font-display); font-size: 19px; color: var(--course-ink); }
+.kcard span:not(.tick) { color: var(--text-muted); font-size: 13.5px; line-height: 1.35; }
+.kcard:hover, .xuhead:hover, .xsec:hover { background: var(--hover); }
+.kcard[aria-pressed="true"] { border-color: var(--course); box-shadow: 0 0 0 2px color-mix(in srgb, var(--course) 55%, transparent); background: color-mix(in srgb, var(--course) 9%, var(--glass)); }
+.kcard .tick, .xuhead .tick { position: absolute; top: 14px; right: 14px; width: 22px; height: 22px; border-radius: 7px; display: grid; place-items: center; border: 1.5px solid var(--hairline-strong); color: var(--on-accent); }
+.kcard[aria-pressed="true"] .tick, .xunit.all .xuhead .tick, .xunit.some .xuhead .tick { background: var(--course); border-color: var(--course); }
+.xuhead .tick .part { width: 10px; height: 2.5px; border-radius: 2px; background: var(--on-accent); }
+.xunits { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
+.xunit { display: grid; align-content: start; border-radius: 8px; border: 1px solid var(--hairline); background: var(--glass); overflow: hidden; animation: rise .4s var(--ease) both; animation-delay: calc(var(--i) * 30ms); }
+.xunit.all, .xunit.some { border-color: var(--course); box-shadow: 0 0 0 1px color-mix(in srgb, var(--course) 45%, transparent); }
+.xuhead { position: relative; display: grid; gap: 2px; text-align: left; font: inherit; color: inherit; cursor: pointer; padding: 12px 48px 12px 14px; border: 0; background: transparent; }
+.xuhead .ucode { font-size: 12px; font-weight: 700; color: var(--course-ink); font-variant-numeric: tabular-nums; }
+.xuhead .utitle { font-weight: 650; font-size: 15px; line-height: 1.25; }
+.xuhead .umeta { color: var(--text-muted); font-size: 12.5px; }
+.xsecs { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 12px; }
+.xsec { font: inherit; font-size: 12.5px; color: var(--text-muted); cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--hairline-strong); background: var(--glass-2); }
+.xsec b { color: var(--text); font-variant-numeric: tabular-nums; }
+.xsec[aria-pressed="true"] { color: var(--course-ink); border-color: var(--course); background: color-mix(in srgb, var(--course) 18%, transparent); }
+.xsec[aria-pressed="true"] b { color: var(--course-ink); }

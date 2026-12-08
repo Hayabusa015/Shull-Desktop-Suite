@@ -14,6 +14,7 @@ import { CF_VERSION } from './job.mjs';
 import { loadGallery, choosePreview, hasKeys, previewImage } from './gallery.mjs';
 import { checkTicket } from './check.mjs';
 import { TEMPLATES, planJob, buildTicket, buildPrompt, formsFor, optionsFor, canTicket, newJobId } from './job.mjs';
+import { EXAM_KINDS, EXAM_LABEL, schoolYear, examFolder, planExam, buildExamTicket, buildExamPrompt } from './exam.mjs';
 import { OBJECTIVES, familyOf, listResources, planRevision, buildRevisionTicket, buildRevisionPrompt } from './revise.mjs';
 import { STATUSES, statusInfo, COLUMNS, unitGrid, courseCells, progress, missing } from './unitmap.mjs';
 import { estimate, secondsPerFile, filesDone, clock } from './progress.mjs';
@@ -60,6 +61,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     notes: pref('notes', {}), options: pref('options', {}), forms: {}, promptEdit: null, device: 'this-computer',
     hiddenTypes: pref('hiddenTypes', []), revise: null, libFilter: { course: '', text: '' },
     library: null, codes: pref('codes', {}), split: pref('split', null),
+    exam: pref('exam', 'unit'), examPicks: pref('examPicks', {}), examKind: pref('examKind', null), examNotes: pref('examNotes', {}),
     ctl: null, viewJob: pref('viewJob', null), generating: false,
     reviewCount: 0, fileKeys: new Map(), reviews: {}, reviewJob: pref('reviewJob', null), pdf: new Map(), reviewNote: {}, justFiled: new Set(),
     planner: { session: null, ready: false, unavailable: null, scan: null, view: pref('plView', 'week'), date: null, editing: null, imp: null, stab: 'classes', settingsOpen: false, pop: null, drop: null, dragId: null, density: pref('plDensity', 'semi'), undo: null, busy: false, conflict: null, mine: null, notice: null, yearError: null, editError: null, draft: {} },
@@ -350,7 +352,8 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     }
     const { course, unit } = currentUnit();
     if (!unit) return '<h1 class="page-title">Create</h1><p class="lede">No units were found in WorkWork.</p>';
-    return `<div data-course="${course.slug}"><h1 class="page-title">Create</h1>
+    if (isExam()) return `<div data-course="${course.slug}">${createHead()}${examView(course)}</div>`;
+    return `<div data-course="${course.slug}">${createHead()}
       ${galleryView(course)}
       ${unitView(course, unit)}
       ${sectionsView(course, unit)}
@@ -359,14 +362,113 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     </div>`;
   }
 
+  const isExam = () => state.exam === 'midterm' || state.exam === 'final';
+  /** The page title and the Unit / Midterm / Final switch. */
+  function createHead() {
+    return `<div class="gal-head"><h1 class="page-title">Create</h1>
+      <div class="seg examseg" role="group" aria-label="A unit, or a midterm or final exam">${[['unit', 'Unit'], ['midterm', 'Midterm'], ['final', 'Final']].map(([v, l]) => `<button data-act="exam-mode" data-v="${v}" aria-pressed="${state.exam === v}">${l}</button>`).join('')}</div></div>`;
+  }
+
   const exists = () => (state.library?.ok ? indexLibrary(state.library.resources) : null);
   const codesFor = (course, unit) => validCodes(unit, state.codes[`${course.slug}:${unit.number}`]);
   const familyName = () => state.gallery?.families?.find((f) => f.id === state.template)?.name ?? null;
 
+  const courseChips = (course) => courseList(state.pack).map((c) => `<button class="cchip" data-course="${c.slug}" data-act="course" data-c="${c.slug}" aria-pressed="${c.slug === course.slug}">${icon(COURSE_ICON[c.slug], { size: 16, duo: true })}${esc(c.name)}</button>`).join('');
+
+  /* ---------- midterm and final exams (WorkWork SHULL-CHG-0165, 0166, 0169) ---------- */
+  const examPicksFor = (course) => state.examPicks[course.slug] ?? {};
+
+  function examView(course) {
+    const label = EXAM_LABEL[state.exam];
+    const picks = examPicksFor(course);
+    const kinds = Object.entries(EXAM_KINDS).map(([id, k]) => `<button class="kcard" data-act="xkind" data-k="${id}" aria-pressed="${state.examKind === id}">
+        <span class="tick">${state.examKind === id ? icon('check', { size: 16 }) : ''}</span><b>${esc(label)} ${esc(k.name.toLowerCase())}</b><span>${esc(k.blurb)}</span></button>`).join('');
+    const units = course.units.filter((u) => u.sections.length).map((u, i) => {
+      const on = (picks[u.number] ?? []).filter((c) => u.sections.some((s) => s.code === c));
+      const state_ = on.length === 0 ? 'none' : on.length === u.sections.length ? 'all' : 'some';
+      return `<li class="xunit ${state_}" style="--i:${i}">
+        <button class="xuhead" data-act="xunit" data-u="${u.number}" aria-pressed="${state_ !== 'none'}">
+          <span class="tick">${state_ === 'all' ? icon('check', { size: 16 }) : state_ === 'some' ? '<i class="part"></i>' : ''}</span>
+          <span class="ucode">U${u.number}</span><span class="utitle">${esc(u.title)}</span>
+          <span class="umeta">${on.length ? `${on.length} of ${u.sections.length}` : `${u.sections.length} section${u.sections.length === 1 ? '' : 's'}`}</span></button>
+        <div class="xsecs">${u.sections.map((s) => `<button class="xsec" data-act="xsec" data-u="${u.number}" data-code="${esc(s.code)}" aria-pressed="${on.includes(s.code)}" title="${esc(s.title)}"><b>${esc(s.code)}</b> ${esc(s.short || s.title)}</button>`).join('')}</div></li>`;
+    }).join('');
+    return `<p class="lede">A ${esc(label.toLowerCase())} is one document covering two or more units. Its name and folder come from WorkWork.</p>
+      <h2 class="sub">Course</h2>
+      <div class="cchips" role="group" aria-label="Course">${courseChips(course)}</div>
+      <h2 class="sub">What to make</h2>
+      <div class="kcards" role="group" aria-label="Study guide or test">${kinds}</div>
+      <div class="gal-head"><h2 class="sub">Units and sections it covers</h2>
+        <div class="selbtns"><button class="btn" data-act="xnone" ${Object.values(picks).some((c) => c.length) ? '' : 'disabled'}>Clear</button></div></div>
+      <p class="lede">Click a unit to take all of its sections, then click sections to leave some out.</p>
+      <ul class="xunits">${units}</ul>
+      ${examJobView(course)}
+      ${examPickBar(course)}`;
+  }
+
+  function currentExam(course) {
+    const year = schoolYear();
+    const plan = planExam({ pack: state.pack, course, scope: state.exam, picks: examPicksFor(course), kindId: state.examKind, forms: state.forms, libreoffice: !!state.checks?.libreoffice?.ok });
+    const outbox = state.checks?.outbox?.dir ?? '';
+    const jobFolder = `${outbox}${state.sys?.sep ?? '/'}<job-id>`;
+    if (plan.problems.length) return { plan, year, problems: plan.problems, prompt: '', shown: null };
+    const prompt = buildExamPrompt({ course, scope: state.exam, year, kindId: state.examKind, plan, notes: state.examNotes[course.slug] ?? '', jobFolder });
+    const args = { plan, pack: state.pack, course, scope: state.exam, year, kindId: state.examKind, device: state.device };
+    const real = buildExamTicket({ ...args, jobId: '0'.repeat(26), createdAt: new Date().toISOString(), pulled: true });
+    const shown = buildExamTicket({ ...args, jobId: '(assigned when you generate)', createdAt: '(set when you generate)', pulled: '(set when you generate)' });
+    return { plan, year, prompt, shown, problems: checkTicket(real).map((p) => p.message) };
+  }
+
+  function examJobView(course) {
+    if (!state.examKind || examPlanless(course)) return '';
+    return `<h2 class="sub">Notes</h2>
+      <p class="lede">Anything you write here goes to Claude Code in the prompt.</p>
+      <label class="opt wide"><span>Notes for the ${esc(EXAM_LABEL[state.exam].toLowerCase())}</span><textarea data-xnote rows="3" placeholder="e.g. lean on the labs, leave out half-life calculations">${esc(state.examNotes[course.slug] ?? '')}</textarea></label>
+      <fieldset class="opt forms"><legend>Also make</legend><div class="checks"><label class="chk"><input type="checkbox" data-form="key" ${state.forms.key ? 'checked' : ''} /><span>Answer key<small>A separate key file</small></span></label></div></fieldset>
+      <h2 class="sub">Preview</h2>
+      <div id="preview">${examPreview(course)}</div>`;
+  }
+  const examPlanless = (course) => Object.values(examPicksFor(course)).every((c) => !c.length);
+
+  function examPreview(course) {
+    const j = currentExam(course);
+    const edited = state.promptEdit;
+    const stale = edited && edited.base !== j.prompt;
+    const text = edited ? edited.text : j.prompt;
+    const files = j.plan.resources.flatMap((r) => r.outputs).map((o) => `<li class="${o.error ? 'bad' : ''}"><code>${esc(o.expectedName ?? o.error)}</code>${o.required === false ? '<span class="opt-tag">optional</span>' : ''}<span class="role">${esc([o.role, o.version && `version ${o.version}`].filter(Boolean).join(' · '))}</span></li>`).join('');
+    const n = j.plan.resources.reduce((a, r) => a + r.outputs.length, 0);
+    if (!j.prompt) return `<div class="notice">${icon('warn')}<span><strong>This can't be generated yet.</strong> ${j.problems.map(esc).join(' ')}</span></div>`;
+    return `${j.problems.length ? `<div class="notice">${icon('warn')}<span><strong>This can't be generated yet.</strong> ${j.problems.map(esc).join(' ')}</span></div>` : `<div class="okline">${icon('check', { size: 16 })}Ready to generate. One document, ${n} file${n === 1 ? '' : 's'} expected.</div>`}
+      <h3 class="sub3">Files Claude Code will be asked for</h3>
+      <p class="muted">Names are made by WorkWork's own naming rules. File Butler files them in <code>${esc(course.name)}/${esc(examFolder(state.exam, j.year))}/</code>.</p>
+      <ul class="files"><li><span class="rline">Units ${esc(j.plan.selection.numbers.join(', '))} · ${j.plan.selection.codes.length} sections</span><ul>${files}</ul></li></ul>
+      <h3 class="sub3">The prompt</h3>
+      <p class="muted">Edit it if you like. It starts at the Overseer and points at WorkWork's rules instead of copying them.</p>
+      ${stale ? `<div class="notice">${icon('warn')}<span>You edited the prompt, then changed the job. Your text is kept.</span><button class="btn" data-act="reset-prompt">Use the new prompt</button></div>` : ''}
+      <textarea id="prompt" class="prompt" rows="16" spellcheck="false" aria-label="The prompt for Claude Code">${esc(text)}</textarea>
+      <div class="selbtns"><button class="btn" data-act="copy-prompt">Copy prompt</button>${edited ? '<button class="btn" data-act="reset-prompt">Reset to the generated prompt</button>' : ''}</div>
+      <details class="ticket"><summary>The job ticket File Butler will read</summary><pre>${esc(JSON.stringify(j.shown, null, 2))}</pre></details>`;
+  }
+
+  function examPickBar(course) {
+    const sel = planExam({ pack: state.pack, course, scope: state.exam, picks: examPicksFor(course), kindId: state.examKind }).selection;
+    const missing = [!state.examKind && 'a study guide or a test', sel.numbers.length < 2 && 'sections from at least two units'].filter(Boolean);
+    const what = state.examKind ? `${EXAM_LABEL[state.exam]} ${EXAM_KINDS[state.examKind].name.toLowerCase()}` : '';
+    let btn = '';
+    if (!missing.length) {
+      const j = currentExam(course);
+      btn = j.problems.length ? '<span class="muted">Fix what the preview says, then generate.</span>'
+        : `<span class="genwrap">${state.ctl?.running ? '<span class="muted">A job is running; this one waits its turn.</span>' : ''}${genButton('generate-exam', state.ctl?.running)}</span>`;
+    }
+    return `<div class="pickbar${missing.length ? '' : ' ready'}" role="status" aria-live="polite">${
+      missing.length ? `<span>Still to choose: ${missing.join(' and ')}.</span>` : `<span>${icon('check', { size: 16 })}${esc(`${what} for ${course.name}, Units ${sel.numbers.join(', ')}, ${sel.codes.length} sections.`)}</span>`
+    }${btn}</div>`;
+  }
+
   /* ---------- course and unit ---------- */
   function unitView(course, unit) {
     const ex = exists();
-    const chips = courseList(state.pack).map((c) => `<button class="cchip" data-course="${c.slug}" data-act="course" data-c="${c.slug}" aria-pressed="${c.slug === course.slug}">${icon(COURSE_ICON[c.slug], { size: 16, duo: true })}${esc(c.name)}</button>`).join('');
+    const chips = courseChips(course);
     const cards = course.units.filter((u) => u.sections.length).map((u) => {
       const here = ex?.unit.get(`${course.slug}:${u.number}`)?.length ?? 0;
       const chosen = validCodes(u, state.codes[`${course.slug}:${u.number}`]).length;
@@ -477,7 +579,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     if (!el || !state.pack) return;
     const { course, unit } = currentUnit();
     const had = document.activeElement?.id === 'prompt';
-    el.innerHTML = previewView(course, unit);
+    el.innerHTML = isExam() ? examPreview(course) : previewView(course, unit);
     if (had) $('#prompt')?.focus();
   }
 
@@ -490,8 +592,9 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     if (t.id === 'libtext') { state.libFilter = { ...state.libFilter, text: t.value }; const ul = $('#liblist'); if (ul && state.library?.ok) ul.innerHTML = libraryRows(); return; }
     if (t.dataset.obj !== undefined && state.revise) { const set = new Set(state.revise.objectives); t.checked ? set.add(t.dataset.obj) : set.delete(t.dataset.obj); state.revise.objectives = [...set]; redrawRevise(); return; }
     if (t.dataset.revnote !== undefined && state.revise) { state.revise.notes = t.value; redrawRevise(); return; }
-    if (t.id === 'prompt') { const { course, unit } = currentUnit(); state.promptEdit = { text: t.value, base: currentJob(course, unit).prompt }; return; }
+    if (t.id === 'prompt') { const { course, unit } = currentUnit(); state.promptEdit = { text: t.value, base: isExam() ? currentExam(course).prompt : currentJob(course, unit).prompt }; return; }
     const { course, unit } = currentUnit();
+    if (t.dataset.xnote !== undefined) { state.examNotes = { ...state.examNotes, [course.slug]: t.value }; keep('examNotes', state.examNotes); renderPreview(); return; }
     if (t.dataset.note !== undefined) {
       const k = notesKey(course, unit), cur = notesFor(course, unit);
       state.notes = { ...state.notes, [k]: t.dataset.note === 'overall' ? { ...cur, overall: t.value } : { ...cur, sections: { ...cur.sections, [t.dataset.note]: t.value } } };
@@ -615,8 +718,19 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     };
   }, () => { if (state.tab === 'create') renderMain(); });
 
+  const generateExam = () => runGenerate(({ pulled, jobId, createdAt }) => {
+    const { course } = currentUnit();
+    const j = currentExam(course);
+    if (j.problems.length) throw new Error(j.problems.join(' '));
+    return {
+      ticket: buildExamTicket({ plan: j.plan, pack: state.pack, course, scope: state.exam, year: j.year, kindId: state.examKind, jobId, createdAt, pulled, device: state.device }),
+      prompt: state.promptEdit ? state.promptEdit.text : j.prompt,
+    };
+  }, () => { if (state.tab === 'create') renderMain(); }, 'generate-exam');
+
   const courseName = (slug) => courseList(state.pack ?? { courses: [] }).find((c) => c.slug === slug)?.name ?? slug;
   function jobTitle(t) {
+    if (t.exam) return { title: `${EXAM_LABEL[t.exam.scope] ?? ''} ${String(t.type ?? '').replace(/_/g, ' ')}`, where: `${courseName(t.course)} · Units ${(t.exam.units ?? []).join(', ')} · ${t.exam.schoolYear}` };
     const secs = [...new Set(t.resources.flatMap((r) => r.sections ?? []))];
     return { title: `${String(t.type ?? '').replace(/_/g, ' ')}`, where: `${courseName(t.course)} · Unit ${t.unit}${secs.length ? ` · ${secs.length === 1 ? 'Section' : 'Sections'} ${secs.join(', ')}` : ''}` };
   }
@@ -634,7 +748,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
   function renderQueueParts() {
     if (state.tab !== 'queue' || state.mode !== 'ready' || !$('#qlist')) {
       const bar = $('.pickbar');
-      if (bar && state.tab === 'create' && state.pack) { const { course, unit } = currentUnit(); bar.outerHTML = pickBar(course, unit); }
+      if (bar && state.tab === 'create' && state.pack) { const { course, unit } = currentUnit(); bar.outerHTML = isExam() ? examPickBar(course) : pickBar(course, unit); }
       return;
     }
     const c = state.ctl;
@@ -1522,6 +1636,23 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
         toast('Asked File Butler to file it. It needs to be open.');
       } else if (act === 'generate') {
         await generate();
+      } else if (act === 'generate-exam') {
+        await generateExam();
+      } else if (act === 'exam-mode') {
+        state.exam = b.dataset.v; keep('exam', state.exam); state.promptEdit = null; renderMain(); if (!isExam()) loadPreviews();
+      } else if (act === 'xkind') {
+        state.examKind = state.examKind === b.dataset.k ? null : b.dataset.k; keep('examKind', state.examKind); state.promptEdit = null; renderMain();
+      } else if (act === 'xunit' || act === 'xsec' || act === 'xnone') {
+        const { course } = currentUnit();
+        const picks = { ...examPicksFor(course) };
+        if (act === 'xnone') for (const k of Object.keys(picks)) picks[k] = [];
+        else {
+          const u = course.units.find((x) => x.number === Number(b.dataset.u));
+          const now = (picks[u.number] ?? []).filter((c) => u.sections.some((s) => s.code === c));
+          if (act === 'xunit') picks[u.number] = now.length ? [] : u.sections.map((s) => s.code);
+          else picks[u.number] = now.includes(b.dataset.code) ? now.filter((c) => c !== b.dataset.code) : [...now, b.dataset.code];
+        }
+        state.examPicks = { ...state.examPicks, [course.slug]: picks }; keep('examPicks', state.examPicks); renderMain();
       } else if (act === 'generate-revision') {
         await generateRevision();
       } else if (act === 'map-cell') {

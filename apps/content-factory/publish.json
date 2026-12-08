@@ -55,6 +55,10 @@
       "path": "apps/content-factory/src/job.mjs"
     },
     {
+      "as": "src/exam.mjs",
+      "path": "apps/content-factory/src/exam.mjs"
+    },
+    {
       "as": "src/crew.mjs",
       "path": "apps/content-factory/src/crew.mjs"
     },

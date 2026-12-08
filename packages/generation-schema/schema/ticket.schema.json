@@ -33,7 +33,18 @@
       }
     },
     "course": {"enum": ["chemistry", "physics", "geology"]},
-    "unit": {"type": "integer", "minimum": 0, "maximum": 99, "description": "Absent only for a course-level Reference."},
+    "unit": {"type": "integer", "minimum": 0, "maximum": 99, "description": "Absent only for a course-level Reference or a midterm or final exam."},
+    "exam": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scope", "schoolYear", "units"],
+      "description": "Present only for a midterm or final exam (WorkWork SHULL-CHG-0166): a Study_Guide or Test covering two or more units, filed in [Course]/Exams/<schoolYear> Midterm|Final/. The ticket then has no unit.",
+      "properties": {
+        "scope": {"enum": ["midterm", "final"]},
+        "schoolYear": {"type": "string", "pattern": "^\\d{4}-\\d{2}$", "description": "The school year, as the exam folder names it (2026-27)."},
+        "units": {"type": "array", "minItems": 2, "uniqueItems": true, "items": {"type": "integer", "minimum": 0, "maximum": 99}}
+      }
+    },
     "template": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$", "description": "WorkWork template family id, as in app/public/previews/catalog.json (worksheet, notes, lab, practice, slide, ...)."},
     "type": {"type": "string", "pattern": "^[A-Z][A-Za-z]*(_[A-Z][A-Za-z]*)*$", "description": "A Type from standards/NAMING.md §2, underscored as written there (Practice_Set, Guided_Notes, Quiz...)."},
     "promptFile": {"type": "string", "const": "prompt.md", "description": "The prompt given to Claude Code, kept beside the ticket so a job can be re-run. File Butler never reads it."},
@@ -46,7 +57,7 @@
     }
   },
   "allOf": [
-    {"if": {"properties": {"type": {"not": {"const": "Reference"}}}}, "then": {"required": ["unit"]}}
+    {"if": {"not": {"anyOf": [{"properties": {"type": {"const": "Reference"}}}, {"required": ["exam"]}]}}, "then": {"required": ["unit"]}}
   ],
   "$defs": {
     "ulid": {"type": "string", "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"},
@@ -59,7 +70,7 @@
       "properties": {
         "line": {"type": "string", "pattern": "^r\\d{1,2}$"},
         "intent": {"enum": ["new", "revision", "companion", "variant"]},
-        "scope": {"enum": ["section", "unit", "course"], "description": "section: one section code. unit: several sections, or a unit-wide type (Roadmap, Reading). course: whole-year Reference only (NAMING.md §2)."},
+        "scope": {"enum": ["section", "unit", "course", "midterm", "final"], "description": "section: one section code. unit: several sections, or a unit-wide type (Roadmap, Reading). course: whole-year Reference only (NAMING.md §2). midterm, final: an exam ticket's resources, matching its exam.scope (SHULL-CHG-0166)."},
         "sections": {"type": "array", "items": {"$ref": "#/$defs/sectionCode"}, "uniqueItems": true},
         "existing": {
           "type": "object",

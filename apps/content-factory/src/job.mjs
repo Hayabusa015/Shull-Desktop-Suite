@@ -18,6 +18,7 @@ export const TEMPLATES = {
   lab: { type: 'Lab', skill: 'build-lab', formats: ['pdf'] },
   practice: { type: 'Activity', skill: 'build-document', formats: ['docx', 'pdf'] },
   slide: { type: 'Slides', skill: 'build-presentation', formats: ['pptx'], noKey: true },
+  'study-guide': { type: 'Study_Guide', skill: 'build-document', formats: ['docx', 'pdf'] },
 };
 
 /** The extra forms Matt can ask for on every job, none ticked by default (plan §3). */
@@ -39,6 +40,7 @@ export const OPTIONS = {
   lab: [LEVEL, { id: 'time', label: 'Class time', kind: 'choice', choices: ['', 'One period', 'Two periods'] }, { id: 'equipment', label: 'Equipment on hand', kind: 'text', placeholder: 'e.g. 4 carts, ramps, stopwatches' }],
   practice: [LEVEL, LENGTH],
   slide: [LEVEL, LENGTH],
+  'study-guide': [LEVEL, LENGTH],
 };
 
 export const optionsFor = (familyId) => OPTIONS[familyId] ?? [];
@@ -150,13 +152,21 @@ export function buildPrompt({ family, course, unit, plan, notes = {}, options = 
     if (overall) L.push(overall);
     for (const [s, n] of per) L.push(`- ${s.code} ${s.title}: ${n}`);
   }
+  L.push(...promptTail({ course, skill: tpl.skill, folder: family.folder ?? family.id, plan, jobFolder }));
+  return L.join('\n');
+}
+
+/** The end every prompt shares: where things are, the files to make, what done means and the last step. */
+export function promptTail({ course, skill, folder, plan, jobFolder, extra = [] }) {
+  const L = [];
   L.push(''); L.push('## Where things are');
   L.push('Paths are in the WorkWork clone, the folder this session started in. Open these directly; there is no need to search for them.');
   L.push(`- Course decisions (units, sections, pacing): \`courses/${course.slug}/DECISIONS.md\``);
-  L.push(`- Build skill: \`.claude/skills/${tpl.skill}/SKILL.md\``);
-  L.push(`- Template: \`templates/${family.folder ?? family.id}/\``);
+  L.push(`- Build skill: \`.claude/skills/${skill}/SKILL.md\``);
+  L.push(`- Template: \`templates/${folder}/\``);
   L.push('- Design system: `brand/SHULL_DESIGN_SYSTEM.md`');
   L.push('- QA gate: `standards/QA_GATE.md`; answer keys: `standards/ANSWER_KEYS.md`; voice: `standards/VOICE.md`');
+  L.push(...extra);
   L.push('- File names: already worked out below with `templates/shull_name.cjs` and `standards/NAMING.md`. Use them as given.');
   L.push(''); L.push('## Files to make');
   L.push(`Save every file into the job folder, with exactly these names:`);
@@ -171,7 +181,7 @@ export function buildPrompt({ family, course, unit, plan, notes = {}, options = 
   L.push('- Do not file, move or rename anything yourself. File Butler files the job.');
   L.push(''); L.push('## Last step');
   L.push(`When everything above is done, write \`${DONE_FILE}\` in the job folder, containing \`{"done": true}\`, then give your final report. Content Factory sees that file and closes this session for you. Write it only when the work is finished, and not while you are waiting for an answer.`);
-  return L.join('\n');
+  return L;
 }
 
 const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';

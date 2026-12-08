@@ -119,3 +119,22 @@ test('a file request names the job, its ticket and one request; nothing else is 
   valid('receipt', rec);
   assert.equal(validate.receipt({ ...rec, fileRequestId: 'nope' }), false);
 });
+
+test('an exam ticket has no unit, an exam block, and sections only from the units it covers', () => {
+  const t = json('examples/ticket-exam.json');
+  valid('ticket', t);
+  assert.deepEqual(checkTicket(t), []);
+  const refuse = (mutate, why) => { const x = clone(t); mutate(x); assert.equal(validate.ticket(x), false, why); };
+  refuse((x) => { x.exam.units = [1]; }, 'an exam covers two or more units');
+  refuse((x) => { x.exam.scope = 'quarterly'; }, 'only midterm or final');
+  refuse((x) => { x.exam.schoolYear = '2026'; }, 'school year as 2026-27');
+  refuse((x) => { delete x.exam; }, 'without an exam block a ticket needs a unit');
+  const problems = (mutate) => { const x = clone(t); mutate(x); return checkTicket(x).map((p) => p.message); };
+  assert.match(problems((x) => { x.resources[0].sections.push('5.1'); }).join(' '), /5\.1 isn't in the units this exam covers/);
+  assert.match(problems((x) => { x.unit = 1; }).join(' '), /no single unit/);
+  assert.match(problems((x) => { x.type = 'Practice_Set'; }).join(' '), /Only a study guide or a test/);
+  assert.match(problems((x) => { x.resources[0].scope = 'final'; }).join(' '), /midterm-level/);
+  const unitTicket = json('examples/ticket-new.json');
+  unitTicket.resources[0].scope = 'midterm';
+  assert.match(checkTicket(unitTicket).map((p) => p.message).join(' '), /Only an exam ticket/);
+});

@@ -520,6 +520,61 @@ test('Generate: the ticket is written, Claude Code runs in the terminal, Finishe
   await page.close();
 });
 
+test('Exam mode: a midterm test across units, named and filed by WorkWork\'s exam rules', { skip: ww ? false : 'no WorkWork checkout' }, async () => {
+  const home = freshHome();
+  const settingsDir = join(home, '.config', 'shull-content-factory');
+  const outbox = join(home, 'Documents', 'Shull', 'Content Factory Outbox');
+  mkdirSync(settingsDir, { recursive: true });
+  mkdirSync(outbox, { recursive: true });
+  const fakeClaude = join(here, 'fixtures', 'fake-claude.mjs');
+  await fs.writeFile(join(settingsDir, 'settings.json'), JSON.stringify({ workwork: ww, setupDone: true, claude: fakeClaude }));
+  const { page, errors } = await open({ home, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git pull': { stdout: 'Already up to date.' } } });
+  await page.locator('.cchip').first().waitFor();
+  await page.locator('[data-act=exam-mode][data-v=midterm]').click();
+  assert.equal(await page.locator('.tcard').count(), 0, 'no template gallery in exam mode');
+  await page.locator('.cchip', { hasText: 'Chemistry' }).click();
+  assert.match(await page.locator('.pickbar').textContent(), /a study guide or a test and sections from at least two units/);
+  assert.deepEqual(await page.locator('.kcard b').allTextContents(), ['Midterm study guide', 'Midterm test']);
+  await page.locator('.kcard[data-k=test]').click();
+  await page.locator('.xuhead[data-u="1"]').click();
+  assert.match(await page.locator('.pickbar').textContent(), /sections from at least two units/, 'one unit is not an exam');
+  await page.locator('.xuhead[data-u="2"]').click();
+  const u2 = page.locator('.xunit', { has: page.locator('.xuhead[data-u="2"]') });
+  const total = await u2.locator('.xsec').count();
+  await u2.locator('.xsec').last().click();
+  assert.match(await u2.locator('.umeta').textContent(), new RegExp(`${total - 1} of ${total}`));
+  assert.ok(await u2.evaluate((el) => el.classList.contains('some')));
+  await page.locator('input[data-form=key]').check();
+  await page.locator('[data-xnote]').fill('Lean on the labs.');
+  await page.locator('#preview .okline').waitFor();
+  assert.deepEqual(await page.locator('#preview .files code').allTextContents(), [
+    'C Midterm Test A - Units 1-2.docx', 'C Midterm Test A - Units 1-2.pdf', 'C Midterm Test A Key - Units 1-2.docx', 'C Midterm Test A Key - Units 1-2.pdf']);
+  assert.match(await page.locator('#preview').textContent(), /Chemistry\/Exams\/20\d\d-\d\d Midterm\//);
+  assert.match(await page.locator('#prompt').inputValue(), /SHULL-CHG-0169/);
+  await page.locator('.pickbar [data-act=generate-exam]').waitFor();
+  await shot(page, 'cf-exam-mode');
+  await page.locator('[data-act=generate-exam]').click();
+  await page.locator('.qitem[aria-current=true]').waitFor();
+  assert.match(await page.locator('.qitem[aria-current=true]').textContent(), /Midterm Test.*Chemistry · Units 1, 2/s);
+  const [jobId] = (await fs.readdir(outbox)).filter((n) => /^[0-9A-Z]{26}$/.test(n));
+  const ticket = JSON.parse(readFileSync(join(outbox, jobId, 'job.json'), 'utf8'));
+  assert.equal(ticket.unit, undefined);
+  assert.equal(ticket.exam.scope, 'midterm');
+  assert.deepEqual(ticket.exam.units, [1, 2]);
+  assert.match(ticket.exam.schoolYear, /^\d{4}-\d{2}$/);
+  assert.equal(ticket.type, 'Test');
+  assert.equal(ticket.resources[0].sections.filter((c) => c.startsWith('2.')).length, total - 1);
+  assert.match(readFileSync(join(outbox, jobId, 'prompt.md'), 'utf8'), /Lean on the labs\./);
+  // Back to a unit: the gallery returns and the exam choices are kept for next time.
+  await page.locator('.tab[data-tab="create"]').click();
+  await page.locator('[data-act=exam-mode][data-v=unit]').click();
+  await page.locator('.tcard').first().waitFor();
+  await page.locator('[data-act=exam-mode][data-v=midterm]').click();
+  assert.equal(await page.locator('.kcard[data-k=test]').getAttribute('aria-pressed'), 'true');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('Review: pages side by side, the checks, your decision, then File asks File Butler and the receipt drives the badge', { skip: ww ? false : 'no WorkWork checkout' }, async () => {
   const home = freshHome();
   const settingsDir = join(home, '.config', 'shull-content-factory');

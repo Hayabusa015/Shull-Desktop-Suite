@@ -1,0 +1,24 @@
+{
+  "schema": "shull.generation/1",
+  "kind": "ticket",
+  "jobId": "01M8VMA1C0KNM84VN03R9EER31",
+  "createdAt": "2026-12-08T15:00:00Z",
+  "createdBy": {"app": "content-factory", "version": "0.1.0", "device": "SHULL-HOME"},
+  "workwork": {"commit": "50ce4920be879fd5ff42dc6956d842b77feccbb0", "pulled": true, "dirty": false},
+  "course": "chemistry",
+  "exam": {"scope": "midterm", "schoolYear": "2026-27", "units": [1, 2, 3, 4]},
+  "template": "test",
+  "type": "Test",
+  "promptFile": "prompt.md",
+  "resources": [
+    {
+      "line": "r1", "intent": "new", "scope": "midterm", "sections": ["1.1", "1.2", "2.1", "3.1", "4.2"],
+      "outputs": [
+        {"line": "r1.o1", "role": "student", "version": "A", "format": "docx", "expectedName": "C Midterm Test A - Units 1-4.docx"},
+        {"line": "r1.o2", "role": "student", "version": "A", "format": "pdf", "expectedName": "C Midterm Test A - Units 1-4.pdf"},
+        {"line": "r1.o3", "role": "key", "version": "A", "format": "docx", "expectedName": "C Midterm Test A Key - Units 1-4.docx"},
+        {"line": "r1.o4", "role": "key", "version": "A", "format": "pdf", "expectedName": "C Midterm Test A Key - Units 1-4.pdf"}
+      ]
+    }
+  ]
+}
