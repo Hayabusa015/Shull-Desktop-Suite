@@ -100,7 +100,10 @@
           "type": "object",
           "additionalProperties": false,
           "required": ["code", "message", "retryable"],
-          "properties": {"code": {"type": "string"}, "message": {"type": "string", "maxLength": 400}, "retryable": {"type": "boolean"}}
+          "properties": {"code": {"type": "string"}, "message": {"type": "string", "maxLength": 400}, "retryable": {"type": "boolean"},
+            "taken": {"type": "object", "additionalProperties": false, "required": ["path", "sha256"],
+              "description": "With name-taken: the older SHULL Science file now at this output's name. A file request may name it in replace.",
+              "properties": {"path": {"type": "string", "description": "Relative to SHULL Science, with / separators."}, "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}}}
         }
       },
       "allOf": [

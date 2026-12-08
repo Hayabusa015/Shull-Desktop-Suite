@@ -29,6 +29,8 @@ struct Request {
     job_id: String,
     ticket_sha256: String,
     request_id: String,
+    #[serde(default)]
+    replace: Vec<filing::Replace>,
 }
 
 /// Act on the job folder's File request, if it has one File Butler hasn't answered yet.
@@ -139,7 +141,8 @@ pub fn act(
         &format!("Content Factory asked to file job {}", short(&job_id)),
         Some(&job_id),
     );
-    match filing::file_job(ctx, shull_science().as_deref(), &job_id) {
+    let replace = req.replace.clone();
+    match filing::file_job_replacing(ctx, shull_science().as_deref(), &job_id, replace) {
         Ok(f) => Ok(Some(Answer::Filed {
             request_id: req.request_id,
             state: f.state,

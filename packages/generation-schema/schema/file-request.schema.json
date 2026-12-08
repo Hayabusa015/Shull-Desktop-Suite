@@ -13,6 +13,14 @@
     "ticketSha256": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "SHA-256 of job.json's bytes, as in finished.json. A mismatch means the ticket changed: nothing is filed."},
     "requestId": {"type": "string", "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$", "description": "A new ULID per press of File or Try again. File Butler acts once per requestId and records it as the receipt's fileRequestId."},
     "requestedAt": {"type": "string", "format": "date-time"},
+    "replace": {
+      "type": "array", "maxItems": 64,
+      "description": "Older SHULL Science copies Matt chose to replace, each from a receipt's error.taken. File Butler keeps the old bytes in the document's history and moves the file to the Recycle Bin, only while it is still at that path with exactly that SHA-256.",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["line", "path", "sha256"],
+        "properties": {"line": {"type": "string"}, "path": {"type": "string"}, "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
+      }
+    },
     "requestedBy": {
       "type": "object",
       "additionalProperties": false,
