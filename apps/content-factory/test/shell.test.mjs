@@ -265,7 +265,7 @@ test('the template gallery shows WorkWork\'s real previews; Student/Key and Choo
   const notes = page.locator('.tcard', { hasText: 'Guided / Cornell notes' });
   const before = await notes.locator('img').getAttribute('src');
   await page.getByRole('button', { name: 'Key', exact: true }).click();
-  await page.waitForFunction(() => document.querySelector('.seg [aria-pressed=true]')?.textContent === 'Key');
+  await page.waitForFunction(() => document.querySelector('.seg[aria-label="Which pages to preview"] [aria-pressed=true]')?.textContent === 'Key');
   await page.waitForFunction((b) => { const i = [...document.querySelectorAll('.tcard')].find((c) => c.textContent.includes('Guided / Cornell notes'))?.querySelector('img'); return i && i.src !== b; }, before);
   // Choose toggles, and is remembered across a reload of the card list
   await notes.getByRole('button', { name: 'Choose' }).click();
@@ -544,6 +544,9 @@ test('Exam mode: a midterm test across units, named and filed by WorkWork\'s exa
   await u2.locator('.xsec').last().click();
   assert.match(await u2.locator('.umeta').textContent(), new RegExp(`${total - 1} of ${total}`));
   assert.ok(await u2.evaluate((el) => el.classList.contains('some')));
+  await page.waitForTimeout(600);
+  await page.locator('.kcards').scrollIntoViewIfNeeded();
+  await shot(page, 'cf-exam-units');
   await page.locator('input[data-form=key]').check();
   await page.locator('[data-xnote]').fill('Lean on the labs.');
   await page.locator('#preview .okline').waitFor();
