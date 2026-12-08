@@ -197,6 +197,7 @@ test('a run that writes .done.json closes itself once the terminal is quiet; off
   await until(() => existsSync(join(da, 'finished.json')));
   assert.equal(json(join(da, 'finished.json')).outcome, 'completed', 'closed with /exit, as if Finished was pressed');
   assert.match(ctl.output(a.jobId), /says it is done/);
+  await until(() => ctl.running === null); // finished.json lands just before the controller lets go of the run
   assert.equal(ctl.running, null);
 
   let auto = false;
