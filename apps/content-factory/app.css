@@ -601,3 +601,47 @@ td.drop.dropping { background: color-mix(in srgb, var(--course, var(--accent)) 1
 .prog .pind { margin-top: 8px; }
 .toast[hidden] { display: none; }
 .tload.skel { display: block; min-height: 220px; }
+
+/* ---------- phone mode: plan away from the PC (src/remote.mjs) ---------- */
+.app.phone .body, .app.phone .body.rail { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+.app.phone .sidebar { display: none; }
+.app.phone .main { max-width: 860px; width: 100%; margin: 0 auto; }
+.ph-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.ph-step { margin-bottom: 6px; }
+.ph-step .opt select { width: 100%; }
+.ph-secs { list-style: none; margin: 0 0 8px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.ph-sec { width: 100%; min-height: 48px; display: grid; grid-template-columns: 22px auto 1fr; align-items: center; gap: 8px; padding: 10px 12px; text-align: left; border-radius: var(--r); border: 1px solid var(--hairline); background: var(--glass); color: var(--text); font: inherit; cursor: pointer; }
+.ph-sec[aria-pressed=true] { border-color: var(--accent); background: var(--selected); }
+.ph-sec .tick { width: 20px; height: 20px; border-radius: 5px; border: 1.5px solid var(--hairline-strong); display: grid; place-items: center; }
+.ph-sec[aria-pressed=true] .tick { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.ph-sec b { font-variant-numeric: tabular-nums; }
+.ph-tpls { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.ph-tpl { min-height: 44px; }
+.ph-tpl[aria-pressed=true] { border-color: var(--accent); background: var(--selected); color: var(--accent-text); }
+.ph-bar { margin-top: 14px; margin-bottom: 0; }
+.ph-fine { font-size: 12.5px; margin: 8px 0 18px; }
+.ph-reqs, .ph-jobs { list-style: none; margin: 0 0 18px; padding: 0; display: grid; gap: 8px; }
+.ph-req { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 12px 14px; border-radius: var(--r); border: 1px solid var(--hairline); background: var(--glass); }
+.ph-req > div:first-child { display: grid; gap: 2px; font-size: 13px; }
+.ph-reqside { display: grid; justify-items: end; gap: 6px; }
+.ph-why { color: var(--danger-text); font-size: 12.5px; }
+.ph-jobs .qitem { cursor: default; }
+@media (max-width: 760px) {
+  .app { grid-template-rows: 56px minmax(0, 1fr) auto; }
+  .titlebar { gap: 10px; padding: 0 10px; }
+  .brand-name { display: none; }
+  .brand-tile { width: 34px; height: 34px; }
+  .tab { height: 40px; padding: 0 10px; }
+  .main { padding: 14px 14px 28px; }
+  .pickbar { margin-left: -14px; margin-right: -14px; padding: 12px 14px 14px; bottom: -28px; }
+  .pickbar:not(.ph-bar) { margin-bottom: -28px; }
+  .statusbar { flex-wrap: wrap; white-space: normal; padding: 6px 12px; gap: 4px 0; font-size: 12px; }
+  .statusbar > span { padding: 0 10px; }
+  .ph-secs { grid-template-columns: 1fr; }
+  .ph-req { flex-direction: column; }
+  .ph-reqside { justify-items: start; grid-auto-flow: column; align-items: center; }
+  .ph-bar { flex-direction: column; align-items: stretch; gap: 10px; }
+  .ph-bar .btn { width: 100%; justify-content: center; }
+  .optgrid { grid-template-columns: 1fr; }
+  .toast { left: 12px; right: 12px; bottom: 76px; max-width: none; }
+}

@@ -55,6 +55,10 @@
       "path": "apps/content-factory/src/job.mjs"
     },
     {
+      "as": "src/remote.mjs",
+      "path": "apps/content-factory/src/remote.mjs"
+    },
+    {
       "as": "src/runner.mjs",
       "path": "apps/content-factory/src/runner.mjs"
     },

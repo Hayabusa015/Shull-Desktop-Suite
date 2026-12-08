@@ -22,6 +22,7 @@ import { plannerStore } from './plannerstore.mjs';
 import { plannerSession } from './plannersession.mjs';
 import { plannerHtml, todayHtml, readEditor, readScanForm, VIEWS as PLANNER_VIEWS } from './plannerview.mjs';
 import { scanInstructions, guessClass, readScan, moveProposal, proposalLessons, icanRequest, cleanIcan } from './planscan.mjs';
+import { paths as remotePaths, catalogFrom, makeRequest, resolveRequest, requestLine, remoteStore } from './remote.mjs';
 import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, validCodes, documentCount, summary } from './pick.mjs';
 
 {
@@ -51,7 +52,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
   const keep = (k, v) => { try { localStorage.setItem(`cf.${k}`, JSON.stringify(v)); } catch { /* fine */ } };
 
   const state = {
-    mode: 'opening', // opening | browser | gate | setup | ready
+    mode: 'opening', // opening | browser | phone | gate | setup | ready
     desktop: null, sys: null, settings: {}, checks: null, pack: null, packError: null,
     permission: null, tab: pref('tab', 'create'), sel: pref('sel', null), open: pref('open', {}),
     busy: {}, editing: null, installState: null,
@@ -61,6 +62,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     ctl: null, viewJob: pref('viewJob', null), generating: false,
     reviewCount: 0, fileKeys: new Map(), reviews: {}, reviewJob: pref('reviewJob', null), pdf: new Map(), reviewNote: {}, justFiled: new Set(),
     planner: { session: null, ready: false, unavailable: null, scan: null, view: pref('plView', 'week'), date: null, editing: null, imp: null, stab: 'classes', settingsOpen: false, pop: null, drop: null, dragId: null, density: pref('plDensity', 'semi'), undo: null, busy: false, conflict: null, mine: null, notice: null, yearError: null, editError: null, draft: {} },
+    remote: { store: null, opening: null, catalog: null, requests: [], status: null, sending: false, error: null },
     gallery: null, variant: pref('variant', 'student'), template: pref('template', null), images: new Map(), pages: null,
   };
 
@@ -110,10 +112,12 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
   function renderTabs() {
     const nav = $('#tabs');
     nav.querySelectorAll('.tab').forEach((b) => b.remove());
-    nav.insertAdjacentHTML('beforeend', TABS.map((t) =>
+    nav.insertAdjacentHTML('beforeend', shownTabs().map((t) =>
       `<button type="button" class="tab press" data-tab="${t.id}" ${state.tab === t.id ? 'aria-current="page"' : ''}>${icon(t.icon, { duo: state.tab === t.id })}<span>${t.label}</span>${t.id === 'review' && state.reviewCount ? `<b class="tabcount" aria-label="${state.reviewCount} to review">${state.reviewCount}</b>` : ''}</button>`).join(''));
     requestAnimationFrame(moveGlow);
   }
+  const PHONE_TABS = new Set(['create', 'planner', 'queue']);
+  const shownTabs = () => (state.mode === 'phone' ? TABS.filter((t) => PHONE_TABS.has(t.id)) : TABS);
   function moveGlow() {
     const on = $(`.tab[data-tab="${state.tab}"]`);
     const glow = $('#tab-glow');
@@ -191,6 +195,11 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     const c = state.checks;
     const parts = [];
     if (state.mode === 'browser') parts.push('<span><i class="dot"></i>Runs as a desktop app</span>');
+    if (state.mode === 'phone') {
+      const st = state.remote.status, cat = state.remote.catalog;
+      parts.push(`<span><i class="dot ${pcOpen(st) ? 'ok' : ''}"></i>${st ? `${esc(st.device ?? 'Your PC')}: ${pcOpen(st) ? 'open now' : `last open ${esc(when(st.seenAt))}`}` : 'Your PC: not seen yet'}</span>`);
+      if (cat?.commit) parts.push(`<span>${icon('git', { size: 15 })}Courses from WorkWork <span class="mono">${esc(String(cat.commit).slice(0, 7))}</span></span>`);
+    }
     if (state.pack) {
       parts.push(`<span title="${esc(state.pack.origin.dir)}">${icon('git', { size: 15 })}WorkWork <span class="mono">${esc(state.pack.commit.slice(0, 7))}</span>${state.pack.origin.localChanges ? ' · local changes' : ''}</span>`);
     } else if (c) parts.push(`<span><i class="dot warn"></i>WorkWork: ${c.workwork?.ok ? 'reading…' : 'not set up'}</span>`);
@@ -199,7 +208,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
       const fbs = state.connection ? statusLine(state.connection) : { tone: c.outbox?.watched ? 'ok' : c.outbox?.ok ? '' : 'warn', text: `File Butler: ${c.outbox?.watched ? 'watching the outbox' : c.outbox?.ok ? 'not watching yet' : 'no outbox'}` };
       parts.push(`<span><i class="dot ${fbs.tone}"></i>${esc(fbs.text)}</span>`);
     }
-    if (state.mode !== 'browser') parts.push('<span><i class="dot"></i>Sync: not set up yet</span>');
+    if (state.mode !== 'browser' && state.mode !== 'phone') parts.push(`<span><i class="dot ${state.remote.store ? 'ok' : ''}"></i>${state.remote.store ? 'Phone jobs: on' : 'Sync: not set up yet'}</span>`);
     $('#status').innerHTML = parts.join('');
   }
 
@@ -209,6 +218,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     if (state.mode === 'opening') { m.innerHTML = '<p class="loading">Opening Content Factory…</p>'; return; }
     // The Planner opens anywhere, a plain browser included (plan §10): it needs no desktop access.
     if (state.tab === 'planner') { m.innerHTML = plannerView(); return; }
+    if (state.mode === 'phone') { m.innerHTML = state.tab === 'queue' ? phoneQueueView() : phoneCreateView(); return; }
     if (state.mode === 'browser') { m.innerHTML = browserView(); return; }
     if (state.mode === 'gate') { m.innerHTML = gateView(); return; }
     if (state.tab === 'settings' || state.mode === 'setup') { m.innerHTML = setupView(state.mode === 'setup'); return; }
@@ -459,6 +469,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
   document.addEventListener('input', (e) => {
     const t = e.target;
     if (t.closest('.planner')) return; // the Planner reads its forms on save
+    if (state.mode === 'phone') { phoneInput(t); return; }
     if (t.dataset.reviewNote !== undefined) { state.reviewNote[t.dataset.reviewNote] = t.value; return; }
     if (t.dataset.maptype !== undefined) { const set = new Set(state.hiddenTypes); t.checked ? set.delete(t.dataset.maptype) : set.add(t.dataset.maptype); state.hiddenTypes = [...set]; keep('hiddenTypes', state.hiddenTypes); signature = ''; refreshMap(); return; }
     if (t.id === 'libtext') { state.libFilter = { ...state.libFilter, text: t.value }; const ul = $('#liblist'); if (ul && state.library?.ok) ul.innerHTML = libraryRows(); return; }
@@ -511,7 +522,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
       where: () => ({ outbox: state.checks.outbox.dir, workwork: state.checks.workwork.dir, claude: state.checks.claude.path }),
       saveQueue: (q) => saveQueue(state.sys, q),
       size: () => term.size(),
-      onChange: () => { renderQueueParts(); badge(); renderReviewParts(); refreshMap(); },
+      onChange: () => { renderQueueParts(); badge(); renderReviewParts(); refreshMap(); pushStatus(); },
       onData: (id, d) => { if (state.viewJob === id) term.write(d); },
     });
     await state.ctl.refresh().catch(fail);
@@ -622,7 +633,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
         <span class="qt">${esc(t.title)}</span><span class="qw">${esc(t.where)}</span>
         <span class="qs"><span class="st ${st.tone}"><i></i>${esc(st.label.split(' · ')[0])}</span><span class="muted">${esc(when(j.ticket.createdAt))}</span></span></button></li>`;
     }).join('') : '<li class="qempty">No jobs yet. Choose a template and sections on Create, then press Generate.</li>';
-    $('#qsum').innerHTML = queueSummary(c);
+    $('#qsum').innerHTML = queueSummary(statusModel());
     const j = jobs.find((x) => x.ticket.jobId === state.viewJob);
     if (!j) { $('#qjob').innerHTML = ''; $('#qfoot').innerHTML = ''; showTerm(null); return; }
     const st = c.statusOf(j), a = c.actionsOf(j), t = jobTitle(j.ticket), run = c.queue.runs[j.ticket.jobId];
@@ -659,26 +670,39 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     { key: 'attention', label: 'Needs attention', keys: ['interrupted', 'failed', 'mismatch', 'rejected', 'partly-filed', 'filing-failed', 'unknown'] },
     { key: 'cancelled', label: 'Cancelled', keys: ['cancelled'] },
   ];
-  function queueSummary(c) {
-    const jobs = c.jobs, total = jobs.length;
+  /** The queue as plain data: drawn under the job list here, and sent to the phone. */
+  function statusModel() {
+    const c = state.ctl;
+    const jobs = c.jobs.map((j) => {
+      const st = c.statusOf(j), t = jobTitle(j.ticket);
+      return { jobId: j.ticket.jobId, title: t.title, where: t.where, key: st.key, label: st.label.split(' · ')[0], tone: st.tone, createdAt: j.ticket.createdAt };
+    }).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, 200);
+    const run = c.running && c.jobs.find((x) => x.ticket.jobId === c.running);
+    let running = null;
+    if (run) {
+      const files = run.ticket.resources.flatMap((r) => r.outputs).length;
+      running = { jobId: c.running, title: jobTitle(run.ticket).title, where: jobTitle(run.ticket).where, files, done: progFiles.id === c.running ? Math.min(progFiles.n, files) : 0, startedAt: c.queue.runs[c.running]?.startedAt ?? null };
+    }
+    return { device: state.device, waiting: c.queue.order.length, paused: !!c.queue.paused, running, jobs };
+  }
+  function queueSummary(m) {
+    const total = m.jobs.length;
     if (!total) return '<p class="muted qsum-empty">Progress across your jobs shows here once there are some.</p>';
-    const keys = jobs.map((j) => c.statusOf(j).key);
+    const keys = m.jobs.map((j) => j.key);
     const groups = SUM_GROUPS.map((g) => ({ ...g, n: keys.filter((k) => g.keys.includes(k)).length }));
     const filed = groups[0].n;
     const bar = groups.filter((g) => g.n).map((g) => `<i class="g-${g.key}" style="flex-grow:${g.n}" title="${esc(g.label)}: ${g.n}"></i>`).join('');
     const legend = groups.filter((g) => g.n).map((g) => `<li><i class="g-${g.key}"></i><span>${esc(g.label)}</span><b>${g.n}</b></li>`).join('');
-    const run = c.running && jobs.find((x) => x.ticket.jobId === c.running);
+    const run = m.running;
     let now = '';
     if (run) {
-      const files = run.ticket.resources.flatMap((r) => r.outputs).length;
-      const done = progFiles.id === c.running ? Math.min(progFiles.n, files) : 0;
-      const started = c.queue.runs[c.running]?.startedAt;
+      const { files, done, startedAt: started } = run;
       now = `<div class="qsum-now"><div class="qsum-nowtop"><span class="st run"><i></i>Now</span>${started ? `<span class="muted">${esc(clock((Date.now() - Date.parse(started)) / 1000))}</span>` : ''}</div>
-        <b class="qsum-title">${esc(jobTitle(run.ticket).title)}</b>
+        <b class="qsum-title">${esc(run.title)}</b>
         ${segments(Array.from({ length: files }, (_, i) => (i < done ? 'on' : '')), 'Files written', 'mini')}
         <span class="muted">${done} of ${files} file${files === 1 ? '' : 's'} written</span></div>`;
     }
-    return `<div class="qsum-top">${dial(filed, total, 'Jobs filed')}<div><b>${filed} of ${total} filed</b><span class="muted">${c.queue.order.length ? `${c.queue.order.length} waiting in line` : c.running ? 'One running, none waiting' : 'Nothing in line'}</span></div></div>
+    return `<div class="qsum-top">${dial(filed, total, 'Jobs filed')}<div><b>${filed} of ${total} filed</b><span class="muted">${m.waiting ? `${m.waiting} waiting in line` : run ? 'One running, none waiting' : 'Nothing in line'}</span></div></div>
       <div class="qsum-bar" role="img" aria-label="Jobs by status: ${groups.filter((g) => g.n).map((g) => `${g.label} ${g.n}`).join(', ')}">${bar}</div>
       <ul class="qsum-legend">${legend}</ul>${now}`;
   }
@@ -690,7 +714,10 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     if (!id) return;
     const j = c.jobs.find((x) => x.ticket.jobId === id);
     if (!j) return;
-    progFiles = { id, n: filesDone(j.ticket, await state.sys.readdir(j.dir).catch(() => [])) };
+    const n = filesDone(j.ticket, await state.sys.readdir(j.dir).catch(() => []));
+    const moved = progFiles.id !== id || progFiles.n !== n;
+    progFiles = { id, n };
+    if (moved) pushStatus();
   }
   function drawProgress() {
     const el = $('#qprog'), c = state.ctl;
@@ -714,7 +741,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
   setInterval(() => {
     if (state.tab !== 'queue') return;
     if ($('#qprog')) drawProgress();
-    if (state.ctl?.running && $('#qsum')) $('#qsum').innerHTML = queueSummary(state.ctl);
+    if (state.ctl?.running && $('#qsum')) $('#qsum').innerHTML = queueSummary(statusModel());
   }, 1000);
   setInterval(() => { if (state.ctl?.running) countFiles().catch(() => {}); }, 3000);
 
@@ -1235,6 +1262,8 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     loadPreviews();
     await startControl();
     await refreshLibrary();
+    publishCatalog();
+    pickupRequests();
   }
 
   async function refreshLibrary() {
@@ -1281,6 +1310,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     const act = b.dataset.act;
     try {
       if (await plannerAct(act, b)) return;
+      if (await phoneAct(act, b)) return;
       if (act === 'install') {
         const r = await state.desktop.install.request();
         if (r === 'installed') toast('Installing. Open Content Factory from your apps when it finishes.');
@@ -1435,6 +1465,249 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     } catch (x) { fail(x); }
   });
 
+
+  /* ---------- phone mode: plan jobs away from the PC (src/remote.mjs) ---------- */
+  const R = state.remote;
+  /** Open the private store jobs travel through. Null when signed out or the database isn't on. */
+  function openRemote() {
+    R.opening ??= (async () => {
+      const [db, user] = await Promise.all([
+        Promise.resolve(window.claude?.use?.('db')).catch(() => null),
+        Promise.resolve(window.claude?.use?.('user')).catch(() => null),
+      ]);
+      const uid = await Promise.resolve(user?.id?.()).catch(() => null);
+      if (!db || !uid) return null;
+      try { remotePaths(uid); } catch { return null; }
+      R.store = remoteStore(db, uid);
+      return R.store;
+    })().catch(() => null);
+    return R.opening;
+  }
+  const pcOpen = (st) => !!st?.seenAt && Date.now() - Date.parse(st.seenAt) < 10 * 60 * 1000;
+
+  /** Phone: read the catalog, the requests and the PC's queue. */
+  async function loadPhone() {
+    try {
+      const [catalog, requests, status] = await Promise.all([R.store.catalog(), R.store.requests(), R.store.status()]);
+      const changed = JSON.stringify([catalog, requests, status]) !== JSON.stringify([R.catalog, R.requests, R.status]);
+      Object.assign(R, { catalog, requests, status, error: null });
+      if (catalog && !phoneUnit().unit) state.sel = null;
+      return changed;
+    } catch (e) { R.error = String(e?.message ?? e); return true; }
+  }
+  // While the page is open on the phone, check for the PC's news now and then; never redraw under typing.
+  setInterval(async () => {
+    if (state.mode !== 'phone' || document.hidden) return;
+    const changed = await loadPhone();
+    if (!changed) return;
+    renderStatus();
+    const typing = document.activeElement?.matches?.('textarea, input[type="text"], select');
+    if (state.tab === 'queue') renderMain();
+    else if ($('#ph-sent')) $('#ph-sent').innerHTML = phoneSent();
+    else if (!typing) renderMain();
+  }, 20000);
+
+  function phoneUnit() {
+    const list = R.catalog?.courses ?? [];
+    let course = list.find((c) => c.slug === state.sel?.course);
+    let unit = course?.units.find((u) => u.number === state.sel?.unit);
+    if (!unit) { course = course ?? list[0]; unit = course?.units.find((u) => u.number >= 1) ?? course?.units[0]; }
+    return { course, unit };
+  }
+
+  function phoneCreateView() {
+    const cat = R.catalog;
+    const install = state.installState === 'available' ? `<button type="button" class="btn press" data-act="install">${icon('download', { size: 16 })}Install on this computer</button>` : '';
+    const head = `<div class="ph-head"><h1 class="page-title">Create</h1>${install}</div>
+      <p class="lede">You're away from your PC. Choose what to make and press <strong>Send to my PC</strong>. It's built the next time Content Factory opens there, and File Butler files it as usual.</p>`;
+    if (R.error) return `${head}<div class="notice">${icon('warn')}<span>${esc(R.error)}</span></div>`;
+    if (!cat?.courses?.length) return `${head}<div class="card placeholder"><p style="margin:0">Open Content Factory on your PC once. It shares your course list here, so this page can offer the units and sections.</p></div>${phoneSentBlock()}`;
+    const { course, unit } = phoneUnit();
+    const codes = validCodes(unit, state.codes[`${course.slug}:${unit.number}`]);
+    const tpl = cat.templates.find((t) => t.id === state.template) ?? null;
+    const split = splitFor(tpl?.id, state.split);
+    const n = state.notes[`${course.slug}:${unit.number}`] ?? { overall: '' };
+    const opts = state.options[tpl?.id] ?? {};
+    const control = (d) => {
+      const v = opts[d.id];
+      if (d.kind === 'text') return `<label class="opt"><span>${esc(d.label)}</span><input type="text" data-ph-opt="${d.id}" value="${esc(v ?? '')}" placeholder="${esc(d.placeholder ?? '')}" /></label>`;
+      if (d.kind === 'multi') return `<fieldset class="opt"><legend>${esc(d.label)}</legend><div class="checks">${d.choices.map((c) => `<label class="chk"><input type="checkbox" data-ph-opt="${d.id}" value="${esc(c)}" ${(v ?? []).includes(c) ? 'checked' : ''} />${esc(c)}</label>`).join('')}</div></fieldset>`;
+      return `<label class="opt"><span>${esc(d.label)}</span><select data-ph-opt="${d.id}">${d.choices.map((c) => `<option value="${esc(c)}" ${c === (v ?? '') ? 'selected' : ''}>${c ? esc(c) : 'No preference'}</option>`).join('')}</select></label>`;
+    };
+    const missing = [!tpl && 'a template', !codes.length && 'at least one section'].filter(Boolean);
+    const send = R.sending ? submitButton({ phase: 'queued', label: 'Sending', act: 'ph-send' })
+      : R.sendError ? submitButton({ phase: 'failed', label: "Couldn't send", act: 'ph-send', reason: R.sendError, retryAct: 'ph-send' })
+      : submitButton({ phase: 'idle', label: 'Send to my PC', act: 'ph-send', icon: icon('pulse', { size: 16 }) });
+    return `${head}
+      <section class="ph-step"><h2 class="sub">Course and unit</h2>
+        <div class="cchips" role="group" aria-label="Course">${cat.courses.map((c) => `<button class="cchip" data-course="${esc(c.slug)}" data-act="ph-course" data-c="${esc(c.slug)}" aria-pressed="${c.slug === course.slug}">${icon(COURSE_ICON[c.slug] ?? 'grid', { size: 16, duo: true })}${esc(c.name)}</button>`).join('')}</div>
+        <label class="opt"><span>Unit</span><select data-ph="unit">${course.units.map((u) => `<option value="${u.number}" ${u.number === unit.number ? 'selected' : ''}>Unit ${u.number} · ${esc(u.title)}</option>`).join('')}</select></label>
+        ${unit.warning ? `<div class="notice">${icon('warn')}<span>${esc(unit.warning)}</span></div>` : ''}</section>
+      <section class="ph-step"><div class="gal-head"><h2 class="sub">Sections</h2><div class="selbtns"><button class="btn" data-act="ph-all">Select all</button><button class="btn" data-act="ph-none" ${codes.length ? '' : 'disabled'}>Clear</button></div></div>
+        <ul class="ph-secs">${unit.sections.map((s) => `<li><button class="ph-sec press" data-act="ph-section" data-code="${esc(s.code)}" aria-pressed="${codes.includes(s.code)}"><span class="tick">${codes.includes(s.code) ? icon('check', { size: 14 }) : ''}</span><b>${esc(s.code)}</b><span>${esc(s.title)}</span></button></li>`).join('')}</ul></section>
+      <section class="ph-step"><h2 class="sub">Template</h2>
+        <div class="ph-tpls" role="group" aria-label="Template">${cat.templates.map((t) => `<button class="btn press ph-tpl" data-act="ph-template" data-id="${esc(t.id)}" aria-pressed="${t.id === tpl?.id}">${esc(t.name)}</button>`).join('') || '<p class="muted">No templates were shared from your PC yet.</p>'}</div>
+        ${tpl && codes.length > 1 ? `<div class="seg" role="group" aria-label="One document or one per section">${[['combined', 'One document'], ['each', 'One per section']].map(([v, l]) => `<button data-act="ph-split" data-v="${v}" aria-pressed="${split === v}">${l}</button>`).join('')}</div>` : ''}</section>
+      ${tpl ? `<section class="ph-step"><h2 class="sub">Notes and options</h2>
+        <label class="opt wide"><span>Notes for the whole job</span><textarea data-ph-note="overall" rows="3" placeholder="e.g. keep it to one page">${esc(n.overall ?? '')}</textarea></label>
+        ${optionsFor(tpl.id).length ? `<div class="optgrid">${optionsFor(tpl.id).map(control).join('')}</div>` : ''}
+        <fieldset class="opt forms"><legend>Also make</legend><div class="checks">${formsFor(tpl.id).map((f) => `<label class="chk"><input type="checkbox" data-ph-form="${f.id}" ${state.forms[f.id] ? 'checked' : ''} /><span>${esc(f.label)}<small>${esc(f.hint)}</small></span></label>`).join('')}</div></fieldset></section>` : ''}
+      <div class="pickbar ph-bar${missing.length ? '' : ' ready'}" role="status" aria-live="polite">${missing.length ? `<span>Still to choose: ${missing.join(' and ')}.</span>` : `<span>${icon('check', { size: 16 })}${esc(tpl.name)} · ${esc(course.name)} Unit ${unit.number} · ${codes.length === 1 ? 'Section' : 'Sections'} ${esc(codes.join(', '))}</span>${send}`}</div>
+      <p class="muted ph-fine">Your PC checks the sections against WorkWork before it builds anything. File names come from WorkWork there, not from this page.</p>
+      ${phoneSentBlock()}`;
+  }
+
+  const phoneSentBlock = () => `<h2 class="sub">Sent from here</h2><div id="ph-sent">${phoneSent()}</div>`;
+  function phoneSent() {
+    const reqs = [...R.requests].reverse().slice(0, 15);
+    if (!reqs.length) return '<p class="muted">Nothing sent yet.</p>';
+    const cname = (slug) => R.catalog?.courses?.find((c) => c.slug === slug)?.name ?? slug;
+    const tname = (id) => R.catalog?.templates?.find((t) => t.id === id)?.name ?? id;
+    return `<ul class="ph-reqs">${reqs.map((r) => {
+      const l = requestLine(r, R.status);
+      return `<li class="ph-req"><div><b>${esc(tname(r.familyId))}</b><span class="muted">${esc(cname(r.course))} · Unit ${esc(r.unit)} · ${esc(r.codes.join(', '))} · sent ${esc(when(r.createdAt))}</span>
+        ${l.reason ? `<span class="ph-why">${esc(l.reason)}</span>` : ''}</div>
+        <div class="ph-reqside"><span class="st ${l.tone}"><i></i>${esc(l.label)}</span>${r.state === 'waiting' ? `<button class="btn press" data-act="ph-cancel" data-id="${esc(r.id)}">Cancel</button>` : ''}</div></li>`;
+    }).join('')}</ul>`;
+  }
+
+  function phoneQueueView() {
+    const st = R.status;
+    const head = `<div class="ph-head"><h1 class="page-title">Queue</h1><button class="btn press" data-act="ph-refresh">${icon('refresh', { size: 16 })}Refresh</button></div>`;
+    if (!st) return `${head}<div class="card placeholder"><p style="margin:0">Your PC hasn't reported yet. Open Content Factory there and its queue shows here.</p></div>${phoneSentBlock()}`;
+    const open = pcOpen(st);
+    return `${head}<p class="lede">${esc(st.device ?? 'Your PC')} ${open ? 'is open now.' : `was last open ${esc(when(st.seenAt))}. Jobs wait until Content Factory opens there.`}${st.paused ? ' The queue is paused.' : ''}</p>
+      <section class="qsum card" id="qsum" aria-label="Queue progress">${queueSummary(st)}</section>
+      <h2 class="sub">Recent jobs</h2>
+      <ul class="ph-jobs">${st.jobs.slice(0, 20).map((j) => `<li class="qitem"><span class="qt">${esc(j.title)}</span><span class="qw">${esc(j.where)}</span><span class="qs"><span class="st ${esc(j.tone)}"><i></i>${esc(j.label)}</span><span class="muted">${esc(when(j.createdAt))}</span></span></li>`).join('') || '<li class="qempty">No jobs yet.</li>'}</ul>
+      ${phoneSentBlock()}`;
+  }
+
+  function phoneInput(t) {
+    const { course, unit } = phoneUnit();
+    if (!course) return;
+    if (t.dataset.ph === 'unit') { state.sel = { course: course.slug, unit: Number(t.value) }; keep('sel', state.sel); renderMain(); return; }
+    if (t.dataset.phNote !== undefined) {
+      const k = `${course.slug}:${unit.number}`, cur = state.notes[k] ?? { overall: '', sections: {} };
+      state.notes = { ...state.notes, [k]: { ...cur, overall: t.value } }; keep('notes', state.notes); return;
+    }
+    if (t.dataset.phOpt !== undefined) {
+      const fam = state.template, o = { ...(state.options[fam] ?? {}) };
+      if (t.type === 'checkbox') { const set = new Set(o[t.dataset.phOpt] ?? []); t.checked ? set.add(t.value) : set.delete(t.value); o[t.dataset.phOpt] = [...set]; } else o[t.dataset.phOpt] = t.value;
+      state.options = { ...state.options, [fam]: o }; keep('options', state.options); return;
+    }
+    if (t.dataset.phForm !== undefined) state.forms = { ...state.forms, [t.dataset.phForm]: t.checked };
+  }
+
+  /** Phone buttons. Returns true when it handled the click. */
+  async function phoneAct(act, b) {
+    if (!act?.startsWith('ph-')) return false;
+    const { course, unit } = phoneUnit();
+    const k = course && `${course.slug}:${unit.number}`;
+    const setCodes = (codes) => { state.codes = { ...state.codes, [k]: codes }; keep('codes', state.codes); };
+    if (act === 'ph-course') { const c = R.catalog.courses.find((x) => x.slug === b.dataset.c); const u = c?.units.find((x) => x.number >= 1) ?? c?.units[0]; if (u) { state.sel = { course: c.slug, unit: u.number }; keep('sel', state.sel); } }
+    else if (act === 'ph-section') setCodes(toggleCode(unit, validCodes(unit, state.codes[k]), b.dataset.code));
+    else if (act === 'ph-all') setCodes(allCodes(unit));
+    else if (act === 'ph-none') setCodes([]);
+    else if (act === 'ph-template') { state.template = b.dataset.id; keep('template', state.template); }
+    else if (act === 'ph-split') { state.split = b.dataset.v; keep('split', state.split); }
+    else if (act === 'ph-refresh') { await loadPhone(); renderStatus(); }
+    else if (act === 'ph-cancel') {
+      const r = await R.store.moveRequest(b.dataset.id, 'waiting', { state: 'cancelled' });
+      toast(r ? 'Cancelled. Your PC won\'t build it.' : 'Your PC already picked that one up. Cancel it in the Queue on your PC.', { tone: r ? 'ok' : 'bad' });
+      await loadPhone();
+    } else if (act === 'ph-send') {
+      if (R.sending) return true;
+      R.sending = true; R.sendError = null; renderMain();
+      try {
+        const req = makeRequest({ course: course.slug, unit: unit.number, codes: validCodes(unit, state.codes[k]), familyId: state.template, split: state.split, forms: state.forms, options: state.options[state.template] ?? {}, notes: state.notes[k] ?? {} }, { id: newJobId() });
+        await R.store.addRequest(req);
+        await loadPhone();
+        toast(pcOpen(R.status) ? 'Sent. Your PC is open, so it starts shortly.' : 'Sent. It builds when Content Factory opens on your PC.', { tone: 'ok' });
+      } catch (e) { R.sendError = String(e?.message ?? e); }
+      finally { R.sending = false; }
+    }
+    renderMain();
+    return true;
+  }
+
+  /* ---------- the PC's side of phone mode ---------- */
+  /** Share the course list with the phone, only when it changed. */
+  async function publishCatalog() {
+    if (!state.pack || !state.gallery?.families?.length) return;
+    const store = await openRemote();
+    if (!store) return;
+    await store.saveCatalog(catalogFrom(state.pack, state.gallery, { device: state.device })).catch(() => {});
+    renderStatus();
+  }
+
+  let statusTimer = null;
+  /** Tell the phone how the queue stands (a little after the last change; the store skips repeats). */
+  function pushStatus() {
+    if (!state.ctl || state.mode !== 'ready') return;
+    clearTimeout(statusTimer);
+    statusTimer = setTimeout(async () => {
+      const store = await openRemote();
+      if (store && state.ctl) await store.saveStatus(statusModel()).catch(() => {});
+    }, 1500);
+  }
+  setInterval(() => pushStatus(), 4 * 60 * 1000);
+
+  let picking = false;
+  /**
+   * Build the jobs sent from the phone, as Generate would: WorkWork brought up to date first, then each
+   * request rebuilt against it. A request whose sections WorkWork no longer has is held with the reason.
+   */
+  async function pickupRequests() {
+    if (picking || !state.ctl || !state.pack || !state.gallery?.families) return;
+    const store = await openRemote();
+    if (!store) return;
+    picking = true;
+    try {
+      const all = await store.requests();
+      const stale = all.filter((r) => r.state === 'claimed' && r.claimedBy === state.device && !r.jobId && Date.now() - Date.parse(r.updatedAt) > 10 * 60 * 1000);
+      for (const r of stale) await store.moveRequest(r.id, 'claimed', { state: 'held', reason: "Content Factory stopped while picking this up. Check the Queue on your PC; send it again if it isn't there." });
+      const waiting = all.filter((r) => r.state === 'waiting');
+      if (!waiting.length) return;
+      let pulled = false;
+      if (!state.ctl.running && state.checks?.workwork?.canPull) {
+        const r = await pullWorkWork(state.sys, state.checks.workwork.dir);
+        pulled = r.ok;
+        if (r.ok) { picking = 'reading'; await readCourses(); }
+        if (!state.pack) return;
+      }
+      let queued = 0; const held = [];
+      for (const req of waiting) {
+        const claimed = await store.moveRequest(req.id, 'waiting', { state: 'claimed', claimedBy: state.device });
+        if (!claimed) continue;
+        try {
+          const res = resolveRequest(claimed, state.pack);
+          if (!res.ok) throw new Error(res.problem);
+          const family = state.gallery.families.find((f) => f.id === claimed.familyId) ?? { id: claimed.familyId, name: TEMPLATES[claimed.familyId].type.replace(/_/g, ' ') };
+          const plan = planJob({ pack: state.pack, course: res.course, unit: res.unit, codes: res.codes, split: splitFor(family.id, claimed.split), familyId: family.id, forms: claimed.forms, libreoffice: !!state.checks?.libreoffice?.ok });
+          if (plan.problems.length) throw new Error(plan.problems.join(' '));
+          const jobId = newJobId();
+          const jobFolder = `${state.checks.outbox.dir}${state.sys.sep}<job-id>`;
+          const prompt = buildPrompt({ family, course: res.course, unit: res.unit, plan, notes: claimed.notes, options: claimed.options, optionDefs: optionsFor(family.id), jobFolder });
+          const ticket = buildTicket({ plan, pack: state.pack, course: res.course, unit: res.unit, familyId: family.id, jobId, createdAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'), pulled, device: state.device });
+          const bad = checkTicket(ticket);
+          if (bad.length) throw new Error(bad.map((p) => p.message).join(' '));
+          await state.ctl.submit(ticket, prompt.split('<job-id>').join(jobId));
+          await store.moveRequest(req.id, 'claimed', { state: 'queued', jobId });
+          queued++;
+        } catch (e) {
+          const reason = String(e?.message ?? e).replace(/^E[A-Z]+:\s*/, '');
+          await store.moveRequest(req.id, 'claimed', { state: 'held', reason }).catch(() => {});
+          held.push(reason);
+        }
+      }
+      if (queued) toast(`Picked up ${queued} job${queued === 1 ? '' : 's'} sent from your phone.`, { tone: 'ok' });
+      if (held.length) toast(`${held.length} job${held.length === 1 ? '' : 's'} from your phone held: ${held[0]}`, { tone: 'bad' });
+      pushStatus();
+    } catch { /* tried again on the next check */ } finally { picking = false; }
+  }
+  setInterval(() => { if (state.mode === 'ready') pickupRequests(); }, 30000);
+  addEventListener('focus', () => { if (state.mode === 'ready') pickupRequests(); });
 
   /* ---------- the Planner (playbook D2, plan §10; data model ADR-0024) ---------- */
   const PL_COURSES = [{ slug: 'chemistry', name: 'Chemistry', units: [] }, { slug: 'physics', name: 'Physics', units: [] }, { slug: 'geology', name: 'Geology', units: [] }];
@@ -1801,8 +2074,16 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     const desktop = await Promise.resolve(window.claude?.use?.('desktop')).catch(() => null);
     state.desktop = desktop;
     if (!desktop?.fs) {
-      state.mode = 'browser';
       state.installState = await desktop?.install?.state().catch(() => 'unavailable');
+      // Away from the PC (a phone, or a browser): plan jobs here, and the PC builds them when it opens.
+      const store = await openRemote();
+      state.mode = store ? 'phone' : 'browser';
+      if (store) {
+        if (!PHONE_TABS.has(state.tab)) state.tab = 'create';
+        $('#app').classList.add('phone');
+        renderTabs();
+        await loadPhone();
+      }
       renderMain(); renderStatus();
       return;
     }

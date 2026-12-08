@@ -35,8 +35,8 @@ before(async () => {
 after(async () => { await browser?.close(); server?.close(); });
 
 /** A page with the stand-in desktop API. `fake` answers commands by pattern (Claude Code isn't on CI). */
-async function open({ home, permission = 'granted', fake = {}, theme = 'dark', installed = true, planner = false } = {}) {
-  const page = await browser.newPage({ viewport: { width: 1360, height: 860 }, colorScheme: theme, deviceScaleFactor: SHOT ? 2 : 1 });
+async function open({ home, permission = 'granted', fake = {}, theme = 'dark', installed = true, planner = false, seed = {}, viewport = { width: 1360, height: 860 } } = {}) {
+  const page = await browser.newPage({ viewport, colorScheme: theme, deviceScaleFactor: SHOT ? 2 : 1 });
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   if (process.env.DEBUG_CF) page.on('console', (m) => console.log('[console]', m.type(), m.text().slice(0, 300)));
@@ -107,7 +107,7 @@ async function open({ home, permission = 'granted', fake = {}, theme = 'dark', i
   // The planner's storage: the fake artifact database (the same one the unit tests use) and a signed-in user.
   if (planner) {
     const src = readFileSync(join(here, 'fakedb.mjs'), 'utf8').replace(/^export /m, '');
-    await page.addInitScript({ content: `${src}\n;(() => { const f = fakeDb(); window.__db = f; const use = window.claude.use; window.claude = { use: async (n) => (n === 'db' ? f.db : n === 'user' ? { id: async () => 'user_test' } : use(n)) }; })();` });
+    await page.addInitScript({ content: `${src}\n;(() => { const f = fakeDb(); for (const [k, v] of Object.entries(${JSON.stringify(seed)})) f.docs.set(k, v); window.__db = f; const use = window.claude.use; window.claude = { use: async (n) => (n === 'db' ? f.db : n === 'user' ? { id: async () => 'user_test' } : use(n)) }; })();` });
   }
   // xterm.js comes from jsdelivr in the app; here, from the same pinned versions in node_modules.
   await page.route(/cdn\.jsdelivr\.net\/npm\/pdfjs-dist@[^/]+\//, (r) => {
@@ -951,7 +951,7 @@ test('small windows: every tab fits, with nothing overlapping or poking out', { 
       const k = [...row.children].map((c) => c.getBoundingClientRect());
       for (let i = 0; i < k.length; i++) for (let j = i + 1; j < k.length; j++) if (k[i].left < k[j].right - 1 && k[j].left < k[i].right - 1 && k[i].top < k[j].bottom - 1 && k[j].top < k[i].bottom - 1) out.push(`overlap in ${row.textContent.trim().slice(0, 50)}`);
     }
-    if (main.scrollWidth > main.clientWidth + 2) out.push(`#main scrolls sideways (${main.scrollWidth} > ${main.clientWidth})`);
+    if (main.scrollWidth > main.clientWidth + 2) out.push(`#main scrolls sideways (${main.scrollWidth} > ${main.clientWidth}) ${[...main.querySelectorAll('*')].filter((e) => e.getBoundingClientRect().right > main.getBoundingClientRect().right + 2).slice(0, 4).map((e) => `${e.tagName}.${e.className}`).join(' ')}`);
     return out;
   });
   const problems = [];
@@ -1126,6 +1126,98 @@ test('Planner: import chosen lessons from a stored year into a class of the open
   await page.locator('select[name="target"]').selectOption({ label: 'Physics – Period 4' });
   await page.getByRole('button', { name: 'Import 1 lesson' }).click();
   await page.getByText('1 lesson imported into Physics – Period 4.').waitFor();
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+/* ---------- phone mode (src/remote.mjs) ---------- */
+const PHONE_ROOT = 'data/users/user_test/factory';
+const phoneCatalog = {
+  v: 1, kind: 'catalog', commit: 'abc1234def5678', device: 'SHULL-PC', updatedAt: '2026-12-08T08:00:00.000Z',
+  courses: [
+    { slug: 'chemistry', name: 'Chemistry', units: [{ number: 11, title: 'Solutions', sections: [{ code: '11.1', title: 'Solution Formation' }, { code: '11.2', title: 'Concentration' }] }] },
+    { slug: 'physics', name: 'Physics', units: [{ number: 1, title: 'Motion in One Dimension', sections: [{ code: '1.1', title: 'Position and Displacement' }, { code: '1.2', title: 'Velocity' }, { code: '1.3', title: 'Acceleration' }] }] },
+  ],
+  templates: [{ id: 'worksheet', name: 'Practice Set' }, { id: 'notes', name: 'Guided Notes' }],
+};
+const phoneDocs = (page) => page.evaluate((root) => Object.fromEntries([...window.__db.docs.entries()].filter(([k]) => k.startsWith(root))), PHONE_ROOT);
+
+test('Phone mode: before the PC has shared its courses, it says to open Content Factory there', async () => {
+  const { page, errors } = await open({ home: freshHome(), installed: false, planner: true, viewport: { width: 390, height: 844 } });
+  await page.getByText(/Open Content Factory on your PC once/).waitFor();
+  assert.deepEqual(await page.locator('.tab').evaluateAll((t) => t.map((x) => x.dataset.tab)), ['create', 'planner', 'queue']);
+  await page.locator('.tab[data-tab="queue"]').click();
+  await page.getByText(/Your PC hasn't reported yet/).waitFor();
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('Phone mode: pick a unit, sections and a template, send it, see it waiting, and cancel it', async () => {
+  const status = { v: 1, kind: 'status', device: 'SHULL-PC', seenAt: new Date().toISOString(), waiting: 0, paused: false,
+    running: { jobId: 'J1', title: 'Practice Set', where: 'Chemistry · Unit 11 · Section 11.1', files: 2, done: 1, startedAt: new Date(Date.now() - 65000).toISOString() },
+    jobs: [{ jobId: 'J1', title: 'Practice Set', where: 'Chemistry · Unit 11 · Section 11.1', key: 'generating', label: 'Generating', tone: 'run', createdAt: '2026-12-08T07:00:00Z' },
+      { jobId: 'J0', title: 'Guided Notes', where: 'Chemistry · Unit 11 · Section 11.2', key: 'filed', label: 'Filed', tone: 'ok', createdAt: '2026-12-07T07:00:00Z' }] };
+  const { page, errors } = await open({ home: freshHome(), installed: false, planner: true, viewport: { width: 390, height: 844 }, seed: { [PHONE_ROOT]: phoneCatalog, [`${PHONE_ROOT}/status/pc`]: status } });
+  await page.locator('.cchip', { hasText: 'Physics' }).click();
+  assert.match(await page.locator('select[data-ph="unit"]').textContent(), /Unit 1 · Motion in One Dimension/);
+  await page.locator('.ph-sec', { hasText: '1.2' }).click();
+  await page.locator('.ph-sec', { hasText: '1.3' }).click();
+  await shot(page, 'cf-phone-top');
+  await page.locator('.ph-tpl', { hasText: 'Practice Set' }).click();
+  await page.locator('.seg button', { hasText: 'One document' }).click();
+  await page.locator('[data-ph-note=overall]').fill('Keep it to one page.');
+  await page.locator('[data-ph-form=key]').check();
+  assert.match(await page.locator('.ph-bar').textContent(), /Practice Set · Physics Unit 1 · Sections 1\.2, 1\.3/);
+  await shot(page, 'cf-phone-create');
+  await page.getByRole('button', { name: 'Send to my PC' }).click();
+  await page.locator('.ph-req', { hasText: 'Waiting for your PC' }).waitFor();
+  const docs = await phoneDocs(page);
+  const [req] = Object.entries(docs).filter(([k]) => k.includes('/requests/')).map(([, v]) => v);
+  assert.deepEqual([req.state, req.course, req.unit, req.codes, req.familyId, req.split, req.forms, req.notes.overall], ['waiting', 'physics', 1, ['1.2', '1.3'], 'worksheet', 'combined', { key: true }, 'Keep it to one page.']);
+  assert.equal(req.ticket, undefined, 'the phone sends choices, never a ticket');
+  await page.locator('.ph-req [data-act=ph-cancel]').click();
+  await page.locator('.ph-req', { hasText: 'Cancelled' }).waitFor();
+  // The Queue tab shows what the PC posted.
+  await page.locator('.tab[data-tab="queue"]').click();
+  await page.getByText(/SHULL-PC is open now/).waitFor();
+  assert.match(await page.locator('#qsum').textContent(), /1 of 2 filed/);
+  assert.match(await page.locator('#qsum .qsum-now').textContent(), /1 of 2 files written/);
+  await shot(page, 'cf-phone-queue');
+  // Nothing pokes out sideways on a phone.
+  assert.ok(await page.evaluate(() => document.querySelector('#main').scrollWidth <= document.querySelector('#main').clientWidth + 1));
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('The PC builds a job sent from the phone, holds one whose section is gone, and shares its courses and queue', { skip: ww ? false : 'no WorkWork checkout' }, async () => {
+  const home = freshHome();
+  const settingsDir = join(home, '.config', 'shull-content-factory');
+  const outbox = join(home, 'Documents', 'Shull', 'Content Factory Outbox');
+  mkdirSync(settingsDir, { recursive: true });
+  mkdirSync(outbox, { recursive: true });
+  await fs.writeFile(join(settingsDir, 'settings.json'), JSON.stringify({ workwork: ww, setupDone: true, claude: join(here, 'fixtures', 'fake-claude.mjs') }));
+  const req = (id, codes) => ({ v: 1, kind: 'request', id, createdAt: `2026-12-08T09:00:0${id.slice(-1)}.000Z`, updatedAt: '2026-12-08T09:00:00.000Z', state: 'waiting', course: 'physics', unit: 1, codes, familyId: 'worksheet', split: null, forms: {}, options: {}, notes: { overall: 'Sent from the phone.', sections: {} } });
+  const seed = { [`${PHONE_ROOT}/requests/R1`]: req('R1', ['1.2']), [`${PHONE_ROOT}/requests/R2`]: req('R2', ['1.99']) };
+  const { page, errors } = await open({ home, planner: true, seed, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git pull': { stdout: 'Already up to date.' } } });
+  await page.waitForFunction((root) => ['queued', 'held'].includes(window.__db.docs.get(`${root}/requests/R1`)?.state) && window.__db.docs.get(`${root}/requests/R2`)?.state === 'held', PHONE_ROOT, { timeout: 30000 });
+  const docs = await phoneDocs(page);
+  const r1 = docs[`${PHONE_ROOT}/requests/R1`], r2 = docs[`${PHONE_ROOT}/requests/R2`];
+  assert.equal(r1.state, 'queued', r1.reason);
+  assert.match(r2.reason, /Section 1\.99 isn't in Physics Unit 1/);
+  const job = JSON.parse(readFileSync(join(outbox, r1.jobId, 'job.json'), 'utf8'));
+  assert.equal(job.course, 'physics');
+  assert.deepEqual(job.resources.flatMap((r) => r.sections), ['1.2']);
+  assert.match(readFileSync(join(outbox, r1.jobId, 'prompt.md'), 'utf8'), /Sent from the phone\./);
+  // The catalog the phone picks from, straight from WorkWork's pack; and the queue picture.
+  const cat = docs[PHONE_ROOT];
+  assert.ok(cat.courses.find((c) => c.slug === 'physics').units.some((u) => u.sections.some((s) => s.code === '1.2')));
+  assert.ok(cat.templates.some((t) => t.id === 'worksheet'));
+  await page.waitForFunction((root) => window.__db.docs.get(`${root}/status/pc`)?.jobs?.length === 1, PHONE_ROOT, { timeout: 10000 });
+  assert.match(await page.locator('#status').textContent(), /Phone jobs: on/);
+  // Hand the running job over so its terminal ends with the test.
+  await page.locator('.tab[data-tab="queue"]').click();
+  await page.getByRole('button', { name: /Finished – hand to File Butler/ }).click();
+  await page.locator('.qdetail .st.big', { hasText: 'waiting for File Butler' }).waitFor();
   assert.deepEqual(errors, []);
   await page.close();
 });
