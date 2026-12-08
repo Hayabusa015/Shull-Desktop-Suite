@@ -718,13 +718,25 @@ td.drop.dropping { background: color-mix(in srgb, var(--course, var(--accent)) 1
 /* ---------- midterm and final exams ---------- */
 .examseg { margin-bottom: 6px; }
 .kcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
-.kcard { position: relative; display: grid; gap: 4px; text-align: left; font: inherit; color: inherit; cursor: pointer; padding: 16px 48px 16px 16px; border-radius: 8px; border: 1px solid var(--hairline); background: var(--glass); }
+.kcard { position: relative; display: grid; align-content: start; border-radius: 8px; border: 1px solid var(--hairline); background: var(--glass); }
+.kcard .khead { position: relative; display: grid; gap: 4px; text-align: left; font: inherit; color: inherit; cursor: pointer; padding: 16px 48px 16px 16px; border: 0; background: none; border-radius: 8px; }
 .kcard b { font-family: var(--font-display); font-size: 19px; color: var(--course-ink); }
-.kcard span:not(.tick) { color: var(--text-muted); font-size: 13.5px; line-height: 1.35; }
-.kcard:hover, .xuhead:hover, .xsec:hover { background: var(--hover); }
-.kcard[aria-pressed="true"] { border-color: var(--course); box-shadow: 0 0 0 2px color-mix(in srgb, var(--course) 55%, transparent); background: color-mix(in srgb, var(--course) 9%, var(--glass)); }
-.kcard .tick, .xuhead .tick { position: absolute; top: 14px; right: 14px; width: 22px; height: 22px; border-radius: 7px; display: grid; place-items: center; border: 1.5px solid var(--hairline-strong); color: var(--on-accent); }
-.kcard[aria-pressed="true"] .tick, .xunit.all .xuhead .tick, .xunit.some .xuhead .tick { background: var(--course); border-color: var(--course); }
+.kcard .khead span:not(.tick) { color: var(--text-muted); font-size: 13.5px; line-height: 1.35; }
+.kcard .khead:hover, .xuhead:hover, .xsec:hover { background: var(--hover); }
+.kcard.on { border-color: var(--course); box-shadow: 0 0 0 2px color-mix(in srgb, var(--course) 55%, transparent); background: color-mix(in srgb, var(--course) 9%, var(--glass)); }
+.kcard .kbody { display: grid; gap: 12px; padding: 0 16px 16px; }
+.xslide { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; font-size: 13.5px; }
+.xslide span { color: var(--text-muted); }
+.xslide input[type="range"] { grid-column: 1 / -1; grid-row: 2; width: 100%; accent-color: var(--course); }
+.xslide output { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--text); }
+.xvers { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13.5px; }
+.xvers > span:first-child { color: var(--text-muted); }
+.xwarn { margin: -6px 0 0; display: flex; gap: 6px; align-items: center; font-size: 12.5px; color: var(--warn-text, var(--danger-text)); }
+.xjob { margin: 6px 0 18px; }
+.saved { display: inline-flex; gap: 5px; align-items: center; color: var(--text); }
+.examgo { display: flex; gap: 8px; }
+.kcard .khead .tick, .xuhead .tick { position: absolute; top: 14px; right: 14px; width: 22px; height: 22px; border-radius: 7px; display: grid; place-items: center; border: 1.5px solid var(--hairline-strong); color: var(--on-accent); }
+.kcard.on .tick, .xunit.all .xuhead .tick, .xunit.some .xuhead .tick { background: var(--course); border-color: var(--course); }
 .xuhead .tick .part { width: 10px; height: 2.5px; border-radius: 2px; background: var(--on-accent); }
 .xunits { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
 .xunit { display: grid; align-content: start; border-radius: 8px; border: 1px solid var(--hairline); background: var(--glass); overflow: hidden; animation: rise .4s var(--ease) both; animation-delay: calc(var(--i) * 30ms); }

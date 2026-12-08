@@ -19,6 +19,17 @@ export function checkTicket(t) {
   if (exam) {
     if (t.unit !== undefined) say('schema', 'A midterm or final exam belongs to no single unit, so its ticket has no unit.');
     if (!['Study_Guide', 'Test'].includes(t.type)) say('unknown-type', `Only a study guide or a test has a midterm or final form, not a ${t.type.replace(/_/g, ' ')}.`);
+    const x = exam.test;
+    if (x && t.type !== 'Test') say('schema', 'Only an exam test has test options.');
+    if (x?.format === 'multiple-choice' && (x.versions !== 1 || x.count < 10)) say('schema', 'A multiple-choice exam test is version A only, with 10 to 100 questions (SHULL-CHG-0171).');
+    if (x?.format === 'written' && x.count > 20) say('schema', 'A written exam test has 1 to 20 problems (SHULL-CHG-0171).');
+    if (x) {
+      const outs = t.resources.flatMap((r) => r.outputs);
+      const written = outs.filter((o) => o.differentiation === 'Written');
+      if (x.format === 'written' ? written.length !== outs.length : written.length) say('schema', `A ${x.format} exam test's files are ${x.format === 'written' ? 'all' : 'never'} marked Written.`);
+      const letters = new Set(outs.map((o) => o.version).filter(Boolean));
+      if (letters.size !== x.versions) say('schema', `The test asks for ${x.versions} version${x.versions === 1 ? '' : 's'} but its files have ${letters.size}.`);
+    }
   }
   for (const r of t.resources) {
     if (lines.has(r.line)) say('schema', `Resource line ${r.line} appears twice.`, r.line);

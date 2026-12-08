@@ -522,7 +522,7 @@ test('Generate: the ticket is written, Claude Code runs in the terminal, Finishe
   await page.close();
 });
 
-test('Exam mode: a midterm test across units, named and filed by WorkWork\'s exam rules', { skip: ww ? false : 'no WorkWork checkout' }, async () => {
+test('Exam mode: from the Unit map, pick units, tick a multiple-choice and a written test with sliders, and get one job each', { skip: ww ? false : 'no WorkWork checkout' }, async () => {
   const home = freshHome();
   const settingsDir = join(home, '.config', 'shull-content-factory');
   const outbox = join(home, 'Documents', 'Shull', 'Content Factory Outbox');
@@ -532,12 +532,16 @@ test('Exam mode: a midterm test across units, named and filed by WorkWork\'s exa
   await fs.writeFile(join(settingsDir, 'settings.json'), JSON.stringify({ workwork: ww, setupDone: true, claude: fakeClaude }));
   const { page, errors } = await open({ home, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git pull': { stdout: 'Already up to date.' } } });
   await page.locator('.cchip').first().waitFor();
-  await page.locator('[data-act=exam-mode][data-v=midterm]').click();
+  // The Unit map opens the exam builder.
+  await page.locator('.tab[data-tab="map"]').click();
+  await page.locator('[data-act=map-exam][data-v=midterm]').click();
+  await page.locator('.kcards').waitFor();
+  assert.equal(await page.locator('[data-act=exam-mode][data-v=midterm]').getAttribute('aria-pressed'), 'true');
   assert.equal(await page.locator('.tcard').count(), 0, 'no template gallery in exam mode');
   await page.locator('.cchip', { hasText: 'Chemistry' }).click();
-  assert.match(await page.locator('.pickbar').textContent(), /a study guide or a test and sections from at least two units/);
-  assert.deepEqual(await page.locator('.kcard b').allTextContents(), ['Midterm study guide', 'Midterm test']);
-  await page.locator('.kcard[data-k=test]').click();
+  assert.deepEqual(await page.locator('.kcard .khead b').allTextContents(), ['Study guide', 'Multiple-choice test', 'Written test']);
+  assert.deepEqual(await page.locator('.kcard.on .khead b').allTextContents(), ['Multiple-choice test'], 'Chemistry starts with multiple choice only');
+  assert.match(await page.locator('.pickbar').textContent(), /sections from at least two units/);
   await page.locator('.xuhead[data-u="1"]').click();
   assert.match(await page.locator('.pickbar').textContent(), /sections from at least two units/, 'one unit is not an exam');
   await page.locator('.xuhead[data-u="2"]').click();
@@ -546,36 +550,60 @@ test('Exam mode: a midterm test across units, named and filed by WorkWork\'s exa
   await u2.locator('.xsec').last().click();
   assert.match(await u2.locator('.umeta').textContent(), new RegExp(`${total - 1} of ${total}`));
   assert.ok(await u2.evaluate((el) => el.classList.contains('some')));
-  await page.waitForTimeout(600);
-  await page.locator('.kcards').scrollIntoViewIfNeeded();
-  await shot(page, 'cf-exam-units');
-  await page.locator('input[data-form=key]').check();
+  assert.match(await page.locator('.saved').textContent(), /Saved for the Chemistry midterm: Units 1, 2/);
+  // Multiple choice: 40 questions at difficulty 4. Written: tick it, 5 problems, 3 versions.
+  const slide = (path, v) => page.locator(`input[data-xopt="${path}"]`).evaluate((el, x) => { el.value = String(x); el.dispatchEvent(new Event('input', { bubbles: true })); }, v);
+  await slide('mc.count', 40);
+  await slide('mc.difficulty', 4);
+  assert.equal(await page.locator('[data-xout="mc.count"]').textContent(), '40');
+  assert.match(await page.locator('[data-xout="mc.difficulty"]').textContent(), /^4 · /);
+  assert.match(await page.locator('.kcard.on').first().textContent(), /A only \(for Edulastic\)/);
+  await page.locator('.khead[data-k=written]').click();
+  await slide('written.count', 5);
+  await page.locator('[data-act=xvers][data-k=written][data-v="3"]').click();
+  assert.equal(await page.locator('[data-act=xvers][data-v="3"]').getAttribute('aria-pressed'), 'true');
   await page.locator('[data-xnote]').fill('Lean on the labs.');
   await page.locator('#preview .okline').waitFor();
-  assert.deepEqual(await page.locator('#preview .files code').allTextContents(), [
-    'C Midterm Test A - Units 1-2.docx', 'C Midterm Test A - Units 1-2.pdf', 'C Midterm Test A Key - Units 1-2.docx', 'C Midterm Test A Key - Units 1-2.pdf']);
+  assert.match(await page.locator('#preview .okline').textContent(), /2 jobs, 16 files expected/);
+  const names = await page.locator('#preview .files code').allTextContents();
+  assert.deepEqual(names.filter((n) => n.endsWith('.docx')), [
+    'C Midterm Test A - Units 1-2.docx', 'C Midterm Test A Key - Units 1-2.docx',
+    'C Midterm Test A - Units 1-2 Written.docx', 'C Midterm Test A Key - Units 1-2 Written.docx',
+    'C Midterm Test B - Units 1-2 Written.docx', 'C Midterm Test B Key - Units 1-2 Written.docx',
+    'C Midterm Test C - Units 1-2 Written.docx', 'C Midterm Test C Key - Units 1-2 Written.docx']);
   assert.match(await page.locator('#preview').textContent(), /Chemistry\/Exams\/20\d\d-\d\d Midterm\//);
-  assert.match(await page.locator('#prompt').inputValue(), /SHULL-CHG-0169/);
+  assert.match(await page.locator('#preview textarea.prompt').first().inputValue(), /multiple choice, 40 questions.*Difficulty: 4 of 5/s);
+  await page.locator('.kcards').scrollIntoViewIfNeeded();
+  await page.waitForTimeout(400);
+  await shot(page, 'cf-exam-units');
   await page.locator('.pickbar [data-act=generate-exam]').waitFor();
   await shot(page, 'cf-exam-mode');
   await page.locator('[data-act=generate-exam]').click();
   await page.locator('.qitem[aria-current=true]').waitFor();
-  assert.match(await page.locator('.qitem[aria-current=true]').textContent(), /Midterm Test.*Chemistry · Units 1, 2/s);
-  const [jobId] = (await fs.readdir(outbox)).filter((n) => /^[0-9A-Z]{26}$/.test(n));
-  const ticket = JSON.parse(readFileSync(join(outbox, jobId, 'job.json'), 'utf8'));
-  assert.equal(ticket.unit, undefined);
-  assert.equal(ticket.exam.scope, 'midterm');
-  assert.deepEqual(ticket.exam.units, [1, 2]);
-  assert.match(ticket.exam.schoolYear, /^\d{4}-\d{2}$/);
-  assert.equal(ticket.type, 'Test');
-  assert.equal(ticket.resources[0].sections.filter((c) => c.startsWith('2.')).length, total - 1);
-  assert.match(readFileSync(join(outbox, jobId, 'prompt.md'), 'utf8'), /Lean on the labs\./);
-  // Back to a unit: the gallery returns and the exam choices are kept for next time.
+  await page.waitForFunction(() => document.querySelectorAll('.qitem').length >= 2);
+  const ids = (await fs.readdir(outbox)).filter((n) => /^[0-9A-Z]{26}$/.test(n));
+  assert.equal(ids.length, 2, 'one job per thing ticked');
+  const tickets = ids.map((id) => JSON.parse(readFileSync(join(outbox, id, 'job.json'), 'utf8'))).sort((a, b) => a.exam.test.format.localeCompare(b.exam.test.format));
+  assert.deepEqual(tickets.map((t) => t.exam.test), [
+    { format: 'multiple-choice', count: 40, difficulty: 4, versions: 1 },
+    { format: 'written', count: 5, difficulty: 3, versions: 3 }]);
+  for (const t of tickets) {
+    assert.equal(t.unit, undefined);
+    assert.equal(t.exam.scope, 'midterm');
+    assert.deepEqual(t.exam.units, [1, 2]);
+    assert.equal(t.type, 'Test');
+    assert.equal(t.resources[0].sections.filter((c) => c.startsWith('2.')).length, total - 1);
+  }
+  assert.ok(ids.every((id) => /Lean on the labs\./.test(readFileSync(join(outbox, id, 'prompt.md'), 'utf8'))));
+  // Back to a unit and back: the midterm keeps its choices; the final has its own.
   await page.locator('.tab[data-tab="create"]').click();
   await page.locator('[data-act=exam-mode][data-v=unit]').click();
   await page.locator('.tcard').first().waitFor();
   await page.locator('[data-act=exam-mode][data-v=midterm]').click();
-  assert.equal(await page.locator('.kcard[data-k=test]').getAttribute('aria-pressed'), 'true');
+  assert.deepEqual(await page.locator('.kcard.on .khead b').allTextContents(), ['Multiple-choice test', 'Written test']);
+  await page.locator('[data-act=exam-mode][data-v=final]').click();
+  assert.deepEqual(await page.locator('.kcard.on .khead b').allTextContents(), ['Multiple-choice test']);
+  assert.equal(await page.locator('.xunit.all, .xunit.some').count(), 0, 'the final has its own units');
   assert.deepEqual(errors, []);
   await page.close();
 });
