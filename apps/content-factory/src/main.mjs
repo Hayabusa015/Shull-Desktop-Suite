@@ -62,6 +62,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     ctl: null, viewJob: pref('viewJob', null), generating: false,
     reviewCount: 0, fileKeys: new Map(), reviews: {}, reviewJob: pref('reviewJob', null), pdf: new Map(), reviewNote: {}, justFiled: new Set(),
     planner: { session: null, ready: false, unavailable: null, scan: null, view: pref('plView', 'week'), date: null, editing: null, imp: null, stab: 'classes', settingsOpen: false, pop: null, drop: null, dragId: null, density: pref('plDensity', 'semi'), undo: null, busy: false, conflict: null, mine: null, notice: null, yearError: null, editError: null, draft: {} },
+    zoom: null, pageSize: pref('pageSize', 'side'),
     remote: { store: null, opening: null, catalog: null, requests: [], status: null, sending: false, error: null },
     gallery: null, variant: pref('variant', 'student'), template: pref('template', null), images: new Map(), pages: null,
   };
@@ -827,7 +828,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
       const k = pdfKey(job, o.expectedName);
       try {
         const b64 = await state.sys.readBase64(state.sys.join(job.dir, fileOf(job, o)));
-        state.pdf.set(k, await renderPdf(lib, b64, { standardFontDataUrl: PDFJS.fonts }));
+        state.pdf.set(k, await renderPdf(lib, b64, { scale: 2.4, standardFontDataUrl: PDFJS.fonts }));
       } catch (e) { state.pdf.set(k, { error: String(e?.message ?? e).slice(0, 200) }); }
       rerenderReview();
     }
@@ -878,13 +879,69 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     return `<div id="rv" class="qgrid"><ul class="qlist" aria-label="Jobs to review">${list}</ul><section class="rvdetail">${reviewDetail(job)}</section></div>`;
   }
 
-  function pageColumn(job, o, label) {
+  /** A magnifier with + or − (or plain), drawn here: the icon set has none. */
+  const GLASS = (sign = '') => `<svg class="i" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/>${sign ? '<path d="M7.5 10.5h6"/>' : ''}${sign === 'plus' ? '<path d="M10.5 7.5v6"/>' : ''}</svg>`;
+  const ZOOMS = [1, 1.5, 2, 3];
+
+  /** The page viewer: one page large, zoomable, with the other pages and the Student/Key twin a key away. */
+  function renderZoom() {
+    let m = $('#pzoom');
+    const z = state.zoom;
+    if (!z) { m?.remove(); return; }
+    const v = state.pdf.get(z.k), twin = z.o ? state.pdf.get(z.o) : null;
+    if (!v?.images?.length) { state.zoom = null; m?.remove(); return; }
+    z.i = Math.max(0, Math.min(z.i, v.images.length - 1));
+    if (!m) { m = document.createElement('div'); m.id = 'pzoom'; m.className = 'modal pzoom'; document.body.append(m); }
+    if (z.course) m.dataset.course = z.course; else delete m.dataset.course;
+    const twinLabel = z.label === 'Student' ? 'Key' : 'Student';
+    const pct = Math.round(ZOOMS[z.z] * 100);
+    m.innerHTML = `<div class="zsheet" role="dialog" aria-modal="true" aria-label="${esc(z.label)} page ${z.i + 1} of ${v.images.length}">
+      <div class="zbar">
+        <div class="zgroup"><button class="btn press" data-act="zoom-prev" ${z.i ? '' : 'disabled'} aria-label="Previous page">‹</button><span class="zpage">${esc(z.label)} · page ${z.i + 1} of ${v.images.length}</span><button class="btn press" data-act="zoom-next" ${z.i < v.images.length - 1 ? '' : 'disabled'} aria-label="Next page">›</button></div>
+        ${twin?.images?.length ? `<div class="seg" role="group" aria-label="Student or key">${['Student', 'Key'].map((l) => `<button data-act="zoom-flip" data-to="${l}" aria-pressed="${z.label === l}">${l}</button>`).join('')}</div>` : ''}
+        <div class="zgroup"><button class="btn press" data-act="zoom-out" ${z.z ? '' : 'disabled'} aria-label="Smaller">${GLASS('minus')}</button><button class="btn press zpct" data-act="zoom-fit" title="Fit the window">${z.z ? `${pct}%` : 'Fit'}</button><button class="btn press" data-act="zoom-in" ${z.z < ZOOMS.length - 1 ? '' : 'disabled'} aria-label="Larger">${GLASS('plus')}</button></div>
+        <button class="btn press" data-act="zoom-close">${icon('x', { size: 16 })}Close</button>
+      </div>
+      <div class="zstage${z.z ? ' zoomed' : ''}"><img src="${v.images[z.i]}" alt="${esc(z.label)} page ${z.i + 1}" style="${z.z ? `width:${pct}%` : ''}" /></div>
+      <p class="zhint muted">← → pages · + − size · ${twin?.images?.length ? `K flips to the ${twinLabel.toLowerCase()} · ` : ''}Esc closes</p></div>`;
+    m.querySelector('[data-act=zoom-close]').focus({ preventScroll: true });
+  }
+  function zoomAct(act, b) {
+    const z = state.zoom;
+    if (act === 'zoom-page') { state.zoom = { k: b.dataset.k, o: b.dataset.o || null, label: b.dataset.label, i: Number(b.dataset.i), z: 0, course: b.closest('[data-course]')?.dataset.course || '' }; }
+    else if (!z) return false;
+    else if (act === 'zoom-close') state.zoom = null;
+    else if (act === 'zoom-prev') z.i--;
+    else if (act === 'zoom-next') z.i++;
+    else if (act === 'zoom-in') z.z = Math.min(ZOOMS.length - 1, z.z + 1);
+    else if (act === 'zoom-out') z.z = Math.max(0, z.z - 1);
+    else if (act === 'zoom-fit') z.z = 0;
+    else if (act === 'zoom-flip') { if (b.dataset.to !== z.label && z.o) state.zoom = { ...z, k: z.o, o: z.k, label: b.dataset.to }; }
+    else return false;
+    renderZoom();
+    return true;
+  }
+  document.addEventListener('keydown', (e) => {
+    const z = state.zoom;
+    if (!z || e.target.closest?.('input, textarea, select')) return;
+    const act = { Escape: 'zoom-close', ArrowLeft: 'zoom-prev', ArrowRight: 'zoom-next', '+': 'zoom-in', '=': 'zoom-in', '-': 'zoom-out', '0': 'zoom-fit' }[e.key]
+      ?? ((e.key === 'k' || e.key === 'K') && z.o ? 'zoom-flip' : null);
+    if (!act) return;
+    e.preventDefault();
+    const v = state.pdf.get(z.k);
+    if ((act === 'zoom-prev' && !z.i) || (act === 'zoom-next' && z.i >= (v?.images?.length ?? 1) - 1)) return;
+    zoomAct(act, { dataset: { to: z.label === 'Student' ? 'Key' : 'Student' } });
+  });
+  // A click on the dark backdrop closes the viewer.
+  document.addEventListener('click', (e) => { if (e.target.id === 'pzoom') zoomAct('zoom-close'); });
+
+  function pageColumn(job, o, label, other = null) {
     if (!o) return `<div class="pcol none"><h4>${label}</h4><p class="muted">No ${label.toLowerCase()} PDF for this one.</p></div>`;
     const v = state.pdf.get(pdfKey(job, o.expectedName));
     const body = !o.receipt || o.receipt.status === 'missing' ? '<p class="muted">Not in the job folder.</p>'
       : !v || v.loading ? '<p class="muted">Opening…</p>'
       : v.error ? `<div class="notice">${icon('warn')}<span>Couldn't open this PDF. ${esc(v.error)}</span></div>`
-      : `<div class="pages">${v.images.map((src, i) => `<img src="${src}" alt="${esc(label)} page ${i + 1} of ${v.pages}" />`).join('')}</div>${v.truncated ? `<p class="muted">First ${v.images.length} of ${v.pages} pages.</p>` : ''}`;
+      : `<div class="pages">${v.images.map((src, i) => `<button type="button" class="pgbtn" data-act="zoom-page" data-course="${esc(job.ticket?.course ?? job.course ?? '')}" data-k="${esc(pdfKey(job, o.expectedName))}" data-o="${other ? esc(pdfKey(job, other.expectedName)) : ''}" data-label="${esc(label)}" data-i="${i}" title="Open page ${i + 1} large"><img src="${src}" alt="${esc(label)} page ${i + 1} of ${v.pages}" /><span class="pgzoom" aria-hidden="true">${GLASS('plus')}</span></button>`).join('')}</div>${v.truncated ? `<p class="muted">First ${v.images.length} of ${v.pages} pages.</p>` : ''}`;
     return `<div class="pcol"><h4>${label}<span class="muted"> · ${esc(o.expectedName)}${v?.pages ? ` · ${v.pages} page${v.pages === 1 ? '' : 's'}` : ''}</span></h4>${body}</div>`;
   }
 
@@ -903,7 +960,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
       const head = `${d.sections.length === 1 ? `Section ${d.sections[0]}` : d.sections.length ? `Sections ${d.sections.join(', ')}` : 'Course reference'}`;
       return `<div class="doccard"><h3 class="sub3">${esc(head)}</h3>${pairs.length ? pairs.map((p) => `<div class="pair">
         ${(p.student?.version || p.key?.version) ? `<div class="pairhead">Version ${esc(p.student?.version ?? p.key?.version)}${p.student?.differentiation ? ` · ${esc(p.student.differentiation)}` : ''}</div>` : (p.student?.differentiation ? `<div class="pairhead">${esc(p.student.differentiation)}</div>` : '')}
-        <div class="pcols">${pageColumn(job, p.student, 'Student')}${pageColumn(job, p.key, 'Key')}</div></div>`).join('') : `<p class="muted">This document has no PDF to preview: ${d.outputs.map((o) => esc(o.expectedName)).join(', ')}.</p>`}</div>`;
+        <div class="pcols">${pageColumn(job, p.student, 'Student', p.key)}${pageColumn(job, p.key, 'Key', p.student)}</div></div>`).join('') : `<p class="muted">This document has no PDF to preview: ${d.outputs.map((o) => esc(o.expectedName)).join(', ')}.</p>`}</div>`;
     }).join('');
     const dbtn = (k, label) => { const a = canDecide(job, k, state.reviews); return `<button class="btn press ripple${dec?.state === k ? ' primary' : ''}" data-act="decide" data-d="${k}" data-id="${job.ticket.jobId}" ${a.can ? '' : 'disabled'} ${a.why ? `title="${esc(a.why)}"` : ''}>${label}</button>`; };
     const lastWhy = ['approved', 'ready-for-class'].map((k) => canDecide(job, k, state.reviews)).find((a) => !a.can)?.why;
@@ -912,7 +969,9 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
         <span class="st big ${st.tone}"><i></i>${esc(st.label)}</span></div>
       <div class="card checkscard"><div class="chkhead"><strong>Automatic checks</strong><span class="muted">They show the files are the ones asked for. They don't judge the science or the teaching: that's your review.</span></div>
         <ul class="autochecks">${checks.map((k) => `<li class="ac ${k.state}"><span class="acs">${sym[k.state]}</span><div><div class="acl">${esc(k.label)}</div><div class="acd">${esc(k.detail)}</div></div></li>`).join('')}</ul></div>
-      <h2 class="sub">Pages</h2><div class="docs">${previews}</div>
+      <div class="gal-head"><h2 class="sub">Pages</h2><div class="seg" role="group" aria-label="Page size">${[['side', 'Side by side'], ['large', 'Large']].map(([v, l]) => `<button data-act="pages-size" data-v="${v}" aria-pressed="${state.pageSize === v}">${l}</button>`).join('')}</div></div>
+      <p class="muted pagetip">Click a page to open it full size.</p>
+      <div class="docs${state.pageSize === 'large' ? ' large' : ''}">${previews}</div>
       <h2 class="sub">Your review</h2>
       <div class="card"><div class="decrow">${dbtn('approved', `${icon('check', { size: 16 })}Approve`)}${dbtn('needs-revision', 'Needs revision')}${dbtn('ready-for-class', 'Ready for class')}
         ${dec ? `<span class="muted">${esc(DECISIONS[dec.state])} · ${esc(when(dec.at))}</span>` : ''}</div>
@@ -1311,6 +1370,8 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     try {
       if (await plannerAct(act, b)) return;
       if (await phoneAct(act, b)) return;
+      if (act?.startsWith('zoom-') && zoomAct(act, b)) return;
+      if (act === 'pages-size') { state.pageSize = b.dataset.v; keep('pageSize', state.pageSize); rerenderReview(true); return; }
       if (act === 'install') {
         const r = await state.desktop.install.request();
         if (r === 'installed') toast('Installing. Open Content Factory from your apps when it finishes.');

@@ -545,6 +545,27 @@ test('Review: pages side by side, the checks, your decision, then File asks File
   assert.equal(await page.locator('[data-act=file]').isDisabled(), true);
   // Decisions: Ready for class waits for Approve; Approve is saved on this computer.
   assert.equal(await page.getByRole('button', { name: 'Ready for class' }).isDisabled(), true);
+  // A page opens large; it zooms, turns, flips to the key, and Esc closes it.
+  await page.locator('.pcol .pgbtn').first().click();
+  await page.locator('#pzoom .zsheet').waitFor();
+  assert.match(await page.locator('#pzoom .zpage').textContent(), /Student · page 1 of/);
+  await page.keyboard.press('+');
+  assert.equal((await page.locator('#pzoom .zpct').textContent()).trim(), '150%');
+  // Zoomed past the window, the page's left edge can still be scrolled to.
+  const edge = await page.locator('#pzoom .zstage').evaluate((s) => { s.scrollLeft = 0; return s.querySelector('img').getBoundingClientRect().left - s.getBoundingClientRect().left; });
+  assert.ok(edge >= 0, `the zoomed page starts ${edge}px left of the viewer`);
+  await shot(page, 'cf-review-zoom');
+  if (await page.locator('#pzoom [data-act=zoom-flip]').count()) {
+    const bg = await page.locator('#pzoom [data-act=zoom-flip][aria-pressed=true]').evaluate((b) => getComputedStyle(b).backgroundColor);
+    assert.notEqual(bg, 'rgba(0, 0, 0, 0)', 'the pressed Student/Key button has a course colour');
+    await page.keyboard.press('k');
+    assert.match(await page.locator('#pzoom .zpage').textContent(), /Key · page 1/);
+  }
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#pzoom').count(), 0);
+  await page.locator('[data-act=pages-size][data-v=large]').click();
+  await page.locator('.docs.large').waitFor();
+  await page.locator('[data-act=pages-size][data-v=side]').click();
   await page.locator('[data-review-note]').fill('Question 2 is a little long.');
   await page.getByRole('button', { name: 'Approve' }).click();
   await page.locator('.decrow .muted', { hasText: 'Approved' }).waitFor();
