@@ -85,24 +85,33 @@ test('the checks catch what the schema cannot', () => {
 // workwork.commit (CI checks one out there: .workwork-examples).
 const exampleCommit = json('examples/ticket-new.json').workwork.commit;
 const head = (p) => { try { return execFileSync('git', ['-C', p, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(); } catch { return null; } };
-const ww = [process.env.WORKWORK_DIR, resolve(here, '../../.workwork-examples'), resolve(here, '../../.workwork'), resolve(here, '../../../WorkWork')]
-  .find((p) => p && existsSync(join(p, 'templates/shull_name.cjs')) && head(p) === exampleCommit);
+const checkouts = [process.env.WORKWORK_DIR, resolve(here, '../../.workwork-examples'), resolve(here, '../../.workwork'), resolve(here, '../../../WorkWork')]
+  .filter((p) => p && existsSync(join(p, 'templates/shull_name.cjs')));
+/** A WorkWork checkout at exactly this commit, if there is one: a name is right for the commit it was computed at. */
+const at = (commit) => checkouts.find((p) => head(p) === commit);
+const ww = at(exampleCommit);
+
 test('example names match WorkWork documentName()', { skip: !ww && `no WorkWork checkout at ${exampleCommit.slice(0, 7)}` }, async () => {
-  const { curriculum, documentName } = await import(pathToFileURL(join(ww, 'app/curriculum.mjs')).href);
   for (const f of examples.filter((f) => f.startsWith('ticket-'))) {
     const t = json(`examples/${f}`);
-    assert.equal(t.workwork.commit, exampleCommit, `${f}: every example is computed at one commit`);
-    const map = curriculum(readFileSync(join(ww, `courses/${t.course}/DECISIONS.md`), 'utf8'), t.course);
-    const unit = map.units.find((u) => u.unit === t.unit);
-    assert.ok(unit, `${f}: Unit ${t.unit} isn't in ${t.course} DECISIONS.md`);
+    // Exam names arrived in WorkWork after the unit examples' commit; each example is checked at its own commit.
+    const dir = at(t.workwork.commit);
+    if (!dir) { assert.ok(t.exam, `${f}: unit examples are all computed at ${exampleCommit.slice(0, 7)}`); continue; }
+    const { curriculum, documentName } = await import(pathToFileURL(join(dir, 'app/curriculum.mjs')).href);
+    const map = curriculum(readFileSync(join(dir, `courses/${t.course}/DECISIONS.md`), 'utf8'), t.course);
+    const units = t.exam ? t.exam.units : [t.unit];
+    const all = units.flatMap((n) => map.units.find((u) => u.unit === n)?.sections ?? assert.fail(`${f}: Unit ${n} isn't in ${t.course} DECISIONS.md`));
+    const unit = t.exam ? null : map.units.find((u) => u.unit === t.unit);
     for (const r of t.resources) {
-      const secs = r.sections.map((c) => unit.sections.find((s) => s.code === c) ?? assert.fail(`${f}: ${c} isn't in DECISIONS.md`));
+      const secs = r.sections.map((c) => all.find((s) => s.code === c) ?? assert.fail(`${f}: ${c} isn't in DECISIONS.md`));
       for (const o of r.outputs) {
-        const name = documentName({
-          course: t.course, type: t.type, unit: t.unit, sections: r.sections,
-          topic: secs.length === 1 ? secs[0].short : undefined, unitTitle: unit.short,
-          version: o.version, key: o.role === 'key', extension: o.format, descriptor: o.differentiation,
-        });
+        const name = t.exam
+          ? documentName({ course: t.course, type: t.type, scope: t.exam.scope, units: t.exam.units, version: o.version, key: o.role === 'key', extension: o.format })
+          : documentName({
+            course: t.course, type: t.type, unit: t.unit, sections: r.sections,
+            topic: secs.length === 1 ? secs[0].short : undefined, unitTitle: unit.short,
+            version: o.version, key: o.role === 'key', extension: o.format, descriptor: o.differentiation,
+          });
         assert.equal(o.expectedName, name, `${f} ${o.line}`);
       }
     }
