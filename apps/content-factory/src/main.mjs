@@ -23,6 +23,7 @@ import { plannerSession } from './plannersession.mjs';
 import { plannerHtml, todayHtml, readEditor, readScanForm, VIEWS as PLANNER_VIEWS } from './plannerview.mjs';
 import { scanInstructions, guessClass, readScan, moveProposal, proposalLessons, icanRequest, cleanIcan } from './planscan.mjs';
 import { paths as remotePaths, catalogFrom, makeRequest, resolveRequest, requestLine, remoteStore } from './remote.mjs';
+import { findSessionDir, readCrew, shortCount, shortTime } from './crew.mjs';
 import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, validCodes, documentCount, summary } from './pick.mjs';
 
 {
@@ -627,7 +628,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     }
     return `<div class="qhead"><h1 class="page-title">Queue</h1><div id="qbar"></div></div>
       <div class="qgrid"><div class="qside"><ul class="qlist" id="qlist" aria-label="Jobs"></ul><section class="qsum card" id="qsum" aria-label="Queue progress"></section></div>
-        <section class="qdetail"><div id="qjob"></div><div class="termwrap"><div id="term-slot"></div></div><div id="qfoot"></div></section></div>`;
+        <section class="qdetail"><div id="qjob"></div><div id="qcrew"></div><div class="termwrap"><div id="term-slot"></div></div><div id="qfoot"></div></section></div>`;
   }
 
   function renderQueueParts() {
@@ -674,6 +675,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
       : `<p class="muted">${c.output(j.ticket.jobId) ? 'What the terminal showed in this window.' : 'No terminal output from this window.'} Files: <code>${esc(j.dir)}</code></p>`;
     showTerm(j.ticket.jobId);
     drawProgress();
+    drawCrew();
   }
 
   /* The overview under the job list: every count comes from the jobs' real statuses. */
@@ -759,6 +761,64 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     if (state.ctl?.running && $('#qsum')) $('#qsum').innerHTML = queueSummary(statusModel());
   }, 1000);
   setInterval(() => { if (state.ctl?.running) countFiles().catch(() => {}); }, 3000);
+
+  /* ---------- the crew: who is working on the job, from Claude Code's own log files ---------- */
+  const crewCache = { jobId: null, dir: null, list: null, at: 0, busy: false };
+  const CREW_ROLES = new Set(['overseer', 'designer', 'auditor', 'researcher', 'librarian', 'secretary', 'janitor', 'textbook-page-designer']);
+  async function loadCrew(jobId) {
+    const c = state.ctl, run = c?.queue.runs[jobId];
+    if (!run?.sessionId || crewCache.busy) return;
+    crewCache.busy = true;
+    try {
+      if (crewCache.jobId !== jobId) Object.assign(crewCache, { jobId, dir: null, list: null, at: 0 });
+      crewCache.dir ??= await findSessionDir(state.sys, run.sessionId);
+      crewCache.list = crewCache.dir ? await readCrew(state.sys, crewCache.dir, run.sessionId, { running: c.running === jobId }) : null;
+      crewCache.at = Date.now();
+    } catch { crewCache.list = null; } finally { crewCache.busy = false; }
+  }
+  /** The crew panel: a lane per agent on one timeline, then a card each with what it is doing now. */
+  function crewHtml(list, running) {
+    const now = Date.now();
+    const t0 = Math.min(...list.map((a) => a.start).filter(Boolean));
+    const t1 = running ? now : Math.max(...list.map((a) => a.end ?? a.last ?? t0));
+    const span = Math.max(1, t1 - t0);
+    const pct = (t) => Math.max(0, Math.min(100, ((t - t0) / span) * 100));
+    const cls = (a) => `r-${CREW_ROLES.has(a.type) ? a.type : 'helper'}`;
+    const STATE = { working: 'Working', waiting: 'Waiting', done: 'Done', stopped: 'Stopped' };
+    const lanes = list.map((a) => {
+      const end = a.end ?? (running ? now : a.last);
+      return `<div class="lane ${cls(a)} ${a.state}"><span class="lname"><i></i>${esc(a.role)}</span>
+        <span class="track"><span class="bar" style="left:${pct(a.start).toFixed(2)}%;width:${Math.max(0.8, pct(end) - pct(a.start)).toFixed(2)}%"></span></span></div>`;
+    }).join('');
+    const cards = list.map((a) => {
+      const took = shortTime((a.end ?? (running ? now : a.last)) - a.start);
+      return `<article class="crewcard ${cls(a)} ${a.state}"><div class="avatar" aria-hidden="true"><span>${esc(a.role[0])}</span></div>
+        <div class="cbody"><div class="ctop"><b>${esc(a.role)}</b><span class="cstate">${STATE[a.state]}</span></div>
+          <div class="ctask">${esc(a.task)}</div>
+          ${a.state === 'working' || a.state === 'waiting' ? `<div class="cdoing">${esc(a.action || 'Thinking it through')}</div>` : ''}
+          <div class="cnums"><span>${took}</span><span title="How much it is holding in mind right now">${shortCount(a.context)} context</span><span title="Tokens it has written">${shortCount(a.written)} written</span></div></div></article>`;
+    }).join('');
+    const active = list.filter((a) => a.state === 'working').length;
+    const written = list.reduce((n, a) => n + a.written, 0);
+    return `<section class="crew card" aria-label="Who is working on this job">
+      <header class="crewhead"><h3>Who's working</h3><span class="muted">${running ? `${active} working now · ` : ''}${list.length} agent${list.length === 1 ? '' : 's'} · ${shortTime(span)} · ${shortCount(written)} tokens written</span></header>
+      <div class="lanes">${lanes}<div class="axis"><span>${new Date(t0).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span><span>${running ? 'now' : new Date(t1).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span></div></div>
+      <div class="crewcards">${cards}</div></section>`;
+  }
+  function drawCrew() {
+    const el = $('#qcrew'), c = state.ctl, id = state.viewJob;
+    if (!el || !c || !id) return;
+    const running = c.running === id;
+    if (crewCache.jobId !== id || (running && Date.now() - crewCache.at > 4000)) loadCrew(id).then(() => { if (state.viewJob === id) paintCrew(); });
+    paintCrew();
+  }
+  function paintCrew() {
+    const el = $('#qcrew'), c = state.ctl, id = state.viewJob;
+    if (!el || !c) return;
+    const list = crewCache.jobId === id ? crewCache.list : null;
+    el.innerHTML = list?.[0]?.start ? crewHtml(list, c.running === id) : '';
+  }
+  setInterval(() => { if (state.tab === 'queue' && state.ctl?.running && state.ctl.running === state.viewJob) drawCrew(); }, 2000);
 
   /* The terminal: one xterm, kept across redraws and moved into the Queue page's slot. */
   const term = (() => {

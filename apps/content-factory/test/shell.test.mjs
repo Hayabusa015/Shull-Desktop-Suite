@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { workworkDir } from './helpers.mjs';
+import { writeSession } from './fixtures/crewlog.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../..');
@@ -484,6 +485,20 @@ test('Generate: the ticket is written, Claude Code runs in the terminal, Finishe
   assert.match(await page.locator('#qsum').textContent(), /0 of 1 filed/);
   assert.match(await page.locator('#qsum .qsum-legend').textContent(), /In progress1/);
   await shot(page, 'queue-progress');
+  // Who's working: read from Claude Code's own logs for this run's session, a lane and a card per agent.
+  const sid = JSON.parse(readFileSync(join(dir, '.fake-claude-args.log'), 'utf8').trim().split('\n')[0])[1];
+  writeSession(home, sid, { start: Date.now() - 12 * 60000, agents: [
+    { id: 'r1', type: 'researcher', description: 'Check the acceleration physics', after: 30000, last: 3 * 60000, finished: true },
+    { id: 'd1', type: 'designer', description: 'Build the P1.2 practice set', after: 4 * 60000, last: 8 * 60000 - 5000, doing: 'Render the PDF' },
+    { id: 'a1', type: 'auditor', description: 'QA gate on the practice set', after: 9 * 60000, last: 30000, tool: 'Read' } ] });
+  await page.locator('#qcrew .crew .crewcard.r-designer.working').waitFor({ timeout: 8000 });
+  assert.deepEqual(await page.locator('#qcrew .lane .lname').allTextContents(), ['Overseer', 'Researcher', 'Designer', 'Auditor']);
+  assert.match(await page.locator('#qcrew .crewcard.r-designer').textContent(), /Build the P1\.2 practice set.*Writing P1\.2 Practice Set - Acceleration\.docx/s);
+  assert.match(await page.locator('#qcrew .crewcard.r-researcher .cstate').textContent(), /Done/);
+  assert.match(await page.locator('#qcrew .crewcard.r-auditor .cstate').textContent(), /Waiting/);
+  assert.match(await page.locator('#qcrew .crewhead').textContent(), /4 agents/);
+  await page.locator('#qcrew').scrollIntoViewIfNeeded();
+  await shot(page, 'cf-queue-crew');
   assert.equal(await page.evaluate(() => window.__badge), '1');
   await page.waitForTimeout(300);
   await shot(page, 'cf-queue-running');
