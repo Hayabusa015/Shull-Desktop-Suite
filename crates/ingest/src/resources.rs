@@ -156,14 +156,34 @@ pub fn identity(pack: Option<&RulePack>, rel: &str, course: Option<&str>) -> Ide
                 NameScope::Section { code } => ("section", code.clone()),
                 NameScope::Unit { number } => ("unit", number.to_string()),
                 NameScope::Course => ("course", String::new()),
+                // An exam name has no school year: its year folder tells this year's midterm
+                // from last year's (SHULL-CHG-0166).
+                NameScope::Exam { exam, units } => (
+                    exam.as_str(),
+                    format!(
+                        "{}@{}",
+                        units
+                            .iter()
+                            .map(|u| u.to_string())
+                            .collect::<Vec<_>>()
+                            .join(","),
+                        rel.rsplit('/').nth(1).unwrap_or("").to_lowercase()
+                    ),
+                ),
             };
             let clean = classify::parse::strip_decorations(&stem);
             return Identity {
                 ident_key: format!("t|{course}|{scope}|{code}|{}", p.doc_type.to_lowercase()),
+                // The library's scope column knows section, unit and course: `Exams` is a
+                // course-level folder (DRIVE_ARCHITECTURE §1), and the key above keeps the exam.
                 title: clean,
                 course: Some(course.to_string()),
                 doc_type: Some(p.doc_type.clone()),
-                scope: scope.into(),
+                scope: if matches!(p.scope, NameScope::Exam { .. }) {
+                    "course".into()
+                } else {
+                    scope.into()
+                },
                 is_key: p.key,
                 version: p.version.clone().unwrap_or_default().to_uppercase(),
                 differentiation: p.topic.clone().unwrap_or_default().trim().to_lowercase(),
@@ -1423,7 +1443,10 @@ pub fn history(r: &Revs, rel: &str) -> Result<Option<FileHistory>, String> {
             let origin = job.map(|j| {
                 let short = &j[j.len().saturating_sub(6)..];
                 match commit.as_deref().filter(|c| !c.is_empty()) {
-                    Some(c) => format!("Content Factory job {short}, WorkWork commit {}", &c[..7.min(c.len())]),
+                    Some(c) => format!(
+                        "Content Factory job {short}, WorkWork commit {}",
+                        &c[..7.min(c.len())]
+                    ),
                     None => format!("Content Factory job {short}"),
                 }
             });

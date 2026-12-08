@@ -274,6 +274,39 @@ pub fn classify(facts: &FileFacts, pack: &RulePack, t: Thresholds) -> Classifica
     if parsed.image {
         return classify_image(&parsed, pack, evidence);
     }
+    if let NameScope::Exam { exam, units } = &parsed.scope {
+        // An exam is filed by school year (DRIVE_ARCHITECTURE §1, SHULL-CHG-0166), which its name
+        // doesn't say. Content Factory's exam jobs carry the year; a loose exam file is asked about.
+        let which = if exam == "final" { "Final" } else { "Midterm" };
+        let course = parsed
+            .course
+            .as_deref()
+            .and_then(|l| pack.courses.get(l))
+            .map(|c| c.name.clone());
+        evidence.push(ev(
+            "filename",
+            format!(
+                "WorkWork exam name: {which} {}, units {}",
+                parsed.doc_type.replace('_', " "),
+                units
+                    .iter()
+                    .map(|u| u.to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        ));
+        let mut c = Classification::unresolved(
+            format!(
+                "This is a{} {which} exam file. Exams go in [Course]/Exams/<school year> {which}, and the name doesn't say the school year. Choose where it goes.",
+                course.map(|n| format!(" {n}")).unwrap_or_default()
+            ),
+            evidence,
+        );
+        c.course = parsed.course.clone();
+        c.doc_type = Some(parsed.doc_type.clone());
+        c.scope = Some(exam.clone());
+        return c;
+    }
     if base_from_name {
         evidence.push(ev(
             "filename",
@@ -326,6 +359,7 @@ pub fn classify(facts: &FileFacts, pack: &RulePack, t: Thresholds) -> Classifica
                 Some(r) => (0, Some(r.clone())),
                 None => continue,
             },
+            NameScope::Exam { .. } => continue,
         };
         let mut cand = Candidate {
             slug: c.slug.clone(),
@@ -396,6 +430,7 @@ pub fn classify(facts: &FileFacts, pack: &RulePack, t: Thresholds) -> Classifica
                 "Reference topic \"{}\"",
                 parsed.topic.clone().unwrap_or_default()
             ),
+            NameScope::Exam { exam, .. } => format!("The {exam} exam"),
         };
         let unmapped: Vec<String> = match &parsed.scope {
             NameScope::Section { code } => pack
@@ -470,6 +505,7 @@ pub fn classify(facts: &FileFacts, pack: &RulePack, t: Thresholds) -> Classifica
         NameScope::Section { code } => (Some(code.clone()), Some(best.unit), "section"),
         NameScope::Unit { number } => (None, Some(*number), "unit"),
         NameScope::Course => (None, None, "course"),
+        NameScope::Exam { .. } => (None, None, "exam"),
     };
     let descriptor = parsed
         .topic
@@ -807,5 +843,14 @@ mod tests {
             Some("Read from a scan: check the suggestion before filing.")
         );
         assert_eq!(text.proposed_name, scan.proposed_name);
+    }
+
+    #[test]
+    fn a_loose_exam_file_is_asked_about_because_its_name_has_no_school_year() {
+        let x = c("P Final Test B - Units 1-6 Written.docx");
+        assert_eq!(x.status, Status::Unresolved);
+        assert_eq!(x.course.as_deref(), Some("physics"));
+        assert_eq!(x.doc_type.as_deref(), Some("Test"));
+        assert!(x.reason.unwrap().contains("Exams/<school year> Final"));
     }
 }

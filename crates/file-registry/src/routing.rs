@@ -198,6 +198,91 @@ pub fn route(lib: &Library, pack: &RulePack, c: &Classification, file_name: &str
     }
 }
 
+/// A midterm or final exam: `[Course]/Exams/<YYYY-YY> Midterm|Final/` (DRIVE_ARCHITECTURE §1,
+/// SHULL-CHG-0166). File Butler creates `Exams` and the year folder the first time it files an exam,
+/// and reuses an existing one whatever its letter case. Every file of the exam (student, key, PDF)
+/// goes in the same folder; an exam is never filed in its first unit's folder.
+pub fn route_exam(
+    lib: &Library,
+    pack: &RulePack,
+    course_slug: &str,
+    exam_scope: &str,
+    school_year: &str,
+    file_name: &str,
+) -> Route {
+    match route_exam_inner(lib, pack, course_slug, exam_scope, school_year, file_name) {
+        Ok(p) => Route::Place(p),
+        Err(reason) => Route::Stop { reason },
+    }
+}
+
+/// The year folder's name: `2026-27 Midterm`, `2026-27 Final`.
+pub fn exam_folder_name(exam_scope: &str, school_year: &str) -> Option<String> {
+    let which = match exam_scope {
+        "midterm" => "Midterm",
+        "final" => "Final",
+        _ => return None,
+    };
+    Regex::new(r"^\d{4}-\d{2}$")
+        .unwrap()
+        .is_match(school_year)
+        .then(|| format!("{school_year} {which}"))
+}
+
+fn route_exam_inner(
+    lib: &Library,
+    pack: &RulePack,
+    course_slug: &str,
+    exam_scope: &str,
+    school_year: &str,
+    file_name: &str,
+) -> Result<Placement, String> {
+    let course = pack
+        .courses
+        .get(course_slug)
+        .ok_or("The course isn't in the rule pack.")?;
+    let year = exam_folder_name(exam_scope, school_year).ok_or(format!(
+        "\"{exam_scope}\" for {school_year} isn't a midterm or final in a YYYY-YY school year."
+    ))?;
+    let mut t = Tree {
+        lib,
+        create: vec![],
+    };
+    let course_dir = t.folder(
+        "",
+        |n| n.eq_ignore_ascii_case(&course.name),
+        &course.name,
+        "course",
+    )?;
+    let exams = t.folder(
+        &course_dir,
+        |n| n.eq_ignore_ascii_case("Exams"),
+        "Exams",
+        "Exams",
+    )?;
+    let folder = t.folder(
+        &exams,
+        |n| n.eq_ignore_ascii_case(&year),
+        &year,
+        "exam year",
+    )?;
+    Ok(Placement {
+        folder,
+        file_name: file_name.into(),
+        create: t.create,
+        layout: None,
+        layout_step: None,
+        rule: format!(
+            "{} exam → [Course]/Exams/{year} (SHULL-CHG-0166)",
+            if exam_scope == "final" {
+                "Final"
+            } else {
+                "Midterm"
+            }
+        ),
+    })
+}
+
 fn route_inner(
     lib: &Library,
     pack: &RulePack,
@@ -547,5 +632,53 @@ mod tests {
             panic!()
         };
         assert_eq!(p.folder, "Chemistry/reference");
+    }
+
+    #[test]
+    fn exam_goes_to_exams_year_folder_created_first_time_and_reused_case_insensitively() {
+        let (_d, lib, pack) = setup();
+        let Route::Place(p) = route_exam(
+            &lib,
+            &pack,
+            "chemistry",
+            "midterm",
+            "2026-27",
+            "C Midterm Test A - Units 1-4.docx",
+        ) else {
+            panic!()
+        };
+        assert_eq!(p.folder, "Chemistry/Exams/2026-27 Midterm");
+        assert_eq!(
+            p.create,
+            vec![
+                "Chemistry",
+                "Chemistry/Exams",
+                "Chemistry/Exams/2026-27 Midterm"
+            ]
+        );
+
+        // An existing folder is reused whatever its case; only the missing year folder is made.
+        fs::create_dir_all(lib.root().join("Chemistry/exams/2026-27 midterm")).unwrap();
+        let Route::Place(p) = route_exam(&lib, &pack, "chemistry", "midterm", "2026-27", "x.docx")
+        else {
+            panic!()
+        };
+        assert_eq!(p.folder, "Chemistry/exams/2026-27 midterm");
+        assert!(p.create.is_empty());
+        let Route::Place(p) = route_exam(&lib, &pack, "chemistry", "final", "2026-27", "x.docx")
+        else {
+            panic!()
+        };
+        assert_eq!(p.folder, "Chemistry/exams/2026-27 Final");
+        assert_eq!(p.create, vec!["Chemistry/exams/2026-27 Final"]);
+
+        assert!(matches!(
+            route_exam(&lib, &pack, "chemistry", "quarter", "2026-27", "x.docx"),
+            Route::Stop { .. }
+        ));
+        assert!(matches!(
+            route_exam(&lib, &pack, "chemistry", "final", "2026", "x.docx"),
+            Route::Stop { .. }
+        ));
     }
 }

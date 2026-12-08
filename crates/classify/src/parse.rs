@@ -14,9 +14,19 @@ use ts_rs::TS;
 #[ts(export)]
 #[serde(tag = "level", rename_all = "camelCase")]
 pub enum NameScope {
-    Section { code: String },
-    Unit { number: u32 },
+    Section {
+        code: String,
+    },
+    Unit {
+        number: u32,
+    },
     Course,
+    /// A midterm or final exam (NAMING §2, SHULL-CHG-0166): `C Midterm Test A - Units 1-4`.
+    /// `exam` is `midterm` or `final`; `units` ascending.
+    Exam {
+        exam: String,
+        units: Vec<u32>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -73,6 +83,32 @@ fn letter_course(l: Option<regex::Match>) -> Option<String> {
 }
 const IMAGE_EXT: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "svg"];
 
+/// The units of an exam name: a range "1-4" or a list "1, 2 and 4" (NAMING §2). Two or more.
+pub fn exam_units(text: &str) -> Option<Vec<u32>> {
+    let t = text.trim();
+    let range = crate::re(r"^(\d{1,2})-(\d{1,2})$");
+    let mut v: Vec<u32> = if let Some(c) = range.captures(t) {
+        let (a, b): (u32, u32) = (c[1].parse().ok()?, c[2].parse().ok()?);
+        if b <= a {
+            return None;
+        }
+        (a..=b).collect()
+    } else {
+        let list = crate::re(r"^\d{1,2}(?:,\s*\d{1,2})*\s+and\s+\d{1,2}$");
+        if !list.is_match(t) {
+            return None;
+        }
+        t.split(|ch: char| ch == ',' || ch.is_whitespace())
+            .filter(|w| !w.is_empty() && *w != "and")
+            .map(|w| w.parse().ok())
+            .collect::<Option<Vec<u32>>>()?
+    };
+    let n = v.len();
+    v.sort_unstable();
+    v.dedup();
+    (v.len() == n && n >= 2).then_some(v)
+}
+
 pub fn parse_name(file_name: &str, pack: &RulePack) -> Option<ParsedName> {
     let (raw_stem, ext) = split_ext(file_name);
     let stem = strip_decorations(&raw_stem);
@@ -105,6 +141,28 @@ pub fn parse_name(file_name: &str, pack: &RulePack) -> Option<ParsedName> {
                 version: None,
                 key: false,
                 topic: Some(c[2].trim().to_string()),
+                extension: ext,
+                course: letter_course(c.get(1)),
+                legacy: false,
+                image: false,
+            });
+        }
+    }
+    // Exam-level: "C Midterm Test A Key - Units 1-4 Written.docx" (SHULL-CHG-0166, descriptor 0170).
+    let exam_re = crate::re(
+        r"(?i)^([CPG])\s+(Midterm|Final)\s+(Study[ _]Guide|Test)(?:\s+([A-D]))?(?:\s+(Key))?\s+-\s+Units\s+(.+?)(?:\s+(Written))?$",
+    );
+    if let Some(c) = exam_re.captures(&stem) {
+        if let Some(units) = exam_units(&c[6]) {
+            return Some(ParsedName {
+                scope: NameScope::Exam {
+                    exam: c[2].to_lowercase(),
+                    units,
+                },
+                doc_type: canon(&c[3]),
+                version: c.get(4).map(|m| m.as_str().to_uppercase()),
+                key: c.get(5).is_some(),
+                topic: c.get(7).map(|_| "Written".to_string()),
                 extension: ext,
                 course: letter_course(c.get(1)),
                 legacy: false,
@@ -232,6 +290,39 @@ mod tests {
     }
 
     #[test]
+    fn exam_names_read_back() {
+        let x = p("C Midterm Test A Key - Units 1-4 Written.docx").unwrap();
+        assert_eq!(
+            x.scope,
+            NameScope::Exam {
+                exam: "midterm".into(),
+                units: vec![1, 2, 3, 4]
+            }
+        );
+        assert_eq!(x.doc_type, "Test");
+        assert_eq!(x.version.as_deref(), Some("A"));
+        assert!(x.key);
+        assert_eq!(x.topic.as_deref(), Some("Written"));
+        assert_eq!(x.course.as_deref(), Some("chemistry"));
+        let g = p("G Final Study Guide - Units 1, 2 and 4.pdf").unwrap();
+        assert_eq!(
+            g.scope,
+            NameScope::Exam {
+                exam: "final".into(),
+                units: vec![1, 2, 4]
+            }
+        );
+        assert_eq!(g.doc_type, "Study_Guide");
+        assert_eq!(g.version, None);
+        assert_eq!(g.topic, None);
+        assert_eq!(exam_units("5-7"), Some(vec![5, 6, 7]));
+        assert_eq!(exam_units("3"), None);
+        assert_eq!(exam_units("4-2"), None);
+        assert_eq!(exam_units("1, 1 and 2"), None);
+        assert!(p("C Midterm Test A - Units 3.docx").is_none());
+    }
+
+    #[test]
     fn current_grammar_round_trips_the_workwork_vectors() {
         #[derive(serde::Deserialize)]
         struct V {
@@ -268,6 +359,9 @@ mod tests {
                 NameScope::Section { code } => assert_eq!(vec![code], v.input.sections, "{name}"),
                 NameScope::Unit { number } => assert_eq!(Some(number), v.input.unit, "{name}"),
                 NameScope::Course => assert_eq!(v.input.scope.as_deref(), Some("course"), "{name}"),
+                NameScope::Exam { exam, .. } => {
+                    assert_eq!(v.input.scope.as_deref(), Some(exam.as_str()), "{name}")
+                }
             }
             n += 1;
         }

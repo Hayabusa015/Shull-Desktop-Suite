@@ -10,6 +10,8 @@ use std::collections::BTreeMap;
 
 const TICKET_VARIANT: &str =
     include_str!("../../../../packages/generation-schema/examples/ticket-variant.json");
+const TICKET_EXAM: &str =
+    include_str!("../../../../packages/generation-schema/examples/ticket-exam.json");
 const TICKET_COMPANION: &str =
     include_str!("../../../../packages/generation-schema/examples/ticket-companion.json");
 
@@ -836,13 +838,19 @@ fn replace_the_older_copy_keeps_it_in_history_and_files_the_new_one_only_when_as
     let dl = Library::new(&d).unwrap();
     let name = "P1.2 Practice Set - Acceleration.docx";
     let mut c = classify(
-        &FileFacts { file_name: name.into(), folder_course_hint: Some("physics".into()), ..Default::default() },
+        &FileFacts {
+            file_name: name.into(),
+            folder_course_hint: Some("physics".into()),
+            ..Default::default()
+        },
         &e.pack,
         classify::Thresholds::default(),
     );
     c.course = Some("physics".into());
     c.scope = Some(res.resources[0].scope.clone());
-    let Route::Place(p) = routing::route(&dl, &e.pack, &c, name) else { panic!("no place") };
+    let Route::Place(p) = routing::route(&dl, &e.pack, &c, name) else {
+        panic!("no place")
+    };
     let folder = dl.resolve(&p.folder).unwrap();
     fs::create_dir_all(&folder).unwrap();
     fs::write(folder.join(name), "the Dec 1 copy").unwrap();
@@ -852,19 +860,53 @@ fn replace_the_older_copy_keeps_it_in_history_and_files_the_new_one_only_when_as
 
     assert_eq!(file(&e, Some(&d), &id).unwrap().state, "partly-filed");
     let rc = receipt(&dir);
-    let out = rc["outputs"].as_array().unwrap().iter().find(|o| o["error"]["code"] == "name-taken").unwrap().clone();
+    let out = rc["outputs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["error"]["code"] == "name-taken")
+        .unwrap()
+        .clone();
     let taken = &out["error"]["taken"];
-    let (line, path, sha) = (out["line"].as_str().unwrap(), taken["path"].as_str().unwrap(), taken["sha256"].as_str().unwrap());
+    let (line, path, sha) = (
+        out["line"].as_str().unwrap(),
+        taken["path"].as_str().unwrap(),
+        taken["sha256"].as_str().unwrap(),
+    );
     assert!(path.ends_with(name) && !path.contains('\\'), "{path}");
 
     // A go-ahead for other bytes than the file now there replaces nothing.
-    let wrong = vec![Replace { line: line.into(), path: path.into(), sha256: "0".repeat(64) }];
-    assert_eq!(file_job_replacing(&e.ctx(true), Some(&d), &id, wrong).unwrap().state, "partly-filed");
-    assert_eq!(fs::read_to_string(folder.join(name)).unwrap(), "the Dec 1 copy");
+    let wrong = vec![Replace {
+        line: line.into(),
+        path: path.into(),
+        sha256: "0".repeat(64),
+    }];
+    assert_eq!(
+        file_job_replacing(&e.ctx(true), Some(&d), &id, wrong)
+            .unwrap()
+            .state,
+        "partly-filed"
+    );
+    assert_eq!(
+        fs::read_to_string(folder.join(name)).unwrap(),
+        "the Dec 1 copy"
+    );
 
-    let ok = vec![Replace { line: line.into(), path: path.into(), sha256: sha.into() }];
-    assert_eq!(file_job_replacing(&e.ctx(true), Some(&d), &id, ok).unwrap().state, "filed");
-    assert_ne!(fs::read_to_string(folder.join(name)).unwrap(), "the Dec 1 copy");
+    let ok = vec![Replace {
+        line: line.into(),
+        path: path.into(),
+        sha256: sha.into(),
+    }];
+    assert_eq!(
+        file_job_replacing(&e.ctx(true), Some(&d), &id, ok)
+            .unwrap()
+            .state,
+        "filed"
+    );
+    assert_ne!(
+        fs::read_to_string(folder.join(name)).unwrap(),
+        "the Dec 1 copy"
+    );
     // The older bytes live on as a revision in File Butler's store.
     let old_sha = hex::encode(<sha2::Sha256 as sha2::Digest>::digest(b"the Dec 1 copy"));
     assert_eq!(old_sha, sha);
@@ -874,11 +916,105 @@ fn replace_the_older_copy_keeps_it_in_history_and_files_the_new_one_only_when_as
 }
 
 fn walkdir_has_sha(root: &Path, sha: &str) -> bool {
-    let Ok(rd) = fs::read_dir(root) else { return false };
+    let Ok(rd) = fs::read_dir(root) else {
+        return false;
+    };
     rd.flatten().any(|en| {
         let p = en.path();
-        if p.is_dir() { walkdir_has_sha(&p, sha) } else {
-            fs::read(&p).map(|b| hex::encode(<sha2::Sha256 as sha2::Digest>::digest(&b)) == sha).unwrap_or(false)
+        if p.is_dir() {
+            walkdir_has_sha(&p, sha)
+        } else {
+            fs::read(&p)
+                .map(|b| hex::encode(<sha2::Sha256 as sha2::Digest>::digest(&b)) == sha)
+                .unwrap_or(false)
         }
     })
+}
+
+#[test]
+fn an_exam_is_filed_in_its_year_folder_under_exams_on_the_pc_and_in_shull_science() {
+    let e = env();
+    let d = drive(&e);
+    // SHULL Science already has an exams folder in its own letter case: it's reused, not doubled.
+    fs::create_dir_all(d.join("Chemistry").join("exams")).unwrap();
+    let before = scan(&d);
+    let t: Value = serde_json::from_str(TICKET_EXAM).unwrap();
+    let dir = job_with(&e, &t, "midterm");
+    let i = e.intake(&dir);
+    assert_eq!(i.state, "ready", "{:?}", i.problems);
+    let f = file(&e, Some(&d), &job_id(&t)).unwrap();
+    assert_eq!(f.state, "filed", "{f:#?}");
+    assert_eq!(f.outputs.len(), 4);
+    for o in &f.outputs {
+        let pc = o.pc_path.as_ref().unwrap().replace('\\', "/");
+        let gd = o.shull_science_path.as_ref().unwrap().replace('\\', "/");
+        assert!(
+            pc.contains("/Library/Chemistry/Exams/2026-27 Midterm/"),
+            "{pc}"
+        );
+        assert!(gd.contains("Chemistry/exams/2026-27 Midterm/"), "{gd}");
+        assert!(d
+            .join("Chemistry/exams/2026-27 Midterm")
+            .join(pc.rsplit('/').next().unwrap())
+            .is_file());
+    }
+    assert!(!d.join("Chemistry/Exams").exists() || d.join("Chemistry/exams").exists());
+    assert!(nothing_lost(&before, &scan(&d)).is_empty());
+
+    // The written test: its names say Written, and it files beside the multiple-choice one.
+    let mut w = t.clone();
+    w["jobId"] = json!("01M8VMA1C0KNM84VN03R9EER32");
+    w["exam"]["test"] = json!({"format": "written", "count": 3, "difficulty": 3, "versions": 1});
+    for o in w["resources"][0]["outputs"].as_array_mut().unwrap() {
+        let n = o["expectedName"]
+            .as_str()
+            .unwrap()
+            .replace("Units 1-4", "Units 1-4 Written");
+        o["expectedName"] = json!(n);
+        o["differentiation"] = json!("Written");
+    }
+    let dir = job_with(&e, &w, "written");
+    let i = e.intake(&dir);
+    assert_eq!(i.state, "ready", "{:?}", i.problems);
+    let f = file(&e, Some(&d), &job_id(&w)).unwrap();
+    assert_eq!(f.state, "filed", "{f:#?}");
+    assert!(d
+        .join("Chemistry/exams/2026-27 Midterm/C Midterm Test A Key - Units 1-4 Written.pdf")
+        .is_file());
+}
+
+#[test]
+fn an_exam_ticket_is_checked_against_its_units_and_names() {
+    let e = env();
+    let base: Value = serde_json::from_str(TICKET_EXAM).unwrap();
+    let refused = |t: Value, why: &str| {
+        let dir = job_with(&e, &t, "x");
+        let i = e.intake(&dir);
+        assert_ne!(i.state, "ready", "{why}");
+        assert!(
+            i.problems.iter().any(|p| p.message.contains(why)),
+            "{why}: {:?}",
+            i.problems
+        );
+    };
+    let mut t = base.clone();
+    t["jobId"] = json!("01M8VMA1C0KNM84VN03R9EER33");
+    t["resources"][0]["sections"] = json!(["1.1", "5.1"]);
+    refused(t, "which this exam doesn't cover");
+
+    let mut t = base.clone();
+    t["jobId"] = json!("01M8VMA1C0KNM84VN03R9EER34");
+    t["exam"]["units"] = json!([1, 2, 3]);
+    t["resources"][0]["sections"] = json!(["1.1"]);
+    refused(t, "the name isn't for this midterm");
+
+    let mut t = base.clone();
+    t["jobId"] = json!("01M8VMA1C0KNM84VN03R9EER35");
+    t["resources"][0]["outputs"][0]["differentiation"] = json!("Written");
+    refused(t, "doesn't say Written");
+
+    let mut t = base.clone();
+    t["jobId"] = json!("01M8VMA1C0KNM84VN03R9EER36");
+    t["exam"]["scope"] = json!("final");
+    refused(t, "the ticket's exam is a final");
 }

@@ -818,6 +818,28 @@ impl Job<'_> {
         c
     }
 
+    /// The folder for a line, in the PC library or SHULL Science: an exam goes to
+    /// `[Course]/Exams/<year> Midterm|Final/` (SHULL-CHG-0166), anything else by its classification.
+    fn route(
+        &self,
+        lib: &file_registry::Library,
+        res: &TicketResource,
+        o: &TicketOutput,
+        name: &str,
+    ) -> Route {
+        match &self.ticket.exam {
+            Some(x) => routing::route_exam(
+                lib,
+                self.pack,
+                &self.ticket.course,
+                &x.scope,
+                &x.school_year,
+                name,
+            ),
+            None => routing::route(lib, self.pack, &self.classification(res, o), name),
+        }
+    }
+
     fn file_pc(
         &self,
         res: &TicketResource,
@@ -868,12 +890,7 @@ impl Job<'_> {
         // output made (none yet for the first).
         let attach = resource_id.clone();
 
-        let route = routing::route(
-            self.ctx.lib,
-            self.pack,
-            &self.classification(res, o),
-            &o.expected_name,
-        );
+        let route = self.route(self.ctx.lib, res, o, &o.expected_name);
         let p = match route {
             Route::Place(p) => p,
             Route::Stop { reason } => return Err(err("layout-stop", reason, true)),
@@ -1206,7 +1223,13 @@ impl Job<'_> {
     /// Keep an older SHULL Science copy's bytes in the document's history, then move it to the
     /// Recycle Bin (Drive for Desktop sends it to Drive's trash), so its name is free for the new
     /// version. Only ever for a file Matt named, still at that path with exactly those bytes.
-    fn replace_older(&self, drive_rel: &str, dst: &Path, cur: &str, file_id: Option<&str>) -> Result<(), OutputError> {
+    fn replace_older(
+        &self,
+        drive_rel: &str,
+        dst: &Path,
+        cur: &str,
+        file_id: Option<&str>,
+    ) -> Result<(), OutputError> {
         let fid = file_id.ok_or_else(|| {
             err("other", format!("SHULL Science/{drive_rel} wasn't replaced: the library copy isn't tracked yet, so the older version couldn't be kept first."), true)
         })?;
@@ -1268,7 +1291,7 @@ impl Job<'_> {
                     .next()
                     .unwrap_or(&o.expected_name)
                     .to_string();
-                let p = match routing::route(dl, self.pack, &self.classification(res, o), &name) {
+                let p = match self.route(dl, res, o, &name) {
                     Route::Place(p) => p,
                     Route::Stop { reason } => {
                         return Err(err(
@@ -1372,27 +1395,30 @@ impl Job<'_> {
                         format!("SHULL Science/{drive_rel} is already there and File Butler didn't put it there, so it wasn't replaced. Replace the older copy, or rename one of them, then Try again."),
                         true,
                     );
-                    e.taken = Some(Taken { path: drive_rel.clone(), sha256: cur });
+                    e.taken = Some(Taken {
+                        path: drive_rel.clone(),
+                        sha256: cur,
+                    });
                     return Err(e);
                 } else {
-                let previous = match &entry {
-                    Some((_, p, st)) if st == "pending" => p.clone(),
-                    _ => Some(cur.clone()),
-                };
-                let _ = db.log_activity(
+                    let previous = match &entry {
+                        Some((_, p, st)) if st == "pending" => p.clone(),
+                        _ => Some(cur.clone()),
+                    };
+                    let _ = db.log_activity(
                     "drive.replace",
                     &format!("Replacing SHULL Science/{drive_rel} with the new version (Content Factory job {}, WorkWork commit {})", short(&self.job_id), &self.ticket.workwork.commit[..7.min(self.ticket.workwork.commit.len())]),
                     Some(&self.job_id),
                 );
-                record("pending", previous.as_deref())?;
-                write_into(&src, &dst, false).map_err(|e| match e {
-                    WriteFail::Open(e) => {
-                        forget(&entry);
-                        io_err(&e, "Couldn't write into SHULL Science")
-                    }
-                    WriteFail::Io(e) => io_err(&e, "Couldn't write into SHULL Science"),
-                    WriteFail::Crash => err("crash", CRASH_MSG, false),
-                })?;
+                    record("pending", previous.as_deref())?;
+                    write_into(&src, &dst, false).map_err(|e| match e {
+                        WriteFail::Open(e) => {
+                            forget(&entry);
+                            io_err(&e, "Couldn't write into SHULL Science")
+                        }
+                        WriteFail::Io(e) => io_err(&e, "Couldn't write into SHULL Science"),
+                        WriteFail::Crash => err("crash", CRASH_MSG, false),
+                    })?;
                 }
             }
         }

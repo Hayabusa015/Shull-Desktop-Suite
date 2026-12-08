@@ -102,10 +102,23 @@ pub struct Ticket {
     pub workwork: TicketWorkWork,
     pub course: String,
     pub unit: Option<u32>,
+    /// A midterm or final exam (SHULL-CHG-0166): no unit; filed in [Course]/Exams/<year> ….
+    #[serde(default)]
+    pub exam: Option<TicketExam>,
     pub template: String,
     #[serde(rename = "type")]
     pub doc_type: String,
     pub resources: Vec<TicketResource>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TicketExam {
+    /// `midterm` or `final`.
+    pub scope: String,
+    /// `2026-27`: the year folder's name.
+    pub school_year: String,
+    pub units: Vec<u32>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -538,6 +551,82 @@ fn check_ticket(ctx: &Ctx, t: &Ticket, problems: &mut Vec<Problem>) {
         }
         // Sections and units must be in the course's DECISIONS.md: never guessed (ADR-0023 §5).
         match r.scope.as_str() {
+            "midterm" | "final" => match &t.exam {
+                None => problems.push(problem(
+                    "name-mismatch",
+                    Some(&r.line),
+                    None,
+                    format!(
+                        "Line {} is for a {} exam but the ticket has no exam.",
+                        r.line, r.scope
+                    ),
+                )),
+                Some(x) => {
+                    let course_units: Vec<u32> = pack
+                        .courses
+                        .get(&t.course)
+                        .map(|c| c.units.iter().map(|u| u.number).collect())
+                        .unwrap_or_default();
+                    if x.scope != r.scope {
+                        problems.push(problem(
+                            "name-mismatch",
+                            Some(&r.line),
+                            None,
+                            format!(
+                                "Line {} says {}, the ticket's exam is a {}.",
+                                r.line, r.scope, x.scope
+                            ),
+                        ));
+                    }
+                    if !matches!(t.doc_type.as_str(), "Test" | "Study_Guide") {
+                        problems.push(problem(
+                            "name-mismatch",
+                            Some(&r.line),
+                            None,
+                            "An exam is a Test or a Study Guide only (SHULL-CHG-0166).".into(),
+                        ));
+                    }
+                    if file_registry::routing::exam_folder_name(&x.scope, &x.school_year).is_none()
+                    {
+                        problems.push(problem(
+                            "schema",
+                            Some(&r.line),
+                            None,
+                            format!("\"{}\" isn't a school year written YYYY-YY.", x.school_year),
+                        ));
+                    }
+                    for u in &x.units {
+                        if !course_units.contains(u) {
+                            problems.push(problem(
+                                "unknown-section",
+                                Some(&r.line),
+                                None,
+                                format!("Unit {u} isn't in {cname}'s DECISIONS.md{rules_at}."),
+                            ));
+                        }
+                    }
+                    for code in &r.sections {
+                        match pack.section(&t.course, code) {
+                            None => problems.push(problem(
+                                "unknown-section",
+                                Some(&r.line),
+                                None,
+                                format!("Section {code} isn't in {cname}'s DECISIONS.md{rules_at}."),
+                            )),
+                            Some((u, _)) if !x.units.contains(&u.number) => problems.push(problem(
+                                "unknown-section",
+                                Some(&r.line),
+                                None,
+                                format!(
+                                    "Section {code} is in {cname} Unit {}, which this exam doesn't cover{rules_at}.",
+                                    u.number
+                                ),
+                            )),
+                            Some(_) => {}
+                        }
+                    }
+                }
+            },
             "course" => {
                 if t.doc_type != "Reference" {
                     problems.push(problem(
@@ -669,7 +758,24 @@ fn name_disagrees(
         (NameScope::Section { code }, "section") if r.sections.first() == Some(code) => {}
         (NameScope::Unit { number }, "unit") if Some(*number) == t.unit => {}
         (NameScope::Course, "course") => {}
+        (NameScope::Exam { exam, units }, "midterm" | "final")
+            if *exam == r.scope
+                && t.exam.as_ref().is_some_and(|x| {
+                    let mut want = x.units.clone();
+                    want.sort_unstable();
+                    want == *units
+                }) => {}
         _ => return Some(format!("the name isn't for this {}", r.scope)),
+    }
+    if matches!(p.scope, NameScope::Exam { .. })
+        && p.topic.as_deref().map(|d| d.to_lowercase())
+            != o.differentiation.as_deref().map(|d| d.to_lowercase())
+    {
+        return Some(if o.differentiation.is_some() {
+            "the line is the written test but the name doesn't say Written".into()
+        } else {
+            "the name says Written but the line isn't the written test".into()
+        });
     }
     if p.doc_type != t.doc_type {
         return Some(format!(
