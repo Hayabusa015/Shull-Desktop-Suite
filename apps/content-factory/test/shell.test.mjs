@@ -20,6 +20,8 @@ const TYPES = { svg: 'image/svg+xml', html: 'text/html', css: 'text/css', mjs: '
 const ww = workworkDir();
 const SHOT = process.env.SHOT_DIR;
 let server, browser, url;
+/** Every stand-in terminal started, so none outlives the tests (an open shell keeps node from exiting). */
+const shells = new Set();
 
 const require = createRequire(import.meta.url);
 before(async () => {
@@ -33,7 +35,7 @@ before(async () => {
   url = `http://localhost:${server.address().port}/`;
   browser = await require('playwright').chromium.launch();
 });
-after(async () => { await browser?.close(); server?.close(); });
+after(async () => { for (const c of shells) c.kill('SIGKILL'); await browser?.close(); server?.closeAllConnections?.(); server?.close(); });
 
 /** A page with the stand-in desktop API. `fake` answers commands by pattern (Claude Code isn't on CI). */
 async function open({ home, permission = 'granted', fake = {}, theme = 'dark', installed = true, planner = false, seed = {}, viewport = { width: 1360, height: 860 } } = {}) {
@@ -63,7 +65,7 @@ async function open({ home, permission = 'granted', fake = {}, theme = 'dark', i
   await page.exposeFunction('__pty', async (op, id, a) => {
     if (op === 'spawn') {
       const c = spawn('sh', [], { cwd: a.cwd, env: process.env });
-      ptys.set(id, c);
+      ptys.set(id, c); shells.add(c); c.on('exit', () => shells.delete(c));
       const send = (d) => page.evaluate(([i, x]) => window.__ptyEvent(i, 'data', x), [id, String(d)]).catch(() => {});
       c.stdout.on('data', send); c.stderr.on('data', send);
       c.on('exit', (code) => setTimeout(() => page.evaluate(([i, x]) => window.__ptyEvent(i, 'exit', { exitCode: x }), [id, code ?? 1]).catch(() => {}), 30));

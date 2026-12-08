@@ -738,3 +738,5 @@ td.drop.dropping { background: color-mix(in srgb, var(--course, var(--accent)) 1
 .xsec b { color: var(--text); font-variant-numeric: tabular-nums; }
 .xsec[aria-pressed="true"] { color: var(--course-ink); border-color: var(--course); background: color-mix(in srgb, var(--course) 18%, transparent); }
 .xsec[aria-pressed="true"] b { color: var(--course-ink); }
+.replrow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 6px 0 4px; color: var(--text); }
+.replrow .muted { font-size: 12.5px; }

@@ -826,3 +826,59 @@ fn the_filed_badge_and_the_job_list_say_what_became_of_each_output() {
         .all(|l| l.status == "filed" && l.shull_science_verified && l.error.is_none()));
     assert!(j.finished_at.is_some());
 }
+
+#[test]
+fn replace_the_older_copy_keeps_it_in_history_and_files_the_new_one_only_when_asked_exactly() {
+    let e = env();
+    let d = drive(&e);
+    let t = ticket();
+    let res = &serde_json::from_value::<Ticket>(t.clone()).unwrap();
+    let dl = Library::new(&d).unwrap();
+    let name = "P1.2 Practice Set - Acceleration.docx";
+    let mut c = classify(
+        &FileFacts { file_name: name.into(), folder_course_hint: Some("physics".into()), ..Default::default() },
+        &e.pack,
+        classify::Thresholds::default(),
+    );
+    c.course = Some("physics".into());
+    c.scope = Some(res.resources[0].scope.clone());
+    let Route::Place(p) = routing::route(&dl, &e.pack, &c, name) else { panic!("no place") };
+    let folder = dl.resolve(&p.folder).unwrap();
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join(name), "the Dec 1 copy").unwrap();
+    let dir = job(&e, &t, &names(&t), true);
+    assert_eq!(e.intake(&dir).state, "ready");
+    let id = job_id(&t);
+
+    assert_eq!(file(&e, Some(&d), &id).unwrap().state, "partly-filed");
+    let rc = receipt(&dir);
+    let out = rc["outputs"].as_array().unwrap().iter().find(|o| o["error"]["code"] == "name-taken").unwrap().clone();
+    let taken = &out["error"]["taken"];
+    let (line, path, sha) = (out["line"].as_str().unwrap(), taken["path"].as_str().unwrap(), taken["sha256"].as_str().unwrap());
+    assert!(path.ends_with(name) && !path.contains('\\'), "{path}");
+
+    // A go-ahead for other bytes than the file now there replaces nothing.
+    let wrong = vec![Replace { line: line.into(), path: path.into(), sha256: "0".repeat(64) }];
+    assert_eq!(file_job_replacing(&e.ctx(true), Some(&d), &id, wrong).unwrap().state, "partly-filed");
+    assert_eq!(fs::read_to_string(folder.join(name)).unwrap(), "the Dec 1 copy");
+
+    let ok = vec![Replace { line: line.into(), path: path.into(), sha256: sha.into() }];
+    assert_eq!(file_job_replacing(&e.ctx(true), Some(&d), &id, ok).unwrap().state, "filed");
+    assert_ne!(fs::read_to_string(folder.join(name)).unwrap(), "the Dec 1 copy");
+    // The older bytes live on as a revision in File Butler's store.
+    let old_sha = hex::encode(<sha2::Sha256 as sha2::Digest>::digest(b"the Dec 1 copy"));
+    assert_eq!(old_sha, sha);
+    let kept = walkdir_has_sha(e.d.path(), &old_sha);
+    assert!(kept, "the older copy wasn't kept anywhere");
+    assert_eq!(receipt(&dir)["state"], "filed");
+}
+
+fn walkdir_has_sha(root: &Path, sha: &str) -> bool {
+    let Ok(rd) = fs::read_dir(root) else { return false };
+    rd.flatten().any(|en| {
+        let p = en.path();
+        if p.is_dir() { walkdir_has_sha(&p, sha) } else {
+            fs::read(&p).map(|b| hex::encode(<sha2::Sha256 as sha2::Digest>::digest(&b)) == sha).unwrap_or(false)
+        }
+    })
+}

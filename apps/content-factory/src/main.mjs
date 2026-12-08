@@ -8,7 +8,7 @@ import { checkConnection, statusLine, MIN_FILE_BUTLER } from './connect.mjs';
 import { loadSettings, saveSettings, loadQueue, saveQueue, loadReviews, saveReviews } from './settings.mjs';
 import { createControl } from './control.mjs';
 import { claudeCommandLine, shellQuote, FILES } from './runner.mjs';
-import { documents, pdfPairs, runChecks as autoChecks, fileState, filedBadge, writeFileRequest, decide, canDecide, needsReview, reviewable, DECISIONS } from './review.mjs';
+import { documents, pdfPairs, runChecks as autoChecks, fileState, filedBadge, writeFileRequest, replaceable, decide, canDecide, needsReview, reviewable, DECISIONS } from './review.mjs';
 import { renderPdf } from './pdfview.mjs';
 import { CF_VERSION } from './job.mjs';
 import { loadGallery, choosePreview, hasKeys, previewImage } from './gallery.mjs';
@@ -1171,8 +1171,12 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
         <div class="fstage" aria-hidden="true"><span class="fdoc">${icon('package', { size: 26, duo: true })}</span><span class="ftrack"></span><span class="ffolder">${icon('folder', { size: 30, duo: true })}</span>${fs.key === 'filed' ? `<span class="fcheck">${tick(state.justFiled.has(job.ticket.jobId) ? 'draw' : '')}</span>` : ''}</div>
         <div class="fbody">
           ${fs.key === 'filed' && badge ? `<div class="fbadges"><span class="fb ok">${icon('check', { size: 14 })}On PC</span>${badge.shullScience ? `<span class="fb ok">${icon('check', { size: 14 })}SHULL Science</span>` : '<span class="fb bad">SHULL Science: not confirmed</span>'}${badge.upload ? `<span class="fb ${badge.upload === 'Uploaded' ? 'ok' : 'wait'}">${esc(badge.upload)}</span>` : ''}<span class="muted">${esc(when(badge.at))}${badge.files < badge.of ? ` · ${badge.files} of ${badge.of} files` : ''}</span></div>` : ''}
-          ${r && ['partly-filed', 'failed', 'mismatch', 'rejected'].includes(r.state) && r.problems.length ? `<ul class="fprob">${r.problems.map((p) => `<li>${esc(p.message)}</li>`).join('')}</ul>` : ''}
-          ${r && ['partly-filed', 'failed'].includes(r.state) ? `<ul class="fprob">${r.outputs.filter((o) => o.error).map((o) => `<li><code>${esc(o.file ?? o.line)}</code>: ${esc(o.error.message)}</li>`).join('')}</ul>` : ''}
+          ${(() => { if (!r) return ''; const outErr = ['partly-filed', 'failed'].includes(r.state) ? r.outputs.filter((o) => o.error) : []; const seen = new Set(outErr.map((o) => o.error.message));
+            const probs = ['partly-filed', 'failed', 'mismatch', 'rejected'].includes(r.state) ? r.problems.filter((p) => !seen.has(p.message)) : [];
+            const rep = new Map(replaceable(job).map((x) => [x.line, x]));
+            return (probs.length ? `<ul class="fprob">${probs.map((p) => `<li>${esc(p.message)}</li>`).join('')}</ul>` : '')
+              + (outErr.length ? `<ul class="fprob">${outErr.map((o) => `<li><code>${esc(o.file ?? o.line)}</code>: ${esc(o.error.message)}${rep.has(o.line) ? `<div class="replrow"><button class="btn press" data-act="replace-older" data-id="${job.ticket.jobId}" data-line="${esc(o.line)}" ${fs.can ? '' : 'disabled'}>Replace the older copy</button><span class="muted">The older file is kept in the document's history, then moved to the Recycle Bin.</span></div>` : ''}</li>`).join('')}</ul>` : '')
+              + (rep.size > 1 && outErr.length ? `<div class="replrow"><button class="btn press" data-act="replace-older" data-id="${job.ticket.jobId}" data-line="*" ${fs.can ? '' : 'disabled'}>Replace all ${rep.size} older copies</button></div>` : ''); })()}
           ${fs.why ? `<p class="muted fwhy">${esc(fs.why)}</p>` : ''}
           <div class="fact"><button class="btn primary press" data-act="file" data-id="${job.ticket.jobId}" ${fs.can ? '' : 'disabled'}>${icon('folder', { size: 16 })}${esc(fs.label)}</button>
             <button class="btn press" data-act="open-folder" data-id="${job.ticket.jobId}">Open job folder</button></div></div></div>
@@ -1634,6 +1638,15 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
         await writeFileRequest(state.sys, job, { version: CF_VERSION });
         await state.ctl.refresh();
         toast('Asked File Butler to file it. It needs to be open.');
+      } else if (act === 'replace-older') {
+        const job = state.ctl.jobs.find((j) => j.ticket.jobId === b.dataset.id);
+        const f = fileState(job);
+        if (!f.can) throw new Error(f.why);
+        const one = replaceable(job).filter((x) => b.dataset.line === '*' || x.line === b.dataset.line);
+        if (!one.length) throw new Error('That file is no longer in the way. Press Try again.');
+        await writeFileRequest(state.sys, job, { version: CF_VERSION, replace: one });
+        await state.ctl.refresh();
+        toast('Asked File Butler to replace the older copy and file it. It needs to be open.');
       } else if (act === 'generate') {
         await generate();
       } else if (act === 'generate-exam') {

@@ -138,6 +138,14 @@ export function fileState(job) {
   return { key: again ? 'try-again' : 'ready', can: true, label: again ? 'Try again' : 'File', why: '' };
 }
 
+/** Outputs File Butler refused because an older file it didn't make already has the name: each can be replaced on Matt's press. */
+export function replaceable(job) {
+  const r = job.receipt && !job.receipt.stale ? job.receipt : null;
+  if (!r || !['partly-filed', 'failed'].includes(r.state)) return [];
+  return r.outputs.filter((o) => o.error?.code === 'name-taken' && o.error.taken?.path && o.error.taken?.sha256)
+    .map((o) => ({ line: o.line, path: o.error.taken.path, sha256: o.error.taken.sha256 }));
+}
+
 /** The badge after filing: where each copy is, and only what File Butler could confirm (plan §6a.5). */
 export function filedBadge(job) {
   const r = job.receipt && !job.receipt.stale ? job.receipt : null;
@@ -154,10 +162,11 @@ export function filedBadge(job) {
 }
 
 /** Write the File request: a new request id each press, the old one kept as a dot-file (never deleted). */
-export async function writeFileRequest(sys, job, { version, now = new Date(), id = newRequestId(now.getTime()) } = {}) {
+export async function writeFileRequest(sys, job, { version, now = new Date(), id = newRequestId(now.getTime()), replace = [] } = {}) {
   const dir = job.dir, p = sys.join(dir, FILE_REQUEST);
   if (await sys.exists(p)) await sys.rename(p, sys.join(dir, `.file-request-${job.fileRequest?.requestId ?? Date.now().toString(36)}.json`));
   const req = { schema: 'shull.generation/1', kind: 'file-request', jobId: job.ticket.jobId, ticketSha256: job.ticketSha256, requestId: id, requestedAt: now.toISOString().replace(/\.\d{3}Z$/, 'Z'), requestedBy: { app: 'content-factory', version } };
+  if (replace.length) req.replace = replace.map(({ line, path, sha256 }) => ({ line, path, sha256 }));
   const tmp = sys.join(dir, `.${FILE_REQUEST}.${Date.now().toString(36)}.tmp`);
   await sys.writeText(tmp, `${JSON.stringify(req, null, 2)}\n`);
   await sys.rename(tmp, p);

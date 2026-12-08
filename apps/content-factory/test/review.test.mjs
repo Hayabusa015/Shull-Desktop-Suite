@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { documents, pdfPairs, runChecks, fileState, filedBadge, writeFileRequest, newRequestId, versionAtLeast, decide, canDecide, needsReview, FILE_REQUEST_FROM } from '../src/review.mjs';
+import { documents, pdfPairs, runChecks, fileState, filedBadge, writeFileRequest, replaceable, newRequestId, versionAtLeast, decide, canDecide, needsReview, FILE_REQUEST_FROM } from '../src/review.mjs';
 import { createJobFolder, readJobFolder, jobStatus } from '../src/runner.mjs';
 import { loadReviews, saveReviews } from '../src/settings.mjs';
 import { nodeSys } from './helpers.mjs';
@@ -136,4 +136,21 @@ test('decisions: only you approve, and only what File Butler marked ready; kept 
   assert.deepEqual(await loadReviews(sys), r);
   assert.equal(needsReview([rdy], {}).length, 1);
   assert.equal(needsReview([rdy], r).length, 0);
+});
+
+test('Replace the older copy: only for name-taken with the taken file, and the request names exactly that file', async () => {
+  const taken = { path: 'Physics/Unit 03 - Forces and Motion/Section 03.6 - Frictional Forces/P3.6 Practice Set.docx', sha256: 'c'.repeat(64) };
+  const rc = (state, outputs) => ({ schema: 'shull.generation/1', kind: 'receipt', jobId: ticket.jobId, state, outputs, problems: [] });
+  const bad = (line, code, t) => ({ line, status: 'failed', error: { code, message: 'x', retryable: true, ...(t ? { taken: t } : {}) } });
+  assert.deepEqual(replaceable(job({ receipt: rc('failed', [bad('r1.o1', 'name-taken', taken), bad('r1.o2', 'name-taken'), bad('r1.o3', 'access-denied', taken)]) })),
+    [{ line: 'r1.o1', ...taken }]);
+  assert.deepEqual(replaceable(job({ receipt: rc('ready', [bad('r1.o1', 'name-taken', taken)]) })), []);
+  const sys = nodeSys({ home: tmpdir() });
+  const o = mkdtempSync(join(tmpdir(), 'cf-rep-'));
+  const { dir } = await createJobFolder(sys, o, { ...ticket, jobId: newRequestId() }, 'p');
+  const j = await readJobFolder(sys, dir);
+  const r = await writeFileRequest(sys, j, { version: '0.1.0', replace: [{ line: 'r1.o1', ...taken, extra: 1 }] });
+  assert.ok(validateRequest(r), JSON.stringify(validateRequest.errors));
+  assert.deepEqual(r.replace, [{ line: 'r1.o1', ...taken }]);
+  assert.equal((await writeFileRequest(sys, j, { version: '0.1.0' })).replace, undefined);
 });
