@@ -104,7 +104,7 @@ test('statuses follow the folder and the receipt; actions follow the status', ()
 
 test('the Claude Code line: quoted for PowerShell and POSIX, session id for resume, exit code passed on', () => {
   const w = claudeCommandLine({ platform: 'win32', claude: "C:\\Users\\O'Neil\\claude.exe", jobDir: 'C:\\Out\\J1', promptPath: 'C:\\Out\\J1\\prompt.md', sessionId: 'S' });
-  assert.equal(w, "& 'C:\\Users\\O''Neil\\claude.exe' --session-id S --add-dir 'C:\\Out\\J1' -- 'Read the job prompt at C:\\Out\\J1\\prompt.md and do what it says.'; exit $LASTEXITCODE");
+  assert.equal(w, "& 'C:\\Users\\O''Neil\\claude.exe' --session-id S --no-chrome --add-dir 'C:\\Out\\J1' -- 'Read the job prompt at C:\\Out\\J1\\prompt.md and do what it says.'; exit $LASTEXITCODE");
   const r = claudeCommandLine({ platform: 'win32', claude: 'claude', jobDir: 'C:\\J', promptPath: 'C:\\J\\prompt.md', sessionId: 'S', resume: true });
   assert.match(r, /--resume S/);
   assert.doesNotMatch(r, /--session-id/);
@@ -120,7 +120,7 @@ test('the POSIX line really runs: the arguments arrive whole and the exit code c
   let out = '', code = 0;
   try { out = execFileSync('sh', ['-c', line], { encoding: 'utf8' }); } catch (e) { out = e.stdout; code = e.status; }
   assert.equal(code, 3);
-  assert.deepEqual(out.trim().split('\n'), ['[--session-id]', '[abc]', '[--add-dir]', `[${join(d, "job's folder")}]`, '[--]', `[Read the job prompt at ${join(d, "job's folder", 'prompt.md')} and do what it says.]`]);
+  assert.deepEqual(out.trim().split('\n'), ['[--session-id]', '[abc]', '[--no-chrome]', '[--add-dir]', `[${join(d, "job's folder")}]`, '[--]', `[Read the job prompt at ${join(d, "job's folder", 'prompt.md')} and do what it says.]`]);
 });
 
 test('the queue: order, pause, one at a time, attempts and sessions; kept beside the settings', async () => {

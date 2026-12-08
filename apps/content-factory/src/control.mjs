@@ -4,8 +4,13 @@
  * this computer's, kept beside the settings. A run ends three ways: Claude Code exits by itself, Matt
  * types /exit or presses "Finished", or Cancel ends the terminal. Each way writes finished.json, and
  * File Butler takes it from there. Terminals end when the window closes, so a run that was going then
- * shows as Interrupted, with Resume (the same Claude Code session), Start again, or Stop. */
+ * shows as Interrupted, with Resume (the same Claude Code session), Start again, or Stop.
+ *
+ * Finishing by itself: the prompt's last step writes .done.json in the job folder. Once that file is
+ * there and the terminal has been quiet for a few seconds (the final report is written), the run is
+ * closed with /exit, as if Matt had pressed Finished. Off in Settings, Matt presses Finished himself. */
 import { createJobFolder, writeFinished, setAsideFinished, readJobFolder, listJobs, jobStatus, jobActions, claudeCommandLine, newSessionId, enqueue, dequeue, nextJob, started, FILES } from './runner.mjs';
+import { DONE_FILE } from './job.mjs';
 
 /**
  * @param {object} o
@@ -17,7 +22,7 @@ import { createJobFolder, writeFinished, setAsideFinished, readJobFolder, listJo
  * @param {(why: string) => void} o.onChange   redraw
  * @param {(jobId: string, data: string) => void} o.onData   terminal output
  */
-export function createControl({ sys, pty, where, saveQueue, queue, onChange = () => {}, onData = () => {}, size = () => ({ cols: 120, rows: 32 }), now = () => new Date() }) {
+export function createControl({ sys, pty, where, saveQueue, queue, onChange = () => {}, onData = () => {}, size = () => ({ cols: 120, rows: 32 }), now = () => new Date(), autoFinish = () => true, quietMs = 8000, pollMs = 3000 }) {
   let q = queue;
   let jobs = [];
   let run = null; // {jobId, proc, attempt, ticketSha256, dir, how: null|'cancel'}
@@ -25,7 +30,7 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
 
   const persist = async () => { await saveQueue(q); };
   const changed = (why) => onChange(why);
-  const keepOut = (id, d) => { const t = (out.get(id) ?? '') + d; out.set(id, t.length > 400000 ? t.slice(-300000) : t); onData(id, d); };
+  const keepOut = (id, d) => { if (run?.jobId === id) run.heard = Date.now(); const t = (out.get(id) ?? '') + d; out.set(id, t.length > 400000 ? t.slice(-300000) : t); onData(id, d); };
 
   const statusOf = (job) => jobStatus(job, { running: run?.jobId === job.ticket.jobId, queued: q.order.includes(job.ticket.jobId), started: !!q.runs[job.ticket.jobId]?.startedAt });
 
@@ -65,6 +70,9 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     const prev = q.runs[jobId] ?? { attempt: 0 };
     const resume = !!prev.resume && !!prev.sessionId;
     if (job.finished) await setAsideFinished(sys, dir, job.finished.attempt ?? prev.attempt ?? 1);
+    // A done marker from an earlier attempt would close this one at once: keep it aside, as with finished.json.
+    const donePath = sys.join(dir, DONE_FILE);
+    if (await sys.exists(donePath)) await sys.rename(donePath, sys.join(dir, `.done-attempt-${prev.attempt || 1}-${Date.now()}.json`));
     const sessionId = resume ? prev.sessionId : newSessionId();
     q = started(q, jobId, sessionId, now());
     q.runs[jobId] = { ...q.runs[jobId], resume: false };
@@ -77,7 +85,8 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     const moved = head && head !== made ? `\x1b[33mWorkWork has moved on since this job was made (${made.slice(0, 7)} → ${head.slice(0, 7)}); it runs on ${head.slice(0, 7)}.\x1b[0m\r\n` : null;
     const { cols, rows } = size();
     const proc = pty.spawn(undefined, [], { cols, rows, cwd: workwork });
-    run = { jobId, proc, attempt, ticketSha256: job.ticketSha256, dir, how: null };
+    run = { jobId, proc, attempt, ticketSha256: job.ticketSha256, dir, how: null, heard: Date.now(), closing: false };
+    run.watch = setInterval(() => watchDone(run), pollMs);
     out.set(jobId, '');
     if (job.ticket.workwork?.commit && job.ticket.workwork.pulled === false) keepOut(jobId, '\x1b[33mWorkWork wasn\'t brought up to date for this job; it runs on the copy on this computer.\x1b[0m\r\n');
     if (moved) keepOut(jobId, moved);
@@ -88,10 +97,25 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     changed('started');
   }
 
+  /** Close a run whose last step is done, once the terminal has gone quiet. */
+  async function watchDone(r) {
+    if (run !== r || r.closing || r.checking || !autoFinish()) return;
+    if (Date.now() - r.heard < quietMs) return;
+    r.checking = true;
+    try {
+      if (run !== r || !(await sys.exists(sys.join(r.dir, DONE_FILE)))) return;
+      r.closing = true;
+      keepOut(r.jobId, '\r\n\x1b[32mThe job says it is done. Closing Claude Code so File Butler can check the files.\x1b[0m\r\n');
+      await r.proc.write('/exit\r');
+      changed('closing');
+    } finally { r.checking = false; }
+  }
+
   let ending = null;
   async function ended(jobId, exitCode) {
     if (!run || run.jobId !== jobId || ending) return;
     const r = run;
+    clearInterval(r.watch);
     ending = (async () => {
       const outcome = r.how === 'cancel' ? 'cancelled' : exitCode === 0 ? 'completed' : 'failed';
       await writeFinished(sys, r.dir, { jobId, ticketSha256: r.ticketSha256, outcome, exitCode: Number.isInteger(exitCode) ? exitCode : null, attempt: r.attempt, now: now() });

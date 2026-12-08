@@ -274,6 +274,18 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
       <ol class="csteps">${items}</ol></section>`;
   }
 
+  /** How jobs end on this computer. On: a run closes itself once its last step writes .done.json. */
+  function jobsSettingsView() {
+    const on = state.settings.autoFinish !== false;
+    const outbox = state.checks?.outbox?.dir;
+    return `<section class="jobset" aria-label="Jobs"><h2>Jobs</h2>
+      <div class="jobrow"><div><div class="name">Finish jobs by themselves</div>
+        <div class="det">${on ? 'When Claude Code says the job is done, Content Factory closes it and File Butler checks the files. You only press Finished if a job gets stuck.' : 'You press Finished when Claude Code says the job is done.'}</div></div>
+        <div class="seg" role="group" aria-label="Finish jobs by themselves">${[['on', 'On'], ['off', 'Off']].map(([v, l]) => `<button type="button" data-act="auto-finish" data-v="${v}" aria-pressed="${(v === 'on') === on}">${l}</button>`).join('')}</div></div>
+      <p class="det">Claude Code asks you to trust each new job folder unless you trust the outbox once. In a terminal, run <span class="mono">claude</span> in ${outbox ? `<span class="mono">${esc(outbox)}</span>` : 'the outbox folder'}, answer Yes when it asks whether you trust the folder, then type <span class="mono">/exit</span>. Every job folder inside it is covered from then on.</p>
+    </section>`;
+  }
+
   function setupView(first) {
     const c = state.checks;
     const rows = ROWS.map(([k, name, why]) => {
@@ -305,6 +317,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
       <p class="lede">${first ? 'A one-time check of this computer. Each item says what it is for, and what to do if it is missing.' : 'What this computer has, and where Content Factory looks for it.'}</p>
       <ul class="checks">${rows}</ul>
       ${connectView()}
+      ${first ? '' : jobsSettingsView()}
       <div class="setup-foot"><button type="button" class="btn press${state.busy.check ? ' busy' : ''}" data-act="check" ${state.busy.check ? 'disabled' : ''}>${icon('refresh', { size: 16 })}Check again</button>
         ${first && done ? `<button type="button" class="btn primary press" data-act="finish">Open Content Factory</button>` : ''}
         ${first && !done && c ? '<span class="det">Claude Code, WorkWork and the outbox are needed to continue.</span>' : ''}</div>`;
@@ -523,6 +536,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
       where: () => ({ outbox: state.checks.outbox.dir, workwork: state.checks.workwork.dir, claude: state.checks.claude.path }),
       saveQueue: (q) => saveQueue(state.sys, q),
       size: () => term.size(),
+      autoFinish: () => state.settings.autoFinish !== false,
       onChange: () => { renderQueueParts(); badge(); renderReviewParts(); refreshMap(); pushStatus(); },
       onData: (id, d) => { if (state.viewJob === id) term.write(d); },
     });
@@ -1371,6 +1385,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
       if (await plannerAct(act, b)) return;
       if (await phoneAct(act, b)) return;
       if (act?.startsWith('zoom-') && zoomAct(act, b)) return;
+      if (act === 'auto-finish') { await save({ autoFinish: b.dataset.v === 'on' }); renderMain(); return; }
       if (act === 'pages-size') { state.pageSize = b.dataset.v; keep('pageSize', state.pageSize); rerenderReview(true); return; }
       if (act === 'install') {
         const r = await state.desktop.install.request();

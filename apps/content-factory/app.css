@@ -115,6 +115,11 @@ svg.i { flex: 0 0 auto; }
 /* Connect File Butler (C10) */
 .connect { max-width: 920px; margin: 18px 0 0; padding: 14px 16px; border-radius: 8px; border: 1px solid var(--hairline); background: var(--glass); }
 .connect h2 { margin: 0 0 4px; font-size: 16px; }
+.jobset { max-width: 920px; margin: 18px 0 0; padding: 14px 16px; border-radius: 8px; border: 1px solid var(--hairline); background: var(--glass); }
+.jobset h2 { margin: 0 0 8px; font-size: 16px; }
+.jobset .jobrow { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.jobset .jobrow .seg { margin: 0; }
+.jobset > p.det { margin: 10px 0 0; }
 .connect.ok { border-color: var(--ok); }
 .csteps { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
 .cstep { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 10px; align-items: start; }
@@ -168,7 +173,7 @@ svg.i { flex: 0 0 auto; }
 .gal-head .sub { margin-bottom: 4px; }
 .seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 8px; border: 1px solid var(--hairline-strong); background: var(--glass-2); margin-bottom: 8px; }
 .seg button { height: 32px; padding: 0 16px; border-radius: 8px; border: 0; background: transparent; font-weight: 650; cursor: pointer; color: var(--text-muted); }
-.seg button[aria-pressed="true"] { background: var(--course); color: var(--on-accent); }
+.seg button[aria-pressed="true"] { background: var(--course, var(--accent)); color: var(--on-accent); }
 .tgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 16px; margin: 14px 0 0; padding: 0; list-style: none; }
 .tcard { position: relative; display: flex; flex-direction: column; border-radius: 8px; border: 1px solid var(--hairline); background: var(--glass); overflow: hidden; animation: rise .4s var(--ease) both; animation-delay: calc(var(--i) * 40ms); }
 .tcard::before { content: ''; position: absolute; inset: 0 0 auto; height: 4px; background: var(--course); z-index: 1; }
@@ -655,7 +660,6 @@ td.drop.dropping { background: color-mix(in srgb, var(--course, var(--accent)) 1
 .docs.large .pcols { grid-template-columns: 1fr; }
 .docs.large .pages { max-height: none; }
 .pzoom { padding: 12px; place-items: stretch; }
-.pzoom:not([data-course]) { --course: var(--accent); }
 .zsheet { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; width: 100%; height: 100%; border-radius: 8px; border: 1px solid var(--hairline-strong); background: var(--bg); box-shadow: 0 24px 80px rgb(0 0 0 / .45); overflow: hidden; }
 .zbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding: 10px 14px; border-bottom: 1px solid var(--hairline); }
 .zbar .seg { margin: 0; }

@@ -119,10 +119,15 @@ export function buildTicket({ plan, pack, course, unit, familyId, jobId, created
  * expected files and what done means. It starts at the Overseer, WorkWork's own rule for every
  * classroom deliverable (plan §7).
  */
+/** The marker the run writes when it is finished, so the session can close on its own. A dot-file, so File Butler ignores it. */
+export const DONE_FILE = '.done.json';
+
 export function buildPrompt({ family, course, unit, plan, notes = {}, options = {}, optionDefs = [], jobFolder }) {
   const tpl = TEMPLATES[family.id];
   const L = [];
   L.push(`Start with the Overseer (\`.claude/agents/overseer.md\`). This is a classroom deliverable, so it routes through the Overseer from the start.`);
+  L.push('');
+  L.push('This is a Content Factory job. It is filed under SHULL-CHG-0149 (`governance/proposals/SHULL-CHG-0149-content-factory-jobs-filing.md`, approved): the files go in the job folder, Matt approves by pressing File in Content Factory, and File Butler files them. Do not wait in this session for approval to file, and do not route to the Librarian.');
   L.push('');
   L.push('## Job');
   L.push(`- Course: ${course.name}`);
@@ -145,6 +150,14 @@ export function buildPrompt({ family, course, unit, plan, notes = {}, options = 
     if (overall) L.push(overall);
     for (const [s, n] of per) L.push(`- ${s.code} ${s.title}: ${n}`);
   }
+  L.push(''); L.push('## Where things are');
+  L.push('Paths are in the WorkWork clone, the folder this session started in. Open these directly; there is no need to search for them.');
+  L.push(`- Course decisions (units, sections, pacing): \`courses/${course.slug}/DECISIONS.md\``);
+  L.push(`- Build skill: \`.claude/skills/${tpl.skill}/SKILL.md\``);
+  L.push(`- Template: \`templates/${family.folder ?? family.id}/\``);
+  L.push('- Design system: `brand/SHULL_DESIGN_SYSTEM.md`');
+  L.push('- QA gate: `standards/QA_GATE.md`; answer keys: `standards/ANSWER_KEYS.md`; voice: `standards/VOICE.md`');
+  L.push('- File names: already worked out below with `templates/shull_name.cjs` and `standards/NAMING.md`. Use them as given.');
   L.push(''); L.push('## Files to make');
   L.push(`Save every file into the job folder, with exactly these names:`);
   L.push(`\`${jobFolder}\``);
@@ -156,6 +169,8 @@ export function buildPrompt({ family, course, unit, plan, notes = {}, options = 
   L.push('- WorkWork\'s own QA gate has passed (`audit-deliverable`), and any problem it found is fixed or stated.');
   L.push('- Anything you could not confirm from the course decisions is labeled PROVISIONAL in the teacher notes, never on a student page.');
   L.push('- Do not file, move or rename anything yourself. File Butler files the job.');
+  L.push(''); L.push('## Last step');
+  L.push(`When everything above is done, write \`${DONE_FILE}\` in the job folder, containing \`{"done": true}\`, then give your final report. Content Factory sees that file and closes this session for you. Write it only when the work is finished, and not while you are waiting for an answer.`);
   return L.join('\n');
 }
 

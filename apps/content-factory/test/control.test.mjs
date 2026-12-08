@@ -38,7 +38,7 @@ function shPty(env = {}) {
   };
 }
 
-function setup(env) {
+function setup(env, opts = {}) {
   const root = mkdtempSync(join(tmpdir(), 'cf-ctl-'));
   const outbox = join(root, 'outbox'), workwork = join(root, 'ww');
   const sys = nodeSys({ home: root });
@@ -50,6 +50,7 @@ function setup(env) {
     where: () => ({ outbox, workwork, claude: FAKE }),
     saveQueue: async (q) => { saved.push(structuredClone(q)); },
     onChange: () => waits.splice(0).forEach((w) => w()),
+    ...opts,
   });
   return { root, outbox, workwork, sys, ctl, pty, saved };
 }
@@ -74,9 +75,9 @@ test('a job runs end to end: ticket first, files made, /exit, finished.json, the
   const args = JSON.parse(readFileSync(join(da, '.fake-claude-args.log'), 'utf8'));
   assert.equal(args[0], '--session-id');
   assert.equal(args[1], ctl.queue.runs[a.jobId].sessionId);
-  assert.deepEqual(args.slice(2, 4), ['--add-dir', da]);
-  assert.equal(args[4], '--', 'the instruction follows --, or --add-dir would swallow it');
-  assert.match(args[5], /prompt\.md/);
+  assert.deepEqual(args.slice(2, 5), ['--no-chrome', '--add-dir', da]);
+  assert.equal(args[5], '--', 'the instruction follows --, or --add-dir would swallow it');
+  assert.match(args[6], /prompt\.md/);
   await ctl.finish();
   await until(() => existsSync(join(da, 'finished.json')));
   const f = json(join(da, 'finished.json'));
@@ -185,4 +186,34 @@ test('the copy-prompt fallback: a job run by hand is handed over as completed', 
   assert.equal(f.outcome, 'completed');
   assert.equal(f.claudeExitCode, null);
   assert.deepEqual(ctl.queue.order, []);
+});
+
+test('a run that writes .done.json closes itself once the terminal is quiet; off in Settings, it waits for Finished', async () => {
+  const { outbox, workwork, sys, ctl } = setup({ FAKE_CLAUDE_DONE: '1' }, { quietMs: 300, pollMs: 50 });
+  await sys.mkdir(workwork);
+  const a = ticket(Date.now());
+  await ctl.submit(a, 'Prompt A');
+  const da = join(outbox, a.jobId);
+  await until(() => existsSync(join(da, 'finished.json')));
+  assert.equal(json(join(da, 'finished.json')).outcome, 'completed', 'closed with /exit, as if Finished was pressed');
+  assert.match(ctl.output(a.jobId), /says it is done/);
+  assert.equal(ctl.running, null);
+
+  let auto = false;
+  const off = setup({ FAKE_CLAUDE_DONE: '1' }, { quietMs: 100, pollMs: 30, autoFinish: () => auto });
+  await off.sys.mkdir(off.workwork);
+  const b = ticket(Date.now() + 1);
+  await off.ctl.submit(b, 'Prompt B');
+  const db = join(off.outbox, b.jobId);
+  await until(() => existsSync(join(db, '.done.json')));
+  await new Promise((r) => setTimeout(r, 400));
+  assert.equal(existsSync(join(db, 'finished.json')), false, 'with the setting off, the run stays open');
+  auto = true;
+  await until(() => existsSync(join(db, 'finished.json')));
+
+  // A retry sets the old marker aside, so the new attempt doesn't close at once.
+  await off.ctl.retry(b.jobId);
+  await until(() => off.ctl.running === b.jobId);
+  assert.ok(readdirSync(db).some((n) => /^\.done-attempt-1-/.test(n)), 'the earlier marker is kept aside');
+  await until(() => !off.ctl.running);
 });

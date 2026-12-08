@@ -217,6 +217,14 @@ test('Connect File Butler: each step reads from File Butler\'s own files, and th
   assert.match(await panel.textContent(), /Connected/);
   assert.match(await page.locator('#status').textContent(), /File Butler: connected/);
   await shot(page, 'cf-connect-ok');
+  // Jobs finish by themselves unless turned off; the choice is saved in this computer's settings.
+  const jobset = page.locator('.jobset');
+  assert.equal(await jobset.locator('[data-act=auto-finish][data-v=on]').getAttribute('aria-pressed'), 'true');
+  assert.match(await jobset.textContent(), /Content Factory Outbox/);
+  await jobset.locator('[data-act=auto-finish][data-v=off]').click();
+  await page.locator('.jobset [data-act=auto-finish][data-v=off][aria-pressed=true]').waitFor();
+  assert.equal(JSON.parse(await fs.readFile(join(settingsDir, 'settings.json'), 'utf8')).autoFinish, false);
+  await shot(page, 'cf-settings-jobs');
   assert.deepEqual(errors, []);
   await page.close();
 });

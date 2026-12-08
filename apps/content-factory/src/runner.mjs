@@ -164,13 +164,14 @@ export const newSessionId = () => crypto.randomUUID();
  * with the job folder added so it can read the prompt and save there, then the shell exits with
  * Claude Code's exit code. `--add-dir` takes any number of folders, so the instruction goes after `--`
  * or Claude Code reads it as one more folder and never starts (seen on Matt's PC, 2026-12-05). No model is named: Claude Code uses its own setting.
+ * `--no-chrome`: a job never needs the browser, and Claude in Chrome would load its tools and ask about them at every start.
  */
 export function claudeCommandLine({ platform, claude, jobDir, promptPath, sessionId, resume = false }) {
   const q = (s) => shellQuote(platform, s);
   const ask = resume
     ? `Carry on with the job in ${promptPath}. Check which of its files already exist before making more.`
     : `Read the job prompt at ${promptPath} and do what it says.`;
-  const parts = [q(claude || 'claude'), resume ? '--resume' : '--session-id', sessionId, '--add-dir', q(jobDir), '--', q(ask)];
+  const parts = [q(claude || 'claude'), resume ? '--resume' : '--session-id', sessionId, '--no-chrome', '--add-dir', q(jobDir), '--', q(ask)];
   const run = platform === 'win32' ? `& ${parts.join(' ')}` : parts.join(' ');
   return platform === 'win32' ? `${run}; exit $LASTEXITCODE` : `${run}; exit $?`;
 }
