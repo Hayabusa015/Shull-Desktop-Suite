@@ -28,10 +28,10 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # pnpm version comes from package.json "packageManager" (one place only).
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
@@ -48,7 +48,7 @@ jobs:
         shell: bash
         run: echo "commit=$(node -p "require('./packages/rule-pack/rule-pack.json').commit")" >> "$GITHUB_OUTPUT"
       - name: Check out WorkWork at the pinned commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: Hayabusa015/WorkWork
           ref: ${{ steps.ww.outputs.commit }}
@@ -161,7 +161,7 @@ jobs:
           $un = Get-ChildItem $exe.DirectoryName -Filter "uninstall*.exe" | Select-Object -First 1
           if ($un) { & $un.FullName /S | Out-Null; "Uninstalled" }
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: file-butler-windows-installer
           path: |
@@ -246,7 +246,7 @@ jobs:
       contents: write
       actions: read
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: file-butler-windows-installer
           run-id: ${{ inputs.copy_installer_from_run }}

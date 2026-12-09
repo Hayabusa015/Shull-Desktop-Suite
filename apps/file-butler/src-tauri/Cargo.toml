@@ -4,6 +4,7 @@ version = "0.7.4"
 description = "Shull File Butler"
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
 
 [lib]
 name = "file_butler_lib"

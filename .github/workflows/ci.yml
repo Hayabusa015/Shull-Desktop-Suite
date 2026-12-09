@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Read the pinned WorkWork commit from the rule pack
         id: ww
@@ -26,7 +26,7 @@ jobs:
 
       # ADR-0002: the rule pack and course tokens must match a fresh build from WorkWork at that commit.
       - name: Check out WorkWork at the pinned commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: Hayabusa015/WorkWork
           ref: ${{ steps.ww.outputs.commit }}
@@ -41,8 +41,8 @@ jobs:
             libayatana-appindicator3-dev librsvg2-dev build-essential pkg-config libssl-dev
 
       # pnpm version comes from package.json "packageManager" (one place only).
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
@@ -65,7 +65,7 @@ jobs:
         id: wwex
         run: echo "commit=$(node -p "require('./packages/generation-schema/examples/ticket-new.json').workwork.commit")" >> "$GITHUB_OUTPUT"
       - name: Check out WorkWork at that commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: Hayabusa015/WorkWork
           ref: ${{ steps.wwex.outputs.commit }}
