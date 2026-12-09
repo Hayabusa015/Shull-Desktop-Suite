@@ -195,7 +195,7 @@ pub fn renumber_check(state: S) -> Cmd<Option<ingest::renumber::RenumberPlan>> {
     if p.kind != ProfileKind::Teaching {
         return Ok(None);
     }
-    Ok(ingest::renumber::check(&p.db, &p.library, &s.pack))
+    ingest::renumber::check(&p.db, &p.library, &s.pack)
 }
 
 /// Rename the approved rows (never overwriting) and remember that the library follows these rules.
@@ -209,11 +209,7 @@ pub fn renumber_apply(
     let s = lock(&state);
     let p = s.active()?;
     let pack = (p.kind == ProfileKind::Teaching).then_some(&s.pack);
-    let res = ingest::renumber::apply(&p.db, &p.library, pack, &items);
-    if finish && res.failed.is_empty() {
-        ingest::renumber::mark_checked(&p.db, &s.pack).map_err(|e| e.to_string())?;
-    }
-    Ok(res)
+    ingest::renumber::apply(&p.db, &p.library, pack, &items, finish)
 }
 
 /// Leave the library's numbers as they are: the offer isn't made again for these rules.
@@ -221,5 +217,5 @@ pub fn renumber_apply(
 pub fn renumber_dismiss(state: S) -> Cmd<()> {
     let s = lock(&state);
     let p = s.active()?;
-    ingest::renumber::mark_checked(&p.db, &s.pack).map_err(|e| e.to_string())
+    ingest::renumber::dismiss(&p.db, &s.pack)
 }

@@ -14,7 +14,7 @@ const URL_ = `http://localhost:${PORT}/`;
 let server, browser;
 
 before(async () => {
-  server = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort'], { cwd, stdio: 'ignore' });
+  server = spawn(process.execPath, [fileURLToPath(new URL('../node_modules/vite/bin/vite.js', import.meta.url)), 'preview', '--port', String(PORT), '--strictPort'], { cwd, stdio: 'ignore' });
   const end = Date.now() + 20000;
   for (;;) {
     try { if ((await fetch(URL_)).ok) break; } catch {}
@@ -50,5 +50,33 @@ test('the offer lists every rename and applying it ends the offer', async () => 
   await page.locator('.toast', { hasText: 'Renamed 3 items' }).waitFor();
   assert.equal(await banner.count(), 0);
   assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('successful Undo restores the renumber offer', async () => {
+  const page = await browser.newPage();
+  await page.goto(`${URL_}?renumber`);
+  await page.getByTestId('renumber-banner').getByRole('button', { name: /Review/ }).click();
+  await page.getByRole('button', { name: /^Rename 3/ }).click();
+  await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
+  await page.locator('.toast', { hasText: 'Renumbering undone' }).waitFor();
+  await page.getByTestId('renumber-banner').waitFor();
+  await page.close();
+});
+
+test('failed Undo reports the error and keeps the remaining changes available', async () => {
+  const page = await browser.newPage();
+  await page.goto(`${URL_}?renumber&undo-failure`);
+  const banner = page.getByTestId('renumber-banner');
+  await banner.getByRole('button', { name: /Review/ }).click();
+  await page.getByRole('button', { name: /^Rename 3/ }).click();
+  await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
+  await page.locator('.toast', { hasText: 'Undo stopped' }).waitFor();
+  assert.equal(await page.locator('.toast', { hasText: 'Renumbering undone' }).count(), 0);
+  assert.match(await banner.textContent(), /Renaming was interrupted/);
+  await banner.getByRole('button', { name: /Review 1 change/ }).click();
+  assert.equal(await page.getByRole('button', { name: 'Leave as is' }).isDisabled(), true);
+  await page.getByRole('button', { name: /^Rename 1/ }).click();
+  await page.locator('.toast', { hasText: 'Finished 1 item' }).waitFor();
   await page.close();
 });
