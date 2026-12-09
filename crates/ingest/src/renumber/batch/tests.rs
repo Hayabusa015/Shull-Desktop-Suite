@@ -228,6 +228,10 @@ fn undo_restores_the_exact_baseline_and_the_original_offer() {
         let r = apply(&db, &lib, Some(&new), &requested, true).unwrap();
         assert!(r.failed.is_empty());
         assert!(check(&db, &lib, &new).unwrap().is_none());
+        assert!(
+            apply(&db, &lib, Some(&new), &requested, true).is_err(),
+            "a stale apply must not swap files back"
+        );
         assert!(apply(&db, &lib, Some(&new), &r.undo, false)
             .unwrap()
             .failed
@@ -258,4 +262,45 @@ fn duplicate_destinations_and_journal_write_failures_move_nothing() {
     assert_eq!(bytes(&lib, "a.txt"), "A");
     assert_eq!(bytes(&lib, "b.txt"), "B");
     assert_eq!(fs::read_dir(lib.root()).unwrap().count(), 2);
+}
+
+#[test]
+fn a_partial_unit_migration_never_replans_completed_unit_files() {
+    let (_d, db, lib) = env();
+    let pack = RulePack::embedded();
+    let old_dir = "Chemistry/Unit 07 - The Mole & Chemical Quantities";
+    let new_dir = "Chemistry/Unit 08 - The Mole & Chemical Quantities";
+    let old_file = format!("{old_dir}/C7.1 Practice Set.docx");
+    put(&lib, &old_file, "mole");
+    put(&lib, "Z.txt", "other");
+    let requested = items(&[
+        (&old_file, "C8.1 Practice Set.docx"),
+        (old_dir, "Unit 08 - The Mole & Chemical Quantities"),
+        ("Z.txt", "finished.txt"),
+    ]);
+    let r = apply_with(&db, &lib, Some(&pack), &requested, true, &mut |from, to| {
+        if from == "Z.txt" {
+            Err("locked".into())
+        } else {
+            rename(&lib, from, to)
+        }
+    })
+    .unwrap();
+    assert_eq!(r.renamed, 2);
+    let remaining = check(&db, &lib, &pack).unwrap().unwrap();
+    assert_eq!(remaining.rows.len(), 1);
+    assert_eq!(remaining.rows[0].path, "Z.txt");
+    assert!(apply(&db, &lib, Some(&pack), &[], true)
+        .unwrap()
+        .failed
+        .is_empty());
+    assert_eq!(
+        bytes(&lib, &format!("{new_dir}/C8.1 Practice Set.docx")),
+        "mole"
+    );
+    assert!(!lib
+        .root()
+        .join(new_dir)
+        .join("C7.1 Practice Set.docx")
+        .exists());
 }

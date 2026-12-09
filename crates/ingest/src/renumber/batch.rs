@@ -181,6 +181,13 @@ fn new_batch(
     pack: Option<&RulePack>,
     items: &[RenumberItem],
 ) -> Result<Batch, String> {
+    if pack.is_some_and(|p| {
+        setting(db, CHECKED)
+            .and_then(|j| serde_json::from_str::<String>(&j).ok())
+            .is_some_and(|commit| commit == p.commit)
+    }) {
+        return Err("These rules were already applied. Refresh the renumber preview.".into());
+    }
     let mut sources = HashSet::new();
     let mut targets = HashSet::new();
     let mut entries = vec![];
