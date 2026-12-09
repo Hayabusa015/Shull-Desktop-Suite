@@ -160,3 +160,83 @@ test('session: an edit made on the other computer is never overwritten; Matt cho
   assert.deepEqual(school.state.lessons[0].resources, ['r1', 'r2']);
   assert.equal(nextFreeDay(school.state.year, school.state.lessons, school.state.year.classes[0]), classDays(school.state.year, school.state.year.classes[0])[1]);
 });
+
+/* WorkWork renumbering units (SHULL-CHG-0172: Chemistry U7 The Mole and U8 Chemical Reactions swap). */
+const beforeSwap = [{ slug: 'chemistry', name: 'Chemistry', units: [
+  { number: 6, title: 'Nomenclature', sections: [{ code: '6.1', title: 'Ionic Names' }] },
+  { number: 7, title: 'The Mole & Chemical Quantities', sections: [{ code: '7.1', title: 'Mathematical Tools' }, { code: '7.3', title: 'Mole Conversions' }, { code: '7.6', title: 'Old Thing' }] },
+  { number: 8, title: 'Chemical Reactions', sections: [{ code: '8.2', title: 'Balancing Equations' }] },
+] }];
+const afterSwap = [{ slug: 'chemistry', name: 'Chemistry', units: [
+  { number: 6, title: 'Nomenclature', sections: [{ code: '6.1', title: 'Ionic Names' }] },
+  { number: 7, title: 'Chemical Reactions', sections: [{ code: '7.2', title: 'Balancing Equations' }] },
+  { number: 8, title: 'The Mole & Chemical Quantities', sections: [{ code: '8.1', title: 'Mathematical Tools' }, { code: '8.3', title: 'Mole Conversions' }] },
+] }];
+
+test('renumbering: detected by exact title, lessons follow only when Matt says so', async () => {
+  const f = fakeDb();
+  let t = Date.parse(NOW);
+  const now = () => new Date(t += 1000).toISOString();
+  const s = plannerSession(plannerStore(f.db, 'u1'), { now });
+  await s.createYear({ start: '2026-08-24', end: '2027-06-03' });
+  await s.addClass({ name: 'Chem', course: 'chemistry' });
+  const cls = s.state.year.classes[0].id;
+  const add = async (section) => { const { lesson } = await s.addLesson({ classId: cls }); await s.saveLesson(lesson.id, { section }); return lesson.id; };
+  const mole = await add({ course: 'chemistry', unit: 7, code: '7.3' });
+  const rx = await add({ course: 'chemistry', unit: 8, code: '8.2' });
+  const nom = await add({ course: 'chemistry', unit: 6, code: '6.1' });
+  const old = await add({ course: 'chemistry', unit: 7, code: '7.6' });
+
+  // First look: the year records what it was planned against; nothing to offer.
+  assert.ok((await s.checkCurriculum(beforeSwap)).ok);
+  assert.equal(s.state.renumber, null);
+  assert.ok(s.state.year.curriculum.length === 3);
+  // The fallback list with no units never records or offers anything.
+  await s.checkCurriculum([{ slug: 'chemistry', name: 'Chemistry', units: [] }]);
+  assert.equal(s.state.renumber, null);
+
+  // WorkWork swaps the units.
+  assert.ok((await s.checkCurriculum(afterSwap)).ok);
+  const R = s.state.renumber;
+  assert.deepEqual(R.moves.map((m) => [m.from, m.to]).sort(), [[7, 8], [8, 7]]);
+  assert.deepEqual(R.changed.map((l) => l.id).sort(), [mole, rx].sort());
+  assert.deepEqual(R.stuck.map((l) => l.id), [old], 'a retired section is listed, not guessed');
+  const html = plannerHtml(h, { year: s.state.year, lessons: s.state.lessons, courses: afterSwap, renumber: R, date: '2026-08-24' });
+  assert.match(html, /data-renumber/);
+  assert.match(html, /The Mole &amp; Chemical Quantities moved from Unit 7 to Unit 8/);
+  assert.equal(s.state.lessons.find((l) => l.id === mole).section.unit, 7, 'nothing changed before applying');
+
+  const r = await s.applyRenumber();
+  assert.ok(r.ok, r.message);
+  const sec = (id) => s.state.lessons.find((l) => l.id === id).section;
+  assert.deepEqual(sec(mole), { course: 'chemistry', unit: 8, code: '8.3' });
+  assert.deepEqual(sec(rx), { course: 'chemistry', unit: 7, code: '7.2' });
+  assert.deepEqual(sec(nom), { course: 'chemistry', unit: 6, code: '6.1' });
+  assert.deepEqual(sec(old), { course: 'chemistry', unit: 7, code: '7.6' });
+  assert.equal(s.state.renumber, null);
+
+  // The other computer sees the moved lessons, and isn't offered the same change again.
+  const other = plannerSession(plannerStore(f.db, 'u1'), { now });
+  await other.load();
+  assert.deepEqual(other.state.lessons.find((l) => l.id === mole).section, { course: 'chemistry', unit: 8, code: '8.3' });
+  await other.checkCurriculum(afterSwap);
+  assert.equal(other.state.renumber, null);
+});
+
+test('renumbering: Leave them keeps the lessons and stops the offer', async () => {
+  const f = fakeDb();
+  let t = Date.parse(NOW);
+  const now = () => new Date(t += 1000).toISOString();
+  const s = plannerSession(plannerStore(f.db, 'u1'), { now });
+  await s.createYear({ start: '2026-08-24', end: '2027-06-03' });
+  await s.addClass({ name: 'Chem', course: 'chemistry' });
+  const { lesson } = await s.addLesson({ classId: s.state.year.classes[0].id });
+  await s.saveLesson(lesson.id, { section: { course: 'chemistry', unit: 7, code: '7.1' } });
+  await s.checkCurriculum(beforeSwap);
+  await s.checkCurriculum(afterSwap);
+  assert.ok(s.state.renumber);
+  assert.ok((await s.dismissRenumber()).ok);
+  assert.equal(s.state.lessons[0].section.unit, 7);
+  await s.checkCurriculum(afterSwap);
+  assert.equal(s.state.renumber, null);
+});

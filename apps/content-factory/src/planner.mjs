@@ -386,6 +386,62 @@ export function lessonProblems(lesson, { year, courses = null }) {
   return out;
 }
 
+/* ---------- following WorkWork when it renumbers units (SHULL-CHG-0172) ---------- */
+
+/**
+ * The unit and section titles a year's lessons were planned against: kept on the year only to notice
+ * when WorkWork later moves a unit to a new number. It is a record of what was seen, not the
+ * curriculum: lessons still point at DECISIONS.md by code, and the live tree is always what shows.
+ */
+export function curriculumSnapshot(courses) {
+  return (courses ?? []).flatMap((c) => (c.units ?? []).map((u) => ({
+    course: c.slug, number: u.number, title: u.title,
+    sections: (u.sections ?? []).map((x) => ({ code: x.code, title: x.title })),
+  })));
+}
+
+/**
+ * Units that moved number since `snapshot`: a unit counts as moved only when its number now has a
+ * different title and exactly one other number has its old title, exactly. Its sections follow by
+ * exact title; a section with no match has no new home (reported, never guessed).
+ * @returns {{course: string, from: number, to: number, title: string, sections: Record<string, string>}[]}
+ */
+export function unitMoves(snapshot, courses) {
+  const out = [];
+  for (const old of snapshot ?? []) {
+    const course = (courses ?? []).find((c) => c.slug === old.course);
+    if (!course?.units?.length) continue;
+    if (course.units.find((u) => u.number === old.number)?.title === old.title) continue;
+    const hits = course.units.filter((u) => u.title === old.title && u.number !== old.number);
+    if (hits.length !== 1) continue;
+    const sections = {};
+    for (const os of old.sections) {
+      const m = hits[0].sections.filter((x) => x.title === os.title);
+      if (m.length === 1) sections[os.code] = m[0].code;
+    }
+    out.push({ course: old.course, from: old.number, to: hits[0].number, title: old.title, sections });
+  }
+  return out;
+}
+
+/**
+ * The lessons whose unit moved, pointed at the unit's new number and their section's new code.
+ * A lesson whose section has no new home keeps its old reference and is listed in `stuck`.
+ * Taught lessons follow too: the reference says what was taught, and that content moved.
+ * @returns {{changed: object[], stuck: object[]}}
+ */
+export function renumberLessons(lessons, moves, now) {
+  const changed = [], stuck = [];
+  for (const l of lessons) {
+    const s = l.section;
+    const m = s && moves.find((x) => x.course === s.course && x.from === s.unit);
+    if (!m) continue;
+    if (s.code && !m.sections[s.code]) { stuck.push(l); continue; }
+    changed.push({ ...clone(l), section: { course: s.course, unit: m.to, code: s.code ? m.sections[s.code] : null }, updatedAt: stamp(now) });
+  }
+  return { changed, stuck };
+}
+
 /* ---------- moving lessons along the calendar ---------- */
 
 /** The index of a date among a class's days: the day itself, or the next class day after it. */

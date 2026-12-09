@@ -4,12 +4,12 @@
  * overwriting work done on the other computer. Nothing here deletes a lesson.
  *
  * Every action resolves { ok, message?, conflicts? } and leaves the session as it was on failure. */
-import { isDate as isDateStr, updateDaysOff, removeDaysOff, commonDaysOff, relay, placeLesson, setRemoved, duplicateExtras, isDuplicateOf, newYear, newClass, addClass, newLesson, editLesson, bump, cancelDay, addDaysOff, upgrade, useShullTemplate, carryClasses, rollOver, classDays } from './planner.mjs';
+import { isDate as isDateStr, updateDaysOff, removeDaysOff, commonDaysOff, relay, placeLesson, setRemoved, duplicateExtras, isDuplicateOf, newYear, newClass, addClass, newLesson, editLesson, bump, cancelDay, addDaysOff, upgrade, useShullTemplate, carryClasses, rollOver, classDays, curriculumSnapshot, unitMoves, renumberLessons } from './planner.mjs';
 import { nextFreeDay } from './plannerview.mjs';
 
 export function plannerSession(store, { now = () => new Date().toISOString() } = {}) {
   const s = {
-    year: null, lessons: [], removed: [], loaded: false, years: [],
+    year: null, lessons: [], removed: [], loaded: false, years: [], renumber: null,
     yearBase: null, bases: new Map(),
   };
   const keepBase = (l) => s.bases.set(l.id, structuredClone(l));
@@ -53,6 +53,51 @@ export function plannerSession(store, { now = () => new Date().toISOString() } =
         if (t.changed) { const r = await saveYear({ ...t.year, updatedAt: now() }); if (!r.saved) s.year = t.year; }
       }
       return { ok: true };
+    }),
+
+    /**
+     * Compare the year's record of unit titles with the live WorkWork tree (`courses`). A year with no
+     * record gets one. When WorkWork moved units to new numbers (SHULL-CHG-0172), `state.renumber`
+     * holds the moves and the lessons that would follow; nothing changes until `applyRenumber`.
+     * Any other change to the titles just updates the record. Only call with the live tree.
+     */
+    checkCurriculum: (courses) => wrap(async () => {
+      s.renumber = null;
+      if (!s.year || !courses?.some((c) => c.units?.length)) return { ok: true };
+      const snap = curriculumSnapshot(courses);
+      if (!s.year.curriculum) {
+        const r = await saveYear({ ...s.year, curriculum: snap, updatedAt: now() });
+        return { ok: true, recorded: r.saved };
+      }
+      const moves = unitMoves(s.year.curriculum, courses);
+      const { changed, stuck } = renumberLessons([...s.lessons, ...s.removed], moves, now());
+      if (moves.length && (changed.length || stuck.length)) { s.renumber = { moves, changed, stuck, snap }; return { ok: true }; }
+      if (JSON.stringify(snap) !== JSON.stringify(s.year.curriculum)) await saveYear({ ...s.year, curriculum: snap, updatedAt: now() });
+      return { ok: true };
+    }),
+
+    /** Point the moved lessons at their units' new numbers, then remember the new titles. */
+    applyRenumber: () => wrap(async () => {
+      const R = s.renumber;
+      if (!R) return { ok: true };
+      const r = await saveLessons(R.changed);
+      const saved = R.changed.filter((l) => r.saved.includes(l.id));
+      replace(saved.filter((l) => !l.removed));
+      s.removed = s.removed.map((l) => saved.find((x) => x.id === l.id) ?? l);
+      if (r.conflicts?.length) return { ok: false, conflicts: r.conflicts, message: `${r.conflicts.length} lesson${r.conflicts.length === 1 ? ' was' : 's were'} changed on another computer and kept as saved there. Reopen the Planner and try again.` };
+      await saveYear({ ...s.year, curriculum: R.snap, updatedAt: now() });
+      s.renumber = null;
+      const left = R.stuck.length ? ` ${R.stuck.length} lesson${R.stuck.length === 1 ? "'s section has" : "s' sections have"} no place in the new unit and kept the old reference.` : '';
+      return { ok: true, message: `Moved ${saved.length} lesson${saved.length === 1 ? '' : 's'} to the new unit numbers.${left}` };
+    }),
+
+    /** Keep the lessons as they are and stop offering for these titles. */
+    dismissRenumber: () => wrap(async () => {
+      const R = s.renumber;
+      if (!R) return { ok: true };
+      await saveYear({ ...s.year, curriculum: R.snap, updatedAt: now() });
+      s.renumber = null;
+      return { ok: true, message: 'Lessons left on their old unit numbers.' };
     }),
 
     /** Open another saved year, and open it first next time. */

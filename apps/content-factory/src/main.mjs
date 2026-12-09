@@ -2086,11 +2086,16 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     const P = state.planner;
     if (!P.ready) { openPlanner(); return '<h1 class="page-title">Planner</h1><p class="loading">Opening your plans…</p>'; }
     const st = P.session?.state;
+    // WorkWork's units, live: check once per WorkWork commit whether any moved number (SHULL-CHG-0172).
+    if (P.session && st?.year && state.pack && P.curriculumChecked !== `${st.year.id}@${state.pack.commit}`) {
+      P.curriculumChecked = `${st.year.id}@${state.pack.commit}`;
+      P.session.checkCurriculum(courseList(state.pack)).then((r) => { if (st.renumber) plRedraw(); else if (!r.ok) toast(r.message); });
+    }
     return plannerHtml(H, {
       unavailable: P.unavailable, year: st?.year ?? null, lessons: st?.lessons ?? [], courses: plCourses(), resources: plResources(),
       view: P.view, date: P.date ?? todayIso(), editing: P.editing, conflict: P.conflict, editError: P.editError,
       imp: P.imp, stab: P.stab, settingsOpen: P.settingsOpen, pop: P.pop, drop: P.drop, density: P.density, undo: P.undo, removed: st?.removed ?? [], duplicates: P.session ? P.session.duplicates().length : 0,
-      notice: P.notice, yearError: P.yearError, draft: P.draft, scan: P.scan, years: st?.years ?? [],
+      notice: P.notice, yearError: P.yearError, draft: P.draft, scan: P.scan, years: st?.years ?? [], renumber: st?.renumber ?? null,
     });
   }
   function plannerToday() {
@@ -2214,6 +2219,8 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     else if (act === 'pl-remove') {
       const r = await S.removeLessons([b.dataset.id]);
       P.pop = null; P.editing = null; P.undo = r.ok ? r.removed : null; report(r); if (!r.ok && !r.conflicts?.length) toast(r.message);
+    } else if (act === 'pl-renumber' || act === 'pl-renumber-keep') {
+      const r = act === 'pl-renumber' ? await S.applyRenumber() : await S.dismissRenumber(); report(r);
     } else if (act === 'pl-dedupe') {
       const r = await S.removeDuplicates(); P.undo = r.ok ? r.removed : null; report(r);
     } else if (act === 'pl-undo' || act === 'pl-restore') {

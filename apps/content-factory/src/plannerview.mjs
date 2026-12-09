@@ -569,10 +569,13 @@ export function plannerHtml(h, ctx) {
   const dupes = ctx.duplicates ?? 0;
   const dupeBanner = dupes ? `<div class="notice" role="status">${h.icon('warn')}<span>${dupes} lesson${dupes === 1 ? ' looks' : 's look'} like exact copies of another (a double click on save, probably). <button type="button" class="btn press" data-act="pl-dedupe">Remove the extra copies</button> The first of each stays.</span></div>` : '';
   const undo = ctx.undo ? ` <button type="button" class="btn press" data-act="pl-undo">Undo</button>` : '';
+  const R = ctx.renumber;
+  const cname = (slug) => (ctx.courses ?? []).find((c) => c.slug === slug)?.name ?? slug;
+  const renumberBanner = R ? `<div class="notice" role="status" data-renumber>${h.icon('info')}<span><strong>WorkWork renumbered units.</strong> ${R.moves.map((m) => h.esc(`${cname(m.course)}: ${m.title} moved from Unit ${m.from} to Unit ${m.to}.`)).join(' ')} ${R.changed.length} lesson${R.changed.length === 1 ? '' : 's'} still point${R.changed.length === 1 ? 's' : ''} at the old number${R.stuck.length ? ` (${R.stuck.length} more ha${R.stuck.length === 1 ? 's a section' : 've sections'} with no place in the new unit and will stay as they are)` : ''}. <button type="button" class="btn primary press" data-act="pl-renumber">Move them to the new numbers</button> <button type="button" class="btn press" data-act="pl-renumber-keep">Leave them</button></span></div>` : '';
   const editor = ctx.editing ? editorHtml(h, { ...ctx, lesson: ctx.editing, conflict: ctx.conflict, error: ctx.editError }) : '';
   return `<div class="planner"><h1 class="page-title">Planner</h1>
     ${notice ? `<div class="notice" role="status">${h.icon('info')}<span>${h.esc(notice)}${undo}</span></div>` : ''}
-    ${dupeBanner}
+    ${renumberBanner}${dupeBanner}
     ${scanHtml(h, ctx)}
     ${year.classes.length ? body : '<p class="lede">Add a class for each course you teach (below), then scan a week or add lessons by hand.</p>'}
     ${editor}${pop}${ctx.drop ? dropHtml(h, { year, drop: ctx.drop, lessons: ctx.lessons, courses: ctx.courses }) : ''}
