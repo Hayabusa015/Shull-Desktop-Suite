@@ -376,6 +376,15 @@ impl Default for Options {
     }
 }
 
+struct ResumableUpload<'a> {
+    method: &'a str,
+    init_url: &'a str,
+    meta: &'a Value,
+    mime: &'a str,
+    src: &'a Path,
+    size: u64,
+}
+
 pub struct DriveApi {
     ep: Endpoints,
     client: OAuthClient,
@@ -640,15 +649,18 @@ impl DriveApi {
     /// Upload with the resumable protocol, resuming `session` when given. Returns the final file JSON.
     fn resumable(
         &self,
-        method: &str,
-        init_url: &str,
-        meta: &Value,
-        mime: &str,
-        src: &Path,
-        size: u64,
+        upload: ResumableUpload<'_>,
         session: Option<&str>,
         save: SaveSession,
     ) -> Result<Value, ProviderError> {
+        let ResumableUpload {
+            method,
+            init_url,
+            meta,
+            mime,
+            src,
+            size,
+        } = upload;
         let mut offset = 0u64;
         let mut sess = None;
         if let Some(s) = session {
@@ -871,16 +883,18 @@ impl BackupProvider for DriveApi {
                 let meta = json!({ "name": name, "appProperties": app });
                 if job.size >= self.opts.resumable_from {
                     self.resumable(
-                        "PATCH",
-                        &format!(
-                            "{}/files/{}?uploadType=resumable&{url_q}",
-                            self.ep.upload,
-                            enc(id)
-                        ),
-                        &meta,
-                        mime,
-                        src,
-                        job.size,
+                        ResumableUpload {
+                            method: "PATCH",
+                            init_url: &format!(
+                                "{}/files/{}?uploadType=resumable&{url_q}",
+                                self.ep.upload,
+                                enc(id)
+                            ),
+                            meta: &meta,
+                            mime,
+                            src,
+                            size: job.size,
+                        },
                         job.resumable_session.as_deref(),
                         save,
                     )?
@@ -902,15 +916,17 @@ impl BackupProvider for DriveApi {
                 let meta = json!({ "name": name, "parents": [parent], "appProperties": app });
                 if job.size >= self.opts.resumable_from {
                     self.resumable(
-                        "POST",
-                        &format!(
-                            "{}/files?uploadType=resumable&fields=id,md5Checksum",
-                            self.ep.upload
-                        ),
-                        &meta,
-                        mime,
-                        src,
-                        job.size,
+                        ResumableUpload {
+                            method: "POST",
+                            init_url: &format!(
+                                "{}/files?uploadType=resumable&fields=id,md5Checksum",
+                                self.ep.upload
+                            ),
+                            meta: &meta,
+                            mime,
+                            src,
+                            size: job.size,
+                        },
                         job.resumable_session.as_deref(),
                         save,
                     )?
