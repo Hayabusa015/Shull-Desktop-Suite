@@ -59,6 +59,9 @@ jobs:
       - name: Rust tests (all crates, including WorkWork naming vectors and isolation tests)
         run: cargo test --workspace --locked
 
+      - name: Rust lint (warnings are errors)
+        run: cargo clippy --workspace -- -D warnings
+
       # ADR-0022: the job ticket and receipt schemas, and the example tickets' names checked against
       # WorkWork's own documentName() at the commit the examples were computed at.
       - name: Read the example tickets' WorkWork commit
