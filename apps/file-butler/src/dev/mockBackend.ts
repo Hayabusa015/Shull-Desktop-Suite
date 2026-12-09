@@ -31,6 +31,7 @@ const trees: Record<string, Node> = {
 
 /** `?fresh` in the URL: a first run with no profile yet (for the setup assistant). */
 const FRESH = typeof location !== 'undefined' && location.search.includes('fresh');
+let renumberDone = false;
 let profiles: ProfileSummary[] = FRESH ? [] : [
   { id: 'p-teaching', name: 'Teaching', kind: 'teaching', rootPath: 'C:\\Users\\Preview\\Documents\\Shull File Butler\\Teaching', active: true },
   { id: 'p-personal', name: 'Personal', kind: 'personal', rootPath: 'C:\\Users\\Preview\\Documents\\Shull File Butler\\Personal', active: false },
@@ -508,6 +509,29 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
       });
       return rows;
     }
+    // No renumbering in the preview library unless a test asks for one (?renumber in the URL).
+    case 'renumber_check': {
+      if (typeof location === 'undefined' || !location.search.includes('renumber') || renumberDone) return null;
+      return {
+        fromCommit: 'be482f8', toCommit: '7f78ed3',
+        moves: [
+          { course: 'chemistry', courseName: 'Chemistry', from: 7, to: 8, title: 'The Mole & Chemical Quantities', sections: { '7.1': '8.1' } },
+          { course: 'chemistry', courseName: 'Chemistry', from: 8, to: 7, title: 'Chemical Reactions', sections: { '8.1': '7.1' } },
+        ],
+        rows: [
+          { path: 'Chemistry/Unit 07 - The Mole & Chemical Quantities/C Unit 7 Reading - The Mole.pdf', from: 'C Unit 7 Reading - The Mole.pdf', to: 'C Unit 8 Reading - The Mole.pdf', kind: 'file', status: 'rename', reason: null },
+          { path: 'Chemistry/Unit 07 - The Mole & Chemical Quantities', from: 'Unit 07 - The Mole & Chemical Quantities', to: 'Unit 08 - The Mole & Chemical Quantities', kind: 'folder', status: 'rename', reason: null },
+          { path: 'Chemistry/Unit 08 - Chemical Reactions', from: 'Unit 08 - Chemical Reactions', to: 'Unit 07 - Chemical Reactions', kind: 'folder', status: 'rename', reason: null },
+        ],
+      };
+    }
+    case 'renumber_apply': {
+      renumberDone = true;
+      const items = a.items as { path: string; to: string }[];
+      log('library.renumbered', `Renumbered ${items.length} files and folders to follow WorkWork`);
+      return { renamed: items.length, failed: [], undo: [] };
+    }
+    case 'renumber_dismiss': { renumberDone = true; return null; }
     case 'rename_apply': {
       const undo: { path: string; to: string }[] = [];
       for (const it of a.items as { path: string; to: string }[]) {

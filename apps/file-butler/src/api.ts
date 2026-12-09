@@ -8,7 +8,7 @@ import type {
   ImportSource, ImportPlan, ImportReport, ImportProgress, ScanRoot, ExecuteRequest,
   FileHistory, RecentRevision, SweepStats, Duplicates,
   BackupView, BackupStatus, NewerInBackup, RebuildStats, OAuthInfo, RuleMatch, Sample, SampleResult,
-  RenameMode, RenameRow, RenameItem, RenameResult, Preview, Preferences, RuleSuggestion,
+  RenameMode, RenameRow, RenameItem, RenameResult, RenumberPlan, RenumberItem, RenumberResult, Preview, Preferences, RuleSuggestion,
   UpdateStatus, AvailableUpdate, UpdateProgress, GroupBy, InboxGroup, ManyTarget, ManyResult, ManyProgress,
   CleanupPlan, CleanupResult, KeepChoice,
 } from '@shull/shared-types';
@@ -95,6 +95,9 @@ export const api = {
   search: (query: string) => call<SearchHit[]>('library_search', { query }),
   renamePlan: (paths: string[], mode: RenameMode) => call<RenameRow[]>('rename_plan', { paths, mode }),
   renameApply: (items: RenameItem[]) => call<RenameResult>('rename_apply', { items }),
+  renumberCheck: () => call<RenumberPlan | null>('renumber_check'),
+  renumberApply: (items: RenumberItem[], finish: boolean) => call<RenumberResult>('renumber_apply', { items, finish }),
+  renumberDismiss: () => call<void>('renumber_dismiss'),
   thumbnail: (path: string) => call<string | null>('thumbnail', { path }),
   officePreview: (path: string, size: number) => call<Preview>('office_preview', { path, size }),
   prefs: () => call<Preferences>('prefs_get'),

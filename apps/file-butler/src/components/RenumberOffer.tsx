@@ -1,0 +1,76 @@
+/* When WorkWork moves units to new numbers (SHULL-CHG-0172 swapped Chemistry U7 and U8), the library
+   still has the old numbers. This offers the renames: a banner says what moved, the dialog lists every
+   file and folder with its new name, and nothing changes until Matt applies it. Rows File Butler isn't
+   sure of are shown and left alone. The toast offers Undo. */
+import { useCallback, useEffect, useState } from 'react';
+import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
+import type { RenumberPlan } from '@shull/shared-types';
+import { api } from '../api';
+import { AsyncButton } from './AsyncButton';
+import { ArrowRight } from '../lib/icons';
+
+const STATUS: Record<string, string> = { rename: 'Will rename', conflict: 'Name taken', check: 'Left as is' };
+
+export function RenumberOffer({ profileId, rulesCommit, notify, onChanged }: {
+  profileId: string; rulesCommit: string | undefined; notify: (msg: string, undo?: () => void) => void; onChanged: () => void;
+}) {
+  const [plan, setPlan] = useState<RenumberPlan | null>(null);
+  const [open, setOpen] = useState(false);
+  const refresh = useCallback(() => { api.renumberCheck().then(setPlan).catch(() => setPlan(null)); }, []);
+  useEffect(refresh, [refresh, profileId, rulesCommit]);
+  if (!plan) return null;
+
+  const ready = plan.rows.filter((r) => r.status === 'rename');
+  const left = plan.rows.length - ready.length;
+  const moved = plan.moves.map((m) => `${m.courseName} Unit ${m.to} is now ${m.title}`).join(' · ');
+
+  return (
+    <>
+      <div className="renumber-banner" role="status" data-testid="renumber-banner">
+        <span><strong>WorkWork renumbered units.</strong> {moved}. Your library still has the old numbers.</span>
+        <button type="button" className="btn primary press" onClick={() => setOpen(true)}>Review {plan.rows.length} change{plan.rows.length === 1 ? '' : 's'}</button>
+      </div>
+      {open && (
+        <ModalOverlay isOpen isDismissable onOpenChange={(o) => !o && setOpen(false)} className="overlay">
+          <Modal className="dialog wide rename-dialog">
+            <Dialog aria-label="Follow WorkWork's new unit numbers">
+              <Heading slot="title">Follow WorkWork's new unit numbers</Heading>
+              <ul className="route-note">
+                {plan.moves.map((m) => <li key={`${m.course}${m.from}`}>{m.courseName}: {m.title} moves from Unit {m.from} to Unit {m.to}</li>)}
+              </ul>
+              <ul className="rn-list" aria-label="Preview">
+                {plan.rows.map((r) => (
+                  <li key={r.path} className={`rn-${r.status === 'check' ? 'unknown' : r.status}`} data-testid="renumber-row">
+                    <span className="mono rn-from">{r.from}</span>
+                    <ArrowRight size={14} aria-hidden />
+                    <span className="mono rn-to">{r.to}</span>
+                    <span className="rn-status" title={r.reason ?? undefined}>{STATUS[r.status] ?? r.status}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="route-note">
+                Only the number changes in a file's name. Folders get WorkWork's title for their new number. Nothing is overwritten, and renamed files keep their version history and backup.
+                {left > 0 && ` ${left} item${left === 1 ? '' : 's'} File Butler isn't sure about stay as they are (hover for why).`}
+              </p>
+              <div className="row">
+                <button type="button" className="btn press" onClick={() => {
+                  api.renumberDismiss().then(() => { setPlan(null); setOpen(false); notify('Library numbers left as they are'); }).catch((e) => notify(String(e)));
+                }}>Leave as is</button>
+                <button type="button" className="btn press" onClick={() => setOpen(false)}>Not now</button>
+                <AsyncButton className="btn primary" disabled={ready.length === 0} onRun={async () => {
+                  const res = await api.renumberApply(ready.map((r) => ({ path: r.path, to: r.to })), true);
+                  setOpen(false); setPlan(null); onChanged();
+                  const undo = res.undo.length ? () => {
+                    api.renumberApply(res.undo, false).then(() => { onChanged(); notify('Renumbering undone'); refresh(); }).catch((e) => notify(String(e)));
+                  } : undefined;
+                  notify(`Renamed ${res.renamed} item${res.renamed === 1 ? '' : 's'}${res.failed.length ? ` · ${res.failed.length} not renamed` : ''}`, undo);
+                  if (res.failed.length) refresh();
+                }}>Rename {ready.length || ''}</AsyncButton>
+              </div>
+            </Dialog>
+          </Modal>
+        </ModalOverlay>
+      )}
+    </>
+  );
+}

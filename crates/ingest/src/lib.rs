@@ -14,6 +14,7 @@ pub mod library_ops;
 pub mod pipeline;
 pub mod preview;
 pub mod rename;
+pub mod renumber;
 pub mod resources;
 pub mod rules;
 pub mod search;

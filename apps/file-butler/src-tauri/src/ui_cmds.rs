@@ -185,3 +185,41 @@ pub fn describe_name(state: S, name: String) -> Cmd<NameInfo> {
         },
     })
 }
+
+/// When WorkWork moved units to new numbers since the library was last checked (SHULL-CHG-0172), the
+/// renames that bring the library in line. None when nothing in the library needs to change.
+#[tauri::command]
+pub fn renumber_check(state: S) -> Cmd<Option<ingest::renumber::RenumberPlan>> {
+    let s = lock(&state);
+    let p = s.active()?;
+    if p.kind != ProfileKind::Teaching {
+        return Ok(None);
+    }
+    Ok(ingest::renumber::check(&p.db, &p.library, &s.pack))
+}
+
+/// Rename the approved rows (never overwriting) and remember that the library follows these rules.
+/// Returns the reverse plan for Undo.
+#[tauri::command]
+pub fn renumber_apply(
+    state: S,
+    items: Vec<ingest::renumber::RenumberItem>,
+    finish: bool,
+) -> Cmd<ingest::renumber::RenumberResult> {
+    let s = lock(&state);
+    let p = s.active()?;
+    let pack = (p.kind == ProfileKind::Teaching).then_some(&s.pack);
+    let res = ingest::renumber::apply(&p.db, &p.library, pack, &items);
+    if finish && res.failed.is_empty() {
+        ingest::renumber::mark_checked(&p.db, &s.pack).map_err(|e| e.to_string())?;
+    }
+    Ok(res)
+}
+
+/// Leave the library's numbers as they are: the offer isn't made again for these rules.
+#[tauri::command]
+pub fn renumber_dismiss(state: S) -> Cmd<()> {
+    let s = lock(&state);
+    let p = s.active()?;
+    ingest::renumber::mark_checked(&p.db, &s.pack).map_err(|e| e.to_string())
+}
