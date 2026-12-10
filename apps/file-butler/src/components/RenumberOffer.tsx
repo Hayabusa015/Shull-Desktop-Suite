@@ -16,25 +16,28 @@ export function RenumberOffer({ profileId, rulesCommit, notify, onChanged }: {
 }) {
   const [plan, setPlan] = useState<RenumberPlan | null>(null);
   const [open, setOpen] = useState(false);
-  const refresh = useCallback(() => { api.renumberCheck().then(setPlan).catch(() => setPlan(null)); }, []);
+  const refresh = useCallback(() => { api.renumberCheck().then(setPlan).catch((e) => notify(String(e))); }, [notify]);
   useEffect(refresh, [refresh, profileId, rulesCommit]);
   if (!plan) return null;
 
   const ready = plan.rows.filter((r) => r.status === 'rename');
   const left = plan.rows.length - ready.length;
+  const recovering = plan.moves.length === 0;
   const moved = plan.moves.map((m) => `${m.courseName} Unit ${m.to} is now ${m.title}`).join(' · ');
 
   return (
     <>
       <div className="renumber-banner" role="status" data-testid="renumber-banner">
-        <span><strong>WorkWork renumbered units.</strong> {moved}. Your library still has the old numbers.</span>
+        <span>{recovering
+          ? <><strong>Renaming was interrupted.</strong> Review and finish the remaining changes from your saved batch.</>
+          : <><strong>WorkWork renumbered units.</strong> {moved}. Your library still has the old numbers.</>}</span>
         <button type="button" className="btn primary press" onClick={() => setOpen(true)}>Review {plan.rows.length} change{plan.rows.length === 1 ? '' : 's'}</button>
       </div>
       {open && (
         <ModalOverlay isOpen isDismissable onOpenChange={(o) => !o && setOpen(false)} className="overlay">
           <Modal className="dialog wide rename-dialog">
             <Dialog aria-label="Follow WorkWork's new unit numbers">
-              <Heading slot="title">Follow WorkWork's new unit numbers</Heading>
+              <Heading slot="title">{recovering ? 'Finish pending renames' : "Follow WorkWork's new unit numbers"}</Heading>
               <ul className="route-note">
                 {plan.moves.map((m) => <li key={`${m.course}${m.from}`}>{m.courseName}: {m.title} moves from Unit {m.from} to Unit {m.to}</li>)}
               </ul>
@@ -53,7 +56,7 @@ export function RenumberOffer({ profileId, rulesCommit, notify, onChanged }: {
                 {left > 0 && ` ${left} item${left === 1 ? '' : 's'} File Butler isn't sure about stay as they are (hover for why).`}
               </p>
               <div className="row">
-                <button type="button" className="btn press" onClick={() => {
+                <button type="button" className="btn press" disabled={recovering} onClick={() => {
                   api.renumberDismiss().then(() => { setPlan(null); setOpen(false); notify('Library numbers left as they are'); }).catch((e) => notify(String(e)));
                 }}>Leave as is</button>
                 <button type="button" className="btn press" onClick={() => setOpen(false)}>Not now</button>
@@ -61,10 +64,15 @@ export function RenumberOffer({ profileId, rulesCommit, notify, onChanged }: {
                   const res = await api.renumberApply(ready.map((r) => ({ path: r.path, to: r.to })), true);
                   setOpen(false); setPlan(null); onChanged();
                   const undo = res.undo.length ? () => {
-                    api.renumberApply(res.undo, false).then(() => { onChanged(); notify('Renumbering undone'); refresh(); }).catch((e) => notify(String(e)));
+                    api.renumberApply(res.undo, false).then((back) => {
+                      onChanged(); refresh();
+                      notify(back.failed.length
+                        ? `Undo stopped · ${back.failed[0]} Review the remaining changes to finish undoing.`
+                        : 'Renumbering undone');
+                    }).catch((e) => { notify(String(e)); refresh(); });
                   } : undefined;
-                  notify(`Renamed ${res.renamed} item${res.renamed === 1 ? '' : 's'}${res.failed.length ? ` · ${res.failed.length} not renamed` : ''}`, undo);
-                  if (res.failed.length) refresh();
+                  notify(`${recovering ? 'Finished' : 'Renamed'} ${res.renamed} item${res.renamed === 1 ? '' : 's'}${res.failed.length ? ` · Stopped: ${res.failed[0]}` : ''}`, undo);
+                  if (res.failed.length || recovering) refresh();
                 }}>Rename {ready.length || ''}</AsyncButton>
               </div>
             </Dialog>

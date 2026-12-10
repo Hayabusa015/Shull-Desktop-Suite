@@ -32,6 +32,9 @@ const trees: Record<string, Node> = {
 /** `?fresh` in the URL: a first run with no profile yet (for the setup assistant). */
 const FRESH = typeof location !== 'undefined' && location.search.includes('fresh');
 let renumberDone = false;
+let renumberUndoPending = false;
+let renumberUndoFailed = false;
+let renumberUndo: { path: string; to: string }[] = [];
 let profiles: ProfileSummary[] = FRESH ? [] : [
   { id: 'p-teaching', name: 'Teaching', kind: 'teaching', rootPath: 'C:\\Users\\Preview\\Documents\\Shull File Butler\\Teaching', active: true },
   { id: 'p-personal', name: 'Personal', kind: 'personal', rootPath: 'C:\\Users\\Preview\\Documents\\Shull File Butler\\Personal', active: false },
@@ -511,6 +514,10 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
     }
     // No renumbering in the preview library unless a test asks for one (?renumber in the URL).
     case 'renumber_check': {
+      if (renumberUndoPending) return {
+        fromCommit: '', toCommit: '7f78ed3', moves: [],
+        rows: renumberUndo.map((i) => ({ ...i, from: i.path.split('/').pop()!, kind: 'folder', status: 'rename', reason: null })),
+      };
       if (typeof location === 'undefined' || !location.search.includes('renumber') || renumberDone) return null;
       return {
         fromCommit: 'be482f8', toCommit: '7f78ed3',
@@ -526,10 +533,23 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
       };
     }
     case 'renumber_apply': {
-      renumberDone = true;
       const items = a.items as { path: string; to: string }[];
+      if (!a.finish || renumberUndoPending) {
+        if (!a.finish && location.search.includes('undo-failure') && !renumberUndoFailed) {
+          renumberUndoFailed = true;
+          renumberUndoPending = true;
+          renumberUndo = items.slice(-1);
+          return { renamed: items.length - 1, failed: ['A file is open in Word.'], undo: renumberUndo };
+        }
+        renumberDone = false;
+        renumberUndoPending = false;
+        renumberUndo = [];
+        return { renamed: items.length, failed: [], undo: [] };
+      }
+      renumberDone = true;
+      renumberUndo = items.map((i) => ({ path: [...i.path.split('/').slice(0, -1), i.to].join('/'), to: i.path.split('/').pop()! }));
       log('library.renumbered', `Renumbered ${items.length} files and folders to follow WorkWork`);
-      return { renamed: items.length, failed: [], undo: [] };
+      return { renamed: items.length, failed: [], undo: renumberUndo };
     }
     case 'renumber_dismiss': { renumberDone = true; return null; }
     case 'rename_apply': {

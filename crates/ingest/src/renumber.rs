@@ -12,13 +12,15 @@
 //!
 //! Nothing changes until the plan is applied. A file whose section has no new home (a retired code)
 //! is left where it is and listed.
+mod batch;
+
 use crate::{index, library_ops, resources};
 use classify::RulePack;
 use file_registry::{Library, ProfileDb};
 use regex::Regex;
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::Path;
 use ts_rs::TS;
@@ -168,15 +170,16 @@ pub fn mark_checked(db: &ProfileDb, pack: &RulePack) -> rusqlite::Result<()> {
 
 /// The renumbering to offer, if the rules changed since the library was last checked and anything in
 /// the library still carries an old number. With nothing to rename, the new rules are marked checked.
-pub fn check(db: &ProfileDb, lib: &Library, pack: &RulePack) -> Option<RenumberPlan> {
-    let old = baseline(db, &pack.commit)?;
+pub fn check(db: &ProfileDb, lib: &Library, pack: &RulePack) -> Result<Option<RenumberPlan>, String> {
+    if let Some(plan) = batch::plan(db, lib, pack)? { return Ok(Some(plan)); }
+    let Some(old) = baseline(db, &pack.commit) else { return Ok(None) };
     let moves = detect(&old, pack);
     let rows = if moves.is_empty() { vec![] } else { plan_rows(lib, pack, &moves) };
     if rows.is_empty() {
         let _ = mark_checked(db, pack);
-        return None;
+        return Ok(None);
     }
-    Some(RenumberPlan { from_commit: old.commit, to_commit: pack.commit.clone(), moves, rows })
+    Ok(Some(RenumberPlan { from_commit: old.commit, to_commit: pack.commit.clone(), moves, rows }))
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -329,88 +332,14 @@ fn mark_conflicts(lib: &Library, rows: &mut [RenumberRow]) {
 // ------------------------------------------------------------------------------------------------
 // Apply
 
-/// Rename each item, deepest first, never overwriting. When a target name is held by another item
-/// still to be renamed, that item is parked under a temporary name first. Identity, history and the
-/// search index follow each file, and each teaching file's identity is recomputed from its new name.
-pub fn apply(db: &ProfileDb, lib: &Library, pack: Option<&RulePack>, items: &[RenumberItem]) -> RenumberResult {
-    let mut res = RenumberResult { renamed: 0, failed: vec![], undo: vec![] };
-    let mut items: Vec<RenumberItem> = items.iter().filter(|i| last(&i.path) != i.to).cloned().collect();
-    items.sort_by(|a, b| depth(&b.path).cmp(&depth(&a.path)).then(a.path.cmp(&b.path)));
-    // Where each original path ends up, for parked entries and for the undo list.
-    let mut current: HashMap<String, String> = items.iter().map(|i| (i.path.clone(), i.path.clone())).collect();
-    let sources: HashSet<String> = items.iter().map(|i| i.path.to_lowercase()).collect();
-    for (n, it) in items.iter().enumerate() {
-        let target = join(parent(&it.path), &it.to);
-        if target.to_lowercase() != it.path.to_lowercase() && sources.contains(&target.to_lowercase()) {
-            let holder = items.iter().find(|x| x.path.to_lowercase() == target.to_lowercase()).unwrap();
-            let at = current[&holder.path].clone();
-            if at.to_lowercase() == target.to_lowercase() {
-                let temp = format!("~renumber {n} {}", last(&at));
-                match lib.rename(&at, &temp) {
-                    Ok(e) => {
-                        library_ops::reindex_prefix(db, &at, &e.path);
-                        current.insert(holder.path.clone(), e.path);
-                    }
-                    Err(e) => {
-                        res.failed.push(format!("{}: {e}", it.path));
-                        continue;
-                    }
-                }
-            }
-        }
-        let from = current[&it.path].clone();
-        match lib.rename(&from, &it.to) {
-            Ok(e) => {
-                library_ops::reindex_prefix(db, &from, &e.path);
-                let _ = index::add(db, lib, &e.path);
-                current.insert(it.path.clone(), e.path);
-                res.renamed += 1;
-            }
-            Err(e) => res.failed.push(format!("{}: {e}", it.path)),
-        }
-    }
-    // Final paths: deeper items were renamed before their folders, so carry each folder rename down.
-    let done: Vec<(String, String)> = items
-        .iter()
-        .filter(|i| last(&current[&i.path]) == i.to)
-        .map(|i| (i.path.clone(), current[&i.path].clone()))
-        .collect();
-    let final_of = |orig: &str| -> String {
-        let mut p = current.get(orig).cloned().unwrap_or_else(|| orig.to_string());
-        for (o, n) in &done {
-            if p.len() > o.len() && p.to_lowercase().starts_with(&format!("{}/", o.to_lowercase())) {
-                p = format!("{n}{}", &p[o.len()..]);
-            }
-        }
-        p
-    };
-    for (orig, _) in &done {
-        let now = final_of(orig);
-        res.undo.push(RenumberItem { path: now, to: last(orig).to_string() });
-    }
-    res.undo.sort_by(|a, b| depth(&b.path).cmp(&depth(&a.path)).then(a.path.cmp(&b.path)));
-    if res.renamed > 0 {
-        for (_, n) in &done {
-            refresh_identities(db, pack, &final_of_new(n, &done));
-        }
-        let _ = db.log_activity(
-            "library.renumbered",
-            &format!("Renumbered {} file{} and folder{} to follow WorkWork", res.renamed, if res.renamed == 1 { "" } else { "s" }, if res.renamed == 1 { "" } else { "s" }),
-            None,
-        );
-    }
-    res
+/// Apply or resume the approved batch. With finish=false, undo that batch instead.
+/// The saved journal includes parking moves and survives a partial failure or restart.
+pub fn apply(db: &ProfileDb, lib: &Library, pack: Option<&RulePack>, items: &[RenumberItem], finish: bool) -> Result<RenumberResult, String> {
+    batch::apply(db, lib, pack, items, finish)
 }
 
-/// A folder renamed early (deepest first) may sit under a folder renamed later: give its final path.
-fn final_of_new(p: &str, done: &[(String, String)]) -> String {
-    let mut p = p.to_string();
-    for (o, n) in done {
-        if p.len() > o.len() && p.to_lowercase().starts_with(&format!("{}/", o.to_lowercase())) {
-            p = format!("{n}{}", &p[o.len()..]);
-        }
-    }
-    p
+pub fn dismiss(db: &ProfileDb, pack: &RulePack) -> Result<(), String> {
+    batch::dismiss(db, pack)
 }
 
 fn parent(p: &str) -> &str {
@@ -446,7 +375,7 @@ mod tests {
     use file_registry::open_profile_db;
 
     /// The embedded pack with Chemistry U7 and U8 swapped back, as the rules were before SHULL-CHG-0172.
-    fn before(after: &RulePack) -> RulePack {
+    pub(super) fn before(after: &RulePack) -> RulePack {
         let mut old = after.clone();
         old.commit = "before".into();
         let chem = old.courses.get_mut("chemistry").unwrap();
@@ -527,7 +456,7 @@ mod tests {
         assert!(depth(&rows[0].path) >= depth(&rows.last().unwrap().path), "deepest first");
 
         let items: Vec<RenumberItem> = rows.iter().map(|r| RenumberItem { path: r.path.clone(), to: r.to.clone() }).collect();
-        let res = apply(&db, &lib, Some(&new), &items);
+        let res = apply(&db, &lib, Some(&new), &items, true).unwrap();
         assert!(res.failed.is_empty(), "{:?}", res.failed);
         assert_eq!(res.renamed as usize, items.len());
         let root = lib.root();
@@ -537,7 +466,7 @@ mod tests {
         assert!(!root.join("Chemistry/Unit 07 - The Mole & Chemical Quantities").exists());
         assert!(plan_rows(&lib, &new, &[]).is_empty());
 
-        let back = apply(&db, &lib, Some(&new), &res.undo);
+        let back = apply(&db, &lib, Some(&new), &res.undo, false).unwrap();
         assert!(back.failed.is_empty(), "{:?}", back.failed);
         assert!(root.join("Chemistry/Unit 07 - The Mole & Chemical Quantities/Section 07.3 - Mole Conversions/C7.3 Practice Set - Mole Conversions.docx").exists());
         assert!(root.join("Chemistry/Unit 08 - Chemical Reactions/Section 08.2 - Balancing Equations/C8.2 Guided Notes - Balancing Equations.docx").exists());
@@ -582,10 +511,10 @@ mod tests {
         db.seed_from_rule_pack(&old).unwrap();
         db.seed_from_rule_pack(&new).unwrap();
         mk(&lib, "Chemistry/Unit 07 - The Mole & Chemical Quantities/C7.2 Practice Set - The Mole.docx");
-        let plan = check(&db, &lib, &new).expect("a plan");
+        let plan = check(&db, &lib, &new).unwrap().expect("a plan");
         assert_eq!(plan.from_commit, "before");
         assert!(!plan.rows.is_empty());
         mark_checked(&db, &new).unwrap();
-        assert!(check(&db, &lib, &new).is_none(), "once checked, not offered again");
+        assert!(check(&db, &lib, &new).unwrap().is_none(), "once checked, not offered again");
     }
 }
