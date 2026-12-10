@@ -22,6 +22,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use ts_rs::TS;
 
+type PendingFiles = HashMap<PathBuf, (Option<Snap>, Instant)>;
+
 const RECONCILE_EVERY: Duration = Duration::from_secs(300);
 const REINDEX_EVERY: Duration = Duration::from_secs(1800);
 
@@ -194,9 +196,9 @@ pub fn start(setup: EngineSetup, notify_ui: Notify) -> Engine {
                     p.parent() == Some(root) || (f.recursive && p.starts_with(root))
                 }).max_by_key(|f| f.path.len())
             };
-            let mut pending: HashMap<PathBuf, (Option<Snap>, Instant)> = HashMap::new();
+            let mut pending: PendingFiles = HashMap::new();
             let is_outbox = |f: &WatchedFolder| f.kind == crate::jobs::OUTBOX_KIND;
-            let mut queue = |p: PathBuf, pending: &mut HashMap<PathBuf, (Option<Snap>, Instant)>| {
+            let mut queue = |p: PathBuf, pending: &mut PendingFiles| {
                 let Some(f) = owner(&p) else { return };
                 // Anything in a Content Factory job folder means: read that job folder again.
                 if is_outbox(f) {
@@ -211,7 +213,7 @@ pub fn start(setup: EngineSetup, notify_ui: Notify) -> Engine {
                 }
                 pending.insert(p, (None, Instant::now() + Duration::from_millis(f.stability_ms)));
             };
-            let reconcile = |pending: &mut HashMap<PathBuf, (Option<Snap>, Instant)>, queue: &mut dyn FnMut(PathBuf, &mut HashMap<PathBuf, (Option<Snap>, Instant)>)| {
+            let reconcile = |pending: &mut PendingFiles, queue: &mut dyn FnMut(PathBuf, &mut PendingFiles)| {
                 for f in &active {
                     let mut stack = vec![PathBuf::from(&f.path)];
                     while let Some(d) = stack.pop() {
@@ -220,11 +222,7 @@ pub fn start(setup: EngineSetup, notify_ui: Notify) -> Engine {
                             let p = e.path();
                             match e.file_type() {
                                 Ok(t) if t.is_dir() && f.recursive && !t.is_symlink() => stack.push(p),
-                                Ok(t) if t.is_file() => {
-                                    if !pending.contains_key(&p) {
-                                        queue(p, pending)
-                                    }
-                                }
+                                Ok(t) if t.is_file() && !pending.contains_key(&p) => queue(p, pending),
                                 _ => {}
                             }
                         }
