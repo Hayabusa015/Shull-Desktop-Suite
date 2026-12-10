@@ -117,7 +117,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     const nav = $('#tabs');
     nav.querySelectorAll('.tab').forEach((b) => b.remove());
     nav.insertAdjacentHTML('beforeend', shownTabs().map((t) =>
-      `<button type="button" class="tab press" data-tab="${t.id}" ${state.tab === t.id ? 'aria-current="page"' : ''}>${icon(t.icon, { duo: state.tab === t.id })}<span>${t.label}</span>${t.id === 'review' && state.reviewCount ? `<b class="tabcount" aria-label="${state.reviewCount} to review">${state.reviewCount}</b>` : ''}</button>`).join(''));
+      `<button type="button" class="tab press" data-tab="${t.id}" aria-label="${t.label}" title="${t.label}" ${state.tab === t.id ? 'aria-current="page"' : ''}>${icon(t.icon, { duo: state.tab === t.id })}<span>${t.label}</span>${t.id === 'review' && state.reviewCount ? `<b class="tabcount" aria-label="${state.reviewCount} to review">${state.reviewCount}</b>` : ''}</button>`).join(''));
     requestAnimationFrame(moveGlow);
   }
   const PHONE_TABS = new Set(['create', 'planner', 'queue']);
@@ -130,6 +130,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     glow.style.transform = `translateX(${on.offsetLeft}px)`;
   }
   addEventListener('resize', moveGlow);
+  document.fonts.ready.then(moveGlow);
   $('#tabs').addEventListener('click', (e) => {
     const b = e.target.closest('.tab');
     if (!b) return;
@@ -144,6 +145,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     });
     moveGlow();
     renderMain();
+    $('#main').scrollTop = 0;
   });
 
   /* ---------- sidebar: courses -> units (-> sections) from DECISIONS.md ---------- */
@@ -390,6 +392,8 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     keep('examOpts', state.examOpts);
     if (redraw) { renderMain(); return; }
     const o = state.examOpts[examKey(course)];
+    const range = $(`input[type="range"][data-xopt="${path}"]`);
+    if (range) range.style.setProperty('--range-fill', `${(Number(range.value) - Number(range.min)) / (Number(range.max) - Number(range.min)) * 100}%`);
     const out = $(`[data-xout="${path}"]`);
     if (out && b === 'count') out.textContent = String(o[a].count);
     if (out && b === 'difficulty') out.textContent = `${o[a].difficulty} · ${DIFFICULTY[o[a].difficulty]}`;
@@ -400,7 +404,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     const bar = $('.pickbar'); if (bar) bar.outerHTML = examPickBar(course);
   }
   const slider = (path, v, { min, max }, label, out) => `<label class="xslide"><span>${esc(label)}</span>
-      <input type="range" min="${min}" max="${max}" step="1" value="${v}" data-xopt="${path}" aria-label="${esc(label)}" /><output data-xout="${path}">${esc(out)}</output></label>`;
+      <input type="range" min="${min}" max="${max}" step="1" value="${v}" style="--range-fill:${(v - min) / (max - min) * 100}%" data-xopt="${path}" aria-label="${esc(label)}" /><output data-xout="${path}">${esc(out)}</output></label>`;
 
   function examView(course) {
     const label = EXAM_LABEL[state.exam];
