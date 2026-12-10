@@ -63,7 +63,7 @@ pub fn create_profile(
             &name,
             kind,
             std::path::Path::new(&root),
-            Some(&pack).filter(|_| kind == ProfileKind::Teaching),
+            (kind == ProfileKind::Teaching).then_some(&pack),
         )
         .map_err(|e| e.to_string())?;
     if s.active.is_none() {

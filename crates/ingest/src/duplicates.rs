@@ -53,7 +53,7 @@ pub fn list(db: &ProfileDb, lib: &Library) -> Result<Duplicates, String> {
         .conn
         .prepare("SELECT id, COALESCE(original_name,''), src_path, dest_path, COALESCE(created_at, updated_at), sha256, COALESCE(size,0) FROM ingest_items WHERE status='duplicate' ORDER BY updated_at DESC")
         .map_err(e2s)?;
-    let rows: Vec<(
+    type QuarantineRow = (
         String,
         String,
         String,
@@ -61,7 +61,8 @@ pub fn list(db: &ProfileDb, lib: &Library) -> Result<Duplicates, String> {
         String,
         Option<String>,
         i64,
-    )> = q
+    );
+    let rows: Vec<QuarantineRow> = q
         .query_map([], |r| {
             Ok((
                 r.get(0)?,

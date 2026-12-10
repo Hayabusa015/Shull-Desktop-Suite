@@ -850,7 +850,7 @@ fn capture_in_place(r: &Revs, f: &FileRow) -> Result<Option<RevRow>, String> {
         &format!("Recorded an edit made in place: {}", f.current_path),
         Some(&f.id),
     );
-    Ok(rev_row(r.db, &rev_id).map_err(e2s)?)
+    rev_row(r.db, &rev_id).map_err(e2s)
 }
 
 /// How a new revision arrived.

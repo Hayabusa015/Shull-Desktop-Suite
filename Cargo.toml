@@ -28,7 +28,8 @@ sha2 = "0.10"
 hex = "0.4"
 ulid = "1"
 trash = "5"
-ts-rs = "10"
+# Optional fields use #[ts(optional)]; ts-rs 10 does not parse serde skip_serializing_if.
+ts-rs = { version = "10", features = ["no-serde-warnings"] }
 tempfile = "3"
 regex = "1"
 dunce = "=1.0.5"
@@ -44,4 +45,3 @@ drive-provider = { path = "crates/drive-provider" }
 ocr = { path = "crates/ocr" }
 drive-api = { path = "crates/drive-api" }
 shell-preview = { path = "crates/shell-preview" }
-github-provider = { path = "crates/github-provider" }

@@ -3,6 +3,7 @@ name = "shell-preview"
 version = "0.1.0"
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
 description = "Windows Shell thumbnails (the same previews Explorer shows) as image data. Returns None elsewhere."
 
 [target.'cfg(windows)'.dependencies]
