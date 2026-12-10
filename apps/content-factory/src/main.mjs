@@ -15,7 +15,7 @@ import { loadGallery, choosePreview, hasKeys, previewImage } from './gallery.mjs
 import { checkTicket } from './check.mjs';
 import { TEMPLATES, planJob, buildTicket, buildPrompt, formsFor, optionsFor, canTicket, newJobId } from './job.mjs';
 import { EXAM_SCOPES, EXAM_LABEL, EXAM_KINDS, TEST_KINDS, DIFFICULTY, PHYSICS_WRITTEN_FIT, examOptions, tickedKinds, schoolYear, examFolder, planExam, buildExamTicket, buildExamPrompt } from './exam.mjs';
-import { OBJECTIVES, familyOf, listResources, planRevision, buildRevisionTicket, buildRevisionPrompt } from './revise.mjs';
+import { OBJECTIVES, familyOf, familyFor, examOf, listResources, planRevision, buildRevisionTicket, buildRevisionPrompt } from './revise.mjs';
 import { STATUSES, statusInfo, COLUMNS, unitGrid, courseCells, progress, missing } from './unitmap.mjs';
 import { estimate, secondsPerFile, filesDone, clock } from './progress.mjs';
 import { submitButton, jobPhase, jobStages, pipeline, segments, satinBar, indeterminate, dial, skeleton, loader, fillButton, installRipple } from './ui.mjs';
@@ -1341,18 +1341,26 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     const resource = resourceById(rv.resourceId);
     if (!resource) return { missing: true };
     const course = courseList(state.pack).find((c) => c.slug === resource.course);
-    const unit = course?.units.find((u) => u.number === resource.unit);
-    if (!course || !unit) return { resource, problems: [`This document's course or unit isn't in WorkWork's decisions any more (${resource.course}, unit ${resource.unit ?? '?'}).`] };
-    const plan = planRevision({ resource, pack: state.pack, course, unit, objectives: rv.objectives, libreoffice: !!state.checks?.libreoffice?.ok });
+    const isExam = ['midterm', 'final'].includes(resource.scope);
+    const exam = isExam ? examOf(resource) : null;
+    const unit = isExam ? null : course?.units.find((u) => u.number === resource.unit);
+    if (!course) return { resource, problems: [`This document's course isn't in WorkWork's decisions any more (${resource.course}).`] };
+    if (isExam && !exam) return { resource, problems: ["I can't tell which units and school year this exam covers from where it's filed (Exams/<year> Midterm or Final) and its name (Units …), so it can't be revised here."] };
+    if (isExam) {
+      const gone = exam.units.filter((n) => !course.units.some((u) => u.number === n));
+      if (gone.length) return { resource, problems: [`Unit ${gone.join(', ')} of this exam isn't in ${course.name}'s decisions any more.`] };
+    }
+    if (!isExam && !unit) return { resource, problems: [`This document's course or unit isn't in WorkWork's decisions any more (${resource.course}, unit ${resource.unit ?? '?'}).`] };
+    const plan = planRevision({ resource, pack: state.pack, course, unit, exam, objectives: rv.objectives, libreoffice: !!state.checks?.libreoffice?.ok });
     const problems = [...plan.problems];
     // The index's paths are relative to File Butler's library folder; the copies need the real place.
     if (!state.library?.libraryRoot) problems.push("File Butler's library index doesn't say where the library folder is. Open File Butler so it writes the index again.");
     if (!problems.length && !rv.objectives.filter((id) => !OBJECTIVES.find((o) => o.id === id)?.off).length && !rv.notes.trim()) problems.push('Choose what to change, or say it in the notes.');
     const outbox = state.checks?.outbox?.dir ?? '';
     const jobFolder = `${outbox}${state.sys?.sep ?? '/'}<job-id>`;
-    const make = (o) => buildRevisionTicket({ resource, plan, pack: state.pack, course, unit, objectives: rv.objectives, version: CF_VERSION, device: state.device, ...o });
+    const make = (o) => buildRevisionTicket({ resource, plan, pack: state.pack, course, unit, exam, objectives: rv.objectives, version: CF_VERSION, device: state.device, ...o });
     if (!problems.length) problems.push(...checkTicket(make({ jobId: '0'.repeat(26), createdAt: new Date().toISOString(), pulled: true })).map((p) => p.message));
-    return { resource, course, unit, plan, problems, make, prompt: plan.outputs.length ? buildRevisionPrompt({ resource, course, unit, plan, objectives: rv.objectives, notes: rv.notes, jobFolder, fromJob: rv.fromJob }) : '', shown: plan.outputs.length ? make({ jobId: '(assigned when you generate)', createdAt: '(set when you generate)', pulled: '(set when you generate)' }) : null };
+    return { resource, course, unit, plan, problems, make, prompt: plan.outputs.length ? buildRevisionPrompt({ resource, course, unit, exam, plan, objectives: rv.objectives, notes: rv.notes, jobFolder, fromJob: rv.fromJob }) : '', shown: plan.outputs.length ? make({ jobId: '(assigned when you generate)', createdAt: '(set when you generate)', pulled: '(set when you generate)' }) : null };
   }
 
   function libraryView() {
@@ -1375,10 +1383,12 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     return list.map((r) => {
       const roles = [...new Set(r.files.map((x) => x.role === 'key' ? 'key' : 'student'))];
       return `<li class="libitem" data-course="${esc(r.course)}"><div class="libmain"><strong>${esc(r.title)}</strong>
-        <span class="muted">${esc(courseName(r.course))} · ${r.unit == null ? 'Course' : `Unit ${r.unit}`}${r.sections.length ? ` · ${r.sections.length === 1 ? 'Section' : 'Sections'} ${esc(r.sections.join(', '))}` : ''} · ${esc(r.typeLabel)} · ${r.files.length} file${r.files.length === 1 ? '' : 's'} (${roles.join(' + ')})</span></div>
+        <span class="muted">${esc(courseName(r.course))} · ${esc(whereLabel(r))}${r.sections.length ? ` · ${r.sections.length === 1 ? 'Section' : 'Sections'} ${esc(r.sections.join(', '))}` : ''} · ${esc(r.typeLabel)} · ${r.files.length} file${r.files.length === 1 ? '' : 's'} (${roles.join(' + ')})</span></div>
         <button class="btn press" data-act="revise" data-id="${esc(r.resourceId)}" ${r.canRevise ? '' : `disabled title="${esc(familyOfNote(r))}"`}>Revise</button></li>`;
     }).join('');
   }
+  /** Where a document sits: its unit, its exam ("Midterm 2026-27 · Units 1, 2, 3") or the course. */
+  const whereLabel = (r) => { const x = examOf(r); return x ? `${x.scope === 'final' ? 'Final' : 'Midterm'} ${x.schoolYear} · Units ${x.units.join(', ')}` : r.unit == null ? 'Course' : `Unit ${r.unit}`; };
   const familyOfNote = (r) => (r.files.some((f) => !f.revisionId) ? 'File Butler has no current version of one of its files.' : `A ${r.typeLabel} can't be revised here yet: there's no template for it.`);
 
   function reviseView() {
@@ -1389,7 +1399,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
     const r = j.resource;
     const obj = OBJECTIVES.map((o) => `<label class="chk${o.off ? ' off' : ''}"><input type="checkbox" data-obj="${o.id}" ${rv.objectives.includes(o.id) ? 'checked' : ''} ${o.off ? 'disabled' : ''} /><span>${esc(o.label)}<small>${esc(o.off ?? o.hint)}</small></span></label>`).join('');
     return `<div data-course="${esc(r.course)}"><div class="revhead">${back}</div><h1 class="page-title">Revise: ${esc(r.title)}</h1>
-      <p class="lede">${esc(courseName(r.course))} · ${r.unit == null ? 'Course' : `Unit ${r.unit}`}${r.sections.length ? ` · Section ${esc(r.sections.join(', '))}` : ''} · ${esc(typeLabel(r.type))}. The result is filed as a new version of this same document.</p>
+      <p class="lede">${esc(courseName(r.course))} · ${esc(whereLabel(r))}${r.sections.length ? ` · Section ${esc(r.sections.join(', '))}` : ''} · ${esc(typeLabel(r.type))}. The result is filed as a new version of this same document.</p>
       ${rv.fromJob ? `<div class="okline">${icon('info', { size: 16 })}Started from the review of job ${esc(rv.fromJob.slice(-6))}. Your notes are below.</div>` : ''}
       <h2 class="sub">What to change</h2>
       <fieldset class="opt forms"><legend>Objectives</legend><div class="checks">${obj}</div></fieldset>

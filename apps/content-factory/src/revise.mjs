@@ -11,6 +11,7 @@
  * switched off, and says so. Nothing is guessed. */
 import { TEMPLATES } from './job.mjs';
 import { typeLabel } from './pick.mjs';
+import { EXAM_KINDS, EXAM_SCOPES } from './exam.mjs';
 
 /** The ticket's objective ids (schema), as Matt reads them (plan §5). */
 export const OBJECTIVES = [
@@ -35,6 +36,40 @@ export function familyOf(type) {
   return hit ? { id: hit[0], ...hit[1] } : null;
 }
 
+/** The template family for a resource: its type's, or for a midterm or final the exam kind's (a Test
+ *  is only ever an exam here, so it has no unit template). null if there's none yet. */
+export function familyFor(resource) {
+  if (EXAM_SCOPES.includes(resource?.scope)) {
+    const kind = Object.values(EXAM_KINDS).find((k) => k.type === resource.type);
+    return kind ? { id: kind.folder, type: kind.type, skill: kind.skill, formats: kind.formats } : null;
+  }
+  return familyOf(resource?.type);
+}
+
+/**
+ * A filed midterm or final, read back from where File Butler filed it: the scope from the library,
+ * the school year from its `Exams/<year> Midterm|Final` folder, and the units from its name
+ * ("Units 1-3", "Units 1, 3, 5"). null when it isn't an exam or any of that can't be read.
+ */
+export function examOf(resource) {
+  if (!EXAM_SCOPES.includes(resource?.scope)) return null;
+  const f = resource.files?.[0];
+  const parts = String(f?.path ?? '').split(/[\\/]/);
+  const folder = parts[parts.length - 2] ?? '';
+  const y = folder.match(/^(\d{4}-\d{2}) (Midterm|Final)$/i);
+  if (!y || y[2].toLowerCase() !== resource.scope) return null;
+  const u = base(f.path).match(/\bUnits\s+(\d+(?:\s*(?:-|–|,|and)\s*\d+)*)/i);
+  if (!u) return null;
+  const units = new Set();
+  for (const piece of u[1].split(/\s*(?:,|and)\s*/)) {
+    const [a, b] = piece.split(/\s*[-–]\s*/).map(Number);
+    if (b === undefined) units.add(a);
+    else for (let n = Math.min(a, b); n <= Math.max(a, b); n++) units.add(n);
+  }
+  const list = [...units].filter(Number.isInteger).sort((a, b) => a - b);
+  return list.length >= 2 ? { scope: resource.scope, schoolYear: y[1], units: list } : null;
+}
+
 /** Library resources as a flat list for the Library tab: newest-first order is File Butler's; filter by course and text. */
 export function listResources(resources, { course = '', text = '' } = {}) {
   const q = words(text);
@@ -47,7 +82,7 @@ export function listResources(resources, { course = '', text = '' } = {}) {
     .map((r) => ({
       resourceId: r.resourceId, title: r.title, course: r.course, unit: r.unit, scope: r.scope,
       sections: r.sections ?? [], type: r.type, typeLabel: typeLabel(r.type),
-      files: r.files, canRevise: !!familyOf(r.type) && r.files.every((f) => !!f.revisionId),
+      files: r.files, canRevise: !!familyFor(r) && r.files.every((f) => !!f.revisionId),
     }))
     .sort((a, b) => a.course.localeCompare(b.course) || (a.unit ?? 0) - (b.unit ?? 0) || String(a.sections[0] ?? '').localeCompare(String(b.sections[0] ?? ''), undefined, { numeric: true }) || a.title.localeCompare(b.title));
 }
@@ -59,9 +94,9 @@ const cap = (w) => w.charAt(0).toUpperCase() + w.slice(1);
  * version and differentiation its name says; plus new keys when the answer-key objective is chosen.
  * @returns {{outputs: object[], problems: string[]}}
  */
-export function planRevision({ resource, pack, course, unit, objectives = [], libreoffice = false }) {
+export function planRevision({ resource, pack, course, unit, exam = null, objectives = [], libreoffice = false }) {
   const problems = [];
-  const fam = familyOf(resource.type);
+  const fam = familyFor(resource);
   if (!fam) return { outputs: [], problems: [`There's no document type for ${typeLabel(resource.type)} yet, so it can't be revised here.`] };
   const sections = unit ? unit.sections.filter((s) => resource.sections.includes(s.code)) : [];
   const topic = resource.scope === 'unit' ? (unit?.short || unit?.title) : (sections[0]?.short || sections[0]?.title);
@@ -89,10 +124,12 @@ export function planRevision({ resource, pack, course, unit, objectives = [], li
       for (const s of students) {
         if (kinds.some((k) => k.role === 'key' && k.version === s.version && k.differentiation === s.differentiation && k.format === s.format)) continue;
         try {
-          const name = pack.naming.documentName({
-            course: resource.course, type: resource.type, sections: resource.sections, unit: unit?.number ?? resource.unit,
-            topic: topic, unitTitle: topic, version: s.version || undefined, key: true, extension: s.format, descriptor: s.differentiation || undefined,
-          });
+          const name = pack.naming.documentName(exam
+            ? { course: resource.course, type: resource.type, scope: exam.scope, units: exam.units, version: s.version || undefined, key: true, extension: s.format, descriptor: s.differentiation || undefined }
+            : {
+              course: resource.course, type: resource.type, sections: resource.sections, unit: unit?.number ?? resource.unit,
+              topic: topic, unitTitle: topic, version: s.version || undefined, key: true, extension: s.format, descriptor: s.differentiation || undefined,
+            });
           add({ role: 'key', ...(s.version ? { version: s.version } : {}), ...(s.differentiation ? { differentiation: s.differentiation } : {}), format: s.format, expectedName: name, required: s.format !== 'pdf' || fam.formats.length === 1 || libreoffice });
         } catch (e) { problems.push(String(e?.message ?? e)); }
       }
@@ -103,14 +140,14 @@ export function planRevision({ resource, pack, course, unit, objectives = [], li
 }
 
 /** The shull.generation/1 revision ticket. The student file's current revision is the one it starts from. */
-export function buildRevisionTicket({ resource, plan, pack, course, unit, objectives, jobId, createdAt, pulled, device, version }) {
-  const fam = familyOf(resource.type);
+export function buildRevisionTicket({ resource, plan, pack, course, unit, exam = null, objectives, jobId, createdAt, pulled, device, version }) {
+  const fam = familyFor(resource);
   const from = resource.files.find((f) => f.role === 'student') ?? resource.files[0];
   return {
     schema: 'shull.generation/1', kind: 'ticket', jobId, createdAt,
     createdBy: { app: 'content-factory', version, device },
     workwork: { commit: pack.commit, pulled, dirty: !!pack.origin?.localChanges },
-    course: course.slug, unit: unit.number, template: fam.id, type: resource.type, promptFile: 'prompt.md',
+    course: course.slug, ...(exam ? { exam } : { unit: unit.number }), template: fam.id, type: resource.type, promptFile: 'prompt.md',
     resources: [{
       line: 'r1', intent: 'revision', scope: resource.scope, sections: resource.sections,
       existing: { resourceId: resource.resourceId, revisionId: from.revisionId, path: from.path },
@@ -126,16 +163,19 @@ export function buildRevisionTicket({ resource, plan, pack, course, unit, object
  * The prompt for a revision: the document, what to change, the teacher's notes, and what done means.
  * It points at WorkWork's rules rather than copying them, and at the Overseer first (plan §7).
  */
-export function buildRevisionPrompt({ resource, course, unit, plan, objectives, notes = '', jobFolder, fromJob = null }) {
-  const fam = familyOf(resource.type);
+export function buildRevisionPrompt({ resource, course, unit, exam = null, plan, objectives, notes = '', jobFolder, fromJob = null }) {
+  const fam = familyFor(resource);
   const L = [];
   L.push('Start with the Overseer (`.claude/agents/overseer.md`). This is a revision of a classroom deliverable, so it routes through the Overseer from the start.');
   L.push('');
   L.push('## Job');
   L.push(`- Revise an existing document: ${resource.title}`);
   L.push(`- Course: ${course.name}`);
-  L.push(`- Unit ${unit.number}: ${unit.title}`);
-  const secs = unit.sections.filter((s) => resource.sections.includes(s.code));
+  if (exam) {
+    const names = exam.units.map((n) => { const u = course.units.find((x) => x.number === n); return u ? `${n} ${u.title}` : String(n); });
+    L.push(`- Exam: ${exam.scope === 'final' ? 'Final' : 'Midterm'}, ${exam.schoolYear} school year (an exam-level document, SHULL-CHG-0166), covering Units ${names.join('; ')}`);
+  } else L.push(`- Unit ${unit.number}: ${unit.title}`);
+  const secs = unit ? unit.sections.filter((s) => resource.sections.includes(s.code)) : [];
   if (secs.length) L.push(`- Sections: ${secs.map((s) => `${s.code} ${s.title}`).join('; ')}`);
   L.push(`- Type: ${typeLabel(resource.type)}, built with the \`${fam.skill}\` skill`);
   L.push('- It keeps the same identity. File Butler files each result as a new version of this document, and keeps the old version in History.');

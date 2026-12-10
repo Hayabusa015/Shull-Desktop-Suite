@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { OBJECTIVES, familyOf, listResources, planRevision, buildRevisionTicket, buildRevisionPrompt } from '../src/revise.mjs';
+import { OBJECTIVES, familyOf, familyFor, examOf, listResources, planRevision, buildRevisionTicket, buildRevisionPrompt } from '../src/revise.mjs';
 import { loadCourses, courseList } from '../src/workwork.mjs';
 import { checkTicket } from '../../../packages/generation-schema/check.mjs';
 import { nodeSys, workworkDir, dataUrl } from './helpers.mjs';
@@ -106,4 +106,47 @@ test('the prompt names the document, what to change, the notes, the current file
   }
   for (const o of plan.outputs) assert.ok(p.includes(o.expectedName));
   assert.ok(p.includes('/outbox/<job-id>'));
+});
+
+/* A midterm as File Butler indexes it: course-level, no unit, filed in Exams/<year> Midterm. */
+const examRes = (files = ['G Midterm Test A - Units 1-3.docx', 'G Midterm Test A - Units 1-3.pdf']) => ({
+  resourceId: '01M9EXAMRES0000000000000001', title: 'G Midterm Test A - Units 1-3', course: 'geology', scope: 'midterm', unit: null, sections: [], type: 'Test',
+  files: files.map((n, i) => ({ role: / Key /.test(n) ? 'key' : 'student', version: 'A', topic: / Written/.test(n) ? 'written' : '', format: n.split('.').pop(),
+    path: `Geology\\Exams\\2026-27 Midterm\\${n}`, revisionId: `01M9EXAMREV00000000000000${i}`, sha256: 'a'.repeat(64) })),
+});
+const geo = () => courseList(pack).find((c) => c.slug === 'geology');
+
+test('a filed midterm reads back its scope, school year and units, and can be revised', () => {
+  assert.deepEqual(examOf(examRes()), { scope: 'midterm', schoolYear: '2026-27', units: [1, 2, 3] });
+  assert.deepEqual(examOf({ ...examRes(['G Final Test A - Units 2, 4 and 5.docx']), scope: 'final',
+    files: [{ path: 'Geology/Exams/2026-27 Final/G Final Test A - Units 2, 4 and 5.docx' }] }), { scope: 'final', schoolYear: '2026-27', units: [2, 4, 5] });
+  assert.equal(examOf({ ...examRes(), scope: 'final' }), null, 'a Final in a Midterm folder is not guessed at');
+  assert.equal(examOf({ ...examRes(), files: [{ path: 'Geology\\G Midterm Test A - Units 1-3.docx' }] }), null, 'no year folder, no exam');
+  assert.equal(examOf(res()), null);
+  assert.equal(familyFor(examRes()).id, 'test');
+  assert.equal(listResources([examRes()])[0].canRevise, true);
+});
+
+test('a midterm revision keeps its names and makes an exam ticket with no unit that follows the schema', { skip }, () => {
+  const resource = examRes();
+  const exam = examOf(resource);
+  const plan = planRevision({ resource, pack, course: geo(), unit: null, exam, objectives: [], libreoffice: true });
+  assert.deepEqual(plan.problems, []);
+  assert.deepEqual(plan.outputs.map((o) => o.expectedName), ['G Midterm Test A - Units 1-3.docx', 'G Midterm Test A - Units 1-3.pdf']);
+  const t = buildRevisionTicket({ resource, plan, pack, course: geo(), unit: null, exam, objectives: [], jobId: '01M8VMBVZ04S1YT4S2B1D9CQWN', createdAt: '2026-12-10T12:00:00Z', pulled: true, device: 'SHULL-HOME', version: '0.1.0' });
+  assert.equal(t.unit, undefined);
+  assert.deepEqual(t.exam, { scope: 'midterm', schoolYear: '2026-27', units: [1, 2, 3] });
+  assert.equal(t.resources[0].scope, 'midterm');
+  assert.deepEqual(checkTicket(t), []);
+  const p = buildRevisionPrompt({ resource, course: geo(), unit: null, exam, plan, objectives: [], notes: 'Less wordy.', jobFolder: 'C:\\Outbox\\<job-id>', fromJob: '7Z0804' });
+  assert.match(p, /Exam: Midterm, 2026-27 school year/);
+  assert.match(p, /Less wordy\./);
+  assert.doesNotMatch(p, /- Unit \d/);
+});
+
+test('a midterm revision can add the missing answer key under the exam name', { skip }, () => {
+  const resource = examRes(['G Midterm Test A - Units 1-3.docx']);
+  const plan = planRevision({ resource, pack, course: geo(), unit: null, exam: examOf(resource), objectives: ['make-answer-key'], libreoffice: true });
+  assert.deepEqual(plan.problems, []);
+  assert.deepEqual(plan.outputs.map((o) => o.expectedName), ['G Midterm Test A - Units 1-3.docx', 'G Midterm Test A Key - Units 1-3.docx']);
 });
