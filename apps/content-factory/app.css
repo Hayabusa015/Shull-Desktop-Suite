@@ -832,3 +832,5 @@ td.drop.dropping { background: color-mix(in srgb, var(--course, var(--accent)) 1
 
 .libitem { flex-wrap: wrap; }
 .libitem .libmain { flex: 1 1 200px; }
+/* Queue folder paths can be one long token, especially with fallback system fonts. */
+#qfoot { overflow-wrap: anywhere; }

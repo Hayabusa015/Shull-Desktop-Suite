@@ -145,3 +145,17 @@ test('exam sliders and planner remain usable at narrow widths and after resizing
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
+
+test('Queue paths wrap with fallback fonts in a narrow window', async () => {
+  const { page, errors } = await open();
+  try {
+    await page.addStyleTag({ content: ':root { --font-body: Arial, sans-serif; --font-display: Arial, sans-serif; }' });
+    await page.setViewportSize({ width: 320, height: 600 });
+    await page.locator('[data-tab="queue"]').click();
+    await page.locator('#qfoot').waitFor();
+    await fits(page, 'fallback Queue');
+    const foot = await page.locator('#qfoot').evaluate(el => ({width:el.clientWidth, scroll:el.scrollWidth}));
+    assert.ok(foot.scroll <= foot.width + 1, 'the job folder path wraps inside its panel');
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
