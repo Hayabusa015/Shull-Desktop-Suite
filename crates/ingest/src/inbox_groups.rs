@@ -187,7 +187,7 @@ fn build(key: String, label: String, detail: Option<String>, v: &[&InboxItem]) -
             present: it.present,
         });
     }
-    items.sort_by(|a, b| a.file_name.to_lowercase().cmp(&b.file_name.to_lowercase()));
+    items.sort_by_key(|a| a.file_name.to_lowercase());
     let mut types: Vec<(String, u32)> = types.into_iter().filter(|(e, _)| !e.is_empty()).collect();
     types.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
     let with_suggestion = sugg.values().sum();

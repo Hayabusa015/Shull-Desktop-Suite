@@ -198,7 +198,10 @@ pub fn filed_badge(
     shull_science: Option<&Path>,
     path: &str,
 ) -> Result<Option<FiledBadge>, String> {
-    let row: Option<(String, Option<String>, bool, bool, Option<String>, Option<String>, String)> = db
+    type FiledBadgeRow = (
+        String, Option<String>, bool, bool, Option<String>, Option<String>, String,
+    );
+    let row: Option<FiledBadgeRow> = db
         .conn
         .query_row(
             "SELECT f.job_id, f.filed_at, f.pc_verified, f.drive_verified, f.drive_path, f.error_json, j.state

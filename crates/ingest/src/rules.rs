@@ -213,7 +213,7 @@ pub fn add(
     folder: &str,
 ) -> rusqlite::Result<String> {
     save(db, None, name, matcher, folder, "file", true)
-        .map_err(|e| rusqlite::Error::InvalidParameterName(e))
+        .map_err(rusqlite::Error::InvalidParameterName)
 }
 
 /// Create (id `None`) or update a rule. An update bumps the version. Returns the id.
