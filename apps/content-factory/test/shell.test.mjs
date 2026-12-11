@@ -1066,6 +1066,122 @@ test('Scan a week: the scan is read, reviewed, and saved as that week\'s lessons
   await page.close();
 });
 
+test('Talk to plan, Print or send, Google Calendar and the lesson template (playbook D3, D4)', async () => {
+  const { page, errors } = await open({ home: freshHome(), installed: false, planner: true });
+  await page.locator('.tab[data-tab="planner"]').click();
+  await page.getByRole('heading', { name: 'Start your school year' }).waitFor();
+  const { start, end } = plannerDates();
+  await page.getByLabel('First day').fill(start);
+  await page.getByLabel('Last day').fill(end);
+  await page.getByRole('button', { name: 'Create the year' }).click();
+  for (const name of ['Chemistry – Period 2', 'Chemistry – Period 6']) {
+    await page.evaluate(() => { document.querySelector('.plsettings').open = true; });
+    await page.locator('form[data-form="pl-class"]').getByLabel('Name').fill(name);
+    await page.getByRole('button', { name: 'Add class' }).click();
+    await page.locator('.plist li b', { hasText: name }).waitFor({ state: 'attached' });
+  }
+  await page.locator('table.week').waitFor();
+  const day = await page.locator('.week td.drop').first().getAttribute('data-date');
+  const p2 = await page.locator('.week tr', { hasText: 'Period 2' }).locator('td.drop').first().getAttribute('data-class');
+  // Claude, the microphone, downloads and Google Calendar, faked. Dictation sends its words when started.
+  await page.evaluate(({ day, p2 }) => {
+    const use = window.claude.use;
+    const answer = { lessons: [
+      { class: p2, course: 'chemistry', date: day, said: 'chemistry period 2, balancing', topic: 'Balancing equations', ican: 'balance equations', parts: [{ kind: 'Notes', text: 'Balancing', minutes: 20 }], assessment: 'Exit ticket', materials: '', homework: '', prep: '', unit: null, section: null, unclear: [] },
+      { class: null, course: 'chemistry', date: day, said: 'and the other chemistry, a lab', topic: 'Reaction lab', parts: [{ kind: 'Lab', text: 'Rates' }], unclear: [] },
+    ] };
+    const sample = async (input) => { window.__talked = input; return { text: JSON.stringify(answer), truncated: false }; };
+    const handlers = {};
+    const dictation = {
+      onPartial: (f) => { handlers.partial = f; }, onFinal: (f) => { handlers.final = f; }, onState: (f) => { handlers.state = f; },
+      start: async () => { handlers.state?.({ state: 'listening' }); handlers.partial?.({ text: 'chemistry per' }); handlers.final?.({ text: 'Chemistry period 2, balancing; and the other chemistry, a lab.' }); },
+      stop: async () => { handlers.state?.({ state: 'idle', reason: 'stopped' }); },
+    };
+    const saves = window.__saves = [];
+    const downloads = { save: async ({ filename, data }) => { const bytes = typeof data === 'string' ? data : new TextDecoder('latin1').decode(data); saves.push({ filename, head: bytes.slice(0, 20), size: bytes.length, text: filename.endsWith('.ics') ? bytes : null }); return { status: 'saved' }; } };
+    const gcalls = window.__gcal = [];
+    const mcp = { callTool: async (server, tool, input) => {
+      gcalls.push({ server, tool, input });
+      if (tool === 'list_calendars') return { payload: { calendars: [{ id: 'me@example.com', summary: 'Matt', primary: true, accessRole: 'owner' }] } };
+      if (tool === 'create_event') return { payload: { id: `ev${gcalls.length}` } };
+      return { payload: {} };
+    } };
+    window.claude = { use: async (n) => (n === 'sample' ? sample : n === 'dictation' ? dictation : n === 'downloads' ? downloads : n === 'mcp' ? mcp : use(n)) };
+  }, { day, p2 });
+
+  // Talk to plan: the mic fills the box, Claude writes it up, and nothing is saved until the cards are checked.
+  await page.getByRole('button', { name: 'Talk to plan' }).click();
+  await page.getByRole('heading', { name: 'Talk to plan' }).waitFor();
+  await page.getByRole('button', { name: 'Start talking' }).click();
+  await page.waitForFunction(() => document.querySelector('#pl-talk-text').value.includes('balancing'));
+  await page.getByRole('button', { name: 'Write it up' }).click();
+  await page.getByRole('heading', { name: 'Check your lessons' }).waitFor();
+  assert.match(await page.evaluate(() => window.__talked), /Chemistry period 2, balancing/);
+  assert.equal(await page.locator('.tcell').count(), 2);
+  assert.equal(await page.evaluate(() => [...window.__db.docs.keys()].filter((k) => k.includes('/lessons/')).length), 0, 'nothing saved yet');
+  // The second card didn't say which chemistry class: it's marked, and adding without one says why.
+  const second = page.locator('.tcell', { hasText: 'Reaction lab' });
+  assert.equal(await second.locator('label.blank', { hasText: 'Class' }).count(), 1);
+  await shot(page, 'planner-talk-review');
+  await page.getByRole('button', { name: 'Add these lessons' }).click();
+  await page.getByText(/1 lesson added\. Left out: No class was chosen for Reaction lab\./).waitFor();
+  await page.locator('.lcard', { hasText: 'Balancing equations' }).waitFor();
+  // Again, this time with the class picked.
+  await page.getByRole('button', { name: 'Talk to plan' }).click();
+  await page.getByRole('button', { name: 'Start talking' }).click();
+  await page.waitForFunction(() => document.querySelector('#pl-talk-text').value.includes('balancing'));
+  await page.getByRole('button', { name: 'Write it up' }).click();
+  await page.getByRole('heading', { name: 'Check your lessons' }).waitFor();
+  await page.locator('.tcell', { hasText: 'Balancing equations' }).locator('input[name="keep"]').uncheck();
+  await page.locator('.tcell', { hasText: 'Reaction lab' }).locator('select[name^="class:"]').selectOption({ label: 'Chemistry – Period 6' });
+  await page.getByRole('button', { name: 'Add these lessons' }).click();
+  await page.getByText(/^1 lesson added\./).waitFor();
+  await page.locator('.lcard', { hasText: 'Reaction lab' }).waitFor();
+
+  // Print or send: a PDF of the week, and a calendar file.
+  await page.getByRole('button', { name: 'Print or send' }).click();
+  await page.getByRole('heading', { name: 'Print or send your plans' }).waitFor();
+  await page.getByRole('button', { name: 'Save as PDF' }).click();
+  await page.waitForFunction(() => window.__saves.length === 1);
+  const pdf = (await page.evaluate(() => window.__saves))[0];
+  assert.match(pdf.filename, /^Plans week of \d{4}-\d{2}-\d{2}\.pdf$/);
+  assert.match(pdf.head, /^%PDF-1\.4/);
+  await page.getByRole('button', { name: 'Download calendar file' }).click();
+  await page.waitForFunction(() => window.__saves.length === 2);
+  const ics = (await page.evaluate(() => window.__saves))[1];
+  assert.match(ics.filename, /\.ics$/);
+  assert.match(ics.text, /SUMMARY:Chemistry – Period 2: Balancing equations/);
+  // Google Calendar: choose the calendar, see what would change, then send.
+  await page.getByRole('button', { name: 'Choose a calendar' }).click();
+  await page.locator('select[name="calendar"]').waitFor();
+  await page.getByRole('button', { name: 'Check what would change' }).click();
+  await page.getByText(/2 new events/).waitFor();
+  await shot(page, 'planner-print-or-send');
+  await page.getByRole('button', { name: 'Send to Google Calendar' }).click();
+  await page.getByText(/Google Calendar is up to date: 2 added\./).waitFor();
+  const made = await page.evaluate(() => window.__gcal.filter((c) => c.tool === 'create_event').map((c) => c.input));
+  assert.equal(made.length, 2);
+  assert.ok(made.every((e) => e.allDay && e.calendarId === 'me@example.com' && e.startTime === `${e.startTime.slice(0, 10)}T00:00:00`));
+  const links = await page.evaluate(() => [...window.__db.docs.entries()].find(([k]) => k.endsWith('/calendar/google'))?.[1]);
+  assert.equal(Object.keys(links.events).length, 2);
+  // Sending again changes nothing.
+  await page.getByRole('button', { name: 'Check what would change' }).click();
+  await page.getByText(/Nothing to change/).waitFor();
+  await page.locator('[data-act="pl-out-close"]').click();
+
+  // The lesson template: add a field, and it shows on the lesson editor.
+  await page.evaluate(() => { document.querySelector('.plsettings').open = true; });
+  await page.getByRole('tab', { name: 'Lesson template' }).click();
+  await page.locator('form[data-form="pl-tpl-add"]').getByLabel('New field').fill('Differentiation');
+  await page.getByRole('button', { name: 'Add field' }).click();
+  await page.getByText('Differentiation added to SHULL lesson.').waitFor();
+  await page.locator('.lcard', { hasText: 'Balancing equations' }).click();
+  await page.locator('.plpop').getByRole('button', { name: 'Edit' }).click();
+  await page.locator('.pleditor').getByLabel('Differentiation').waitFor();
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('Planner without its storage says why, and the other tabs still say install', async () => {
   const { page, errors } = await open({ home: freshHome(), installed: false });
   await page.locator('.tab[data-tab="planner"]').click();

@@ -208,6 +208,22 @@
       "path": "apps/content-factory/src/core/ui.mjs"
     },
     {
+      "as": "src/planner/plantalk.mjs",
+      "path": "apps/content-factory/src/planner/plantalk.mjs"
+    },
+    {
+      "as": "src/planner/planpdf.mjs",
+      "path": "apps/content-factory/src/planner/planpdf.mjs"
+    },
+    {
+      "as": "src/planner/plancal.mjs",
+      "path": "apps/content-factory/src/planner/plancal.mjs"
+    },
+    {
+      "as": "src/planner/plannerextras.mjs",
+      "path": "apps/content-factory/src/planner/plannerextras.mjs"
+    },
+    {
       "as": "src/curriculum/board.mjs",
       "path": "apps/content-factory/src/curriculum/board.mjs"
     },
