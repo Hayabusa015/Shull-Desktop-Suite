@@ -3,10 +3,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { newYear, newClass, addClass, newLesson, addDaysOff, setShortDay, classDays } from '../src/planner.mjs';
-import { weekModel, dayModel, monthModel, todayModel, lessonTitle, resourcesFor, needsMaking, nextFreeDay, dayLabel, plannerHtml, editorHtml, readEditor, todayHtml } from '../src/plannerview.mjs';
-import { plannerStore } from '../src/plannerstore.mjs';
-import { plannerSession } from '../src/plannersession.mjs';
+import { newYear, newClass, addClass, newLesson, addDaysOff, setShortDay, classDays } from '../src/planner/planner.mjs';
+import { weekModel, dayModel, monthModel, todayModel, lessonTitle, resourcesFor, needsMaking, nextFreeDay, dayLabel, plannerHtml, editorHtml, readEditor, todayHtml } from '../src/planner/plannerview.mjs';
+import { plannerStore } from '../src/planner/plannerstore.mjs';
+import { plannerSession } from '../src/planner/plannersession.mjs';
 import { fakeDb } from './fakedb.mjs';
 
 const pack = JSON.parse(readFileSync(new URL('../../../packages/rule-pack/rule-pack.json', import.meta.url)));

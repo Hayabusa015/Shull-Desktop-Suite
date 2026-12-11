@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadLibrary, indexLibrary, typeLabel, defaultSplit, splitFor, toggleCode, validCodes, documentCount, summary } from '../src/pick.mjs';
+import { loadLibrary, indexLibrary, typeLabel, defaultSplit, splitFor, toggleCode, validCodes, documentCount, summary } from '../src/create/pick.mjs';
 import { nodeSys } from './helpers.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));

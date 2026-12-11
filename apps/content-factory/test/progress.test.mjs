@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { estimate, secondsPerFile, filesDone, minutes, clock, GUESS_SECONDS_PER_FILE } from '../src/progress.mjs';
+import { estimate, secondsPerFile, filesDone, minutes, clock, GUESS_SECONDS_PER_FILE } from '../src/run/progress.mjs';
 
 const ticket = { jobId: 'J', resources: [{ outputs: [{ expectedName: 'a.pdf' }, { expectedName: 'b.pdf' }] }] };
 

@@ -1,0 +1,404 @@
+/* Generate, the Queue tab and the terminal, and the crew panel (playbook C5).
+ * Part of the page: main.mjs calls install(app) where this code used to stand, so it runs in the same order as
+ * before. `app` holds the page's shared state and helpers, and the functions every part of the page offers. */
+import { ready, pullWorkWork } from '../core/setup.mjs';
+import { courseList } from '../core/workwork.mjs';
+import { loadQueue, saveQueue, loadReviews } from '../core/settings.mjs';
+import { createControl } from '../run/control.mjs';
+import { checkTicket } from '../check.mjs';
+import { buildTicket, canTicket, newJobId } from '../create/job.mjs';
+import { EXAM_LABEL, buildExamTicket } from '../create/exam.mjs';
+import { estimate, secondsPerFile, filesDone, clock } from '../run/progress.mjs';
+import { submitButton, jobStages, pipeline, segments, indeterminate, dial } from '../core/ui.mjs';
+import { findSessionDir, readCrew, shortCount, shortTime } from '../run/crew.mjs';
+
+export function install(app) {
+  const { $, XTERM, currentUnit, esc, icon, keep, readCourses, renderMain, state, toast } = app;
+  // From other parts of the page, looked up when called.
+  const chosenFamily = (...a) => app.chosenFamily(...a);
+  const currentExams = (...a) => app.currentExams(...a);
+  const currentJob = (...a) => app.currentJob(...a);
+  const examPickBar = (...a) => app.examPickBar(...a);
+  const fail = (...a) => app.fail(...a);
+  const isExam = (...a) => app.isExam(...a);
+  const pickBar = (...a) => app.pickBar(...a);
+  const pushStatus = (...a) => app.pushStatus(...a);
+  const refreshMap = (...a) => app.refreshMap(...a);
+  const renderReviewParts = (...a) => app.renderReviewParts(...a);
+
+  /* ---------- generate, the queue and the terminal (playbook C5) ---------- */
+  function generateButton(course, unit) {
+    const fam = chosenFamily();
+    if (!fam || !canTicket(fam.id, state.pack)) return '';
+    const j = currentJob(course, unit);
+    if (j.problems.length) return '<span class="muted">Fix what the preview says, then generate.</span>';
+    const busyNow = state.ctl?.running;
+    return `<span class="genwrap">${busyNow ? '<span class="muted">A job is running; this one waits its turn.</span>' : ''}${genButton('generate', busyNow)}</span>`;
+  }
+
+  async function startControl() {
+    if (state.ctl || !ready(state.checks) || !state.desktop?.pty) return;
+    state.reviews = await loadReviews(state.sys);
+    const queue = await loadQueue(state.sys);
+    state.ctl = createControl({
+      sys: state.sys,
+      pty: state.desktop.pty,
+      queue,
+      where: () => ({ outbox: state.checks.outbox.dir, workwork: state.checks.workwork.dir, claude: state.checks.claude.path }),
+      saveQueue: (q) => saveQueue(state.sys, q),
+      size: () => term.size(),
+      autoFinish: () => state.settings.autoFinish !== false,
+      onChange: () => { renderQueueParts(); badge(); renderReviewParts(); refreshMap(); pushStatus(); },
+      onData: (id, d) => { if (state.viewJob === id) term.write(d); },
+    });
+    await state.ctl.refresh().catch(fail);
+    await state.ctl.kick().catch(fail);
+  }
+
+  /** The dock badge: jobs running or waiting. */
+  function badge() {
+    const c = state.ctl;
+    if (!c) return;
+    const n = c.queue.order.length + (c.running ? 1 : 0);
+    state.desktop?.app?.dock?.setBadge?.(n ? String(n) : '').catch(() => {});
+  }
+
+  /** The Generate control: idle, busy while really checking and queuing, or failed with the reason and a retry. */
+  function genButton(act, busyNow) {
+    const label = busyNow ? 'Add to the queue' : 'Generate';
+    if (state.generating) return submitButton({ phase: 'queued', label: 'Checking and queuing', act });
+    if (state.genError?.act === act) return submitButton({ phase: 'failed', label: "Couldn't generate", act, reason: state.genError.message, retryAct: act });
+    return submitButton({ phase: 'idle', label, act, icon: icon('pulse', { size: 16 }) });
+  }
+
+  /**
+   * Generate a job: bring WorkWork up to date (unless a job is running on it), then make the ticket and
+   * prompt with `make({pulled, jobId})`, check the ticket and queue it. Create and Revision mode share it.
+   * @param {(o: {pulled: boolean, jobId: string, createdAt: string}) => {ticket: object, prompt: string}} make
+   * @param {() => void} redraw
+   * @param {string} act which button asked, so a failure shows on that button
+   */
+  async function runGenerate(make, redraw, act = 'generate') {
+    const ctl = state.ctl;
+    if (!ctl) throw new Error('Content Factory isn\'t set up on this computer yet.');
+    state.generating = true; state.genError = null; redraw();
+    try {
+      let pulled = false;
+      // Only a clone of Hayabusa015/WorkWork is pulled (as Settings' Update button), and never under a running job.
+      if (!ctl.running && state.checks?.workwork?.canPull) {
+        const before = state.pack.commit;
+        const r = await pullWorkWork(state.sys, state.checks.workwork.dir);
+        pulled = r.ok;
+        if (!r.ok) toast(r.problem);
+        await readCourses();
+        if (!state.pack) throw new Error(state.packError ?? "WorkWork couldn't be read.");
+        if (state.pack.commit !== before) {
+          toast(`WorkWork changed (${before.slice(0, 7)} → ${state.pack.commit.slice(0, 7)}). Check the preview, then press Generate again.`);
+          return;
+        }
+      }
+      const jobId = newJobId();
+      const { ticket, prompt, copies } = make({ pulled, jobId, createdAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z') });
+      const bad = checkTicket(ticket);
+      if (bad.length) throw new Error(bad.map((p) => p.message).join(' '));
+      await ctl.submit(ticket, prompt.split('<job-id>').join(jobId), { copies });
+      state.promptEdit = null;
+      state.viewJob = jobId; keep('viewJob', jobId);
+      $('.tab[data-tab="queue"]').click();
+      toast(ctl.running === jobId ? 'Started. Claude Code is working in the terminal.' : 'Added to the queue.', { tone: 'ok' });
+      return true;
+    } catch (e) {
+      state.genError = { act, message: String(e?.message ?? e).replace(/^E[A-Z]+:\s*/, '') };
+      throw e;
+    } finally {
+      state.generating = false;
+      redraw();
+    }
+  }
+
+  const generate = () => runGenerate(({ pulled, jobId, createdAt }) => {
+    const { course, unit } = currentUnit();
+    const j = currentJob(course, unit);
+    if (j.problems.length) throw new Error(j.problems.join(' '));
+    return {
+      ticket: buildTicket({ plan: j.plan, pack: state.pack, course, unit, familyId: j.family.id, jobId, createdAt, pulled, device: state.device }),
+      prompt: state.promptEdit ? state.promptEdit.text : j.prompt,
+    };
+  }, () => { if (state.tab === 'create') renderMain(); });
+
+  /** Every ticked exam document goes to the queue as its own job, in order. */
+  async function generateExam() {
+    const { course } = currentUnit();
+    const jobs = currentExams(course);
+    if (!jobs.length) throw new Error('Tick a study guide or a test first.');
+    const bad = jobs.flatMap((j) => j.problems);
+    if (bad.length) throw new Error(bad.join(' '));
+    for (const j of jobs) {
+      const done = await runGenerate(({ pulled, jobId, createdAt }) => ({
+        ticket: buildExamTicket({ plan: j.plan, pack: state.pack, course, scope: state.exam, year: j.year, kindId: j.kindId, jobId, createdAt, pulled, device: state.device }),
+        prompt: j.prompt,
+      }), () => { if (state.tab === 'create') renderMain(); }, 'generate-exam');
+      if (!done) return;
+    }
+    if (jobs.length > 1) toast(`${jobs.length} jobs added to the queue.`, { tone: 'ok' });
+  }
+
+  const courseName = (slug) => courseList(state.pack ?? { courses: [] }).find((c) => c.slug === slug)?.name ?? slug;
+  function jobTitle(t) {
+    if (t.exam) return { title: `${EXAM_LABEL[t.exam.scope] ?? ''} ${String(t.type ?? '').replace(/_/g, ' ')}`, where: `${courseName(t.course)} · Units ${(t.exam.units ?? []).join(', ')} · ${t.exam.schoolYear}` };
+    const secs = [...new Set(t.resources.flatMap((r) => r.sections ?? []))];
+    return { title: `${String(t.type ?? '').replace(/_/g, ' ')}`, where: `${courseName(t.course)} · Unit ${t.unit}${secs.length ? ` · ${secs.length === 1 ? 'Section' : 'Sections'} ${secs.join(', ')}` : ''}` };
+  }
+  const when = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); };
+
+  function queueView() {
+    if (!state.ctl) {
+      return `<h1 class="page-title">Queue</h1><div class="card placeholder"><p class="lede" style="margin:0">${state.desktop?.pty ? 'The queue opens once Claude Code, WorkWork and the outbox are set up.' : "This window can't open a terminal, so jobs can't run here. Copy the prompt from Create and run Claude Code yourself."}</p></div>`;
+    }
+    return `<div class="qhead"><h1 class="page-title">Queue</h1><div id="qbar"></div></div>
+      <div class="qgrid"><div class="qside"><ul class="qlist" id="qlist" aria-label="Jobs"></ul><section class="qsum card" id="qsum" aria-label="Queue progress"></section></div>
+        <section class="qdetail"><div id="qjob"></div><div id="qcrew"></div><div class="termwrap"><div id="term-slot"></div></div><div id="qfoot"></div></section></div>`;
+  }
+
+  function renderQueueParts() {
+    if (state.tab !== 'queue' || state.mode !== 'ready' || !$('#qlist')) {
+      const bar = $('.pickbar');
+      if (bar && state.tab === 'create' && state.pack) { const { course, unit } = currentUnit(); bar.outerHTML = isExam() ? examPickBar(course) : pickBar(course, unit); }
+      return;
+    }
+    const c = state.ctl;
+    const jobs = c.jobs;
+    if (!state.viewJob || !jobs.some((j) => j.ticket.jobId === state.viewJob)) state.viewJob = c.running ?? jobs[0]?.ticket.jobId ?? null;
+    const waiting = c.queue.order.length;
+    $('#qbar').innerHTML = `<span class="muted">${c.running ? 'One job running' : 'Nothing running'}${waiting ? ` · ${waiting} waiting` : ''}${c.queue.paused ? ' · paused' : ''}</span>
+      <button class="btn press" data-act="${c.queue.paused ? 'unpause' : 'pause'}">${c.queue.paused ? 'Resume the queue' : 'Pause the queue'}</button>`;
+    $('#qlist').innerHTML = jobs.length ? jobs.map((j) => {
+      const st = c.statusOf(j), t = jobTitle(j.ticket);
+      return `<li><button class="qitem press" data-act="view-job" data-id="${j.ticket.jobId}" aria-current="${state.viewJob === j.ticket.jobId}">
+        <span class="qt">${esc(t.title)}</span><span class="qw">${esc(t.where)}</span>
+        <span class="qs"><span class="st ${st.tone}"><i></i>${esc(st.label.split(' · ')[0])}</span><span class="muted">${esc(when(j.ticket.createdAt))}</span></span></button></li>`;
+    }).join('') : '<li class="qempty">No jobs yet. Choose a template and sections on Create, then press Generate.</li>';
+    $('#qsum').innerHTML = queueSummary(statusModel());
+    const j = jobs.find((x) => x.ticket.jobId === state.viewJob);
+    if (!j) { $('#qjob').innerHTML = ''; $('#qfoot').innerHTML = ''; showTerm(null); return; }
+    const st = c.statusOf(j), a = c.actionsOf(j), t = jobTitle(j.ticket), run = c.queue.runs[j.ticket.jobId];
+    const outs = j.ticket.resources.flatMap((r) => r.outputs);
+    const btn = (act, label, cls = '') => `<button class="btn press ${cls}" data-act="${act}" data-id="${j.ticket.jobId}">${label}</button>`;
+    $('#qjob').innerHTML = `<div class="qjtop"><div><h2 class="sub" style="margin:0">${esc(t.title)}</h2><p class="muted" style="margin:2px 0 0">${esc(t.where)} · ${outs.length} file${outs.length === 1 ? '' : 's'} · ${run?.attempt ? `attempt ${run.attempt}` : 'not started'}</p></div>
+      <span class="st big ${st.tone}"><i></i>${esc(st.label)}</span></div>
+      ${pipeline(jobStages(st.key), 'Where this job is')}
+      <div class="qacts">
+        ${st.key === 'generating' ? btn('finish-job', `${icon('check', { size: 16 })}Finished – hand to File Butler`, 'primary') : ''}
+        ${a.resume ? btn('resume', 'Resume', st.key === 'interrupted' ? 'primary' : '') : ''}
+        ${a.retry ? btn('retry', a.resume ? 'Start again' : 'Start') : ''}
+        ${a.stop ? btn('stop', 'Stop') : ''}
+        ${a.done ? btn('done', 'I ran it myself – hand to File Butler') : ''}
+        ${a.cancel ? btn('cancel', `${icon('x', { size: 16 })}Cancel`) : ''}
+        ${btn('copy-job-prompt', 'Copy prompt')}${btn('copy-command', `${icon('terminal', { size: 16 })}Copy command`)}${btn('open-folder', `${icon('folder', { size: 16 })}Open folder`)}
+      </div>
+      ${st.key === 'generating' ? '<div id="qprog"></div>' : ''}
+      ${st.key === 'interrupted' ? '<div class="notice">' + icon('warn') + '<span>This run stopped when the window closed. <strong>Resume</strong> picks up the same Claude Code conversation; <strong>Start again</strong> begins a fresh one; <strong>Stop</strong> hands what was made to File Butler as cancelled.</span></div>' : ''}
+      ${['mismatch', 'rejected', 'partly-filed', 'filing-failed'].includes(st.key) && j.receipt?.problems?.length ? `<div class="notice">${icon('warn')}<span>${j.receipt.problems.map((p) => esc(p.message)).join(' ')}</span></div>` : ''}`;
+    $('#qfoot').innerHTML = st.key === 'generating'
+      ? '<p class="muted">Claude Code works in the terminal above; you can type to it. When it says it\'s done, press <strong>Finished</strong> (or type <code>/exit</code>) and File Butler checks the files.</p>'
+      : `<p class="muted">${c.output(j.ticket.jobId) ? 'What the terminal showed in this window.' : 'No terminal output from this window.'} Files: <code>${esc(j.dir)}</code></p>`;
+    showTerm(j.ticket.jobId);
+    drawProgress();
+    drawCrew();
+  }
+
+  /* The overview under the job list: every count comes from the jobs' real statuses. */
+  const SUM_GROUPS = [
+    { key: 'filed', label: 'Filed', keys: ['filed'] },
+    { key: 'review', label: 'Ready for review', keys: ['needs-review'] },
+    { key: 'working', label: 'In progress', keys: ['generating', 'generated', 'file-requested', 'filing'] },
+    { key: 'waiting', label: 'Waiting', keys: ['queued', 'not-started'] },
+    { key: 'attention', label: 'Needs attention', keys: ['interrupted', 'failed', 'mismatch', 'rejected', 'partly-filed', 'filing-failed', 'unknown'] },
+    { key: 'cancelled', label: 'Cancelled', keys: ['cancelled'] },
+  ];
+  /** The queue as plain data: drawn under the job list here, and sent to the phone. */
+  function statusModel() {
+    const c = state.ctl;
+    const jobs = c.jobs.map((j) => {
+      const st = c.statusOf(j), t = jobTitle(j.ticket);
+      return { jobId: j.ticket.jobId, title: t.title, where: t.where, key: st.key, label: st.label.split(' · ')[0], tone: st.tone, createdAt: j.ticket.createdAt };
+    }).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, 200);
+    const run = c.running && c.jobs.find((x) => x.ticket.jobId === c.running);
+    let running = null;
+    if (run) {
+      const files = run.ticket.resources.flatMap((r) => r.outputs).length;
+      running = { jobId: c.running, title: jobTitle(run.ticket).title, where: jobTitle(run.ticket).where, files, done: progFiles.id === c.running ? Math.min(progFiles.n, files) : 0, startedAt: c.queue.runs[c.running]?.startedAt ?? null };
+    }
+    return { device: state.device, waiting: c.queue.order.length, paused: !!c.queue.paused, running, jobs };
+  }
+  function queueSummary(m) {
+    const total = m.jobs.length;
+    if (!total) return '<p class="muted qsum-empty">Progress across your jobs shows here once there are some.</p>';
+    const keys = m.jobs.map((j) => j.key);
+    const groups = SUM_GROUPS.map((g) => ({ ...g, n: keys.filter((k) => g.keys.includes(k)).length }));
+    const filed = groups[0].n;
+    const bar = groups.filter((g) => g.n).map((g) => `<i class="g-${g.key}" style="flex-grow:${g.n}" title="${esc(g.label)}: ${g.n}"></i>`).join('');
+    const legend = groups.filter((g) => g.n).map((g) => `<li><i class="g-${g.key}"></i><span>${esc(g.label)}</span><b>${g.n}</b></li>`).join('');
+    const run = m.running;
+    let now = '';
+    if (run) {
+      const { files, done, startedAt: started } = run;
+      now = `<div class="qsum-now"><div class="qsum-nowtop"><span class="st run"><i></i>Now</span>${started ? `<span class="muted">${esc(clock((Date.now() - Date.parse(started)) / 1000))}</span>` : ''}</div>
+        <b class="qsum-title">${esc(run.title)}</b>
+        ${segments(Array.from({ length: files }, (_, i) => (i < done ? 'on' : '')), 'Files written', 'mini')}
+        <span class="muted">${done} of ${files} file${files === 1 ? '' : 's'} written</span></div>`;
+    }
+    return `<div class="qsum-top">${dial(filed, total, 'Jobs filed')}<div><b>${filed} of ${total} filed</b><span class="muted">${m.waiting ? `${m.waiting} waiting in line` : run ? 'One running, none waiting' : 'Nothing in line'}</span></div></div>
+      <div class="qsum-bar" role="img" aria-label="Jobs by status: ${groups.filter((g) => g.n).map((g) => `${g.label} ${g.n}`).join(', ')}">${bar}</div>
+      <ul class="qsum-legend">${legend}</ul>${now}`;
+  }
+
+  /* The progress bar on a running job (src/progress.mjs): written files are real progress, the clock is an estimate. */
+  let progFiles = { id: null, n: 0 };
+  async function countFiles() {
+    const c = state.ctl, id = c?.running;
+    if (!id) return;
+    const j = c.jobs.find((x) => x.ticket.jobId === id);
+    if (!j) return;
+    const n = filesDone(j.ticket, await state.sys.readdir(j.dir).catch(() => []));
+    const moved = progFiles.id !== id || progFiles.n !== n;
+    progFiles = { id, n };
+    if (moved) pushStatus();
+  }
+  function drawProgress() {
+    const el = $('#qprog'), c = state.ctl;
+    if (!el || !c?.running || c.running !== state.viewJob) { if (el) el.innerHTML = ''; return; }
+    const j = c.jobs.find((x) => x.ticket.jobId === c.running);
+    const run = c.queue.runs[c.running];
+    if (!j || !run?.startedAt) return;
+    const files = j.ticket.resources.flatMap((r) => r.outputs).length;
+    const others = Object.fromEntries(Object.entries(c.queue.runs).filter(([id]) => id !== c.running));
+    const elapsed = (Date.now() - Date.parse(run.startedAt)) / 1000;
+    const e = estimate({ elapsed, files, done: progFiles.id === c.running ? progFiles.n : 0, perFile: secondsPerFile(others, c.jobs) });
+    const done = progFiles.id === c.running ? Math.min(progFiles.n, files) : 0;
+    // Only written files are counted; until one exists the bar is indeterminate. The time left stays words, marked an estimate.
+    el.innerHTML = `<div class="prog">
+      <div class="progtop"><b>${esc(e.stage)}</b><span class="muted">${esc(clock(elapsed))} so far${e.note ? ` · ${esc(e.note)}` : ''}</span></div>
+      ${segments(Array.from({ length: files }, (_, i) => (i < done ? 'on' : '')), 'Files written')}
+      <p class="muted progfoot">${done} of ${files} file${files === 1 ? '' : 's'} written.</p>
+      ${done < files ? indeterminate('Claude Code is working') : ''}
+      ${e.basis === 'guess' ? '<p class="muted progfoot">The time is an early guess. After a run or two it learns how long jobs take on this computer.</p>' : ''}</div>`;
+  }
+  setInterval(() => {
+    if (state.tab !== 'queue') return;
+    if ($('#qprog')) drawProgress();
+    if (state.ctl?.running && $('#qsum')) $('#qsum').innerHTML = queueSummary(statusModel());
+  }, 1000);
+  setInterval(() => { if (state.ctl?.running) countFiles().catch(() => {}); }, 3000);
+
+  /* ---------- the crew: who is working on the job, from Claude Code's own log files ---------- */
+  const crewCache = { jobId: null, dir: null, list: null, at: 0, busy: false };
+  const CREW_ROLES = new Set(['overseer', 'designer', 'auditor', 'researcher', 'librarian', 'secretary', 'janitor', 'textbook-page-designer']);
+  async function loadCrew(jobId) {
+    const c = state.ctl, run = c?.queue.runs[jobId];
+    if (!run?.sessionId || crewCache.busy) return;
+    crewCache.busy = true;
+    try {
+      if (crewCache.jobId !== jobId) Object.assign(crewCache, { jobId, dir: null, list: null, at: 0 });
+      crewCache.dir ??= await findSessionDir(state.sys, run.sessionId);
+      crewCache.list = crewCache.dir ? await readCrew(state.sys, crewCache.dir, run.sessionId, { running: c.running === jobId }) : null;
+      crewCache.at = Date.now();
+    } catch { crewCache.list = null; } finally { crewCache.busy = false; }
+  }
+  /** The crew panel: a lane per agent on one timeline, then a card each with what it is doing now. */
+  function crewHtml(list, running) {
+    const now = Date.now();
+    const t0 = Math.min(...list.map((a) => a.start).filter(Boolean));
+    const t1 = running ? now : Math.max(...list.map((a) => a.end ?? a.last ?? t0));
+    const span = Math.max(1, t1 - t0);
+    const pct = (t) => Math.max(0, Math.min(100, ((t - t0) / span) * 100));
+    const cls = (a) => `r-${CREW_ROLES.has(a.type) ? a.type : 'helper'}`;
+    const STATE = { working: 'Working', waiting: 'Waiting', done: 'Done', stopped: 'Stopped' };
+    const lanes = list.map((a) => {
+      const end = a.end ?? (running ? now : a.last);
+      return `<div class="lane ${cls(a)} ${a.state}"><span class="lname"><i></i>${esc(a.role)}</span>
+        <span class="track"><span class="bar" style="left:${pct(a.start).toFixed(2)}%;width:${Math.max(0.8, pct(end) - pct(a.start)).toFixed(2)}%"></span></span></div>`;
+    }).join('');
+    const cards = list.map((a) => {
+      const took = shortTime((a.end ?? (running ? now : a.last)) - a.start);
+      return `<article class="crewcard ${cls(a)} ${a.state}"><div class="avatar" aria-hidden="true"><span>${esc(a.role[0])}</span></div>
+        <div class="cbody"><div class="ctop"><b>${esc(a.role)}</b><span class="cstate">${STATE[a.state]}</span></div>
+          <div class="ctask">${esc(a.task)}</div>
+          ${a.state === 'working' || a.state === 'waiting' ? `<div class="cdoing">${esc(a.action || 'Thinking it through')}</div>` : ''}
+          <div class="cnums"><span>${took}</span><span title="How much it is holding in mind right now">${shortCount(a.context)} context</span><span title="Tokens it has written">${shortCount(a.written)} written</span></div></div></article>`;
+    }).join('');
+    const active = list.filter((a) => a.state === 'working').length;
+    const written = list.reduce((n, a) => n + a.written, 0);
+    return `<section class="crew card" aria-label="Who is working on this job">
+      <header class="crewhead"><h3>Who's working</h3><span class="muted">${running ? `${active} working now · ` : ''}${list.length} agent${list.length === 1 ? '' : 's'} · ${shortTime(span)} · ${shortCount(written)} tokens written</span></header>
+      <div class="lanes">${lanes}<div class="axis"><span>${new Date(t0).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span><span>${running ? 'now' : new Date(t1).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span></div></div>
+      <div class="crewcards">${cards}</div></section>`;
+  }
+  function drawCrew() {
+    const el = $('#qcrew'), c = state.ctl, id = state.viewJob;
+    if (!el || !c || !id) return;
+    const running = c.running === id;
+    if (crewCache.jobId !== id || (running && Date.now() - crewCache.at > 4000)) loadCrew(id).then(() => { if (state.viewJob === id) paintCrew(); });
+    paintCrew();
+  }
+  function paintCrew() {
+    const el = $('#qcrew'), c = state.ctl, id = state.viewJob;
+    if (!el || !c) return;
+    const list = crewCache.jobId === id ? crewCache.list : null;
+    el.innerHTML = list?.[0]?.start ? crewHtml(list, c.running === id) : '';
+  }
+  setInterval(() => { if (state.tab === 'queue' && state.ctl?.running && state.ctl.running === state.viewJob) drawCrew(); }, 2000);
+
+  /* The terminal: one xterm, kept across redraws and moved into the Queue page's slot. */
+  const term = (() => {
+    const NONE = Symbol('none');
+    let xt = null, fit = null, el = null, shown = NONE, loading = null;
+    const load = () => loading ??= (async () => {
+      const [{ Terminal }, { FitAddon }] = await Promise.all([import(XTERM.js), import(XTERM.fit)]);
+      if (!document.querySelector('link[data-xterm]')) document.head.insertAdjacentHTML('beforeend', '<link rel="stylesheet" href="vendor/xterm.css" data-xterm>');
+      el = document.createElement('div'); el.className = 'term'; el.id = 'term';
+      const light = document.documentElement.dataset.theme === 'light';
+      xt = new Terminal({ fontFamily: "'Cascadia Mono', 'SF Mono', Consolas, 'DejaVu Sans Mono', monospace", fontSize: 13, lineHeight: 1.2, cursorBlink: true, scrollback: 5000, convertEol: false,
+        theme: (() => { const cs = getComputedStyle(document.documentElement), v = (n) => cs.getPropertyValue(n).trim(); return { background: v('--bg'), foreground: v('--text'), cursor: v('--accent'), selectionBackground: v('--hover') }; })() });
+      fit = new FitAddon(); xt.loadAddon(fit);
+      xt.open(el);
+      xt.onData((d) => { if (state.ctl?.running && state.viewJob === state.ctl.running) state.ctl.write(d); });
+      new ResizeObserver(() => { try { fit.fit(); state.ctl?.resize(xt.cols, xt.rows); } catch { /* hidden */ } }).observe(el);
+    })();
+    return {
+      async mount(slot) { await load(); if (slot && el.parentNode !== slot) { slot.append(el); try { fit.fit(); } catch { /* fine */ } } },
+      write(d) { xt?.write(d); },
+      forget() { shown = NONE; },
+      size() { return xt ? { cols: Math.max(40, xt.cols), rows: Math.max(10, xt.rows) } : { cols: 120, rows: 32 }; },
+      show(id) {
+        if (!xt || shown === id) return;
+        shown = id;
+        xt.reset();
+        if (id) xt.write(state.ctl.output(id));
+        if (id && id === state.ctl?.running) xt.focus();
+      },
+    };
+  })();
+  function showTerm(id) { term.show(id); }
+  async function mountTerminal() {
+    if (!state.ctl) return;
+    renderQueueParts();
+    try {
+      await term.mount($('#term-slot'));
+      term.forget(); // redraw into the fresh slot
+      renderQueueParts();
+    } catch (e) {
+      const s = $('#term-slot');
+      if (s) s.innerHTML = `<div class="notice">${icon('warn')}<span>The terminal couldn't load (${esc(String(e?.message ?? e))}). Jobs still run; use Copy command to run one yourself.</span></div>`;
+    }
+  }
+  // File Butler's receipts arrive in the job folders: look again every few seconds while something is unsettled.
+  setInterval(() => {
+    const c = state.ctl;
+    if (!c || state.mode !== 'ready') return;
+    if (state.tab !== 'queue' && state.tab !== 'review' && !c.running) return;
+    if (c.running || c.jobs.slice(0, 20).some((j) => !c.statusOf(j).final)) c.refresh().catch(() => {});
+  }, 4000);
+
+  Object.assign(app, { courseName, genButton, generate, generateButton, generateExam, jobTitle, mountTerminal, queueSummary, queueView, renderQueueParts, runGenerate, startControl, statusModel, when });
+}

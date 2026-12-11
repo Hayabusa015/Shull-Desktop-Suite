@@ -16,7 +16,9 @@
  * A request's state: waiting -> claimed -> queued (jobId) | held (reason); or waiting -> cancelled.
  * Each change first re-reads the stored copy and only moves on from the state it expects, so a phone
  * cancelling while the PC picks up can't both win. Nothing here deletes. */
-import { TEMPLATES, FORMS, OPTIONS } from './job.mjs';
+import { FORMS } from '../content/catalog.mjs';
+import { templateFor, optionsFor } from '../content/templates.mjs';
+import { COURSES } from '../build.mjs';
 
 const MAX_BYTES = 200 * 1024;
 const NOTE_MAX = 4000;
@@ -33,26 +35,27 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 /** The picking catalog from the PC's live pack and template gallery. Plain data only. */
 export function catalogFrom(pack, gallery, { device = 'this-computer', now = new Date() } = {}) {
-  const courses = ['chemistry', 'physics', 'geology'].map((slug) => pack?.courses?.[slug]).filter(Boolean).map((c) => ({
+  const courses = COURSES.map((slug) => pack?.courses?.[slug]).filter(Boolean).map((c) => ({
     slug: c.slug, name: c.name,
     units: c.units.filter((u) => u.sections.length).map((u) => ({
       number: u.number, title: u.title, ...(u.warning ? { warning: u.warning } : {}),
       sections: u.sections.map((s) => ({ code: s.code, title: s.title, ...(s.short ? { short: s.short } : {}) })),
     })),
   }));
-  const templates = (gallery?.families ?? []).filter((f) => TEMPLATES[f.id] && pack?.types?.includes(TEMPLATES[f.id].type))
+  const templates = (gallery?.families ?? []).filter((f) => templateFor(f.id) && pack?.types?.includes(templateFor(f.id).type))
     .map((f) => ({ id: f.id, name: f.name }));
   return { v: 1, kind: 'catalog', commit: pack?.commit ?? null, device, updatedAt: now.toISOString(), courses, templates };
 }
 
-/** Tidy a phone's choices into a request. Throws a plain-words Error when something needed is missing. */
-export function makeRequest(choices, { id, now = new Date() }) {
+/** Tidy a phone's choices into a request. Throws a plain-words Error when something needed is missing.
+ * `known` is the template ids the PC's catalog offers; without it, the template table on this device decides. */
+export function makeRequest(choices, { id, now = new Date(), known = null }) {
   const { course, unit, codes, familyId, split, forms = {}, options = {}, notes = {} } = choices;
   if (!course || unit == null) throw new Error('Choose a course and unit.');
-  if (!TEMPLATES[familyId]) throw new Error('Choose a template.');
+  if (!(known ? known.includes(familyId) : templateFor(familyId))) throw new Error('Choose a template.');
   if (!codes?.length) throw new Error('Choose at least one section.');
   const keepForms = Object.fromEntries(FORMS.filter((f) => forms[f.id]).map((f) => [f.id, true]));
-  const keepOpts = Object.fromEntries((OPTIONS[familyId] ?? []).map((d) => [d.id, options[d.id]]).filter(([, v]) => (Array.isArray(v) ? v.length : String(v ?? '').trim())));
+  const keepOpts = Object.fromEntries(optionsFor(familyId).map((d) => [d.id, options[d.id]]).filter(([, v]) => (Array.isArray(v) ? v.length : String(v ?? '').trim())));
   const cut = (s) => String(s ?? '').slice(0, NOTE_MAX);
   const secNotes = Object.fromEntries(Object.entries(notes.sections ?? {}).filter(([c, v]) => codes.includes(c) && String(v).trim()).map(([c, v]) => [c, cut(v)]));
   const at = now.toISOString();
@@ -76,7 +79,7 @@ export function resolveRequest(req, pack) {
   const have = new Set(unit.sections.map((s) => s.code));
   const gone = req.codes.filter((c) => !have.has(c));
   if (gone.length) return { ok: false, problem: `${gone.length === 1 ? 'Section' : 'Sections'} ${gone.join(', ')} ${gone.length === 1 ? "isn't" : "aren't"} in ${course.name} Unit ${unit.number} in WorkWork's DECISIONS any more. Send it again with the current sections.` };
-  if (!TEMPLATES[req.familyId] || !pack.types?.includes(TEMPLATES[req.familyId].type)) return { ok: false, problem: "That template can't make a job ticket on this PC." };
+  if (!templateFor(req.familyId) || !pack.types?.includes(templateFor(req.familyId).type)) return { ok: false, problem: "That template can't make a job ticket on this PC." };
   return { ok: true, course, unit, codes: unit.sections.map((s) => s.code).filter((c) => req.codes.includes(c)) };
 }
 

@@ -9,31 +9,18 @@
  * "Make a companion worksheet" is not offered yet: a companion is a new resource of another type
  * with its own name, and WorkWork has no rule here for which type goes with which. It is listed,
  * switched off, and says so. Nothing is guessed. */
-import { TEMPLATES } from './job.mjs';
+import { OBJECTIVES } from '../content/catalog.mjs';
+import { familyOf } from '../content/templates.mjs';
+import { ticketHead, ticketOutput } from '../content/ticket.mjs';
+import { overseerLine, QA_DONE, PROVISIONAL_DONE } from '../content/prompt.mjs';
 import { typeLabel } from './pick.mjs';
 
-/** The ticket's objective ids (schema), as Matt reads them (plan §5). */
-export const OBJECTIVES = [
-  { id: 'correct-errors', label: 'Correct errors', hint: 'Fix wrong answers, typos, bad units' },
-  { id: 'improve-explanations', label: 'Improve explanations', hint: 'Clearer wording, better worked examples' },
-  { id: 'update-branding', label: 'Update branding', hint: 'Bring it up to the current brand' },
-  { id: 'improve-visual-design', label: 'Improve visual design', hint: 'Layout, spacing, figures' },
-  { id: 'differentiate', label: 'Differentiate', hint: 'Adjust for different learners' },
-  { id: 'adjust-difficulty', label: 'Adjust difficulty', hint: 'Easier or harder' },
-  { id: 'add-imagery', label: 'Add imagery', hint: 'Diagrams, photos, graphs' },
-  { id: 'make-answer-key', label: 'Make an answer key', hint: 'Adds the key files the document lacks' },
-  { id: 'update-outdated', label: 'Update outdated material', hint: 'Out-of-date examples or facts' },
-  { id: 'make-companion', label: 'Make a companion worksheet', hint: 'A new linked document', off: "Not available yet: WorkWork doesn't say which document type goes with which." },
-];
+// Revision objectives live in the catalog, and familyOf with the template table; exported here as before.
+export { OBJECTIVES } from '../content/catalog.mjs';
+export { familyOf } from '../content/templates.mjs';
 
 const base = (p) => String(p ?? '').split(/[\\/]/).pop();
 const words = (s) => String(s ?? '').toLowerCase().split(/\s+/).filter(Boolean);
-
-/** The template family and WorkWork type a revision of this resource uses; null if there's none yet. */
-export function familyOf(type) {
-  const hit = Object.entries(TEMPLATES).find(([, t]) => t.type === type);
-  return hit ? { id: hit[0], ...hit[1] } : null;
-}
 
 /** Library resources as a flat list for the Library tab: newest-first order is File Butler's; filter by course and text. */
 export function listResources(resources, { course = '', text = '' } = {}) {
@@ -107,17 +94,13 @@ export function buildRevisionTicket({ resource, plan, pack, course, unit, object
   const fam = familyOf(resource.type);
   const from = resource.files.find((f) => f.role === 'student') ?? resource.files[0];
   return {
-    schema: 'shull.generation/1', kind: 'ticket', jobId, createdAt,
-    createdBy: { app: 'content-factory', version, device },
-    workwork: { commit: pack.commit, pulled, dirty: !!pack.origin?.localChanges },
+    ...ticketHead({ jobId, createdAt, device, pack, pulled, version }),
     course: course.slug, unit: unit.number, template: fam.id, type: resource.type, promptFile: 'prompt.md',
     resources: [{
       line: 'r1', intent: 'revision', scope: resource.scope, sections: resource.sections,
       existing: { resourceId: resource.resourceId, revisionId: from.revisionId, path: from.path },
       objectives: OBJECTIVES.filter((o) => objectives.includes(o.id) && !o.off).map((o) => o.id),
-      outputs: plan.outputs.map(({ line, role, version: v, differentiation, format, expectedName, required }) => ({
-        line, role, ...(v ? { version: v } : {}), ...(differentiation ? { differentiation } : {}), format, expectedName, ...(required === false ? { required: false } : {}),
-      })),
+      outputs: plan.outputs.map(ticketOutput),
     }],
   };
 }
@@ -129,7 +112,7 @@ export function buildRevisionTicket({ resource, plan, pack, course, unit, object
 export function buildRevisionPrompt({ resource, course, unit, plan, objectives, notes = '', jobFolder, fromJob = null }) {
   const fam = familyOf(resource.type);
   const L = [];
-  L.push('Start with the Overseer (`.claude/agents/overseer.md`). This is a revision of a classroom deliverable, so it routes through the Overseer from the start.');
+  L.push(overseerLine('a revision of a classroom deliverable'));
   L.push('');
   L.push('## Job');
   L.push(`- Revise an existing document: ${resource.title}`);
@@ -154,8 +137,8 @@ export function buildRevisionPrompt({ resource, course, unit, plan, objectives, 
   for (const o of plan.outputs) L.push(`- ${o.expectedName}${o.required === false ? ' (optional)' : ''}${o.existing ? '' : ' (new)'}`);
   L.push(''); L.push('## Done when');
   L.push('- Every file above exists in the job folder with exactly that name.');
-  L.push("- WorkWork's own QA gate has passed (`audit-deliverable`), and any problem it found is fixed or stated.");
-  L.push('- Anything you could not confirm from the course decisions is labeled PROVISIONAL in the teacher notes, never on a student page.');
+  L.push(QA_DONE);
+  L.push(PROVISIONAL_DONE);
   L.push('- Do not file, move, rename or overwrite anything outside the job folder. File Butler files the job.');
   return L.join('\n');
 }

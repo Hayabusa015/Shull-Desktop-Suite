@@ -1,0 +1,211 @@
+/* Review tab: the rendered pages, the checks, your decision, then File (playbook C6).
+ * Part of the page: main.mjs calls install(app) where this code used to stand, so it runs in the same order as
+ * before. `app` holds the page's shared state and helpers, and the functions every part of the page offers. */
+import { documents, pdfPairs, runChecks as autoChecks, fileState, filedBadge, replaceable, canDecide, needsReview, reviewable, DECISIONS } from '../review/review.mjs';
+import { renderPdf } from '../review/pdfview.mjs';
+
+export function install(app) {
+  const { $, PDFJS, esc, icon, renderTabs, state } = app;
+  // From other parts of the page, looked up when called.
+  const jobTitle = (...a) => app.jobTitle(...a);
+  const when = (...a) => app.when(...a);
+
+  /* ---------- Review (playbook C6): the rendered pages, the checks, your decision, then File ---------- */
+  // pdf.js, pinned to the version in package.json (tests use that copy), from a CDN the artifact allows.
+  let pdfLoading = null;
+  const pdfLib = () => pdfLoading ??= (async () => {
+    const lib = await import(PDFJS.js);
+    try { // a real worker from a blob; if the window refuses, pdf.js falls back to loading the worker itself
+      const code = await (await fetch(PDFJS.worker)).text();
+      lib.GlobalWorkerOptions.workerPort = new Worker(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })), { type: 'module' });
+    } catch { lib.GlobalWorkerOptions.workerSrc = PDFJS.worker; }
+    return lib;
+  })();
+
+  const reviewJobs = () => (state.ctl ? reviewable(state.ctl.jobs) : []);
+  const currentReview = () => { const l = reviewJobs(); return l.find((j) => j.ticket.jobId === state.reviewJob) ?? l[0] ?? null; };
+  const pdfKey = (job, name) => `${job.dir}|${name}`;
+  const fileOf = (job, o) => o.receipt?.file ?? o.expectedName;
+  const pdfStatus = (job) => Object.fromEntries(documents(job).flatMap((d) => d.outputs).filter((o) => o.format === 'pdf').map((o) => [o.expectedName, state.pdf.get(pdfKey(job, o.expectedName)) ?? null]).filter(([, v]) => v).map(([k, v]) => [k, v.error ? { error: v.error } : { pages: v.pages }]));
+
+  async function loadReviewPdfs() {
+    const job = currentReview();
+    if (!job || !state.sys) return;
+    const todo = documents(job).flatMap((d) => d.outputs).filter((o) => o.format === 'pdf' && o.receipt && o.receipt.status !== 'missing' && !state.pdf.has(pdfKey(job, o.expectedName)));
+    if (!todo.length) return;
+    for (const o of todo) state.pdf.set(pdfKey(job, o.expectedName), { loading: true });
+    let lib;
+    try { lib = await pdfLib(); } catch (e) { for (const o of todo) state.pdf.set(pdfKey(job, o.expectedName), { error: `The PDF viewer couldn't load (${String(e?.message ?? e)}).` }); rerenderReview(); return; }
+    for (const o of todo) {
+      const k = pdfKey(job, o.expectedName);
+      try {
+        const b64 = await state.sys.readBase64(state.sys.join(job.dir, fileOf(job, o)));
+        state.pdf.set(k, await renderPdf(lib, b64, { scale: 2.4, standardFontDataUrl: PDFJS.fonts }));
+      } catch (e) { state.pdf.set(k, { error: String(e?.message ?? e).slice(0, 200) }); }
+      rerenderReview();
+    }
+  }
+
+  const reviewSig = () => JSON.stringify([state.reviewJob, reviewJobs().map((j) => [j.ticket.jobId, j.receipt?.state, j.receipt?.sequence, j.receipt?.stale, j.fileRequest?.requestId, j.receipt?.fileRequestId, !!j.finished]), state.reviews, state.justFiled.size, state.pdf.size, [...state.pdf.values()].filter((v) => !v.loading).length]);
+  let lastReviewSig = '';
+  function rerenderReview(force = false) {
+    if (state.tab !== 'review' || state.mode !== 'ready' || !$('#rv')) return;
+    const sig = reviewSig();
+    if (!force && sig === lastReviewSig) return;
+    if (document.activeElement?.closest?.('#rv textarea')) return; // never redraw under someone typing
+    lastReviewSig = sig;
+    const y = $('#main').scrollTop;
+    $('#rv').outerHTML = reviewBody();
+    $('#main').scrollTop = y;
+  }
+  function renderReviewParts() {
+    const n = state.ctl ? needsReview(state.ctl.jobs, state.reviews).length : 0;
+    if (n !== state.reviewCount) { state.reviewCount = n; renderTabs(); }
+    for (const j of state.ctl?.jobs ?? []) { // the checkmark draws once, when filing finishes while you're looking
+      const id = j.ticket.jobId, k = fileState(j).key, was = state.fileKeys.get(id);
+      if (k === 'filed' && was && was !== 'filed') { state.justFiled.add(id); setTimeout(() => state.justFiled.delete(id), 2500); }
+      state.fileKeys.set(id, k);
+    }
+    rerenderReview();
+  }
+
+  const tick = (cls = '') => `<svg class="tickdraw ${cls}" viewBox="0 0 52 52" width="44" height="44" aria-hidden="true"><circle cx="26" cy="26" r="23" fill="none" stroke="currentColor" stroke-width="3"/><path d="M15 27l8 8 15-17" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
+  function reviewView() {
+    if (!state.ctl) return `<h1 class="page-title">Review</h1><div class="card placeholder"><p class="lede" style="margin:0">Review opens once Claude Code, WorkWork and the outbox are set up and a job has finished.</p></div>`;
+    lastReviewSig = reviewSig();
+    return `<h1 class="page-title">Review</h1>${reviewBody()}`;
+  }
+
+  function reviewBody() {
+    const jobs = reviewJobs();
+    if (!jobs.length) return `<div id="rv"><div class="card placeholder"><p class="lede" style="margin:0">Nothing to review yet. Generated documents show up here once a job has finished and File Butler has checked it.</p></div></div>`;
+    const job = currentReview();
+    state.reviewJob = job.ticket.jobId;
+    const list = jobs.map((j) => {
+      const st = state.ctl.statusOf(j), t = jobTitle(j.ticket), d = state.reviews[j.ticket.jobId];
+      return `<li><button class="qitem press" data-act="view-review" data-id="${j.ticket.jobId}" aria-current="${j.ticket.jobId === job.ticket.jobId}">
+        <span class="qt">${esc(t.title)}</span><span class="qw">${esc(t.where)}</span>
+        <span class="qs"><span class="st ${st.tone}"><i></i>${esc(d ? DECISIONS[d.state] : st.label.split(' · ')[0])}</span><span class="muted">${esc(when(j.ticket.createdAt))}</span></span></button></li>`;
+    }).join('');
+    return `<div id="rv" class="qgrid"><ul class="qlist" aria-label="Jobs to review">${list}</ul><section class="rvdetail">${reviewDetail(job)}</section></div>`;
+  }
+
+  /** A magnifier with + or − (or plain), drawn here: the icon set has none. */
+  const GLASS = (sign = '') => `<svg class="i" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/>${sign ? '<path d="M7.5 10.5h6"/>' : ''}${sign === 'plus' ? '<path d="M10.5 7.5v6"/>' : ''}</svg>`;
+  const ZOOMS = [1, 1.5, 2, 3];
+
+  /** The page viewer: one page large, zoomable, with the other pages and the Student/Key twin a key away. */
+  function renderZoom() {
+    let m = $('#pzoom');
+    const z = state.zoom;
+    if (!z) { m?.remove(); return; }
+    const v = state.pdf.get(z.k), twin = z.o ? state.pdf.get(z.o) : null;
+    if (!v?.images?.length) { state.zoom = null; m?.remove(); return; }
+    z.i = Math.max(0, Math.min(z.i, v.images.length - 1));
+    if (!m) { m = document.createElement('div'); m.id = 'pzoom'; m.className = 'modal pzoom'; document.body.append(m); }
+    if (z.course) m.dataset.course = z.course; else delete m.dataset.course;
+    const twinLabel = z.label === 'Student' ? 'Key' : 'Student';
+    const pct = Math.round(ZOOMS[z.z] * 100);
+    m.innerHTML = `<div class="zsheet" role="dialog" aria-modal="true" aria-label="${esc(z.label)} page ${z.i + 1} of ${v.images.length}">
+      <div class="zbar">
+        <div class="zgroup"><button class="btn press" data-act="zoom-prev" ${z.i ? '' : 'disabled'} aria-label="Previous page">‹</button><span class="zpage">${esc(z.label)} · page ${z.i + 1} of ${v.images.length}</span><button class="btn press" data-act="zoom-next" ${z.i < v.images.length - 1 ? '' : 'disabled'} aria-label="Next page">›</button></div>
+        ${twin?.images?.length ? `<div class="seg" role="group" aria-label="Student or key">${['Student', 'Key'].map((l) => `<button data-act="zoom-flip" data-to="${l}" aria-pressed="${z.label === l}">${l}</button>`).join('')}</div>` : ''}
+        <div class="zgroup"><button class="btn press" data-act="zoom-out" ${z.z ? '' : 'disabled'} aria-label="Smaller">${GLASS('minus')}</button><button class="btn press zpct" data-act="zoom-fit" title="Fit the window">${z.z ? `${pct}%` : 'Fit'}</button><button class="btn press" data-act="zoom-in" ${z.z < ZOOMS.length - 1 ? '' : 'disabled'} aria-label="Larger">${GLASS('plus')}</button></div>
+        <button class="btn press" data-act="zoom-close">${icon('x', { size: 16 })}Close</button>
+      </div>
+      <div class="zstage${z.z ? ' zoomed' : ''}"><img src="${v.images[z.i]}" alt="${esc(z.label)} page ${z.i + 1}" style="${z.z ? `width:${pct}%` : ''}" /></div>
+      <p class="zhint muted">← → pages · + − size · ${twin?.images?.length ? `K flips to the ${twinLabel.toLowerCase()} · ` : ''}Esc closes</p></div>`;
+    m.querySelector('[data-act=zoom-close]').focus({ preventScroll: true });
+  }
+  function zoomAct(act, b) {
+    const z = state.zoom;
+    if (act === 'zoom-page') { state.zoom = { k: b.dataset.k, o: b.dataset.o || null, label: b.dataset.label, i: Number(b.dataset.i), z: 0, course: b.closest('[data-course]')?.dataset.course || '' }; }
+    else if (!z) return false;
+    else if (act === 'zoom-close') state.zoom = null;
+    else if (act === 'zoom-prev') z.i--;
+    else if (act === 'zoom-next') z.i++;
+    else if (act === 'zoom-in') z.z = Math.min(ZOOMS.length - 1, z.z + 1);
+    else if (act === 'zoom-out') z.z = Math.max(0, z.z - 1);
+    else if (act === 'zoom-fit') z.z = 0;
+    else if (act === 'zoom-flip') { if (b.dataset.to !== z.label && z.o) state.zoom = { ...z, k: z.o, o: z.k, label: b.dataset.to }; }
+    else return false;
+    renderZoom();
+    return true;
+  }
+  document.addEventListener('keydown', (e) => {
+    const z = state.zoom;
+    if (!z || e.target.closest?.('input, textarea, select')) return;
+    const act = { Escape: 'zoom-close', ArrowLeft: 'zoom-prev', ArrowRight: 'zoom-next', '+': 'zoom-in', '=': 'zoom-in', '-': 'zoom-out', '0': 'zoom-fit' }[e.key]
+      ?? ((e.key === 'k' || e.key === 'K') && z.o ? 'zoom-flip' : null);
+    if (!act) return;
+    e.preventDefault();
+    const v = state.pdf.get(z.k);
+    if ((act === 'zoom-prev' && !z.i) || (act === 'zoom-next' && z.i >= (v?.images?.length ?? 1) - 1)) return;
+    zoomAct(act, { dataset: { to: z.label === 'Student' ? 'Key' : 'Student' } });
+  });
+  // A click on the dark backdrop closes the viewer.
+  document.addEventListener('click', (e) => { if (e.target.id === 'pzoom') zoomAct('zoom-close'); });
+
+  function pageColumn(job, o, label, other = null) {
+    if (!o) return `<div class="pcol none"><h4>${label}</h4><p class="muted">No ${label.toLowerCase()} PDF for this one.</p></div>`;
+    const v = state.pdf.get(pdfKey(job, o.expectedName));
+    const body = !o.receipt || o.receipt.status === 'missing' ? '<p class="muted">Not in the job folder.</p>'
+      : !v || v.loading ? '<p class="muted">Opening…</p>'
+      : v.error ? `<div class="notice">${icon('warn')}<span>Couldn't open this PDF. ${esc(v.error)}</span></div>`
+      : `<div class="pages">${v.images.map((src, i) => `<button type="button" class="pgbtn" data-act="zoom-page" data-course="${esc(job.ticket?.course ?? job.course ?? '')}" data-k="${esc(pdfKey(job, o.expectedName))}" data-o="${other ? esc(pdfKey(job, other.expectedName)) : ''}" data-label="${esc(label)}" data-i="${i}" title="Open page ${i + 1} large"><img src="${src}" alt="${esc(label)} page ${i + 1} of ${v.pages}" /><span class="pgzoom" aria-hidden="true">${GLASS('plus')}</span></button>`).join('')}</div>${v.truncated ? `<p class="muted">First ${v.images.length} of ${v.pages} pages.</p>` : ''}`;
+    return `<div class="pcol"><h4>${label}<span class="muted"> · ${esc(o.expectedName)}${v?.pages ? ` · ${v.pages} page${v.pages === 1 ? '' : 's'}` : ''}</span></h4>${body}</div>`;
+  }
+
+  function reviewDetail(job) {
+    const c = state.ctl, st = c.statusOf(job), t = jobTitle(job.ticket);
+    const checks = autoChecks(job, pdfStatus(job));
+    const docs = documents(job);
+    const fs = fileState(job);
+    const badge = filedBadge(job);
+    const dec = state.reviews[job.ticket.jobId];
+    const note = state.reviewNote[job.ticket.jobId] ?? dec?.note ?? '';
+    const r = job.receipt && !job.receipt.stale ? job.receipt : null;
+    const sym = { pass: icon('check', { size: 16 }), fail: icon('warn', { size: 16 }), wait: '<i class="dotwait"></i>', info: icon('info', { size: 16 }) };
+    const previews = docs.map((d) => {
+      const pairs = pdfPairs(d);
+      const head = `${d.sections.length === 1 ? `Section ${d.sections[0]}` : d.sections.length ? `Sections ${d.sections.join(', ')}` : 'Course reference'}`;
+      return `<div class="doccard"><h3 class="sub3">${esc(head)}</h3>${pairs.length ? pairs.map((p) => `<div class="pair">
+        ${(p.student?.version || p.key?.version) ? `<div class="pairhead">Version ${esc(p.student?.version ?? p.key?.version)}${p.student?.differentiation ? ` · ${esc(p.student.differentiation)}` : ''}</div>` : (p.student?.differentiation ? `<div class="pairhead">${esc(p.student.differentiation)}</div>` : '')}
+        <div class="pcols">${pageColumn(job, p.student, 'Student', p.key)}${pageColumn(job, p.key, 'Key', p.student)}</div></div>`).join('') : `<p class="muted">This document has no PDF to preview: ${d.outputs.map((o) => esc(o.expectedName)).join(', ')}.</p>`}</div>`;
+    }).join('');
+    const dbtn = (k, label) => { const a = canDecide(job, k, state.reviews); return `<button class="btn press ripple${dec?.state === k ? ' primary' : ''}" data-act="decide" data-d="${k}" data-id="${job.ticket.jobId}" ${a.can ? '' : 'disabled'} ${a.why ? `title="${esc(a.why)}"` : ''}>${label}</button>`; };
+    const lastWhy = ['approved', 'ready-for-class'].map((k) => canDecide(job, k, state.reviews)).find((a) => !a.can)?.why;
+    const going = fs.key === 'filing' || fs.key === 'requested';
+    return `<div class="qjtop"><div><h2 class="sub" style="margin:0">${esc(t.title)}</h2><p class="muted" style="margin:2px 0 0">${esc(t.where)} · ${docs.flatMap((d) => d.outputs).length} files</p></div>
+        <span class="st big ${st.tone}"><i></i>${esc(st.label)}</span></div>
+      <div class="card checkscard"><div class="chkhead"><strong>Automatic checks</strong><span class="muted">They show the files are the ones asked for. They don't judge the science or the teaching: that's your review.</span></div>
+        <ul class="autochecks">${checks.map((k) => `<li class="ac ${k.state}"><span class="acs">${sym[k.state]}</span><div><div class="acl">${esc(k.label)}</div><div class="acd">${esc(k.detail)}</div></div></li>`).join('')}</ul></div>
+      <div class="gal-head"><h2 class="sub">Pages</h2><div class="seg" role="group" aria-label="Page size">${[['side', 'Side by side'], ['large', 'Large']].map(([v, l]) => `<button data-act="pages-size" data-v="${v}" aria-pressed="${state.pageSize === v}">${l}</button>`).join('')}</div></div>
+      <p class="muted pagetip">Click a page to open it full size.</p>
+      <div class="docs${state.pageSize === 'large' ? ' large' : ''}">${previews}</div>
+      <h2 class="sub">Your review</h2>
+      <div class="card"><div class="decrow">${dbtn('approved', `${icon('check', { size: 16 })}Approve`)}${dbtn('needs-revision', 'Needs revision')}${dbtn('ready-for-class', 'Ready for class')}
+        ${dec ? `<span class="muted">${esc(DECISIONS[dec.state])} · ${esc(when(dec.at))}</span>` : ''}</div>
+        ${lastWhy && !dec ? `<p class="muted" style="margin:8px 0 0">${esc(lastWhy)}</p>` : ''}
+        ${(() => { const rid = job.receipt && !job.receipt.stale ? job.receipt.outputs?.find((o) => o.filed?.resourceId)?.filed.resourceId : null; return rid ? `<div class="decrow" style="margin-top:10px"><button class="btn press" data-act="revise-from-job" data-id="${job.ticket.jobId}">Revise this document</button><span class="muted">Starts a revision of the filed document with the notes below.</span></div>` : ''; })()}
+        <label class="opt wide" style="margin-top:12px"><span>Notes for yourself or for the revision</span><textarea data-review-note="${job.ticket.jobId}" rows="2" placeholder="e.g. Question 4 is too hard; the key is missing units">${esc(note)}</textarea></label></div>
+      <h2 class="sub">Filing</h2>
+      <div class="card filecard ${fs.key}${going ? ' going' : ''}${state.justFiled.has(job.ticket.jobId) ? ' just' : ''}">
+        <div class="fstage" aria-hidden="true"><span class="fdoc">${icon('package', { size: 26, duo: true })}</span><span class="ftrack"></span><span class="ffolder">${icon('folder', { size: 30, duo: true })}</span>${fs.key === 'filed' ? `<span class="fcheck">${tick(state.justFiled.has(job.ticket.jobId) ? 'draw' : '')}</span>` : ''}</div>
+        <div class="fbody">
+          ${fs.key === 'filed' && badge ? `<div class="fbadges"><span class="fb ok">${icon('check', { size: 14 })}On PC</span>${badge.shullScience ? `<span class="fb ok">${icon('check', { size: 14 })}SHULL Science</span>` : '<span class="fb bad">SHULL Science: not confirmed</span>'}${badge.upload ? `<span class="fb ${badge.upload === 'Uploaded' ? 'ok' : 'wait'}">${esc(badge.upload)}</span>` : ''}<span class="muted">${esc(when(badge.at))}${badge.files < badge.of ? ` · ${badge.files} of ${badge.of} files` : ''}</span></div>` : ''}
+          ${(() => { if (!r) return ''; const outErr = ['partly-filed', 'failed'].includes(r.state) ? r.outputs.filter((o) => o.error) : []; const seen = new Set(outErr.map((o) => o.error.message));
+            const probs = ['partly-filed', 'failed', 'mismatch', 'rejected'].includes(r.state) ? r.problems.filter((p) => !seen.has(p.message)) : [];
+            const rep = new Map(replaceable(job).map((x) => [x.line, x]));
+            return (probs.length ? `<ul class="fprob">${probs.map((p) => `<li>${esc(p.message)}</li>`).join('')}</ul>` : '')
+              + (outErr.length ? `<ul class="fprob">${outErr.map((o) => `<li><code>${esc(o.file ?? o.line)}</code>: ${esc(o.error.message)}${rep.has(o.line) ? `<div class="replrow"><button class="btn press" data-act="replace-older" data-id="${job.ticket.jobId}" data-line="${esc(o.line)}" ${fs.can ? '' : 'disabled'}>Replace the older copy</button><span class="muted">The older file is kept in the document's history, then moved to the Recycle Bin.</span></div>` : ''}</li>`).join('')}</ul>` : '')
+              + (rep.size > 1 && outErr.length ? `<div class="replrow"><button class="btn press" data-act="replace-older" data-id="${job.ticket.jobId}" data-line="*" ${fs.can ? '' : 'disabled'}>Replace all ${rep.size} older copies</button></div>` : ''); })()}
+          ${fs.why ? `<p class="muted fwhy">${esc(fs.why)}</p>` : ''}
+          <div class="fact"><button class="btn primary press" data-act="file" data-id="${job.ticket.jobId}" ${fs.can ? '' : 'disabled'}>${icon('folder', { size: 16 })}${esc(fs.label)}</button>
+            <button class="btn press" data-act="open-folder" data-id="${job.ticket.jobId}">Open job folder</button></div></div></div>
+      <details class="ticket"><summary>The job ticket</summary><pre>${esc(JSON.stringify(job.ticket, null, 2))}</pre></details>`;
+  }
+
+  Object.assign(app, { loadReviewPdfs, pdfLib, renderReviewParts, rerenderReview, reviewView, zoomAct });
+}

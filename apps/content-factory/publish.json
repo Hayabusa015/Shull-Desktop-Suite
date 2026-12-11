@@ -23,100 +23,152 @@
       "path": "apps/content-factory/src/main.mjs"
     },
     {
-      "as": "src/host.mjs",
-      "path": "apps/content-factory/src/host.mjs"
+      "as": "src/views/create.mjs",
+      "path": "apps/content-factory/src/views/create.mjs"
     },
     {
-      "as": "src/connect.mjs",
-      "path": "apps/content-factory/src/connect.mjs"
+      "as": "src/views/queue.mjs",
+      "path": "apps/content-factory/src/views/queue.mjs"
     },
     {
-      "as": "src/setup.mjs",
-      "path": "apps/content-factory/src/setup.mjs"
+      "as": "src/views/review.mjs",
+      "path": "apps/content-factory/src/views/review.mjs"
     },
     {
-      "as": "src/settings.mjs",
-      "path": "apps/content-factory/src/settings.mjs"
+      "as": "src/views/unitmap.mjs",
+      "path": "apps/content-factory/src/views/unitmap.mjs"
     },
     {
-      "as": "src/workwork.mjs",
-      "path": "apps/content-factory/src/workwork.mjs"
+      "as": "src/views/library.mjs",
+      "path": "apps/content-factory/src/views/library.mjs"
     },
     {
-      "as": "src/gallery.mjs",
-      "path": "apps/content-factory/src/gallery.mjs"
+      "as": "src/views/gallery.mjs",
+      "path": "apps/content-factory/src/views/gallery.mjs"
     },
     {
-      "as": "src/pick.mjs",
-      "path": "apps/content-factory/src/pick.mjs"
+      "as": "src/views/rules.mjs",
+      "path": "apps/content-factory/src/views/rules.mjs"
     },
     {
-      "as": "src/job.mjs",
-      "path": "apps/content-factory/src/job.mjs"
+      "as": "src/views/phone.mjs",
+      "path": "apps/content-factory/src/views/phone.mjs"
     },
     {
-      "as": "src/exam.mjs",
-      "path": "apps/content-factory/src/exam.mjs"
+      "as": "src/views/planner.mjs",
+      "path": "apps/content-factory/src/views/planner.mjs"
     },
     {
-      "as": "src/crew.mjs",
-      "path": "apps/content-factory/src/crew.mjs"
+      "as": "src/core/host.mjs",
+      "path": "apps/content-factory/src/core/host.mjs"
     },
     {
-      "as": "src/remote.mjs",
-      "path": "apps/content-factory/src/remote.mjs"
+      "as": "src/core/connect.mjs",
+      "path": "apps/content-factory/src/core/connect.mjs"
     },
     {
-      "as": "src/runner.mjs",
-      "path": "apps/content-factory/src/runner.mjs"
+      "as": "src/core/setup.mjs",
+      "path": "apps/content-factory/src/core/setup.mjs"
     },
     {
-      "as": "src/control.mjs",
-      "path": "apps/content-factory/src/control.mjs"
+      "as": "src/core/settings.mjs",
+      "path": "apps/content-factory/src/core/settings.mjs"
     },
     {
-      "as": "src/review.mjs",
-      "path": "apps/content-factory/src/review.mjs"
+      "as": "src/core/workwork.mjs",
+      "path": "apps/content-factory/src/core/workwork.mjs"
     },
     {
-      "as": "src/revise.mjs",
-      "path": "apps/content-factory/src/revise.mjs"
+      "as": "src/create/gallery.mjs",
+      "path": "apps/content-factory/src/create/gallery.mjs"
     },
     {
-      "as": "src/unitmap.mjs",
-      "path": "apps/content-factory/src/unitmap.mjs"
+      "as": "src/create/pick.mjs",
+      "path": "apps/content-factory/src/create/pick.mjs"
     },
     {
-      "as": "src/planscan.mjs",
-      "path": "apps/content-factory/src/planscan.mjs"
+      "as": "src/content/catalog.mjs",
+      "path": "apps/content-factory/src/content/catalog.mjs"
     },
     {
-      "as": "src/progress.mjs",
-      "path": "apps/content-factory/src/progress.mjs"
+      "as": "src/content/templates.mjs",
+      "path": "apps/content-factory/src/content/templates.mjs"
     },
     {
-      "as": "src/planner.mjs",
-      "path": "apps/content-factory/src/planner.mjs"
+      "as": "src/content/ticket.mjs",
+      "path": "apps/content-factory/src/content/ticket.mjs"
     },
     {
-      "as": "src/plannerstore.mjs",
-      "path": "apps/content-factory/src/plannerstore.mjs"
+      "as": "src/content/prompt.mjs",
+      "path": "apps/content-factory/src/content/prompt.mjs"
     },
     {
-      "as": "src/plannerview.mjs",
-      "path": "apps/content-factory/src/plannerview.mjs"
+      "as": "src/create/job.mjs",
+      "path": "apps/content-factory/src/create/job.mjs"
     },
     {
-      "as": "src/plannersession.mjs",
-      "path": "apps/content-factory/src/plannersession.mjs"
+      "as": "src/create/exam.mjs",
+      "path": "apps/content-factory/src/create/exam.mjs"
     },
     {
-      "as": "src/pdfview.mjs",
-      "path": "apps/content-factory/src/pdfview.mjs"
+      "as": "src/run/crew.mjs",
+      "path": "apps/content-factory/src/run/crew.mjs"
     },
     {
-      "as": "src/icons.generated.mjs",
-      "path": "apps/content-factory/src/icons.generated.mjs"
+      "as": "src/phone/remote.mjs",
+      "path": "apps/content-factory/src/phone/remote.mjs"
+    },
+    {
+      "as": "src/run/runner.mjs",
+      "path": "apps/content-factory/src/run/runner.mjs"
+    },
+    {
+      "as": "src/run/control.mjs",
+      "path": "apps/content-factory/src/run/control.mjs"
+    },
+    {
+      "as": "src/review/review.mjs",
+      "path": "apps/content-factory/src/review/review.mjs"
+    },
+    {
+      "as": "src/create/revise.mjs",
+      "path": "apps/content-factory/src/create/revise.mjs"
+    },
+    {
+      "as": "src/review/unitmap.mjs",
+      "path": "apps/content-factory/src/review/unitmap.mjs"
+    },
+    {
+      "as": "src/planner/planscan.mjs",
+      "path": "apps/content-factory/src/planner/planscan.mjs"
+    },
+    {
+      "as": "src/run/progress.mjs",
+      "path": "apps/content-factory/src/run/progress.mjs"
+    },
+    {
+      "as": "src/planner/planner.mjs",
+      "path": "apps/content-factory/src/planner/planner.mjs"
+    },
+    {
+      "as": "src/planner/plannerstore.mjs",
+      "path": "apps/content-factory/src/planner/plannerstore.mjs"
+    },
+    {
+      "as": "src/planner/plannerview.mjs",
+      "path": "apps/content-factory/src/planner/plannerview.mjs"
+    },
+    {
+      "as": "src/planner/plannersession.mjs",
+      "path": "apps/content-factory/src/planner/plannersession.mjs"
+    },
+    {
+      "as": "src/review/pdfview.mjs",
+      "path": "apps/content-factory/src/review/pdfview.mjs"
+    },
+    {
+      "as": "src/core/icons.generated.mjs",
+      "path": "apps/content-factory/src/core/icons.generated.mjs"
     },
     {
       "as": "src/build.mjs",
@@ -135,8 +187,8 @@
       "path": "packages/design-system/logo.svg"
     },
     {
-      "as": "src/ui.mjs",
-      "path": "apps/content-factory/src/ui.mjs"
+      "as": "src/core/ui.mjs",
+      "path": "apps/content-factory/src/core/ui.mjs"
     }
   ]
 }

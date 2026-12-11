@@ -4,11 +4,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { commonDaysOff, newYear, newClass, addClass, newLesson, useShullTemplate, defaultTemplate, partsFromText, partsToText, classDays } from '../src/planner.mjs';
-import { scanInstructions, guessClass, parseWeekOf, readScan, moveProposal, proposalLessons, cleanIcan, icanRequest, checkedSection } from '../src/planscan.mjs';
-import { editorHtml, readEditor, scanHtml, readScanForm, lessonTitle } from '../src/plannerview.mjs';
-import { plannerStore } from '../src/plannerstore.mjs';
-import { plannerSession } from '../src/plannersession.mjs';
+import { commonDaysOff, newYear, newClass, addClass, newLesson, useShullTemplate, defaultTemplate, partsFromText, partsToText, classDays } from '../src/planner/planner.mjs';
+import { scanInstructions, guessClass, parseWeekOf, readScan, moveProposal, proposalLessons, cleanIcan, icanRequest, checkedSection } from '../src/planner/planscan.mjs';
+import { editorHtml, readEditor, scanHtml, readScanForm, lessonTitle } from '../src/planner/plannerview.mjs';
+import { plannerStore } from '../src/planner/plannerstore.mjs';
+import { plannerSession } from '../src/planner/plannersession.mjs';
 import { fakeDb } from './fakedb.mjs';
 
 const pack = JSON.parse(readFileSync(new URL('../../../packages/rule-pack/rule-pack.json', import.meta.url)));

@@ -10,3 +10,4 @@ The suite never writes to WorkWork itself.
 |---|---|---|
 | `01-content-factory-jobs-filing.md` | Content Factory jobs are filed by File Butler's File button, not by the Librarian | playbook C5 (first real job) |
 | `02-curriculum-editor-applies-changes.md` | How a drag-and-drop curriculum edit becomes a recorded WorkWork change | playbook E1 |
+| `03-content-factory-template-list.md` | WorkWork keeps `templates/content-factory.json`, the list of templates Content Factory can make; adds the Unit Roadmap and Unit Reading | Matt's request 2026-12-11 (not submitted yet) |

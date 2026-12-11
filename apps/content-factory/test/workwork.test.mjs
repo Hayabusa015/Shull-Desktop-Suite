@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { readFileSync } from 'node:fs';
-import { loadCourses, checkWorkWork, pointNodeModule, courseList } from '../src/workwork.mjs';
+import { loadCourses, checkWorkWork, pointNodeModule, courseList } from '../src/core/workwork.mjs';
 import { buildPack } from '../../../packages/rule-pack/build.mjs';
 import { nodeSys, workworkDir, dataUrl } from './helpers.mjs';
 
