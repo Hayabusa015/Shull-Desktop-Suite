@@ -98,10 +98,11 @@ export function install(app) {
         }
       }
       const jobId = newJobId();
-      const { ticket, prompt, copies } = make({ pulled, jobId, createdAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z') });
+      // `hold` and `run` come from a whole unit: pause the queue before this job, and the run it belongs to.
+      const { ticket, prompt, copies, hold, run } = make({ pulled, jobId, createdAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z') });
       const bad = checkTicket(ticket);
       if (bad.length) throw new Error(bad.map((p) => p.message).join(' '));
-      await ctl.submit(ticket, prompt.split('<job-id>').join(jobId), { copies });
+      await ctl.submit(ticket, prompt.split('<job-id>').join(jobId), { copies, hold, run });
       state.promptEdit = null;
       state.viewJob = jobId; keep('viewJob', jobId);
       $('.tab[data-tab="queue"]').click();
@@ -156,21 +157,22 @@ export function install(app) {
       return `<h1 class="page-title">Queue</h1><div class="card placeholder"><p class="lede" style="margin:0">${state.desktop?.pty ? 'The queue opens once Claude Code, WorkWork and the outbox are set up.' : "This window can't open a terminal, so jobs can't run here. Copy the prompt from Create and run Claude Code yourself."}</p></div>`;
     }
     return `<div class="qhead"><h1 class="page-title">Queue</h1><div id="qbar"></div></div>
-      <div class="qgrid"><div class="qside"><ul class="qlist" id="qlist" aria-label="Jobs"></ul><section class="qsum card" id="qsum" aria-label="Queue progress"></section></div>
+      <div class="qgrid"><div class="qside"><ul class="qlist" id="qlist" aria-label="Jobs"></ul><section class="qsum card" id="qsum" aria-label="Queue progress"></section><div id="qruns"></div></div>
         <section class="qdetail"><div id="qjob"></div><div id="qcrew"></div><div class="termwrap"><div id="term-slot"></div></div><div id="qfoot"></div></section></div>`;
   }
 
   function renderQueueParts() {
     if (state.tab !== 'queue' || state.mode !== 'ready' || !$('#qlist')) {
       const bar = $('.pickbar');
-      if (bar && state.tab === 'create' && state.pack) { const { course, unit } = currentUnit(); bar.outerHTML = isExam() ? examPickBar(course) : pickBar(course, unit); }
+      if (bar && state.tab === 'create' && state.pack) { const { course, unit } = currentUnit(); bar.outerHTML = isExam() ? examPickBar(course) : state.exam === 'whole' ? app.wholePickBar(course, unit) : pickBar(course, unit); }
       return;
     }
     const c = state.ctl;
     const jobs = c.jobs;
     if (!state.viewJob || !jobs.some((j) => j.ticket.jobId === state.viewJob)) state.viewJob = c.running ?? jobs[0]?.ticket.jobId ?? null;
     const waiting = c.queue.order.length;
-    $('#qbar').innerHTML = `<span class="muted">${c.running ? 'One job running' : 'Nothing running'}${waiting ? ` · ${waiting} waiting` : ''}${c.queue.paused ? ' · paused' : ''}</span>
+    const stopAt = c.queue.paused && c.queue.checkpoint ? c.jobs.find((x) => x.ticket.jobId === c.queue.checkpoint) : null;
+    $('#qbar').innerHTML = `<span class="muted">${c.running ? 'One job running' : 'Nothing running'}${waiting ? ` · ${waiting} waiting` : ''}${c.queue.paused ? (stopAt ? ` · paused before ${esc(jobTitle(stopAt.ticket).title)} at a checkpoint` : ' · paused') : ''}</span>
       <button class="btn press" data-act="${c.queue.paused ? 'unpause' : 'pause'}">${c.queue.paused ? 'Resume the queue' : 'Pause the queue'}</button>`;
     $('#qlist').innerHTML = jobs.length ? jobs.map((j) => {
       const st = c.statusOf(j), t = jobTitle(j.ticket);
@@ -179,6 +181,7 @@ export function install(app) {
         <span class="qs"><span class="st ${st.tone}"><i></i>${esc(st.label.split(' · ')[0])}</span><span class="muted">${esc(when(j.ticket.createdAt))}</span></span></button></li>`;
     }).join('') : '<li class="qempty">No jobs yet. Choose a template and sections on Create, then press Generate.</li>';
     $('#qsum').innerHTML = queueSummary(statusModel());
+    if ($('#qruns')) $('#qruns').innerHTML = app.unitRunsHtml?.() ?? '';
     const j = jobs.find((x) => x.ticket.jobId === state.viewJob);
     if (!j) { $('#qjob').innerHTML = ''; $('#qfoot').innerHTML = ''; showTerm(null); return; }
     const st = c.statusOf(j), a = c.actionsOf(j), t = jobTitle(j.ticket), run = c.queue.runs[j.ticket.jobId];

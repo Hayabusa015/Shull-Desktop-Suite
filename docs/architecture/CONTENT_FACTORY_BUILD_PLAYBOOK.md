@@ -218,6 +218,17 @@ Paste: `Run playbook step E3.`
 
 ### F1. Design · **Opus** → F2 build · **Sonnet** → F3 review · **Opus**
 
+Design (2026-12-11): Create gets a **Whole unit** mode beside Unit, Midterm and Final. It lists every template in the
+list in use, grouped by stage in WorkWork's build order (`workflows/build-deliverable.md`, "Build order within a
+section", with the unit roadmap and reading first per `workflows/unit-textbook.md`), with the usual set ticked
+(from Matt's filed units: Chemistry Units 2 and 6) and what already exists unticked. Each document group becomes an
+ordinary Create job: one per section for a template that makes one per section, one per unit otherwise, so a stopped
+run is retried a section at a time. The jobs run one at a time in that order on the existing queue (pause, resume,
+retry). A **checkpoint** pauses the queue before a stage (before the quiz by default) so Matt can check the earlier
+documents in Review. The Queue shows each run's progress, with "Try the stopped ones again" (back in their place in
+the order) and "Cancel the rest". Each prompt says where the job sits in the run and names the earlier job folders.
+Logic: `src/create/wholeunit.mjs`, `src/run/runner.mjs` (checkpoints and runs); view: `src/views/wholeunit.mjs`.
+
 ---
 
 ## Any time
@@ -258,4 +269,4 @@ Paste: `Run playbook step E3.`
 | E1 Apply changes safely | Opus | ☐ |
 | E2 Drag-and-drop board | Sonnet | ☐ |
 | E3 Review | Opus | ☐ |
-| F Whole units | Opus/Sonnet | ☐ |
+| F Whole units | Opus/Sonnet | ☐ F1 design and F2 build done 2026-12-11 on Opus (Create → Whole unit, checkpoints, run retry and cancel; tests in `wholeunit.test.mjs`, `control.test.mjs`, `shell.test.mjs`), draft PR; F3 review and a real unit on Matt's PC to go |

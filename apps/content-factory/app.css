@@ -834,3 +834,18 @@ td.drop.dropping { background: color-mix(in srgb, var(--course, var(--accent)) 1
 .libitem .libmain { flex: 1 1 200px; }
 /* Queue folder paths can be one long token, especially with fallback system fonts. */
 #qfoot { overflow-wrap: anywhere; }
+
+/* ---------- whole units (Create → Whole unit, and their card on the Queue) ---------- */
+.wustage { display: grid; gap: 10px; margin: 18px 0 8px; }
+.wustage .sub3 { margin: 0; }
+.wuwhy { font-weight: 400; font-size: 13px; }
+.wucheck { padding: 8px 12px; border-radius: 8px; border: 1px dashed var(--hairline-strong); }
+.wusecs { padding: 0; }
+.wuplan { margin: 8px 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.wuplan > li > details > summary { cursor: pointer; padding: 4px 0; }
+.wun { display: inline-grid; place-items: center; min-width: 24px; height: 22px; margin-right: 8px; padding: 0 6px; border-radius: 6px; background: var(--surface-hover); font-variant-numeric: tabular-nums; font-size: 12px; font-weight: 700; }
+.wuhold { display: flex; align-items: center; gap: 6px; margin: 4px 0; font-size: 13px; color: var(--caution-text, var(--text)); }
+.wurun { display: grid; gap: 8px; padding: 14px; font-size: 13px; margin-top: 12px; }
+.wuruntop { display: flex; justify-content: space-between; gap: 8px; }
+.wurun .qacts { display: flex; flex-wrap: wrap; gap: 6px; }
+.wurun .qacts:empty { display: none; }

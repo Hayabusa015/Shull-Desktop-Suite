@@ -9,7 +9,7 @@
  * Finishing by itself: the prompt's last step writes .done.json in the job folder. Once that file is
  * there and the terminal has been quiet for a few seconds (the final report is written), the run is
  * closed with /exit, as if Matt had pressed Finished. Off in Settings, Matt presses Finished himself. */
-import { createJobFolder, writeFinished, setAsideFinished, readJobFolder, listJobs, jobStatus, jobActions, claudeCommandLine, newSessionId, enqueue, dequeue, nextJob, started, FILES } from './runner.mjs';
+import { createJobFolder, writeFinished, setAsideFinished, readJobFolder, listJobs, jobStatus, jobActions, claudeCommandLine, newSessionId, enqueue, dequeue, nextJob, started, holdBefore, isHeld, stopAtCheckpoint, addToRun, requeueInRun, RETRY_IN_RUN, FILES } from './runner.mjs';
 import { DONE_FILE } from '../create/job.mjs';
 
 /**
@@ -41,11 +41,16 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     return jobs;
   }
 
-  /** Write the job folder (ticket before anything runs), queue it, and start it if nothing is running. */
+  /**
+   * Write the job folder (ticket before anything runs), queue it, and start it if nothing is running.
+   * `hold`: the queue pauses before this job (a whole unit's checkpoint). `run`: the whole-unit run it belongs to.
+   */
   async function submit(ticket, prompt, opts = {}) {
     const { outbox } = where();
-    const { dir } = await createJobFolder(sys, outbox, ticket, prompt, opts);
+    const { dir } = await createJobFolder(sys, outbox, ticket, prompt, { copies: opts.copies ?? [] });
     q = enqueue(q, ticket.jobId);
+    if (opts.hold) q = holdBefore(q, ticket.jobId);
+    if (opts.run) q = addToRun(q, opts.run, ticket.jobId, now());
     await persist();
     await refresh();
     await kick();
@@ -58,6 +63,8 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     if (starting) return starting;
     const id = nextJob(q, run?.jobId);
     if (!id) return;
+    // A checkpoint: pause here, so Matt checks what came before. Resume starts this job.
+    if (isHeld(q, id)) { q = stopAtCheckpoint(q, id); await persist(); changed('checkpoint'); return; }
     starting = start(id);
     try { await starting; } finally { starting = null; }
   }
@@ -150,7 +157,7 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
   }
 
   async function again(jobId, resume) {
-    q = enqueue(q, jobId);
+    q = q.order.includes(jobId) ? q : requeueInRun(q, jobId);
     q.runs[jobId] = { ...q.runs[jobId], resume };
     await persist();
     await refresh();
@@ -173,14 +180,42 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
   const done = (jobId) => mark(jobId, 'completed');
 
   async function setPaused(paused) {
-    q = { ...q, paused };
+    q = { ...q, paused, ...(paused ? {} : { checkpoint: null }) };
     await persist();
     changed('paused');
     if (!paused) await kick();
   }
 
+  /** A whole unit's stopped jobs go back in line, each in its place in the build order, as fresh runs. */
+  async function retryRun(runId) {
+    const r = q.units?.[runId];
+    if (!r) return 0;
+    let n = 0;
+    for (const id of r.jobs) {
+      const job = jobs.find((x) => x.ticket.jobId === id);
+      if (!job || run?.jobId === id || q.order.includes(id) || !RETRY_IN_RUN.includes(statusOf(job).key)) continue;
+      q = requeueInRun(q, id);
+      q.runs[id] = { ...q.runs[id], resume: false };
+      n += 1;
+    }
+    if (!n) return 0;
+    await persist();
+    await refresh();
+    await kick();
+    return n;
+  }
+
+  /** Cancel the jobs of a whole unit still waiting in line. The one running, if any, carries on. */
+  async function cancelRun(runId) {
+    const r = q.units?.[runId];
+    if (!r) return 0;
+    const waiting = r.jobs.filter((id) => q.order.includes(id));
+    for (const id of waiting) await cancel(id);
+    return waiting.length;
+  }
+
   return {
-    refresh, submit, kick, finish, cancel, retry, resume, stop, done, setPaused,
+    refresh, submit, kick, finish, cancel, retry, resume, stop, done, setPaused, retryRun, cancelRun,
     write: (d) => run?.proc.write(d),
     resize: (cols, rows) => run?.proc.resize(cols, rows),
     get queue() { return q; },
