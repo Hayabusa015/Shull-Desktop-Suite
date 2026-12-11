@@ -2,7 +2,8 @@ name: windows
 
 # Builds File Butler on Windows, runs the Rust tests there (real Windows paths, Recycle Bin, case-
 # insensitive names), builds the per-user NSIS installer, and smoke-tests a silent install on the
-# clean runner. A tag `file-butler-v*` also creates a draft GitHub release with the installer.
+# clean runner. A release (a file-butler-v* tag, a manual run, or a version bump merged to main) also
+# creates a draft GitHub release and publishes the signed update (ADR-0020).
 on:
   push:
     branches: [main]
@@ -11,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       release:
-        description: "Create the draft release for the app's current version (same as pushing a file-butler-v* tag)"
+        description: "Release the app's current version: draft release, and the signed update when run on main"
         type: boolean
         default: false
       copy_installer_from_run:
@@ -39,6 +40,68 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - run: pnpm install --frozen-lockfile
+
+      # Whether this run releases (ADR-0020). A release makes the private draft and publishes the
+      # signed update that installed copies pick up:
+      #   - a pushed tag file-butler-vX.Y.Z (must match the app version)
+      #   - a manual run with "release" ticked (published only when run on main)
+      #   - a push to main whose app version is newer than the published one and has release notes,
+      #     so merging a version bump is enough to ship it
+      - name: Release decision
+        id: plan
+        shell: pwsh
+        run: |
+          $ver = (Get-Content apps/file-butler/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $notes = "docs/releases/file-butler-$ver.md"
+          $isTag = "${{ github.ref }}".StartsWith("refs/tags/file-butler-v")
+          $onMain = "${{ github.ref }}" -eq "refs/heads/main"
+          $draft = $false; $publish = $false; $why = "not a release run"
+          if ($isTag) { $draft = $true; $publish = $true; $why = "tag ${{ github.ref_name }}" }
+          elseif ("${{ inputs.release }}" -eq "true") {
+            $draft = $true; $publish = $onMain
+            $why = if ($onMain) { "manual release on main" } else { "manual release from ${{ github.ref_name }}: draft only, updates are published from main" }
+          }
+          elseif ("${{ github.event_name }}" -eq "push" -and $onMain) {
+            $published = $null
+            try { $published = (Invoke-RestMethod "https://github.com/Hayabusa015/shull-file-butler-releases/releases/latest/download/latest.json" -TimeoutSec 30).version }
+            catch {
+              $code = $_.Exception.Response.StatusCode.value__
+              if ($code -eq 404) { $published = "0.0.0" } else { "::warning::Couldn't read the published version ($code): not releasing from this push." }
+            }
+            if ($published) {
+              $newer = $false
+              try { $newer = [version]$ver -gt [version]$published } catch { "::warning::Can't compare versions $ver and $published." }
+              if (-not $newer) { $why = "version $ver is already published ($published)" }
+              elseif (-not (Test-Path $notes)) { $why = "version $ver is new but $notes is missing: not released" ; "::warning::$why" }
+              else { $draft = $true; $publish = $true; $why = "version $ver is newer than the published $published" }
+            }
+          }
+          "Release: draft=$draft publish=$publish ($why)"
+          "draft=$($draft.ToString().ToLower())" >> $env:GITHUB_OUTPUT
+          "publish=$($publish.ToString().ToLower())" >> $env:GITHUB_OUTPUT
+          "version=$ver" >> $env:GITHUB_OUTPUT
+
+      # The update key in the secret must belong to the public key built into the app, or installed
+      # copies refuse every update signed with it. On a mismatch the public key to commit is shown as
+      # a notice on the run (public by design; the private key is never printed).
+      - name: Check the update key
+        id: key
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if (-not $env:TAURI_SIGNING_PRIVATE_KEY) { "No updater key configured."; "ok=false" >> $env:GITHUB_OUTPUT; exit 0 }
+          $out = node scripts/updater-key.mjs matches-app 2>&1
+          $code = $LASTEXITCODE
+          $out
+          if ($code -eq 0) { "ok=true" >> $env:GITHUB_OUTPUT; exit 0 }
+          "ok=false" >> $env:GITHUB_OUTPUT
+          if ($code -eq 2) {
+            $pub = ($out | Select-Object -Last 1).ToString().Trim()
+            "::notice title=Updater public key::$pub"
+            "::warning::The update key secret doesn't match the key built into File Butler. Updates won't be signed until tauri.conf.json carries the public key in the notice."
+          } else { "::warning::The update key secret couldn't be read: $out" }
+          exit 0
 
       # ADR-0023: the live-rules tests run WorkWork's own curriculum code from a clone, at the commit
       # the built-in pack was made from. Git on Windows checks it out with CRLF line endings, as on
@@ -109,22 +172,22 @@ jobs:
           (Get-FileHash $i.FullName -Algorithm SHA256).Hash | Set-Content "$($i.FullName).sha256"
           "SHA-256: $((Get-Content "$($i.FullName).sha256"))"
 
-      # Update signature (ADR-0020): only when the updater key is configured. The signature is
-      # bound to this exact version, which the app requires (requireSignedVersion).
+      # Update signature (ADR-0020): only when the updater key is configured and matches the app.
+      # The signature is bound to this exact version, which the app requires (requireSignedVersion),
+      # and is verified here against the app's own public key before anything is published.
       - name: Sign the update
         id: upd
         shell: pwsh
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         run: |
-          if (-not $env:TAURI_SIGNING_PRIVATE_KEY) { "No updater key configured: update not signed."; "signed=false" >> $env:GITHUB_OUTPUT; exit 0 }
+          if ("${{ steps.key.outputs.ok }}" -ne "true") { "No usable updater key: update not signed."; "signed=false" >> $env:GITHUB_OUTPUT; exit 0 }
           $ver = (Get-Content apps/file-butler/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
           $exe = "${{ steps.inst.outputs.path }}"
           pnpm --filter @shull/file-butler tauri signer sign --app-version $ver "$exe"
           if ($LASTEXITCODE -ne 0) { throw "signing the update failed" }
-          $sig = Get-Content "$exe.sig" -Raw
-          $comment = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($sig.Trim()))
-          if ($comment -notmatch "version:$([regex]::Escape($ver))(\s|$)") { throw "the update signature is not bound to version $ver" }
+          node scripts/updater-key.mjs verify "$exe" "$exe.sig" $ver
+          if ($LASTEXITCODE -ne 0) { throw "the update signature doesn't verify against the app's key" }
           "Update signed for version $ver."
           "signed=true" >> $env:GITHUB_OUTPUT
           "version=$ver" >> $env:GITHUB_OUTPUT
@@ -169,44 +232,56 @@ jobs:
             ${{ steps.inst.outputs.path }}.sha256
           if-no-files-found: error
 
-      # A version tag, or a manual run with "release" ticked, makes a draft release of the app's
-      # current version with the installer and its SHA-256. GitHub creates the tag on Publish.
+      # A release run (see "Release decision") makes a draft release of the app's current version with
+      # the installer and its SHA-256. GitHub creates the tag on Publish.
       # A convenience copy in this repository's Releases. If GitHub refuses it (it returned 403 for
       # the 0.6.1 build), the build warns and carries on: the installer is still an artifact and
       # the update is still published to the releases repository with RELEASES_TOKEN.
       - name: Draft release for a version tag
         id: rel
         continue-on-error: true
-        if: startsWith(github.ref, 'refs/tags/file-butler-v') || inputs.release
+        if: steps.plan.outputs.draft == 'true'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $ver = (Get-Content apps/file-butler/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $ver = "${{ steps.plan.outputs.version }}"
           $tag = "file-butler-v$ver"
           if ("${{ github.ref }}".StartsWith("refs/tags/") -and "${{ github.ref_name }}" -ne $tag) { throw "tag ${{ github.ref_name }} doesn't match the app version $ver" }
           $notes = "docs/releases/file-butler-$ver.md"
           if (-not (Test-Path $notes)) { throw "release notes $notes are missing" }
-          # Re-running a release (for example after the update secrets are added) keeps the
-          # existing draft and goes on to publish the update.
-          gh release view $tag 2>$null
-          if ($LASTEXITCODE -eq 0) { "A release for $tag already exists: kept as it is."; "tag=$tag" >> $env:GITHUB_OUTPUT; $global:LASTEXITCODE = 0; exit 0 }
-          gh release create $tag "${{ steps.inst.outputs.path }}" "${{ steps.inst.outputs.path }}.sha256" --draft --target "${{ github.sha }}" --title "Shull File Butler $ver" --notes-file $notes
+          $exe = "${{ steps.inst.outputs.path }}"
+          # Re-running a release replaces the installer in a draft that is still a draft, so an
+          # older build of the same version never lingers there. A published release is left alone.
+          $existing = gh release view $tag --json isDraft,assets 2>$null | ConvertFrom-Json
+          if ($LASTEXITCODE -eq 0 -and $existing) {
+            $global:LASTEXITCODE = 0
+            if (-not $existing.isDraft) { "Release $tag is already published: kept as it is."; "tag=$tag" >> $env:GITHUB_OUTPUT; exit 0 }
+            foreach ($a in $existing.assets) { gh release delete-asset $tag $a.name --yes }
+            gh release upload $tag "$exe" "$exe.sha256"
+            if ($LASTEXITCODE -ne 0) { "::warning::Couldn't replace the installer in the draft $tag."; exit 1 }
+            "Draft release $tag now holds this build."
+            "tag=$tag" >> $env:GITHUB_OUTPUT
+            exit 0
+          }
+          $global:LASTEXITCODE = 0
+          gh release create $tag "$exe" "$exe.sha256" --draft --target "${{ github.sha }}" --title "Shull File Butler $ver" --notes-file $notes
           if ($LASTEXITCODE -ne 0) { "::warning::GitHub didn't allow creating the draft release ($tag). The installer is in this run's artifacts."; exit 1 }
           "tag=$tag" >> $env:GITHUB_OUTPUT
           "Draft release $tag created: https://github.com/${{ github.repository }}/releases"
 
       # Publishes the installer, its update signature and latest.json to the public releases
       # repository the app checks (ADR-0020). Needs RELEASES_TOKEN (write access to that repository
-      # only) and a signed update; otherwise the tag still gets its private draft release above.
+      # only) and a signed update; otherwise the run still has its private draft release above.
+      # Afterwards it downloads what installed copies will download and verifies it with the app's key.
       - name: Publish the update
-        if: startsWith(github.ref, 'refs/tags/file-butler-v') || inputs.release
+        if: steps.plan.outputs.publish == 'true'
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
         run: |
           if (-not $env:GH_TOKEN) { "::warning::RELEASES_TOKEN is not set: the update was not published."; exit 0 }
-          if ("${{ steps.upd.outputs.signed }}" -ne "true") { "::warning::The updater key is not set: the update was not published."; exit 0 }
+          if ("${{ steps.upd.outputs.signed }}" -ne "true") { "::warning::No matching updater key: the update was not published."; exit 0 }
           $repo = "Hayabusa015/shull-file-butler-releases"
           $ver = "${{ steps.upd.outputs.version }}"
           $tag = "file-butler-v$ver"
@@ -229,12 +304,31 @@ jobs:
             }
           }
           $manifest | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $dir "latest.json") -Encoding utf8NoBOM
-          gh release create $tag (Join-Path $dir $name) (Join-Path $dir "$name.sig") (Join-Path $dir "$name.sha256") (Join-Path $dir "latest.json") --repo $repo --title "Shull File Butler $ver" --notes-file $notesFile --latest
+          $files = @((Join-Path $dir $name), (Join-Path $dir "$name.sig"), (Join-Path $dir "$name.sha256"), (Join-Path $dir "latest.json"))
+          # A re-run (for example after a failed publish) replaces the files of an existing release.
+          gh release view $tag --repo $repo *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag @files --repo $repo --clobber
+            if ($LASTEXITCODE -ne 0) { throw "re-publishing to $repo failed" }
+            gh release edit $tag --repo $repo --draft=false --latest
+          } else {
+            $global:LASTEXITCODE = 0
+            gh release create $tag @files --repo $repo --title "Shull File Butler $ver" --notes-file $notesFile --latest
+          }
           if ($LASTEXITCODE -ne 0) { throw "publishing to $repo failed" }
-          # Check what the app will see.
-          Start-Sleep -Seconds 5
-          $live = Invoke-RestMethod "https://github.com/$repo/releases/latest/download/latest.json"
+          # Check what the app will see: the manifest, then the installer it points to, verified
+          # with the public key built into the app, bound to the announced version.
+          $live = $null
+          for ($i = 0; $i -lt 6 -and $live.version -ne $ver; $i++) {
+            Start-Sleep -Seconds 5
+            try { $live = Invoke-RestMethod "https://github.com/$repo/releases/latest/download/latest.json" -Headers @{ "Cache-Control" = "no-cache" } } catch { }
+          }
           if ($live.version -ne $ver) { throw "latest.json reports $($live.version), expected $ver" }
+          $got = Join-Path $env:RUNNER_TEMP "downloaded-update.exe"
+          Invoke-WebRequest $live.platforms.'windows-x86_64'.url -OutFile $got
+          Set-Content "$got.sig" $live.platforms.'windows-x86_64'.signature -NoNewline
+          node scripts/updater-key.mjs verify $got "$got.sig" $live.version
+          if ($LASTEXITCODE -ne 0) { throw "the published update would be refused by installed copies" }
           "Published $ver to https://github.com/$repo/releases/tag/$tag"
 
   # Copies a finished build's installer (SHA-256 checked, byte for byte) onto the branch

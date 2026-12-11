@@ -11,6 +11,7 @@ import { loadSettings, saveSettings, saveReviews } from './core/settings.mjs';
 import { claudeCommandLine, shellQuote, FILES } from './run/runner.mjs';
 import { fileState, writeFileRequest, replaceable, decide, canDecide, DECISIONS } from './review/review.mjs';
 import { CF_VERSION } from './create/job.mjs';
+import { BUILD } from './core/build-info.mjs';
 import { readTemplateList, useTemplates, tickForm } from './content/templates.mjs';
 import { loadGallery } from './create/gallery.mjs';
 import { installRipple } from './core/ui.mjs';
@@ -269,6 +270,8 @@ import { install as installPlanner } from './views/planner.mjs';
       parts.push(`<span><i class="dot ${fbs.tone}"></i>${esc(fbs.text)}</span>`);
     }
     if (state.mode !== 'browser' && state.mode !== 'phone') parts.push(`<span><i class="dot ${state.remote.store ? 'ok' : ''}"></i>${state.remote.store ? 'Phone jobs: on' : 'Sync: not set up yet'}</span>`);
+    // The published version (stamped at publish; none in the repository or the tests).
+    if (BUILD) parts.push(`<span title="Content Factory ${esc(BUILD.version)}, published ${esc(new Date(BUILD.publishedAt).toLocaleString())}">Content Factory <span class="mono">${esc(String(BUILD.commit).slice(0, 7))}</span></span>`);
     $('#status').innerHTML = parts.join('');
   }
 

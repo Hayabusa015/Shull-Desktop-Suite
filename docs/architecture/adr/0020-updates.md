@@ -35,3 +35,13 @@ File Butler checks for and installs its own updates. It uses the Tauri updater (
   - Turning the setting off stops the daily check.
 - **If the update key is lost,** installed copies can't be updated automatically. A new key means one manual reinstall. Keep a copy of the key file somewhere safe.
 - The release token expires (one year recommended). When it does, tag builds warn and don't publish, and installed copies keep working.
+
+## Amendment, 2026-12-11: turning it on
+Updates were built in 0.6.0 but never switched on: the key, the token and the releases repository were never set up, so every version was installed by hand. Matt asked for automatic updates on 2026-12-11. Changes:
+
+- **A new key, made on Matt's PC.** The November key's private half passed through a chat, so it is replaced, not reused. Matt makes the key pair himself with `tauri signer generate` (`docs/setup/UPDATES_SETUP.md`) and adds the private half as the `TAURI_SIGNING_PRIVATE_KEY` secret. Nobody pastes a key or token into a chat. Installed copies trust the old public key, so the first version with the new one is installed by hand once.
+- **The key is checked before signing.** `scripts/updater-key.mjs` derives the public half of the secret and compares it with `tauri.conf.json` (`matches-app`). On a mismatch the build doesn't sign or publish, and shows the public half as a notice on the run, so a session can commit it without anyone copying it. The private key is never printed.
+- **Every signature is verified with the app's own key** (`verify`): after signing, and again after publishing, on the installer and `latest.json` downloaded from the releases repository, exactly as installed copies get them. Tests: `scripts/updater-key.test.mjs`, with keys made by the real Tauri CLI and the Rust updater fixture.
+- **Merging a version bump releases it.** A push to main whose app version is newer than the published `latest.json`, with release notes, releases without a tag. A tag or a manual run with `release` ticked still works; a manual run publishes only from main.
+- **Re-runs replace instead of stopping.** A re-run replaces the installer in a draft release that is still a draft, and the files of an existing release in the releases repository.
+- **Content Factory** is an artifact, so publishing a new artifact version is its update. `apps/content-factory/scripts/release.mjs` makes every publish the same: main only, the map complete, a stamped build shown in the status bar (`docs/setup/CONTENT_FACTORY_UPDATES.md`).
