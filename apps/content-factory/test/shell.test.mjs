@@ -192,7 +192,7 @@ test('Connect File Butler: each step reads from File Butler\'s own files, and th
   await fs.writeFile(join(settingsDir, 'settings.json'), JSON.stringify({ workwork: ww, setupDone: true, claude: join(here, 'fixtures', 'fake-claude.mjs') }));
   const fbData = join(home, '.local', 'share', 'org.shull.filebutler');
   mkdirSync(fbData, { recursive: true });
-  const fake = { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git pull': { stdout: 'Already up to date.' } };
+  const fake = { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git (fetch|merge --ff-only)': { stdout: 'Already up to date.' } };
   const { page, errors } = await open({ home, fake });
   await page.locator('.cchip').first().waitFor();
   await page.locator('.tab[data-tab="settings"]').click();
@@ -452,7 +452,7 @@ test('Generate: the ticket is written, Claude Code runs in the terminal, Finishe
   mkdirSync(outbox, { recursive: true });
   const fakeClaude = join(here, 'fixtures', 'fake-claude.mjs');
   await fs.writeFile(join(settingsDir, 'settings.json'), JSON.stringify({ workwork: ww, setupDone: true, claude: fakeClaude }));
-  const { page, errors } = await open({ home, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git pull': { stdout: 'Already up to date.' } } });
+  const { page, errors } = await open({ home, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git (fetch|merge --ff-only)': { stdout: 'Already up to date.' } } });
   await page.locator('.cchip').first().waitFor();
   await page.locator('.cchip', { hasText: 'Physics' }).click();
   await page.locator('.ucard', { hasText: 'U1' }).first().click();
@@ -535,7 +535,7 @@ test('Exam mode: from the Unit map, pick units, tick a multiple-choice and a wri
   mkdirSync(outbox, { recursive: true });
   const fakeClaude = join(here, 'fixtures', 'fake-claude.mjs');
   await fs.writeFile(join(settingsDir, 'settings.json'), JSON.stringify({ workwork: ww, setupDone: true, claude: fakeClaude }));
-  const { page, errors } = await open({ home, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git pull': { stdout: 'Already up to date.' } } });
+  const { page, errors } = await open({ home, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git (fetch|merge --ff-only)': { stdout: 'Already up to date.' } } });
   await page.locator('.cchip').first().waitFor();
   // The Unit map opens the exam builder.
   await page.locator('.tab[data-tab="map"]').click();
@@ -620,7 +620,7 @@ test('Review: pages side by side, the checks, your decision, then File asks File
   mkdirSync(settingsDir, { recursive: true });
   mkdirSync(outbox, { recursive: true });
   await fs.writeFile(join(settingsDir, 'settings.json'), JSON.stringify({ workwork: ww, setupDone: true, claude: join(here, 'fixtures', 'fake-claude.mjs') }));
-  const { page, errors } = await open({ home, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git pull': { stdout: 'Already up to date.' } } });
+  const { page, errors } = await open({ home, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git (fetch|merge --ff-only)': { stdout: 'Already up to date.' } } });
   await page.locator('.cchip').first().waitFor();
   await page.locator('.cchip', { hasText: 'Physics' }).click();
   await page.locator('.ucard', { hasText: 'U1' }).first().click();
@@ -751,7 +751,7 @@ test('Library and Revision mode: pick a filed document, say what to change, and 
     { resourceId: RID, title: 'P1.2 Practice Set - Acceleration', course: 'physics', scope: 'section', unit: 1, sections: ['1.2'], type: 'Practice_Set', files: [file('student', 'pdf', 'P1.2 Practice Set - Acceleration.pdf')] },
     { resourceId: '01M8VMHBR0W5BJ7QTCDTF1WCMA', title: 'P1.3 Exit Ticket - Graphs', course: 'physics', scope: 'section', unit: 1, sections: ['1.3'], type: 'Exit_Ticket', files: [file('student', 'pdf', 'P1.3 Exit Ticket - Graphs.pdf')] },
   ] }));
-  const { page, errors } = await open({ home, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git pull': { stdout: 'Already up to date.' } } });
+  const { page, errors } = await open({ home, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git (fetch|merge --ff-only)': { stdout: 'Already up to date.' } } });
   await page.locator('.cchip').first().waitFor();
   await page.locator('.tab[data-tab="library"]').click();
   await page.locator('.libitem').first().waitFor();
@@ -825,7 +825,7 @@ test('Unit map: squares show real statuses, courses show progress, a click goes 
   await fs.writeFile(join(outbox, 'library-index.json'), JSON.stringify({ schema: 'shull.generation/1', kind: 'library-index', writtenAt: '2026-12-04T12:11:00Z', resources: [
     { resourceId: '01M8VMHBR0W5BJ7QTCDTF1WCM9', title: 'P1.2 Guided Notes - Acceleration', course: 'physics', scope: 'section', unit: 1, sections: ['1.2'], type: 'Guided_Notes', files: [{ role: 'student', version: '', topic: 'acceleration', format: 'pdf', path: 'Physics\\U1\\P1.2 Guided Notes - Acceleration.pdf', revisionId: '01M8VMPVH0WT67G4QRED9CZZGC', sha256: null }] },
   ] }));
-  const { page, errors } = await open({ home, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git pull': { stdout: 'Already up to date.' } } });
+  const { page, errors } = await open({ home, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git (fetch|merge --ff-only)': { stdout: 'Already up to date.' } } });
   await page.locator('.cchip').first().waitFor();
   await page.locator('.tab[data-tab="map"]').click();
   await page.locator('.dcard').first().waitFor();
@@ -1023,7 +1023,7 @@ test('Planner on the desktop: sections come from WorkWork, Make it opens Create,
   mkdirSync(settingsDir, { recursive: true });
   mkdirSync(join(home, 'Documents', 'Shull', 'Content Factory Outbox'), { recursive: true });
   await fs.writeFile(join(settingsDir, 'settings.json'), JSON.stringify({ workwork: ww, setupDone: true, claude: join(here, 'fixtures', 'fake-claude.mjs') }));
-  const { page, errors } = await open({ home, planner: true, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git pull': { stdout: 'Already up to date.' } } });
+  const { page, errors } = await open({ home, planner: true, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git (fetch|merge --ff-only)': { stdout: 'Already up to date.' } } });
   await page.locator('#tree .tree-row').first().waitFor({ timeout: 60000 });
   await page.locator('.tab[data-tab="planner"]').click();
   const { start, end } = plannerDates();
@@ -1071,7 +1071,7 @@ test('small windows: every tab fits, with nothing overlapping or poking out', { 
   const sha = crypto.createHash('sha256').update(text).digest('hex');
   await fs.writeFile(join(dir, 'finished.json'), JSON.stringify({ schema: 'shull.generation/1', kind: 'finished', jobId: ticket.jobId, ticketSha256: sha, finishedAt: '2026-12-05T10:00:00Z', outcome: 'cancelled', claudeExitCode: null, attempt: 1 }));
   await fs.writeFile(join(dir, 'receipt.json'), JSON.stringify({ schema: 'shull.generation/1', kind: 'receipt', jobId: ticket.jobId, ticketSha256: sha, writtenAt: '2026-12-05T10:05:00Z', sequence: 2, state: 'mismatch', problems: [], outputs: [], unexpected: [] }));
-  const { page } = await open({ home, planner: true, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git pull': { stdout: 'Already up to date.' } } });
+  const { page } = await open({ home, planner: true, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git (fetch|merge --ff-only)': { stdout: 'Already up to date.' } } });
   await page.locator('#tree .tree-row').first().waitFor({ timeout: 60000 });
   /** Elements in #main whose box leaves its nearest card/parent horizontally, outside a scroller. */
   const spill = () => page.evaluate(() => {
@@ -1336,7 +1336,7 @@ test('The PC builds a job sent from the phone, holds one whose section is gone, 
   await fs.writeFile(join(settingsDir, 'settings.json'), JSON.stringify({ workwork: ww, setupDone: true, claude: join(here, 'fixtures', 'fake-claude.mjs') }));
   const req = (id, codes) => ({ v: 1, kind: 'request', id, createdAt: `2026-12-08T09:00:0${id.slice(-1)}.000Z`, updatedAt: '2026-12-08T09:00:00.000Z', state: 'waiting', course: 'physics', unit: 1, codes, familyId: 'worksheet', split: null, forms: {}, options: {}, notes: { overall: 'Sent from the phone.', sections: {} } });
   const seed = { [`${PHONE_ROOT}/requests/R1`]: req('R1', ['1.2']), [`${PHONE_ROOT}/requests/R2`]: req('R2', ['1.99']) };
-  const { page, errors } = await open({ home, planner: true, seed, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git pull': { stdout: 'Already up to date.' } } });
+  const { page, errors } = await open({ home, planner: true, seed, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git (fetch|merge --ff-only)': { stdout: 'Already up to date.' } } });
   await page.waitForFunction((root) => ['queued', 'held'].includes(window.__db.docs.get(`${root}/requests/R1`)?.state) && window.__db.docs.get(`${root}/requests/R2`)?.state === 'held', PHONE_ROOT, { timeout: 30000 });
   const docs = await phoneDocs(page);
   const r1 = docs[`${PHONE_ROOT}/requests/R1`], r2 = docs[`${PHONE_ROOT}/requests/R2`];
