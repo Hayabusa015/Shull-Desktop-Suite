@@ -11,7 +11,7 @@ import { loadSettings, saveSettings, saveReviews } from './core/settings.mjs';
 import { claudeCommandLine, shellQuote, FILES } from './run/runner.mjs';
 import { fileState, writeFileRequest, replaceable, decide, canDecide, DECISIONS } from './review/review.mjs';
 import { CF_VERSION } from './create/job.mjs';
-import { readTemplateList, useTemplates } from './content/templates.mjs';
+import { readTemplateList, useTemplates, tickForm } from './content/templates.mjs';
 import { loadGallery } from './create/gallery.mjs';
 import { installRipple } from './core/ui.mjs';
 import { loadLibrary, toggleCode, allCodes } from './create/pick.mjs';
@@ -428,7 +428,9 @@ import { install as installPlanner } from './views/planner.mjs';
       else o[t.dataset.opt] = t.value;
       state.options = { ...state.options, [fam]: o }; keep('options', state.options); renderPreview();
     } else if (t.dataset.form !== undefined) {
-      state.forms = { ...state.forms, [t.dataset.form]: t.checked }; renderPreview();
+      state.forms = tickForm(state.forms, t.dataset.form, t.checked);
+      document.querySelectorAll('input[data-form]').forEach((x) => { x.checked = !!state.forms[x.dataset.form]; });
+      renderPreview();
     }
   });
   installQueue(app);

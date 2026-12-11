@@ -409,7 +409,12 @@ test('notes, options and forms feed a preview of the names, the prompt and the t
   await page.getByRole('button', { name: 'Use the new prompt' }).click();
   assert.doesNotMatch(await prompt(), /My own line\./);
   assert.match(await prompt(), /P1\.2 Practice Set A - Acceleration\.docx/);
-  await page.locator('[data-form=ab]').uncheck();
+  // three versions instead of two: ticking A, B and C unticks A and B, and adds version C
+  await page.locator('[data-form=abc]').check();
+  assert.equal(await page.locator('[data-form=ab]').isChecked(), false);
+  assert.match(await prompt(), /P1\.2 Practice Set C - Acceleration\.docx/);
+  await page.locator('[data-form=abc]').uncheck();
+  assert.doesNotMatch(await prompt(), /Practice Set [ABC] - /);
   // the ticket, as File Butler will read it: no notes, WorkWork's commit, this computer's name
   await page.locator('.ticket summary').click();
   const ticket = await page.locator('.ticket pre').textContent();

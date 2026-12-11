@@ -5,7 +5,8 @@ import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { TEMPLATES, EXAM_KINDS, OPTIONS, DEFAULT_OPTIONS } from '../src/content/catalog.mjs';
-import { templates, templateFor, templateSource, useTemplates, readTemplateList, checkTemplateList, familyOf, canTicket, optionsFor, formsFor, defaultSplit, TEMPLATE_LIST } from '../src/content/templates.mjs';
+import { templates, templateFor, templateSource, useTemplates, readTemplateList, checkTemplateList, familyOf, canTicket, optionsFor, formsFor, defaultSplit, tickForm, versionLetters, TEMPLATE_LIST } from '../src/content/templates.mjs';
+import { planJob } from '../src/create/job.mjs';
 import { ticketHead, ticketOutput } from '../src/content/ticket.mjs';
 import { overseerLine, promptHead, FILING_LINE } from '../src/content/prompt.mjs';
 import { columns, COLUMNS } from '../src/review/unitmap.mjs';
@@ -38,7 +39,7 @@ test('without a WorkWork list, the built-in table is used exactly as before', as
   assert.deepEqual(templateSource(), { source: 'built-in', problems: [] });
   assert.equal(defaultSplit('notes'), 'combined');
   assert.equal(defaultSplit('worksheet'), 'each');
-  assert.deepEqual(formsFor('slide').map((f) => f.id), ['ab', 'modified', 'challenge']);
+  assert.deepEqual(formsFor('slide').map((f) => f.id), ['ab', 'abc', 'modified', 'challenge']);
   assert.deepEqual(columns(), COLUMNS);
 });
 
@@ -100,4 +101,25 @@ test("a phone request is checked against the PC's catalog when it has one", () =
   assert.throws(() => makeRequest(choices, { id: 'I' }), /Choose a template/);
   assert.equal(makeRequest(choices, { id: 'I', known: ['quiz'] }).familyId, 'quiz');
   assert.throws(() => makeRequest({ ...choices, familyId: 'worksheet' }, { id: 'I', known: ['quiz'] }), /Choose a template/);
+});
+
+test('versions: none, A and B, or A, B and C; ticking one unticks the other', () => {
+  assert.deepEqual(versionLetters({}), []);
+  assert.deepEqual(versionLetters({ ab: true }), ['A', 'B']);
+  assert.deepEqual(versionLetters({ abc: true }), ['A', 'B', 'C']);
+  assert.deepEqual(versionLetters({ ab: true, abc: true }), ['A', 'B', 'C']);
+  assert.deepEqual(tickForm({ ab: true, key: true }, 'abc', true), { ab: false, key: true, abc: true });
+  assert.deepEqual(tickForm({ abc: true }, 'ab', true), { abc: false, ab: true });
+  assert.deepEqual(tickForm({ abc: true, ab: false }, 'abc', false), { abc: false, ab: false });
+  assert.deepEqual(tickForm({ ab: true }, 'key', true), { ab: true, key: true });
+});
+
+test('A, B and C versions make three parallel forms, each with its key', () => {
+  const naming = { documentName: (a) => `${a.sections.join('+')} ${a.type}${a.version ? ` ${a.version}` : ''}${a.key ? ' Key' : ''}.${a.extension}` };
+  const unit = { number: 3, title: 'Forces', sections: [{ code: '3.1', title: 'Newton' }] };
+  const plan = planJob({ pack: { naming, types: TYPES }, course: { slug: 'physics' }, unit, codes: ['3.1'], split: 'each', familyId: 'worksheet', forms: { abc: true, key: true }, libreoffice: true });
+  assert.deepEqual(plan.problems, []);
+  assert.deepEqual(plan.resources[0].outputs.filter((o) => o.format === 'docx').map((o) => o.expectedName),
+    ['3.1 Practice_Set A.docx', '3.1 Practice_Set A Key.docx', '3.1 Practice_Set B.docx', '3.1 Practice_Set B Key.docx', '3.1 Practice_Set C.docx', '3.1 Practice_Set C Key.docx']);
+  assert.deepEqual([...new Set(plan.resources[0].outputs.map((o) => o.version))], ['A', 'B', 'C']);
 });

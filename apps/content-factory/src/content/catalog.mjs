@@ -26,6 +26,7 @@ export const TEMPLATES = {
 export const FORMS = [
   { id: 'key', label: 'Answer key', hint: 'A separate key file' },
   { id: 'ab', label: 'A and B versions', hint: 'Two parallel forms' },
+  { id: 'abc', label: 'A, B and C versions', hint: 'Three parallel forms' },
   { id: 'modified', label: 'Modified', hint: 'A modified form for students who need support' },
   { id: 'challenge', label: 'Challenge', hint: 'A challenge form' },
 ];
