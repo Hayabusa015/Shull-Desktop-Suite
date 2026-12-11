@@ -4,7 +4,7 @@
  * overwriting work done on the other computer. Nothing here deletes a lesson.
  *
  * Every action resolves { ok, message?, conflicts? } and leaves the session as it was on failure. */
-import { isDate as isDateStr, updateDaysOff, removeDaysOff, commonDaysOff, relay, placeLesson, setRemoved, duplicateExtras, isDuplicateOf, newYear, newClass, addClass, newLesson, editLesson, bump, cancelDay, addDaysOff, upgrade, useShullTemplate, carryClasses, rollOver, classDays, curriculumSnapshot, unitMoves, renumberLessons } from './planner.mjs';
+import { isDate as isDateStr, updateDaysOff, removeDaysOff, commonDaysOff, relay, placeLesson, setRemoved, duplicateExtras, isDuplicateOf, newYear, newClass, addClass, newLesson, editLesson, bump, cancelDay, addDaysOff, upgrade, useShullTemplate, carryClasses, rollOver, classDays, curriculumSnapshot, unitMoves, sectionMoves, renumberLessons } from './planner.mjs';
 import { nextFreeDay } from './plannerview.mjs';
 
 export function plannerSession(store, { now = () => new Date().toISOString() } = {}) {
@@ -70,8 +70,9 @@ export function plannerSession(store, { now = () => new Date().toISOString() } =
         return { ok: true, recorded: r.saved };
       }
       const moves = unitMoves(s.year.curriculum, courses);
-      const { changed, stuck } = renumberLessons([...s.lessons, ...s.removed], moves, now());
-      if (moves.length && (changed.length || stuck.length)) { s.renumber = { moves, changed, stuck, snap }; return { ok: true }; }
+      const sections = sectionMoves(s.year.curriculum, courses, moves);
+      const { changed, stuck } = renumberLessons([...s.lessons, ...s.removed], moves, now(), sections);
+      if ((moves.length || sections.length) && (changed.length || stuck.length)) { s.renumber = { moves, sections, changed, stuck, snap }; return { ok: true }; }
       if (JSON.stringify(snap) !== JSON.stringify(s.year.curriculum)) await saveYear({ ...s.year, curriculum: snap, updatedAt: now() });
       return { ok: true };
     }),
@@ -88,7 +89,7 @@ export function plannerSession(store, { now = () => new Date().toISOString() } =
       await saveYear({ ...s.year, curriculum: R.snap, updatedAt: now() });
       s.renumber = null;
       const left = R.stuck.length ? ` ${R.stuck.length} lesson${R.stuck.length === 1 ? "'s section has" : "s' sections have"} no place in the new unit and kept the old reference.` : '';
-      return { ok: true, message: `Moved ${saved.length} lesson${saved.length === 1 ? '' : 's'} to the new unit numbers.${left}` };
+      return { ok: true, message: `Moved ${saved.length} lesson${saved.length === 1 ? '' : 's'} to the new numbers.${left}` };
     }),
 
     /** Keep the lessons as they are and stop offering for these titles. */
