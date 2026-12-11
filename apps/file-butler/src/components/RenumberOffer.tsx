@@ -22,24 +22,29 @@ export function RenumberOffer({ profileId, rulesCommit, notify, onChanged }: {
 
   const ready = plan.rows.filter((r) => r.status === 'rename');
   const left = plan.rows.length - ready.length;
-  const recovering = plan.moves.length === 0;
-  const moved = plan.moves.map((m) => `${m.courseName} Unit ${m.to} is now ${m.title}`).join(' · ');
+  const recovering = plan.moves.length === 0 && plan.sections.length === 0;
+  const moved = [
+    ...plan.moves.map((m) => `${m.courseName} Unit ${m.to} is now ${m.title}`),
+    ...plan.sections.map((m) => `${m.courseName} ${m.title} is now ${m.to}`),
+  ].join(' · ');
+  const what = plan.moves.length ? 'units' : 'sections';
 
   return (
     <>
       <div className="renumber-banner" role="status" data-testid="renumber-banner">
         <span>{recovering
           ? <><strong>Renaming was interrupted.</strong> Review and finish the remaining changes from your saved batch.</>
-          : <><strong>WorkWork renumbered units.</strong> {moved}. Your library still has the old numbers.</>}</span>
+          : <><strong>WorkWork renumbered {what}.</strong> {moved}. Your library still has the old numbers.</>}</span>
         <button type="button" className="btn primary press" onClick={() => setOpen(true)}>Review {plan.rows.length} change{plan.rows.length === 1 ? '' : 's'}</button>
       </div>
       {open && (
         <ModalOverlay isOpen isDismissable onOpenChange={(o) => !o && setOpen(false)} className="overlay">
           <Modal className="dialog wide rename-dialog">
-            <Dialog aria-label="Follow WorkWork's new unit numbers">
-              <Heading slot="title">{recovering ? 'Finish pending renames' : "Follow WorkWork's new unit numbers"}</Heading>
+            <Dialog aria-label={`Follow WorkWork's new ${what === 'units' ? 'unit' : 'section'} numbers`}>
+              <Heading slot="title">{recovering ? 'Finish pending renames' : `Follow WorkWork's new ${what === 'units' ? 'unit' : 'section'} numbers`}</Heading>
               <ul className="route-note">
                 {plan.moves.map((m) => <li key={`${m.course}${m.from}`}>{m.courseName}: {m.title} moves from Unit {m.from} to Unit {m.to}</li>)}
+                {plan.sections.map((m) => <li key={`${m.course}s${m.from}`}>{m.courseName}: {m.title} moves from {m.from} to {m.to}</li>)}
               </ul>
               <ul className="rn-list" aria-label="Preview">
                 {plan.rows.map((r) => (

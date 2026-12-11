@@ -425,15 +425,40 @@ export function unitMoves(snapshot, courses) {
 }
 
 /**
- * The lessons whose unit moved, pointed at the unit's new number and their section's new code.
+ * Sections that moved to another code on their own (the curriculum editor's board, plan §11), outside
+ * any unit that moved as a whole: the old code now has a different title or is gone, and exactly one
+ * other code in the same course has the old title, exactly. Anything less certain is left alone.
+ * @returns {{course: string, from: string, to: string, unit: number, title: string}[]}
+ */
+export function sectionMoves(snapshot, courses, units = unitMoves(snapshot, courses)) {
+  const out = [];
+  for (const old of snapshot ?? []) {
+    if (units.some((m) => m.course === old.course && m.from === old.number)) continue;
+    const course = (courses ?? []).find((c) => c.slug === old.course);
+    if (!course?.units?.length) continue;
+    const live = course.units.flatMap((u) => u.sections.map((x) => ({ ...x, unit: u.number })));
+    for (const os of old.sections) {
+      if (live.find((x) => x.code === os.code)?.title === os.title) continue;
+      const hits = live.filter((x) => x.title === os.title && x.code !== os.code);
+      if (hits.length === 1) out.push({ course: old.course, from: os.code, to: hits[0].code, unit: hits[0].unit, title: os.title });
+    }
+  }
+  return out;
+}
+
+/**
+ * The lessons whose unit moved, pointed at the unit's new number and their section's new code, and the
+ * lessons whose section moved on its own (`sections`, from sectionMoves), pointed at its new code.
  * A lesson whose section has no new home keeps its old reference and is listed in `stuck`.
  * Taught lessons follow too: the reference says what was taught, and that content moved.
  * @returns {{changed: object[], stuck: object[]}}
  */
-export function renumberLessons(lessons, moves, now) {
+export function renumberLessons(lessons, moves, now, sections = []) {
   const changed = [], stuck = [];
   for (const l of lessons) {
     const s = l.section;
+    const one = s?.code && sections.find((x) => x.course === s.course && x.from === s.code);
+    if (one) { changed.push({ ...clone(l), section: { course: s.course, unit: one.unit, code: one.to }, updatedAt: stamp(now) }); continue; }
     const m = s && moves.find((x) => x.course === s.course && x.from === s.unit);
     if (!m) continue;
     if (s.code && !m.sections[s.code]) { stuck.push(l); continue; }

@@ -26,6 +26,7 @@ import { install as installGallery } from './views/gallery.mjs';
 import { install as installRules } from './views/rules.mjs';
 import { install as installPhone } from './views/phone.mjs';
 import { install as installPlanner } from './views/planner.mjs';
+import { install as installBoard } from './views/board.mjs';
 {
   const $ = (s) => document.querySelector(s);
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -41,6 +42,7 @@ import { install as installPlanner } from './views/planner.mjs';
     { id: 'create', label: 'Create', icon: 'pulse' },
     { id: 'planner', label: 'Planner', icon: 'calendar' },
     { id: 'map', label: 'Unit map', icon: 'grid' },
+    { id: 'curriculum', label: 'Curriculum', icon: 'kanban' },
     { id: 'queue', label: 'Queue', icon: 'queue' },
     { id: 'review', label: 'Review', icon: 'review' },
     { id: 'library', label: 'Library', icon: 'library' },
@@ -291,6 +293,7 @@ import { install as installPlanner } from './views/planner.mjs';
     if (state.tab === 'review') { m.innerHTML = reviewView(); loadReviewPdfs(); return; }
     if (state.tab === 'library') { m.innerHTML = libraryView(); return; }
     if (state.tab === 'map') { m.innerHTML = mapView(); return; }
+    if (state.tab === 'curriculum') { m.innerHTML = app.boardView(); app.mountBoard(); return; }
     const [title, what] = LATER[state.tab];
     m.innerHTML = `<h1 class="page-title">${esc(title)}</h1><div class="card placeholder"><p class="lede" style="margin:0">${esc(what)}</p><p class="next-note">Not built yet. It arrives in a later step of the build.</p></div>`;
   }
@@ -449,6 +452,8 @@ import { install as installPlanner } from './views/planner.mjs';
   installGallery(app);
 
   installRules(app);
+
+  installBoard(app);
 
   /* ---------- actions ---------- */
   const busy = async (key, fn) => {
