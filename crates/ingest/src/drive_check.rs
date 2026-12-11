@@ -170,7 +170,7 @@ fn norm_dir(name: &str) -> String {
 fn norm_path(rel: &str) -> String {
     let parts: Vec<&str> = rel.split('/').collect();
     let (dirs, name) = parts.split_at(parts.len() - 1);
-    let mut out: Vec<String> = dirs.iter().map(|d| norm_dir(d)).collect();
+    let mut out: Vec<String> = dirs.iter().copied().map(norm_dir).collect();
     out.push(name[0].trim().to_lowercase());
     out.join("/")
 }
@@ -422,16 +422,14 @@ pub fn compare(lib: &Library, drive: &Path, pack: &RulePack) -> DriveCheck {
 
     // The library's file names without their extension, per folder, so a Google Doc saved on this
     // PC as a .docx (or .pdf) isn't listed as missing.
-    let pc_stems: HashSet<String> = pc.files.keys().map(|k| stem(k)).collect();
+    let pc_stems: HashSet<String> = pc.files.keys().map(|k| stem(k.as_str())).collect();
     for (k, d) in &dr.files {
         if pc.files.contains_key(k) || paired.contains(k) {
             continue;
         }
         let google = is_google(&d.name);
-        if google {
-            if pc_stems.contains(&stem(k)) {
-                continue;
-            }
+        if google && pc_stems.contains(&stem(k)) {
+            continue;
         }
         items.push((
             d.rel.clone(),
