@@ -338,6 +338,19 @@ pub fn compare(lib: &Library, drive: &Path, pack: &RulePack) -> DriveCheck {
         }
     }
     let mut paired: HashSet<String> = HashSet::new();
+    // Google files in Drive by path without the extension: a .docx or .pdf saved from one into the
+    // same folder on this PC is that document, not one missing from Drive.
+    let google_stems: HashSet<String> = dr
+        .files
+        .iter()
+        .filter(|(_, f)| is_google(&f.name))
+        .filter_map(|(k, _)| k.rsplit_once('.').map(|(s, _)| s.to_string()))
+        .collect();
+    let stem = |k: &str| {
+        k.rsplit_once('.')
+            .map(|(s, _)| s.to_string())
+            .unwrap_or_else(|| k.to_string())
+    };
 
     for (k, p) in &pc.files {
         if let Some(d) = dr.files.get(k) {
@@ -360,6 +373,10 @@ pub fn compare(lib: &Library, drive: &Path, pack: &RulePack) -> DriveCheck {
                     },
                 ));
             }
+            continue;
+        }
+        if google_stems.contains(&stem(k)) {
+            same += 1;
             continue;
         }
         let lk = (course_of(&p.rel, &courses), p.name.to_lowercase(), p.size);
@@ -405,22 +422,14 @@ pub fn compare(lib: &Library, drive: &Path, pack: &RulePack) -> DriveCheck {
 
     // The library's file names without their extension, per folder, so a Google Doc saved on this
     // PC as a .docx (or .pdf) isn't listed as missing.
-    let pc_stems: HashSet<String> = pc
-        .files
-        .keys()
-        .map(|k| match k.rsplit_once('.') {
-            Some((s, _)) => s.to_string(),
-            None => k.clone(),
-        })
-        .collect();
+    let pc_stems: HashSet<String> = pc.files.keys().map(|k| stem(k)).collect();
     for (k, d) in &dr.files {
         if pc.files.contains_key(k) || paired.contains(k) {
             continue;
         }
         let google = is_google(&d.name);
         if google {
-            let stem = k.rsplit_once('.').map(|(s, _)| s).unwrap_or(k);
-            if pc_stems.contains(stem) {
+            if pc_stems.contains(&stem(k)) {
                 continue;
             }
         }

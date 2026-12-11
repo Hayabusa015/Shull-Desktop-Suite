@@ -149,7 +149,7 @@ fn the_report_lists_each_kind_of_difference_by_course_and_unit() {
     let c = run(&e.db, &e.lib, &e.pack);
     assert_eq!(c.problem, None);
     assert!(!c.truncated);
-    assert_eq!(c.same, 1);
+    assert_eq!(c.same, 2); // 6.1 Practice Set, and S8.4 Notes saved from its Google Doc
 
     let pc_only = item(&c, "6.2 Practice Set.docx");
     assert_eq!(pc_only.status, DriveCheckStatus::PcOnly);
