@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { loadGallery, choosePreview, variantOf, previewImage, hasKeys } from '../src/gallery.mjs';
+import { loadGallery, choosePreview, variantOf, previewImage, hasKeys } from '../src/create/gallery.mjs';
 import { nodeSys, workworkDir } from './helpers.mjs';
 
 const ww = workworkDir();

@@ -1,7 +1,7 @@
 /* Phone mode's store and rules, against the stand-in database. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { paths, catalogFrom, makeRequest, resolveRequest, requestLine, remoteStore } from '../src/remote.mjs';
+import { paths, catalogFrom, makeRequest, resolveRequest, requestLine, remoteStore } from '../src/phone/remote.mjs';
 import { fakeDb } from './fakedb.mjs';
 
 const unit = (number, title, codes) => ({ number, title, sections: codes.map((code) => ({ code, title: `Topic ${code}` })) });

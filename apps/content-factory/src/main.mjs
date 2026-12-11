@@ -1,32 +1,32 @@
 /* Content Factory: the page. Logic lives in the modules beside this file (tested in Node); this file
  * draws the shell and wires it to the Claude desktop app's `desktop` API (plan §4, §9; playbook C1). */
-import { ICONS } from './icons.generated.mjs';
-import { makeSys, urlMaker } from './host.mjs';
-import { checkAll, ready, cloneWorkWork, findOutbox, findClaude, findWorkWork, pullWorkWork } from './setup.mjs';
-import { loadCourses, courseList } from './workwork.mjs';
-import { checkConnection, statusLine, MIN_FILE_BUTLER } from './connect.mjs';
-import { loadSettings, saveSettings, loadQueue, saveQueue, loadReviews, saveReviews } from './settings.mjs';
-import { createControl } from './control.mjs';
-import { claudeCommandLine, shellQuote, FILES } from './runner.mjs';
-import { documents, pdfPairs, runChecks as autoChecks, fileState, filedBadge, writeFileRequest, replaceable, decide, canDecide, needsReview, reviewable, DECISIONS } from './review.mjs';
-import { renderPdf } from './pdfview.mjs';
-import { CF_VERSION } from './job.mjs';
+import { ICONS } from './core/icons.generated.mjs';
+import { makeSys, urlMaker } from './core/host.mjs';
+import { checkAll, ready, cloneWorkWork, findOutbox, findClaude, findWorkWork, pullWorkWork } from './core/setup.mjs';
+import { loadCourses, courseList } from './core/workwork.mjs';
+import { checkConnection, statusLine, MIN_FILE_BUTLER } from './core/connect.mjs';
+import { loadSettings, saveSettings, loadQueue, saveQueue, loadReviews, saveReviews } from './core/settings.mjs';
+import { createControl } from './run/control.mjs';
+import { claudeCommandLine, shellQuote, FILES } from './run/runner.mjs';
+import { documents, pdfPairs, runChecks as autoChecks, fileState, filedBadge, writeFileRequest, replaceable, decide, canDecide, needsReview, reviewable, DECISIONS } from './review/review.mjs';
+import { renderPdf } from './review/pdfview.mjs';
+import { CF_VERSION } from './create/job.mjs';
 import { templateFor, readTemplateList, useTemplates, templateSource } from './content/templates.mjs';
-import { loadGallery, choosePreview, hasKeys, previewImage } from './gallery.mjs';
+import { loadGallery, choosePreview, hasKeys, previewImage } from './create/gallery.mjs';
 import { checkTicket } from './check.mjs';
-import { planJob, buildTicket, buildPrompt, formsFor, optionsFor, canTicket, newJobId } from './job.mjs';
-import { EXAM_SCOPES, EXAM_LABEL, EXAM_KINDS, TEST_KINDS, DIFFICULTY, PHYSICS_WRITTEN_FIT, examOptions, tickedKinds, schoolYear, examFolder, planExam, buildExamTicket, buildExamPrompt } from './exam.mjs';
-import { OBJECTIVES, familyOf, listResources, planRevision, buildRevisionTicket, buildRevisionPrompt } from './revise.mjs';
-import { STATUSES, statusInfo, columns, unitGrid, courseCells, progress, missing } from './unitmap.mjs';
-import { estimate, secondsPerFile, filesDone, clock } from './progress.mjs';
-import { submitButton, jobPhase, jobStages, pipeline, segments, satinBar, indeterminate, dial, skeleton, loader, fillButton, installRipple } from './ui.mjs';
-import { plannerStore } from './plannerstore.mjs';
-import { plannerSession } from './plannersession.mjs';
-import { plannerHtml, todayHtml, readEditor, readScanForm, VIEWS as PLANNER_VIEWS } from './plannerview.mjs';
-import { scanInstructions, guessClass, readScan, moveProposal, proposalLessons, icanRequest, cleanIcan } from './planscan.mjs';
-import { paths as remotePaths, catalogFrom, makeRequest, resolveRequest, requestLine, remoteStore } from './remote.mjs';
-import { findSessionDir, readCrew, shortCount, shortTime } from './crew.mjs';
-import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, validCodes, documentCount, summary } from './pick.mjs';
+import { planJob, buildTicket, buildPrompt, formsFor, optionsFor, canTicket, newJobId } from './create/job.mjs';
+import { EXAM_SCOPES, EXAM_LABEL, EXAM_KINDS, TEST_KINDS, DIFFICULTY, PHYSICS_WRITTEN_FIT, examOptions, tickedKinds, schoolYear, examFolder, planExam, buildExamTicket, buildExamPrompt } from './create/exam.mjs';
+import { OBJECTIVES, familyOf, listResources, planRevision, buildRevisionTicket, buildRevisionPrompt } from './create/revise.mjs';
+import { STATUSES, statusInfo, columns, unitGrid, courseCells, progress, missing } from './review/unitmap.mjs';
+import { estimate, secondsPerFile, filesDone, clock } from './run/progress.mjs';
+import { submitButton, jobPhase, jobStages, pipeline, segments, satinBar, indeterminate, dial, skeleton, loader, fillButton, installRipple } from './core/ui.mjs';
+import { plannerStore } from './planner/plannerstore.mjs';
+import { plannerSession } from './planner/plannersession.mjs';
+import { plannerHtml, todayHtml, readEditor, readScanForm, VIEWS as PLANNER_VIEWS } from './planner/plannerview.mjs';
+import { scanInstructions, guessClass, readScan, moveProposal, proposalLessons, icanRequest, cleanIcan } from './planner/planscan.mjs';
+import { paths as remotePaths, catalogFrom, makeRequest, resolveRequest, requestLine, remoteStore } from './phone/remote.mjs';
+import { findSessionDir, readCrew, shortCount, shortTime } from './run/crew.mjs';
+import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, validCodes, documentCount, summary } from './create/pick.mjs';
 
 {
   const $ = (s) => document.querySelector(s);

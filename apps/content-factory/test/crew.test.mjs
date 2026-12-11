@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, appendFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readTranscript, findSessionDir, readCrew, actionLine, roleName, shortCount, shortTime, QUIET_MS } from '../src/crew.mjs';
+import { readTranscript, findSessionDir, readCrew, actionLine, roleName, shortCount, shortTime, QUIET_MS } from '../src/run/crew.mjs';
 import { writeSession } from './fixtures/crewlog.mjs';
 import { nodeSys } from './helpers.mjs';
 

@@ -48,7 +48,7 @@ export function indexLibrary(resources) {
   return { section, unit };
 }
 
-import { defaultSplit } from './content/templates.mjs';
+import { defaultSplit } from '../content/templates.mjs';
 /** One document per section is the default; notes cover a group of sections in one document (the catalog's `split`). */
 export { defaultSplit };
 

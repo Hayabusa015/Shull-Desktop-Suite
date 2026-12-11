@@ -4,8 +4,8 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { EXAM_KINDS, schoolYear, examFolder, examSelection, examDefaults, examOptions, tickedKinds, planExam, buildExamTicket, buildExamPrompt, PHYSICS_WRITTEN_FIT } from '../src/exam.mjs';
-import { loadCourses, courseList } from '../src/workwork.mjs';
+import { EXAM_KINDS, schoolYear, examFolder, examSelection, examDefaults, examOptions, tickedKinds, planExam, buildExamTicket, buildExamPrompt, PHYSICS_WRITTEN_FIT } from '../src/create/exam.mjs';
+import { loadCourses, courseList } from '../src/core/workwork.mjs';
 import { checkTicket } from '../../../packages/generation-schema/check.mjs';
 import { nodeSys, workworkDir, dataUrl } from './helpers.mjs';
 

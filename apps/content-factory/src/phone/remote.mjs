@@ -16,9 +16,9 @@
  * A request's state: waiting -> claimed -> queued (jobId) | held (reason); or waiting -> cancelled.
  * Each change first re-reads the stored copy and only moves on from the state it expects, so a phone
  * cancelling while the PC picks up can't both win. Nothing here deletes. */
-import { FORMS } from './content/catalog.mjs';
-import { templateFor, optionsFor } from './content/templates.mjs';
-import { COURSES } from './build.mjs';
+import { FORMS } from '../content/catalog.mjs';
+import { templateFor, optionsFor } from '../content/templates.mjs';
+import { COURSES } from '../build.mjs';
 
 const MAX_BYTES = 200 * 1024;
 const NOTE_MAX = 4000;

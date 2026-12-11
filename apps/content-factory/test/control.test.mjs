@@ -8,9 +8,9 @@ import { spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createControl } from '../src/control.mjs';
-import { emptyQueue } from '../src/runner.mjs';
-import { newJobId } from '../src/job.mjs';
+import { createControl } from '../src/run/control.mjs';
+import { emptyQueue } from '../src/run/runner.mjs';
+import { newJobId } from '../src/create/job.mjs';
 import { nodeSys } from './helpers.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -139,7 +139,7 @@ test('after the window closed mid-run: Interrupted, then Resume uses the same se
   // Stop: a second job interrupted and not resumed.
   const b = ticket();
   const c3 = createControl({ sys, pty: shPty(), queue: { order: [], paused: false, runs: { [b.jobId]: { attempt: 1, sessionId: 'x', startedAt: new Date().toISOString() } } }, where: () => ({ outbox, workwork, claude: FAKE }), saveQueue: async () => {} });
-  const { createJobFolder } = await import('../src/runner.mjs');
+  const { createJobFolder } = await import('../src/run/runner.mjs');
   await createJobFolder(sys, outbox, b, 'p');
   await c3.refresh();
   assert.equal(c3.statusOf(c3.jobs.find((j) => j.ticket.jobId === b.jobId)).key, 'interrupted');

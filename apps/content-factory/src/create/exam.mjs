@@ -6,12 +6,12 @@
  * and the study guide is built from templates/study-guide/ (SHULL-CHG-0165).
  * The prompt points at those rules and does not copy them. */
 
-import { EXAM_KINDS, EXAM_LABEL, EXAM_SCOPES, DIFFICULTY, PHYSICS_WRITTEN_FIT } from './content/catalog.mjs';
-import { ticketHead, ticketOutput } from './content/ticket.mjs';
-import { promptHead, promptTail, typeWords } from './content/prompt.mjs';
+import { EXAM_KINDS, EXAM_LABEL, EXAM_SCOPES, DIFFICULTY, PHYSICS_WRITTEN_FIT } from '../content/catalog.mjs';
+import { ticketHead, ticketOutput } from '../content/ticket.mjs';
+import { promptHead, promptTail, typeWords } from '../content/prompt.mjs';
 
 // The exam kinds and limits live in the catalog; exported here under the names this module has always had.
-export { EXAM_SCOPES, EXAM_LABEL, EXAM_KINDS, TEST_KINDS, DIFFICULTY, PHYSICS_WRITTEN_FIT } from './content/catalog.mjs';
+export { EXAM_SCOPES, EXAM_LABEL, EXAM_KINDS, TEST_KINDS, DIFFICULTY, PHYSICS_WRITTEN_FIT } from '../content/catalog.mjs';
 
 /** The options an exam starts with: multiple choice ticked everywhere, written ticked for Physics (its DECISIONS format). */
 export function examDefaults(course) {

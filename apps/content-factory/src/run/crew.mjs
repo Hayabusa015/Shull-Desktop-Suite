@@ -3,7 +3,7 @@
  * the helper agents it starts (Designer, Auditor…) under <session>/subagents/. These are Claude Code's files,
  * not a published format: anything missing or unreadable is skipped, and the panel simply shows less. */
 
-import { ROLE_NAMES } from './content/catalog.mjs';
+import { ROLE_NAMES } from '../content/catalog.mjs';
 export const roleName = (type) => ROLE_NAMES[type] ?? String(type || 'Helper').replace(/[-_]/g, ' ').replace(/^./, (c) => c.toUpperCase());
 
 /** How quiet an agent can be, in ms, and still count as working (a long tool call writes nothing meanwhile). */

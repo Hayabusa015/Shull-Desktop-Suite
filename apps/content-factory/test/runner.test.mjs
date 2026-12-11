@@ -7,9 +7,9 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createJobFolder, writeFinished, setAsideFinished, readJobFolder, listJobs, jobStatus, jobActions, claudeCommandLine, shellQuote, enqueue, dequeue, nextJob, started, emptyQueue, sha256Hex, ticketText } from '../src/runner.mjs';
-import { loadQueue, saveQueue } from '../src/settings.mjs';
-import { newJobId } from '../src/job.mjs';
+import { createJobFolder, writeFinished, setAsideFinished, readJobFolder, listJobs, jobStatus, jobActions, claudeCommandLine, shellQuote, enqueue, dequeue, nextJob, started, emptyQueue, sha256Hex, ticketText } from '../src/run/runner.mjs';
+import { loadQueue, saveQueue } from '../src/core/settings.mjs';
+import { newJobId } from '../src/create/job.mjs';
 import { nodeSys } from './helpers.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));

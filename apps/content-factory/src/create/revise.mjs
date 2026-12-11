@@ -9,15 +9,15 @@
  * "Make a companion worksheet" is not offered yet: a companion is a new resource of another type
  * with its own name, and WorkWork has no rule here for which type goes with which. It is listed,
  * switched off, and says so. Nothing is guessed. */
-import { OBJECTIVES } from './content/catalog.mjs';
-import { familyOf } from './content/templates.mjs';
-import { ticketHead, ticketOutput } from './content/ticket.mjs';
-import { overseerLine, QA_DONE, PROVISIONAL_DONE } from './content/prompt.mjs';
+import { OBJECTIVES } from '../content/catalog.mjs';
+import { familyOf } from '../content/templates.mjs';
+import { ticketHead, ticketOutput } from '../content/ticket.mjs';
+import { overseerLine, QA_DONE, PROVISIONAL_DONE } from '../content/prompt.mjs';
 import { typeLabel } from './pick.mjs';
 
 // Revision objectives live in the catalog, and familyOf with the template table; exported here as before.
-export { OBJECTIVES } from './content/catalog.mjs';
-export { familyOf } from './content/templates.mjs';
+export { OBJECTIVES } from '../content/catalog.mjs';
+export { familyOf } from '../content/templates.mjs';
 
 const base = (p) => String(p ?? '').split(/[\\/]/).pop();
 const words = (s) => String(s ?? '').toLowerCase().split(/\s+/).filter(Boolean);

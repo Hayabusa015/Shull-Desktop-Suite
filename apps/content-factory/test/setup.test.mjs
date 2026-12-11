@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { checkAll, ready, findOutbox, cloneWorkWork, findClaude, findPython, defaults, quote } from '../src/setup.mjs';
-import { loadSettings, saveSettings, settingsPath } from '../src/settings.mjs';
+import { checkAll, ready, findOutbox, cloneWorkWork, findClaude, findPython, defaults, quote } from '../src/core/setup.mjs';
+import { loadSettings, saveSettings, settingsPath } from '../src/core/settings.mjs';
 import { nodeSys, workworkDir } from './helpers.mjs';
 
 const home = () => mkdtempSync(join(tmpdir(), 'cf-home-'));

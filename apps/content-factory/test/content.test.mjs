@@ -8,8 +8,8 @@ import { TEMPLATES, EXAM_KINDS, OPTIONS, DEFAULT_OPTIONS } from '../src/content/
 import { templates, templateFor, templateSource, useTemplates, readTemplateList, checkTemplateList, familyOf, canTicket, optionsFor, formsFor, defaultSplit, TEMPLATE_LIST } from '../src/content/templates.mjs';
 import { ticketHead, ticketOutput } from '../src/content/ticket.mjs';
 import { overseerLine, promptHead, FILING_LINE } from '../src/content/prompt.mjs';
-import { columns, COLUMNS } from '../src/unitmap.mjs';
-import { makeRequest } from '../src/remote.mjs';
+import { columns, COLUMNS } from '../src/review/unitmap.mjs';
+import { makeRequest } from '../src/phone/remote.mjs';
 import { nodeSys } from './helpers.mjs';
 
 afterEach(() => useTemplates(null));

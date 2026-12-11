@@ -5,11 +5,11 @@
  * their receipts), the decisions Matt made in Review, and File Butler's library index. Nothing is
  * "Approved" because a file exists; only Matt's decision says so. "Planned" and "Archived" are not
  * shown: they need the planner and a way to archive, which aren't built. */
-import { STATUSES } from './content/catalog.mjs';
-import { templates } from './content/templates.mjs';
-import { typeLabel } from './pick.mjs';
+import { STATUSES } from '../content/catalog.mjs';
+import { templates } from '../content/templates.mjs';
+import { typeLabel } from '../create/pick.mjs';
 
-export { STATUSES } from './content/catalog.mjs';
+export { STATUSES } from '../content/catalog.mjs';
 const BY_KEY = new Map(STATUSES.map((s) => [s.key, s]));
 export const statusInfo = (key) => BY_KEY.get(key) ?? BY_KEY.get('not-started');
 
