@@ -88,6 +88,7 @@ What you'll see:
 - **When it isn't sure, it asks.** A file that looks like a new version but can't be confirmed (same name inside a personal folder, a different author inside, or two possible matches) waits in the **Inbox** with **Save as new version**.
 - **Revisions** (top bar) lists the newest versions across the library.
 - **Duplicates** (sidebar) lists repeat downloads that were set aside (**Put back** or **Recycle Bin**), and identical files sitting in two folders (choose which one to keep).
+- **PC and Drive check** (sidebar, teaching profile) compares the course folders on this PC with **SHULL Science** in Google Drive (through Google Drive for Desktop) and lists, by course and unit, what's only on this PC, only in SHULL Science, a different size on each side, or in a different folder. Google Docs, Sheets and Slides are listed apart, since they live only in Drive. The check only looks: it lists folders and never opens or downloads a file. **Copy to SHULL Science** or **Copy to this PC** puts one document in the matching folder on the other side (or **Copy all** for a unit, after you confirm). A copy never replaces a file that's already there, it's checked byte for byte afterwards, and nothing is deleted or moved on either side.
 - **Hidden document ID.** Word, PowerPoint and Excel files File Butler files get a small ID in their custom properties, so they're recognised after being renamed, emailed or edited at home. PDFs are never changed. Switch it off in **Settings → Versions**.
 
 ## Bringing in your existing files (0.2.2)

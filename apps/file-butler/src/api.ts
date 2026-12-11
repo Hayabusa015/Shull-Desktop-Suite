@@ -11,6 +11,7 @@ import type {
   RenameMode, RenameRow, RenameItem, RenameResult, RenumberPlan, RenumberItem, RenumberResult, Preview, Preferences, RuleSuggestion,
   UpdateStatus, AvailableUpdate, UpdateProgress, GroupBy, InboxGroup, ManyTarget, ManyResult, ManyProgress,
   CleanupPlan, CleanupResult, KeepChoice,
+  DriveCheck, DriveCopyRequest, DriveCopyOutcome,
 } from '@shull/shared-types';
 
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -124,6 +125,10 @@ export const api = {
   duplicatesKeepOne: (sha256: string, keep: string) => call<number>('duplicates_keep_one', { sha256, keep }),
   cleanupPlan: () => call<CleanupPlan>('duplicates_cleanup_plan'),
   cleanup: (choices: KeepChoice[]) => call<CleanupResult>('duplicates_cleanup', { choices }),
+  // The PC and Drive check
+  driveCheck: () => call<DriveCheck>('drive_check'),
+  driveCheckCopy: (requests: DriveCopyRequest[]) => call<DriveCopyOutcome[]>('drive_check_copy', { requests }),
+  driveCheckReveal: (path: string) => call<void>('drive_check_reveal', { path }),
   // Phase 4: backup
   backupView: () => call<BackupView>('backup_view'),
   backupUseFolder: (root: string) => call<BackupStatus>('backup_use_folder', { root }),

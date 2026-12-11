@@ -906,3 +906,12 @@ button.sync-row.as-link:hover { background: var(--hover); }
 .renumber-banner { display: flex; align-items: center; gap: 14px; justify-content: space-between; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--hairline); background: var(--ok-fill); font-size: 13px; flex: none; }
 .renumber-banner span { min-width: 0; }
 .renumber-banner .btn { flex: none; }
+
+/* ===================================================================================
+   PC and Drive check */
+.dc-stats .dc-stat { text-align: left; cursor: pointer; font: inherit; color: inherit; transition: border-color var(--dur-hover), background var(--dur-hover); }
+.dc-stats .dc-stat:hover { background: var(--hover); }
+.dc-stats .dc-stat.on { border-color: var(--accent); background: var(--selected); }
+.dc-group { margin-bottom: 8px; }
+.dc-row { grid-template-columns: 34px minmax(0, 1fr) auto; }
+.dc-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
