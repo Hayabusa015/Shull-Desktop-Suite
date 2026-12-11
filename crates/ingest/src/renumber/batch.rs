@@ -164,6 +164,7 @@ pub(super) fn plan(
         from_commit: String::new(),
         to_commit: b.commit,
         moves: vec![],
+        sections: vec![],
         rows,
     }))
 }

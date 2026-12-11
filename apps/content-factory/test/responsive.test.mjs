@@ -88,7 +88,7 @@ test('desktop views reflow when resized, with readable controls and no page over
   try {
     for (const width of [1360, 1024, 800, 560, 390, 320, 1360]) {
       await page.setViewportSize({width, height: 800});
-      for (const tab of ['create', 'map', 'queue', 'review', 'library', 'rules', 'settings']) {
+      for (const tab of ['create', 'map', 'curriculum', 'queue', 'review', 'library', 'rules', 'settings']) {
         await page.locator(`[data-tab="${tab}"]`).click();
         await capture(page, `${process.env.SHOT_PREFIX || "after"}-${tab}-${width}`);
         await fits(page, `${tab} ${width}`);

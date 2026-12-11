@@ -274,6 +274,8 @@ From its published feature list:
 - **Codes that change** (say 2.3 becomes 3.1): File Butler offers to rename and refile the affected documents, as a preview you approve. It never happens silently.
 - **File Butler follows WorkWork live.** Today the curriculum is built into File Butler at build time. It changes to read the local WorkWork clone, so curriculum edits reach filing immediately.
 
+**As built (2026-12-11, playbook E1/E2):** the Curriculum tab. Pacing isn't on the cards: DECISIONS.md has no per-section pacing to read yet (only Chemistry's provisional quarter guide). Codes follow position; when a section leaves a unit its old code is retired (never reused) by default, or the gap is closed, as Matt chooses on the board. Units Content Factory reads differently from WorkWork are shown locked. File Butler renames documents for a section that moved within its unit; a section that moved to another unit is listed and left where it is, because File Butler doesn't move documents between unit folders yet.
+
 ## 12. Phases
 
 | Phase | Delivers | Done when |
