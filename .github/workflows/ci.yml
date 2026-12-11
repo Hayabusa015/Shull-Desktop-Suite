@@ -78,6 +78,10 @@ jobs:
       - name: Job ticket and receipt schemas (shull.generation/1)
         run: pnpm --filter @shull/generation-schema test
 
+      # ADR-0020: the release checks windows.yml runs on the update key and every signature.
+      - name: Update key and signature checks
+        run: node --test scripts/updater-key.test.mjs
+
       - name: Generated TypeScript types are committed and current
         run: |
           node packages/shared-types/gen-index.mjs

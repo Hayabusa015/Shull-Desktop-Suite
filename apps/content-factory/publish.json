@@ -1,6 +1,7 @@
 {
-  "$comment": "The files the Content Factory artifact is published from (as = served path, path = repo path). build.mjs and tokens.css come from their one home in packages/, never copied. The e2e server serves the same map. vendor/xterm.css is xterm.js's stylesheet from node_modules (publish its real path); the script itself loads from jsdelivr at the same pinned version.",
+  "$comment": "The files the Content Factory artifact is published from (as = served path, path = repo path). build.mjs and tokens.css come from their one home in packages/, never copied. The e2e server serves the same map. vendor/xterm.css is xterm.js's stylesheet from node_modules (publish its real path); the script itself loads from jsdelivr at the same pinned version. artifact is the one artifact every publish goes to; publish with scripts/release.mjs (docs/setup/CONTENT_FACTORY_UPDATES.md), which puts a stamped src/core/build-info.mjs in place of the stub.",
   "title": "Shull Content Factory",
+  "artifact": "75899da2-cb3c-4f15-aad1-bbdb24cf86f3",
   "files": [
     {
       "as": "index.html",
@@ -73,6 +74,10 @@
     {
       "as": "src/core/settings.mjs",
       "path": "apps/content-factory/src/core/settings.mjs"
+    },
+    {
+      "as": "src/core/build-info.mjs",
+      "path": "apps/content-factory/src/core/build-info.mjs"
     },
     {
       "as": "src/core/workwork.mjs",
