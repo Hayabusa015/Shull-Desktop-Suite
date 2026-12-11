@@ -10,7 +10,7 @@
  * with its own name, and WorkWork has no rule here for which type goes with which. It is listed,
  * switched off, and says so. Nothing is guessed. */
 import { OBJECTIVES } from '../content/catalog.mjs';
-import { familyOf } from '../content/templates.mjs';
+import { familyForResource } from '../content/templates.mjs';
 import { ticketHead, ticketOutput } from '../content/ticket.mjs';
 import { overseerLine, QA_DONE, PROVISIONAL_DONE } from '../content/prompt.mjs';
 import { typeLabel } from './pick.mjs';
@@ -34,7 +34,7 @@ export function listResources(resources, { course = '', text = '' } = {}) {
     .map((r) => ({
       resourceId: r.resourceId, title: r.title, course: r.course, unit: r.unit, scope: r.scope,
       sections: r.sections ?? [], type: r.type, typeLabel: typeLabel(r.type),
-      files: r.files, canRevise: !!familyOf(r.type) && r.files.every((f) => !!f.revisionId),
+      files: r.files, canRevise: !!familyForResource(r) && r.files.every((f) => !!f.revisionId),
     }))
     .sort((a, b) => a.course.localeCompare(b.course) || (a.unit ?? 0) - (b.unit ?? 0) || String(a.sections[0] ?? '').localeCompare(String(b.sections[0] ?? ''), undefined, { numeric: true }) || a.title.localeCompare(b.title));
 }
@@ -48,11 +48,12 @@ const cap = (w) => w.charAt(0).toUpperCase() + w.slice(1);
  */
 export function planRevision({ resource, pack, course, unit, objectives = [], libreoffice = false }) {
   const problems = [];
-  const fam = familyOf(resource.type);
+  const fam = familyForResource(resource);
   if (!fam) return { outputs: [], problems: [`There's no document type for ${typeLabel(resource.type)} yet, so it can't be revised here.`] };
   const sections = unit ? unit.sections.filter((s) => resource.sections.includes(s.code)) : [];
   const topic = resource.scope === 'unit' ? (unit?.short || unit?.title) : (sections[0]?.short || sections[0]?.title);
-  const baseWords = new Set(words(topic));
+  // The topic's words, and the template's descriptor ("Multiple Choice"), are part of every name: what's left is the form.
+  const baseWords = new Set([...words(topic), ...words(fam.descriptor)]);
   const outputs = [];
   const add = (o) => outputs.push({ line: `r1.o${outputs.length + 1}`, ...o });
   const kinds = [];
@@ -78,7 +79,7 @@ export function planRevision({ resource, pack, course, unit, objectives = [], li
         try {
           const name = pack.naming.documentName({
             course: resource.course, type: resource.type, sections: resource.sections, unit: unit?.number ?? resource.unit,
-            topic: topic, unitTitle: topic, version: s.version || undefined, key: true, extension: s.format, descriptor: s.differentiation || undefined,
+            topic: topic, unitTitle: topic, version: s.version || undefined, key: true, extension: s.format, descriptor: [fam.descriptor, s.differentiation].filter(Boolean).join(' ') || undefined,
           });
           add({ role: 'key', ...(s.version ? { version: s.version } : {}), ...(s.differentiation ? { differentiation: s.differentiation } : {}), format: s.format, expectedName: name, required: s.format !== 'pdf' || fam.formats.length === 1 || libreoffice });
         } catch (e) { problems.push(String(e?.message ?? e)); }
@@ -91,7 +92,7 @@ export function planRevision({ resource, pack, course, unit, objectives = [], li
 
 /** The shull.generation/1 revision ticket. The student file's current revision is the one it starts from. */
 export function buildRevisionTicket({ resource, plan, pack, course, unit, objectives, jobId, createdAt, pulled, device, version }) {
-  const fam = familyOf(resource.type);
+  const fam = familyForResource(resource);
   const from = resource.files.find((f) => f.role === 'student') ?? resource.files[0];
   return {
     ...ticketHead({ jobId, createdAt, device, pack, pulled, version }),
@@ -110,7 +111,7 @@ export function buildRevisionTicket({ resource, plan, pack, course, unit, object
  * It points at WorkWork's rules rather than copying them, and at the Overseer first (plan §7).
  */
 export function buildRevisionPrompt({ resource, course, unit, plan, objectives, notes = '', jobFolder, fromJob = null }) {
-  const fam = familyOf(resource.type);
+  const fam = familyForResource(resource);
   const L = [];
   L.push(overseerLine('a revision of a classroom deliverable'));
   L.push('');
