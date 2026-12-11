@@ -5,7 +5,7 @@ import type { Icon } from '../lib/icons';
 import { glide } from '../lib/motion';
 import { isTauri, windowAction } from '../api';
 
-export type View = 'files' | 'inbox' | 'ready' | 'revisions' | 'backup' | 'activity' | 'rules' | 'settings' | 'favorites' | 'recent' | 'duplicates';
+export type View = 'files' | 'inbox' | 'ready' | 'revisions' | 'backup' | 'activity' | 'rules' | 'settings' | 'favorites' | 'recent' | 'duplicates' | 'drivecheck';
 
 const NAV: { id: View; label: string; icon: Icon }[] = [
   { id: 'files', label: 'Files', icon: FolderOpen },

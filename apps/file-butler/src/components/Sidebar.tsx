@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Check, ChevronDown, ChevronRight, Clock, Copy, FolderSearch, GraduationCap, SidebarToggle, Star, Trash2, User, type Icon } from '../lib/icons';
+import { Check, ChevronDown, ChevronRight, Clock, Cloud, Copy, FolderSearch, GraduationCap, SidebarToggle, Star, Trash2, User, type Icon } from '../lib/icons';
 import { glide } from '../lib/motion';
 import type { BackupStatus, Entry, ProfileSummary } from '@shull/shared-types';
 import { backupSummary } from '../lib/backup';
@@ -119,6 +119,7 @@ export function Sidebar({ profiles, active, onSwitch, cwd, go, view, onView, dup
               {duplicates > 0 && <motion.span key={duplicates} className="n count" initial={{ scale: 0.4, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.4, opacity: 0 }} transition={{ type: 'spring', stiffness: 700, damping: 18 }}>{duplicates}</motion.span>}
             </AnimatePresence>
           </SideLink>
+          {active.kind === 'teaching' && <SideLink icon={Cloud} label="PC and Drive check" tip="PC and Drive check: what's only on this PC, or only in SHULL Science" on={view === 'drivecheck'} onClick={() => onView('drivecheck')} />}
           {isTauri && <SideLink icon={Trash2} label="Recycle Bin" tip="Recycle Bin: everything removed can be restored" onClick={() => { api.openRecycleBin().catch(() => {}); }} />}
         </div>
       </div>
