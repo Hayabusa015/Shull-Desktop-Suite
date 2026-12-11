@@ -171,7 +171,7 @@ import { install as installPlanner } from './views/planner.mjs';
     const nav = $('#tabs');
     nav.querySelectorAll('.tab').forEach((b) => b.remove());
     nav.insertAdjacentHTML('beforeend', shownTabs().map((t) =>
-      `<button type="button" class="tab press" data-tab="${t.id}" ${state.tab === t.id ? 'aria-current="page"' : ''}>${icon(t.icon, { duo: state.tab === t.id })}<span>${t.label}</span>${t.id === 'review' && state.reviewCount ? `<b class="tabcount" aria-label="${state.reviewCount} to review">${state.reviewCount}</b>` : ''}</button>`).join(''));
+      `<button type="button" class="tab press" data-tab="${t.id}" aria-label="${t.label}" title="${t.label}" ${state.tab === t.id ? 'aria-current="page"' : ''}>${icon(t.icon, { duo: state.tab === t.id })}<span>${t.label}</span>${t.id === 'review' && state.reviewCount ? `<b class="tabcount" aria-label="${state.reviewCount} to review">${state.reviewCount}</b>` : ''}</button>`).join(''));
     requestAnimationFrame(moveGlow);
   }
   const PHONE_TABS = new Set(['create', 'planner', 'queue']);
@@ -184,6 +184,7 @@ import { install as installPlanner } from './views/planner.mjs';
     glow.style.transform = `translateX(${on.offsetLeft}px)`;
   }
   addEventListener('resize', moveGlow);
+  document.fonts.ready.then(moveGlow);
   $('#tabs').addEventListener('click', (e) => {
     const b = e.target.closest('.tab');
     if (!b) return;
@@ -198,6 +199,7 @@ import { install as installPlanner } from './views/planner.mjs';
     });
     moveGlow();
     renderMain();
+    $('#main').scrollTop = 0;
   });
 
   /* ---------- sidebar: courses -> units (-> sections) from DECISIONS.md ---------- */

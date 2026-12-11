@@ -58,6 +58,8 @@ export function install(app) {
     keep('examOpts', state.examOpts);
     if (redraw) { renderMain(); return; }
     const o = state.examOpts[examKey(course)];
+    const range = $(`input[type="range"][data-xopt="${path}"]`);
+    if (range) range.style.setProperty('--range-fill', `${(Number(range.value) - Number(range.min)) / (Number(range.max) - Number(range.min)) * 100}%`);
     const out = $(`[data-xout="${path}"]`);
     if (out && b === 'count') out.textContent = String(o[a].count);
     if (out && b === 'difficulty') out.textContent = `${o[a].difficulty} · ${DIFFICULTY[o[a].difficulty]}`;
@@ -68,7 +70,7 @@ export function install(app) {
     const bar = $('.pickbar'); if (bar) bar.outerHTML = examPickBar(course);
   }
   const slider = (path, v, { min, max }, label, out) => `<label class="xslide"><span>${esc(label)}</span>
-      <input type="range" min="${min}" max="${max}" step="1" value="${v}" data-xopt="${path}" aria-label="${esc(label)}" /><output data-xout="${path}">${esc(out)}</output></label>`;
+      <input type="range" min="${min}" max="${max}" step="1" value="${v}" style="--range-fill:${(v - min) / (max - min) * 100}%" data-xopt="${path}" aria-label="${esc(label)}" /><output data-xout="${path}">${esc(out)}</output></label>`;
 
   function examView(course) {
     const label = EXAM_LABEL[state.exam];

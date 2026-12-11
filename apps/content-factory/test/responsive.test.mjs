@@ -1,0 +1,161 @@
+/* Layout regressions use the published page and an in-memory desktop. No real files or commands. */
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import { readFileSync, mkdirSync } from 'node:fs';
+import { resolve, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = resolve(here, '../../..');
+const map = JSON.parse(readFileSync(join(here, '../publish.json'), 'utf8')).files;
+const pack = JSON.parse(readFileSync(join(root, 'packages/rule-pack/rule-pack.json'), 'utf8'));
+const ticket = JSON.parse(readFileSync(join(root, 'packages/generation-schema/examples/ticket-new.json'), 'utf8'));
+const require = createRequire(import.meta.url);
+let server, browser, url;
+before(async () => {
+  server = createServer((req, res) => {
+    const path = new URL(req.url, 'http://local').pathname.slice(1) || 'index.html';
+    const file = map.find((f) => f.as === path);
+    if (!file) return res.writeHead(404).end();
+    res.setHeader('content-type', ({ css: 'text/css', mjs: 'text/javascript', html: 'text/html', svg: 'image/svg+xml' })[path.split('.').pop()] || 'text/plain');
+    res.end(readFileSync(join(root, file.path)));
+  });
+  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  url = `http://127.0.0.1:${server.address().port}`;
+  browser = await require('playwright').chromium.launch();
+});
+after(async () => { await browser?.close(); server?.closeAllConnections(); await new Promise((ok) => server.close(ok)); });
+
+async function open() {
+  const page = await browser.newPage({ viewport: { width: 1360, height: 860 }, colorScheme: 'dark', reducedMotion: 'reduce' });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  // Isolate curriculum loading only: use the committed rule pack, without fetching or altering WorkWork.
+  await page.route('**/src/core/workwork.mjs', async (route) => {
+    const original = readFileSync(join(here, '../src/core/workwork.mjs'), 'utf8').replace('export async function loadCourses(', 'async function unusedLoadCourses(');
+    await route.fulfill({ contentType: 'text/javascript', body: `${original}\nexport async function loadCourses() { return { ...${JSON.stringify(pack)}, origin: {dir:'/preview/WorkWork', localChanges:false}, naming: { documentName: () => 'Preview document.docx' } }; }` });
+  });
+  await page.addInitScript({ content: readFileSync(join(here, 'fakedb.mjs'), 'utf8').replace('export function fakeDb', 'function fakeDb') + `
+    const db = fakeDb();
+    const files = new Map([['/preview/.config/shull-content-factory/settings.json', JSON.stringify({setupDone:true, workwork:'/preview/WorkWork', outbox:'/preview/outbox'})]]);
+    const ticket = ${JSON.stringify(ticket)};
+    const jobDir = '/preview/outbox/' + ticket.jobId;
+    files.set(jobDir + '/job.json', JSON.stringify(ticket));
+    files.set(jobDir + '/prompt.md', 'Preview only; no generation is started.');
+    files.set('/preview/outbox/library-index.json', JSON.stringify({kind:'library-index', writtenAt:ticket.createdAt, libraryRoot:'/preview/library', resources:[{
+      resourceId:'layout-resource', course:'physics', unit:1, scope:'section', sections:['1.2'], type:'Practice_Set',
+      title:'Acceleration and motion: interpreting graphs and explaining changes in velocity',
+      files:[{role:'student',format:'docx',revisionId:'layout-revision',path:'Physics/P1.2 Practice Set.docx'}]
+    }]}));
+    const desktop = {
+      install:{state:async()=> 'installed'}, permissions:{state:async()=> 'granted'},
+      os:{platform:async()=> 'linux',homedir:async()=> '/preview',hostname:async()=> 'Layout preview'},
+      app:{dock:{setIcon:async()=>({written:true})}}, window:{setOptions:async()=>({applied:'now'})},
+      fs:{exists:async p=>files.has(p)||p==='/preview/outbox'||p.startsWith('/preview/WorkWork'),
+        readFile:async p=>{if(files.has(p))return files.get(p);throw Error('No preview file: '+p)},
+        writeFile:async(p,t)=>files.set(p,t),rename:async(a,b)=>{files.set(b,files.get(a));files.delete(a)},
+        readdir:async p=>p==='/preview/outbox'?[{name:ticket.jobId,isDirectory:true}]:[],mkdir:async()=>{}},
+      childProcess:{exec:async c=>({code:0,stdout:c.includes('--version')?'3.2.1':c.includes('rev-parse')?'preview':'',stderr:''})},
+      pty:{spawn:()=>{throw Error('Layout tests must not start a job');}},
+      shell:{openPath:async()=>{},showItemInFolder:async()=>{}}
+    };
+    window.claude={use:async n=>n==='desktop'?desktop:n==='db'?db.db:n==='user'?{id:async()=> 'layout-user'}:null};
+  ` });
+  await page.goto(url);
+  await page.locator('.cchip').first().waitFor();
+  return { page, errors };
+}
+async function capture(page, name) {
+  if (!process.env.SHOT_DIR) return;
+  mkdirSync(process.env.SHOT_DIR, { recursive: true });
+  await page.screenshot({ path: join(process.env.SHOT_DIR, `${name}.png`) });
+}
+async function fits(page, label) {
+  // Resize handlers align the animated tab marker on the next rendered frame.
+  await page.evaluate(() => new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok))));
+  const nav = await page.locator('#tabs').evaluate(el => ({width:el.clientWidth, scroll:el.scrollWidth}));
+  assert.ok(nav.scroll <= nav.width + 1, `${label}: navigation clipped ${JSON.stringify(nav)}`);
+  const overflow = await page.locator('#main').evaluate((el) => ({ width: el.clientWidth, scroll: el.scrollWidth }));
+  assert.ok(overflow.scroll <= overflow.width + 1, `${label}: main overflows ${JSON.stringify(overflow)}`);
+  const clipped = await page.locator('.btn, .khead, .xslide, .page-title, .check, .seg-pill').evaluateAll((els) => els.filter(el => el.getClientRects().length && (el.scrollWidth > el.clientWidth + 2 || el.matches("button") && el.scrollHeight > el.clientHeight + 2)).map(el => ({class: el.className, text: el.textContent.slice(0, 80)})));
+  assert.deepEqual(clipped, [], `${label}: clipped controls`);
+}
+
+test('desktop views reflow when resized, with readable controls and no page overflow', async () => {
+  const { page, errors } = await open();
+  try {
+    for (const width of [1360, 1024, 800, 560, 390, 320, 1360]) {
+      await page.setViewportSize({width, height: 800});
+      for (const tab of ['create', 'map', 'queue', 'review', 'library', 'rules', 'settings']) {
+        await page.locator(`[data-tab="${tab}"]`).click();
+        await capture(page, `${process.env.SHOT_PREFIX || "after"}-${tab}-${width}`);
+        await fits(page, `${tab} ${width}`);
+        assert.equal(await page.locator('#main').evaluate(el => el.scrollTop), 0, 'changing tabs starts at the heading');
+        assert.equal(await page.getByRole('button', { name: tab === 'map' ? 'Unit map' : tab[0].toUpperCase() + tab.slice(1), exact: true }).count(), 1, 'icon-only navigation retains its name');
+      }
+    }
+    await page.emulateMedia({colorScheme:'light'});
+    await page.setViewportSize({width:560,height:500});
+    await fits(page, 'light short window');
+    await capture(page, 'light-short-window');
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
+test('exam sliders and planner remain usable at narrow widths and after resizing', async () => {
+  const { page, errors } = await open();
+  try {
+    await page.getByRole('button', {name:'Midterm', exact:true}).click();
+    await page.locator('.kcard').first().waitFor();
+    for (const width of [1360, 1024, 560, 390, 320]) {
+      await page.setViewportSize({width, height:800});
+      await capture(page, `${process.env.SHOT_PREFIX || "after"}-exam-${width}`);
+      await fits(page, `exam ${width}`);
+      await page.locator('.kcard').first().scrollIntoViewIfNeeded();
+      await capture(page, `exam-controls-${width}`);
+      const range = page.locator('input[type="range"]').first();
+      await range.focus();
+      const value = await range.inputValue();
+      await range.press('ArrowRight');
+      assert.equal(Number(await range.inputValue()), Math.min(Number(value) + 1, Number(await range.getAttribute('max'))));
+      const fill = await range.evaluate(el => el.style.getPropertyValue('--range-fill'));
+      assert.ok(fill.endsWith('%'), 'slider fill follows keyboard changes');
+    }
+    await page.locator('[data-tab="planner"]').click();
+    const year = new Date().getFullYear();
+    await page.getByLabel('First day').fill(`${year}-01-01`);
+    await page.getByLabel('Last day').fill(`${year}-12-31`);
+    await page.getByRole('button', {name:'Create the year',exact:true}).click();
+    await page.locator('form[data-form="pl-class"]').getByLabel('Name').fill('Chemistry – Principles and Applications');
+    await page.getByRole('button', {name:'Add class',exact:true}).click();
+    await page.locator('table.week').waitFor();
+    for (const width of [1360, 1024, 560, 390, 320]) {
+      await page.setViewportSize({width,height:800});
+      await capture(page, `${process.env.SHOT_PREFIX || "after"}-planner-${width}`);
+      await fits(page, `planner ${width}`);
+      const grid = await page.locator('table.week').boundingBox();
+      assert.ok(grid.width >= 760, 'calendar days stay readable in their horizontal scroll area');
+    }
+    await page.emulateMedia({colorScheme:'light'});
+    await page.setViewportSize({width:560,height:500});
+    await fits(page, 'light short window');
+    await capture(page, 'light-short-window');
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
+test('Queue paths wrap with fallback fonts in a narrow window', async () => {
+  const { page, errors } = await open();
+  try {
+    await page.addStyleTag({ content: ':root { --font-body: Arial, sans-serif; --font-display: Arial, sans-serif; }' });
+    await page.setViewportSize({ width: 320, height: 600 });
+    await page.locator('[data-tab="queue"]').click();
+    await page.locator('#qfoot').waitFor();
+    await fits(page, 'fallback Queue');
+    const foot = await page.locator('#qfoot').evaluate(el => ({width:el.clientWidth, scroll:el.scrollWidth}));
+    assert.ok(foot.scroll <= foot.width + 1, 'the job folder path wraps inside its panel');
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
