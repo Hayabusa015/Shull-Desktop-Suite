@@ -47,6 +47,17 @@ export const canTicket = (familyId, pack) => !!templateFor(familyId) && !!pack?.
 export const optionsFor = (familyId) => OPTIONS[familyId] ?? (templateFor(familyId) ? DEFAULT_OPTIONS : []);
 export const formsFor = (familyId) => FORMS.filter((f) => !(f.id === 'key' && templateFor(familyId)?.noKey));
 
+/** Forms that can't both be ticked: two versions or three. Ticking one unticks the other. */
+const ONE_OF = [['ab', 'abc']];
+/** The forms after ticking or unticking `id`. */
+export function tickForm(forms, id, on) {
+  const next = { ...forms, [id]: on };
+  if (on) for (const group of ONE_OF) if (group.includes(id)) for (const other of group) if (other !== id) next[other] = false;
+  return next;
+}
+/** The version letters the forms ask for: none, A and B, or A, B and C. */
+export const versionLetters = (forms = {}) => (forms.abc ? ['A', 'B', 'C'] : forms.ab ? ['A', 'B'] : []);
+
 /** One document per section is the default; a template can cover a group of sections in one document. */
 export const defaultSplit = (familyId) => (templateFor(familyId)?.split === 'combined' ? 'combined' : 'each');
 

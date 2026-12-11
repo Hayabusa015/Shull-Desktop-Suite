@@ -5,14 +5,14 @@
  * packages/generation-schema, checked by check.mjs); notes and options go in the prompt, never the
  * ticket (ticket description, ADR-0022). Plan §5–§7, playbook C4. */
 
-import { templateFor } from '../content/templates.mjs';
+import { templateFor, versionLetters } from '../content/templates.mjs';
 import { ticketHead, ticketOutput } from '../content/ticket.mjs';
 import { promptHead, promptTail, typeWords } from '../content/prompt.mjs';
 
 // The catalog, the shared ticket and prompt parts, and the template helpers, under the names this module
 // has always had (main.mjs, phone mode and the tests import them from here).
 export { TEMPLATES, FORMS, OPTIONS } from '../content/catalog.mjs';
-export { canTicket, optionsFor, formsFor } from '../content/templates.mjs';
+export { canTicket, optionsFor, formsFor, tickForm, versionLetters } from '../content/templates.mjs';
 export { CF_VERSION, newJobId } from '../content/ticket.mjs';
 export { DONE_FILE, promptTail } from '../content/prompt.mjs';
 
@@ -33,7 +33,8 @@ export function planJob({ pack, course, unit, codes, split, familyId, forms = {}
 
   const groups = split === 'combined' && chosen.length > 1 ? [chosen] : chosen.map((s) => [s]);
   const variants = [];
-  const bases = forms.ab ? [{ version: 'A' }, { version: 'B' }] : [{}];
+  const letters = versionLetters(forms);
+  const bases = letters.length ? letters.map((version) => ({ version })) : [{}];
   variants.push(...bases);
   if (forms.modified) variants.push({ differentiation: 'Modified' });
   if (forms.challenge) variants.push({ differentiation: 'Challenge' });
