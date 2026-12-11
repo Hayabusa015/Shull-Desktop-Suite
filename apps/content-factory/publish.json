@@ -51,6 +51,22 @@
       "path": "apps/content-factory/src/pick.mjs"
     },
     {
+      "as": "src/content/catalog.mjs",
+      "path": "apps/content-factory/src/content/catalog.mjs"
+    },
+    {
+      "as": "src/content/templates.mjs",
+      "path": "apps/content-factory/src/content/templates.mjs"
+    },
+    {
+      "as": "src/content/ticket.mjs",
+      "path": "apps/content-factory/src/content/ticket.mjs"
+    },
+    {
+      "as": "src/content/prompt.mjs",
+      "path": "apps/content-factory/src/content/prompt.mjs"
+    },
+    {
       "as": "src/job.mjs",
       "path": "apps/content-factory/src/job.mjs"
     },

@@ -48,9 +48,9 @@ export function indexLibrary(resources) {
   return { section, unit };
 }
 
-/** One document per section is the default; notes cover a group of sections in one document (plan §3). */
-const COMBINED = new Set(['notes']);
-export const defaultSplit = (familyId) => (COMBINED.has(familyId) ? 'combined' : 'each');
+import { defaultSplit } from './content/templates.mjs';
+/** One document per section is the default; notes cover a group of sections in one document (the catalog's `split`). */
+export { defaultSplit };
 
 /** The user's choice, or the template's default. */
 export const splitFor = (familyId, chosen) => chosen ?? defaultSplit(familyId);

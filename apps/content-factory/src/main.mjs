@@ -11,12 +11,13 @@ import { claudeCommandLine, shellQuote, FILES } from './runner.mjs';
 import { documents, pdfPairs, runChecks as autoChecks, fileState, filedBadge, writeFileRequest, replaceable, decide, canDecide, needsReview, reviewable, DECISIONS } from './review.mjs';
 import { renderPdf } from './pdfview.mjs';
 import { CF_VERSION } from './job.mjs';
+import { templateFor, readTemplateList, useTemplates, templateSource } from './content/templates.mjs';
 import { loadGallery, choosePreview, hasKeys, previewImage } from './gallery.mjs';
 import { checkTicket } from './check.mjs';
-import { TEMPLATES, planJob, buildTicket, buildPrompt, formsFor, optionsFor, canTicket, newJobId } from './job.mjs';
+import { planJob, buildTicket, buildPrompt, formsFor, optionsFor, canTicket, newJobId } from './job.mjs';
 import { EXAM_SCOPES, EXAM_LABEL, EXAM_KINDS, TEST_KINDS, DIFFICULTY, PHYSICS_WRITTEN_FIT, examOptions, tickedKinds, schoolYear, examFolder, planExam, buildExamTicket, buildExamPrompt } from './exam.mjs';
 import { OBJECTIVES, familyOf, listResources, planRevision, buildRevisionTicket, buildRevisionPrompt } from './revise.mjs';
-import { STATUSES, statusInfo, COLUMNS, unitGrid, courseCells, progress, missing } from './unitmap.mjs';
+import { STATUSES, statusInfo, columns, unitGrid, courseCells, progress, missing } from './unitmap.mjs';
 import { estimate, secondsPerFile, filesDone, clock } from './progress.mjs';
 import { submitButton, jobPhase, jobStages, pipeline, segments, satinBar, indeterminate, dial, skeleton, loader, fillButton, installRipple } from './ui.mjs';
 import { plannerStore } from './plannerstore.mjs';
@@ -1237,7 +1238,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
   }
 
   /* ---------- the unit map and dashboard (playbook C8) ---------- */
-  const mapColumns = () => COLUMNS.filter((c) => !state.hiddenTypes.includes(c.type));
+  const mapColumns = () => columns().filter((c) => !state.hiddenTypes.includes(c.type));
   /** Everything a square's status comes from, as it stands now on this computer. */
   function mapData() {
     const c = state.ctl;
@@ -1295,7 +1296,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
       const st = statusInfo(c.key);
       return `<td><button class="mcell ${c.key} ${st.tone}" data-act="map-cell" data-code="${esc(r.code)}" data-type="${esc(c.type)}" data-job="${esc(c.jobId ?? '')}" data-res="${esc(c.resourceId ?? '')}" data-key="${c.key}" title="${esc(`${r.code} ${typeLabel(c.type)}: ${st.label}`)}" aria-label="${esc(`${r.code} ${typeLabel(c.type)}: ${st.label}`)}"><i></i><span>${esc(st.label)}</span></button></td>`;
     }).join('')}</tr>`).join('');
-    const show = COLUMNS.map((c) => `<label class="chk"><input type="checkbox" data-maptype="${esc(c.type)}" ${state.hiddenTypes.includes(c.type) ? '' : 'checked'} />${esc(c.label)}</label>`).join('');
+    const show = columns().map((c) => `<label class="chk"><input type="checkbox" data-maptype="${esc(c.type)}" ${state.hiddenTypes.includes(c.type) ? '' : 'checked'} />${esc(c.label)}</label>`).join('');
     const legend = STATUSES.map((x) => `<span class="lg"><i class="seg ${x.key}"></i>${esc(x.label)}</span>`).join('');
     return `<div data-course="${course.slug}"><div class="gal-head"><h1 class="page-title">Unit map</h1>
         <div class="examgo" role="group" aria-label="Build an exam">${EXAM_SCOPES.map((v) => `<button class="btn press" data-act="map-exam" data-v="${v}">${icon('calendar', { size: 16 })}${EXAM_LABEL[v]}</button>`).join('')}</div></div>
@@ -1513,8 +1514,16 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
         <dt>Local changes</dt><dd>${p.origin.localChanges ? 'Yes: files changed in the folder, not committed' : 'None'}</dd>
         <dt>Courses</dt><dd>${courseList(p).map((c) => `${esc(c.name)}: ${c.units.length} units, ${c.units.reduce((n, u) => n + u.sections.length, 0)} sections`).join('<br>')}</dd>
       </dl></div>
-      <div class="card"><strong>Document types</strong> <span class="det">(standards/NAMING.md)</span><div class="types">${p.types.map((t) => `<span>${esc(t.replace(/_/g, ' '))}</span>`).join('')}</div></div></div>
+      <div class="card"><strong>Document types</strong> <span class="det">(standards/NAMING.md)</span><div class="types">${p.types.map((t) => `<span>${esc(t.replace(/_/g, ' '))}</span>`).join('')}</div>
+        ${templateRules()}</div></div>
       ${unmapped.length ? `<div class="notice" style="margin-top:14px">${icon('info')}<span><strong>Codes in DECISIONS.md that aren't in any unit:</strong> ${unmapped.map((c) => `${esc(c.name)} ${c.unmappedCodes.map(esc).join(', ')}`).join('; ')}. Nothing is built against them.</span></div>` : ''}`;
+  }
+
+  /** Where the list of templates that can make a job comes from, and anything in WorkWork's list that wasn't used. */
+  function templateRules() {
+    const { source, problems } = templateSource();
+    const from = source === 'workwork' ? 'WorkWork (templates/content-factory.json)' : 'Content Factory\'s built-in list';
+    return `<p class="det" style="margin-top:10px">Templates that can make a job: ${esc(from)}</p>${problems.length ? `<div class="notice" style="margin-top:8px">${icon('info')}<span>${problems.map(esc).join('<br>')}</span></div>` : ''}`;
   }
 
   /* ---------- actions ---------- */
@@ -1551,6 +1560,8 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
         state.pack = await limited(loadCourses(state.sys, dir, u.toUrl));
       }
       state.packError = null;
+      // Which templates can make a job: WorkWork's own list when the clone has one, else the built-in one.
+      useTemplates(await readTemplateList(state.sys, dir, { types: state.pack.types }));
       if (!state.sel) {
         const { course, unit } = currentUnit();
         state.sel = { course: course.slug, unit: unit.number };
@@ -1966,7 +1977,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
       if (R.sending) return true;
       R.sending = true; R.sendError = null; renderMain();
       try {
-        const req = makeRequest({ course: course.slug, unit: unit.number, codes: validCodes(unit, state.codes[k]), familyId: state.template, split: state.split, forms: state.forms, options: state.options[state.template] ?? {}, notes: state.notes[k] ?? {} }, { id: newJobId() });
+        const req = makeRequest({ course: course.slug, unit: unit.number, codes: validCodes(unit, state.codes[k]), familyId: state.template, split: state.split, forms: state.forms, options: state.options[state.template] ?? {}, notes: state.notes[k] ?? {} }, { id: newJobId(), known: state.remote.catalog?.templates?.map((t) => t.id) ?? null });
         await R.store.addRequest(req);
         await loadPhone();
         toast(pcOpen(R.status) ? 'Sent. Your PC is open, so it starts shortly.' : 'Sent. It builds when Content Factory opens on your PC.', { tone: 'ok' });
@@ -2029,7 +2040,7 @@ import { typeLabel, loadLibrary, indexLibrary, splitFor, toggleCode, allCodes, v
         try {
           const res = resolveRequest(claimed, state.pack);
           if (!res.ok) throw new Error(res.problem);
-          const family = state.gallery.families.find((f) => f.id === claimed.familyId) ?? { id: claimed.familyId, name: TEMPLATES[claimed.familyId].type.replace(/_/g, ' ') };
+          const family = state.gallery.families.find((f) => f.id === claimed.familyId) ?? { id: claimed.familyId, name: templateFor(claimed.familyId).type.replace(/_/g, ' ') };
           const plan = planJob({ pack: state.pack, course: res.course, unit: res.unit, codes: res.codes, split: splitFor(family.id, claimed.split), familyId: family.id, forms: claimed.forms, libreoffice: !!state.checks?.libreoffice?.ok });
           if (plan.problems.length) throw new Error(plan.problems.join(' '));
           const jobId = newJobId();
