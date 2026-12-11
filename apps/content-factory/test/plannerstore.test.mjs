@@ -3,9 +3,9 @@
  * where/orderBy on top-level fields. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { plannerStore, paths } from '../src/plannerstore.mjs';
+import { plannerStore, paths } from '../src/planner/plannerstore.mjs';
 import { fakeDb } from './fakedb.mjs';
-import { newYear, newClass, addClass, newLesson, editLesson, classDays, bump } from '../src/planner.mjs';
+import { newYear, newClass, addClass, newLesson, editLesson, classDays, bump } from '../src/planner/planner.mjs';
 
 const NOW = '2026-08-01T12:00:00.000Z';
 function setup() {

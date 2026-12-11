@@ -7,7 +7,7 @@ import {
   defaultTemplate, addField, renameField, moveField, removeField,
   newYear, addDaysOff, setShortDay, isSchoolDay, schoolDays, newClass, addClass, classDays,
   newLesson, editLesson, sequence, lessonProblems, bump, relay, cancelDay, rollOver, carryClasses, upgrade,
-} from '../src/planner.mjs';
+} from '../src/planner/planner.mjs';
 
 let n = 0;
 const id = () => `L${String(++n).padStart(4, '0')}`;

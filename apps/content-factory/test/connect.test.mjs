@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { checkConnection, statusLine, compareVersions, parseVersion, MIN_FILE_BUTLER } from '../src/connect.mjs';
+import { checkConnection, statusLine, compareVersions, parseVersion, MIN_FILE_BUTLER } from '../src/core/connect.mjs';
 import { nodeSys } from './helpers.mjs';
 
 const world = ({ index, fileButler = true, outbox = true } = {}) => {

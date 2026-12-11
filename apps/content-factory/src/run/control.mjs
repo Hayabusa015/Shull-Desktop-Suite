@@ -10,7 +10,7 @@
  * there and the terminal has been quiet for a few seconds (the final report is written), the run is
  * closed with /exit, as if Matt had pressed Finished. Off in Settings, Matt presses Finished himself. */
 import { createJobFolder, writeFinished, setAsideFinished, readJobFolder, listJobs, jobStatus, jobActions, claudeCommandLine, newSessionId, enqueue, dequeue, nextJob, started, FILES } from './runner.mjs';
-import { DONE_FILE } from './job.mjs';
+import { DONE_FILE } from '../create/job.mjs';
 
 /**
  * @param {object} o

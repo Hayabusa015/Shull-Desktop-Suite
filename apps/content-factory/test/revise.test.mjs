@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { OBJECTIVES, familyOf, listResources, planRevision, buildRevisionTicket, buildRevisionPrompt } from '../src/revise.mjs';
-import { loadCourses, courseList } from '../src/workwork.mjs';
+import { OBJECTIVES, familyOf, listResources, planRevision, buildRevisionTicket, buildRevisionPrompt } from '../src/create/revise.mjs';
+import { loadCourses, courseList } from '../src/core/workwork.mjs';
 import { checkTicket } from '../../../packages/generation-schema/check.mjs';
 import { nodeSys, workworkDir, dataUrl } from './helpers.mjs';
 

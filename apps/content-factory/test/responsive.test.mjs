@@ -33,8 +33,8 @@ async function open() {
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   // Isolate curriculum loading only: use the committed rule pack, without fetching or altering WorkWork.
-  await page.route('**/src/workwork.mjs', async (route) => {
-    const original = readFileSync(join(here, '../src/workwork.mjs'), 'utf8').replace('export async function loadCourses(', 'async function unusedLoadCourses(');
+  await page.route('**/src/core/workwork.mjs', async (route) => {
+    const original = readFileSync(join(here, '../src/core/workwork.mjs'), 'utf8').replace('export async function loadCourses(', 'async function unusedLoadCourses(');
     await route.fulfill({ contentType: 'text/javascript', body: `${original}\nexport async function loadCourses() { return { ...${JSON.stringify(pack)}, origin: {dir:'/preview/WorkWork', localChanges:false}, naming: { documentName: () => 'Preview document.docx' } }; }` });
   });
   await page.addInitScript({ content: readFileSync(join(here, 'fakedb.mjs'), 'utf8').replace('export function fakeDb', 'function fakeDb') + `

@@ -4,9 +4,9 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { TEMPLATES, planJob, buildTicket, buildPrompt, newJobId, formsFor, optionsFor, canTicket } from '../src/job.mjs';
-import { loadCourses, courseList } from '../src/workwork.mjs';
-import { loadGallery } from '../src/gallery.mjs';
+import { TEMPLATES, planJob, buildTicket, buildPrompt, newJobId, formsFor, optionsFor, canTicket } from '../src/create/job.mjs';
+import { loadCourses, courseList } from '../src/core/workwork.mjs';
+import { loadGallery } from '../src/create/gallery.mjs';
 import { checkTicket } from '../../../packages/generation-schema/check.mjs';
 import { nodeSys, workworkDir, dataUrl } from './helpers.mjs';
 
