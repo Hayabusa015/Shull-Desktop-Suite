@@ -10,11 +10,14 @@
  * other merged work in the installed app), every file in publish.json exists, and every module a
  * published file imports is published too. The stamp (version, commit, date) goes into a copy of
  * src/core/build-info.mjs outside the repository, so the repository's copy stays the unstamped one.
+ * The publish tool refuses files under /tmp, links and files with more than one hard link (pnpm links
+ * node_modules files), so the stamp and every such file are staged as plain copies in a folder under
+ * the home directory.
  * The printed JSON is what a Claude session passes to the artifact publish tool: slug, title, label
  * and files ({ as, path }). */
-import { readFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { readFileSync, existsSync, mkdirSync, writeFileSync, lstatSync, copyFileSync, rmSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
+import { homedir } from 'node:os';
 import { dirname, join, resolve, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -55,9 +58,20 @@ export function refuse({ dirty, head, originMain }) {
 export const buildInfoSource = (info) =>
   `/* Stamped by apps/content-factory/scripts/release.mjs when this version was published. */\nexport const BUILD = ${JSON.stringify(info, null, 2)};\n`;
 
-/** The publish list: publish.json with absolute paths and the stamped build-info in place of the stub. */
-export function releaseFiles(map, stampedPath, root = ROOT) {
-  return map.files.map((f) => ({ as: f.as, path: f.as === BUILD_INFO_AS ? stampedPath : join(root, f.path) }));
+/** The publish list: publish.json with absolute paths and the stamped build-info in place of the stub.
+ *  With `stage`, a file that is a link or has more than one hard link is copied there and listed by its copy. */
+export function releaseFiles(map, stampedPath, root = ROOT, stage = null) {
+  return map.files.map((f) => {
+    if (f.as === BUILD_INFO_AS) return { as: f.as, path: stampedPath };
+    const abs = join(root, f.path);
+    if (!stage) return { as: f.as, path: abs };
+    const st = lstatSync(abs);
+    if (!st.isSymbolicLink() && st.nlink === 1) return { as: f.as, path: abs };
+    const copy = join(stage, 'files', f.as);
+    mkdirSync(dirname(copy), { recursive: true });
+    copyFileSync(abs, copy);
+    return { as: f.as, path: copy };
+  });
 }
 
 function git(args, root) { return execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim(); }
@@ -78,9 +92,10 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
 
   const version = JSON.parse(readFileSync(join(ROOT, 'apps/content-factory/package.json'), 'utf8')).version;
   const info = { version, commit: state.head, committedAt: git(['log', '-1', '--format=%cI'], ROOT), publishedAt: new Date().toISOString() };
-  const dir = join(tmpdir(), 'shull-content-factory-release');
+  const dir = join(homedir(), '.shull-content-factory-release');
+  rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   const stamped = join(dir, 'build-info.mjs');
   writeFileSync(stamped, buildInfoSource(info));
-  console.log(JSON.stringify({ slug: map.artifact, title: map.title, label: `${version} ${state.head.slice(0, 7)}`, files: releaseFiles(map, stamped) }, null, 2));
+  console.log(JSON.stringify({ slug: map.artifact, title: map.title, label: `${version} ${state.head.slice(0, 7)}`, files: releaseFiles(map, stamped, ROOT, dir) }, null, 2));
 }
