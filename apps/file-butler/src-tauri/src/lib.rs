@@ -2,6 +2,7 @@ mod backup_cmds;
 mod backup_worker;
 mod commands;
 mod diagnostics_cmds;
+mod drive_check_cmds;
 mod import_cmds;
 mod ingest_cmds;
 mod job_cmds;
@@ -222,6 +223,9 @@ pub fn run() {
             revision_cmds::duplicates_keep_one,
             revision_cmds::duplicates_cleanup_plan,
             revision_cmds::duplicates_cleanup,
+            drive_check_cmds::drive_check,
+            drive_check_cmds::drive_check_copy,
+            drive_check_cmds::drive_check_reveal,
             ui_cmds::library_move,
             ui_cmds::library_import,
             ui_cmds::library_search,
