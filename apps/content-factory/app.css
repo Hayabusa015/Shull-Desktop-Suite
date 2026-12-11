@@ -821,12 +821,12 @@ td.drop.dropping { background: color-mix(in srgb, var(--course, var(--accent)) 1
   .titlebar { gap: 10px; padding-inline: 12px; }
   .brand { gap: 8px; }
   .brand-name { font-size: 14px; }
-  .tab { gap: 5px; padding-inline: 8px; font-size: 13px; }
+  .tab { gap: 5px; padding-inline: 6px; font-size: 13px; }
 }
 @media (max-width: 760px) {
   .titlebar { gap: 6px; padding-inline: 8px; }
   .topnav { flex: 1; justify-content: space-between; gap: 0; }
-  .tab { padding-inline: 5px; }
+  .tab { padding-inline: 4px; }
   .brand-tile { width: 28px; height: 28px; }
 }
 
@@ -849,3 +849,82 @@ td.drop.dropping { background: color-mix(in srgb, var(--course, var(--accent)) 1
 .wuruntop { display: flex; justify-content: space-between; gap: 8px; }
 .wurun .qacts { display: flex; flex-wrap: wrap; gap: 6px; }
 .wurun .qacts:empty { display: none; }
+
+/* ---------- Curriculum: the drag-and-drop board (plan §11, playbook E2) ---------- */
+.bpage .uchips { display: flex; flex-wrap: wrap; gap: 6px; }
+.btools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0 0 12px; }
+.btools .seg { margin: 0; }
+.bspacer { flex: 1 1 0; }
+.board { display: flex; gap: 12px; overflow-x: auto; padding: 4px 2px 14px; align-items: flex-start; scroll-snap-type: x proximity; }
+.bcol { flex: 0 0 248px; scroll-snap-align: start; border-radius: var(--r-lg); border: 1px solid var(--hairline); background: var(--glass); display: flex; flex-direction: column; min-height: 120px; transition: box-shadow .15s var(--ease), opacity .15s; }
+.bcol.locked { opacity: .78; }
+.bcol.dragging { opacity: .45; }
+.bcol.drop-col { box-shadow: -4px 0 0 0 var(--course, var(--accent)); }
+.bcol.bnew { background: transparent; border-style: dashed; justify-content: center; align-items: stretch; padding: 10px; }
+.bhead { display: flex; align-items: center; gap: 6px; padding: 10px 10px 8px 12px; border-bottom: 1px solid var(--hairline); cursor: grab; flex-wrap: wrap; }
+.bcol.locked .bhead { cursor: default; }
+.bhead h3 { margin: 0; font-size: 14px; font-weight: 700; flex: 1 1 100px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bnum { font-weight: 800; font-size: 12.5px; color: var(--course-ink, var(--accent-text)); }
+.bcount { font-size: 11.5px; font-weight: 700; color: var(--text-muted); min-width: 18px; text-align: center; }
+.bwas { font-size: 11px; font-weight: 650; padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--course, var(--accent)) 18%, transparent); color: var(--course-ink, var(--text)); white-space: nowrap; }
+.bwas.new { background: var(--ok-fill); color: var(--text); }
+.bwhy { margin: 8px 12px 0; font-size: 12px; color: var(--text-muted); }
+.block { color: var(--text-muted); display: inline-flex; }
+.bicon { border: 0; background: transparent; color: var(--text-muted); padding: 3px; border-radius: 6px; cursor: pointer; display: inline-flex; }
+.bicon:hover, .bicon:focus-visible { background: var(--hover); color: var(--text); }
+.bcards { list-style: none; margin: 0; padding: 8px; display: flex; flex-direction: column; gap: 6px; min-height: 44px; flex: 1; }
+.bcards.drop-end { box-shadow: inset 0 -3px 0 0 var(--course, var(--accent)); border-radius: 0 0 8px 8px; }
+.bcard { display: flex; align-items: flex-start; gap: 6px; padding: 7px 8px; border-radius: 8px; border: 1px solid var(--hairline-strong); background: var(--glass-2); font-size: 13px; line-height: 1.3; cursor: grab; position: relative; }
+.bcard:focus-visible { outline: 2px solid var(--course, var(--accent)); outline-offset: 1px; }
+.bcard.changed { border-color: color-mix(in srgb, var(--course, var(--accent)) 60%, var(--hairline-strong)); }
+.bcard.dragging { opacity: .4; }
+.bcard.drop-before::before { content: ''; position: absolute; left: 4px; right: 4px; top: -5px; height: 3px; border-radius: 2px; background: var(--course, var(--accent)); }
+.bcard.editing { cursor: default; padding: 6px; }
+.bgrip { color: var(--text-muted); display: inline-flex; margin-top: 1px; }
+.bcode { font-variant-numeric: tabular-nums; font-weight: 750; min-width: 30px; }
+.btitle { flex: 1; min-width: 0; }
+.bacts { display: inline-flex; gap: 0; opacity: 0; transition: opacity .12s; }
+.bcard:hover .bacts, .bcard:focus-within .bacts { opacity: 1; }
+.bretired, .bempty { display: flex; gap: 6px; padding: 6px 8px; border-radius: 8px; border: 1px dashed var(--hairline-strong); color: var(--text-muted); font-size: 12.5px; }
+.bempty { justify-content: center; }
+.badd-btn { display: inline-flex; align-items: center; gap: 6px; margin: 0 8px 10px; padding: 7px 10px; border-radius: 8px; border: 1px dashed var(--hairline-strong); background: transparent; color: var(--text-muted); font-weight: 650; cursor: pointer; }
+.bcol.bnew .badd-btn { margin: 0; justify-content: center; min-height: 44px; }
+.badd-btn:hover { color: var(--text); border-color: var(--course, var(--accent)); }
+.badd, .brename { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 8px 10px; width: 100%; }
+.bhead .brename, .bcard .brename { padding: 0; }
+.badd input, .brename input { flex: 1 1 100%; min-width: 0; height: 34px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--hairline-strong); background: var(--bg); color: var(--text); font: inherit; }
+.badd .btn, .brename .btn { min-height: 32px; padding: 4px 12px; }
+.breview { margin: 6px 0 18px; }
+.breview-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.breview h2 { font-size: 16px; margin: 0; }
+.breview h3 { font-size: 13.5px; margin: 14px 0 8px; }
+.bcols2 { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 18px; }
+@media (max-width: 1100px) { .bcols2 { grid-template-columns: 1fr; } }
+.bdiff { font: 12.5px/1.45 'Cascadia Mono', 'SF Mono', Consolas, monospace; border-radius: 8px; border: 1px solid var(--hairline); overflow-x: auto; background: var(--bg); }
+.bhunk + .bhunk { border-top: 1px solid var(--hairline); }
+.bhunk-at { padding: 4px 10px; color: var(--text-muted); font-size: 11.5px; background: var(--glass-2); }
+.bl { white-space: pre-wrap; overflow-wrap: anywhere; padding: 0 10px 0 4px; display: flex; }
+.bl i { width: 16px; flex: none; font-style: normal; color: var(--text-muted); text-align: center; }
+.bl.add { background: color-mix(in srgb, var(--ok) 16%, transparent); }
+.bl.del { background: color-mix(in srgb, var(--danger-text) 14%, transparent); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--danger-text) 50%, transparent); }
+.bknock h4 { font-size: 12.5px; margin: 12px 0 4px; color: var(--text); }
+.bknock ul { margin: 0; padding-left: 18px; font-size: 13px; }
+.bknock li { margin: 2px 0; overflow-wrap: anywhere; }
+.bknock code { font-size: 11.5px; }
+.bapply { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--hairline); }
+.bchanges { margin-top: 8px; }
+.bchanges h2 { font-size: 15px; margin: 6px 0 10px; }
+.bchanges ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.bchange { border-radius: var(--r-lg); border: 1px solid var(--hairline); background: var(--glass); padding: 12px 14px; }
+.bchange-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.bchange details { margin-top: 8px; }
+.bchange summary { cursor: pointer; font-size: 13px; color: var(--text-muted); }
+.bknock-text { white-space: pre-wrap; font-size: 12px; margin: 8px 0 0; color: var(--text-muted); }
+.bproblem { color: var(--danger-text); font-size: 13px; margin: 8px 0 0; }
+.bacts-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; align-items: flex-end; }
+.bwords { display: flex; flex-direction: column; gap: 4px; flex: 1 1 100%; font-size: 12.5px; color: var(--text-muted); }
+.bwords textarea { font: inherit; font-size: 13.5px; color: var(--text); background: var(--bg); border: 1px solid var(--hairline-strong); border-radius: 8px; padding: 8px 10px; resize: vertical; }
+.bterm { border-radius: var(--r-lg); border: 1px solid var(--hairline); background: var(--glass); padding: 10px; margin-bottom: 10px; }
+.bterm-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.bterm-head .st { flex: 1; }
+@media (max-width: 400px) { .tab { padding-inline: 2px; } }

@@ -266,7 +266,7 @@ Logic: `src/create/wholeunit.mjs`, `src/run/runner.mjs` (checkpoints and runs); 
 | D3 Talk to plan | Sonnet | ☐ |
 | D4 Calendar, PDF, roll over | Sonnet | ☐ |
 | D5 Review | Opus | ☐ |
-| E1 Apply changes safely | Opus | ☐ |
-| E2 Drag-and-drop board | Sonnet | ☐ |
+| E1 Apply changes safely | Opus | ☐ built 2026-12-11 (`src/curriculum/`): the board read with WorkWork's parser, codes by position (a code that leaves a unit is retired by default, or the gap closed), only the changed unit lines rewritten in the course's own format and refused unless WorkWork reads them back as the board; knock-on report (codes, filed documents, lesson plans, lines left as they are); Apply runs the Secretary under WorkWork's CHANGE_CONTROL §1a (record, then Matt's decision in his words, then implement and verify); Planner and File Butler follow a section moved on its own by exact title (File Butler renames within a unit; a section moved to another unit is listed, not moved). Tick when Matt has applied a real change |
+| E2 Drag-and-drop board | Sonnet | ☐ built 2026-12-11 on Opus: Curriculum tab, a board per course, drag cards and unit headings (Alt+arrows too), rename, add, remove, Undo, Review and the change list; tick after use on Matt's PC |
 | E3 Review | Opus | ☐ |
 | F Whole units | Opus/Sonnet | ☐ F1 design and F2 build done 2026-12-11 on Opus (Create → Whole unit, checkpoints, run retry and cancel; tests in `wholeunit.test.mjs`, `control.test.mjs`, `shell.test.mjs`), draft PR; F3 review and a real unit on Matt's PC to go |

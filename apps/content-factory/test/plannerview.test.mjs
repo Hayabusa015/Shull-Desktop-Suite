@@ -240,3 +240,42 @@ test('renumbering: Leave them keeps the lessons and stops the offer', async () =
   await s.checkCurriculum(afterSwap);
   assert.equal(s.state.renumber, null);
 });
+
+/* A section moved on its own (the Curriculum board, plan §11): Physics 3.5 Friction into Unit 4. */
+test('renumbering: a section moved to another unit is followed by its exact title, once Matt says so', async () => {
+  const before = [{ slug: 'physics', name: 'Physics', units: [
+    { number: 3, title: 'Forces and Motion', sections: [{ code: '3.4', title: 'Net Force' }, { code: '3.5', title: 'Friction' }] },
+    { number: 4, title: 'Work, Energy & Power', sections: [{ code: '4.1', title: 'Work & Power' }, { code: '4.2', title: 'Kinetic Energy' }] },
+  ] }];
+  const after = [{ slug: 'physics', name: 'Physics', units: [
+    { number: 3, title: 'Forces and Motion', sections: [{ code: '3.4', title: 'Net Force' }] },
+    { number: 4, title: 'Work, Energy & Power', sections: [{ code: '4.1', title: 'Work & Power' }, { code: '4.2', title: 'Friction' }, { code: '4.3', title: 'Kinetic Energy' }] },
+  ] }];
+  const f = fakeDb();
+  let t = Date.parse(NOW);
+  const now = () => new Date(t += 1000).toISOString();
+  const s = plannerSession(plannerStore(f.db, 'u1'), { now });
+  await s.createYear({ start: '2026-08-24', end: '2027-06-03' });
+  await s.addClass({ name: 'Phys', course: 'physics' });
+  const cls = s.state.year.classes[0].id;
+  const add = async (section) => { const { lesson } = await s.addLesson({ classId: cls }); await s.saveLesson(lesson.id, { section }); return lesson.id; };
+  const fr = await add({ course: 'physics', unit: 3, code: '3.5' });
+  const ke = await add({ course: 'physics', unit: 4, code: '4.2' });
+  const nf = await add({ course: 'physics', unit: 3, code: '3.4' });
+  await s.checkCurriculum(before);
+  await s.checkCurriculum(after);
+  const R = s.state.renumber;
+  assert.deepEqual(R.moves, []);
+  assert.deepEqual(R.sections.map((m) => `${m.from}>${m.to}`).sort(), ['3.5>4.2', '4.2>4.3']);
+  assert.deepEqual(R.changed.map((l) => l.id).sort(), [fr, ke].sort());
+  const html = plannerHtml(h, { year: s.state.year, lessons: s.state.lessons, courses: after, renumber: R, date: '2026-08-24' });
+  assert.match(html, /WorkWork renumbered sections/);
+  assert.match(html, /Friction moved from 3\.5 to 4\.2/);
+  assert.ok((await s.applyRenumber()).ok);
+  const sec = (id) => s.state.lessons.find((l) => l.id === id).section;
+  assert.deepEqual(sec(fr), { course: 'physics', unit: 4, code: '4.2' });
+  assert.deepEqual(sec(ke), { course: 'physics', unit: 4, code: '4.3' });
+  assert.deepEqual(sec(nf), { course: 'physics', unit: 3, code: '3.4' });
+  await s.checkCurriculum(after);
+  assert.equal(s.state.renumber, null);
+});
