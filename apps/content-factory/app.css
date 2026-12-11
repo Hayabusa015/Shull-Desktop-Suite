@@ -821,12 +821,12 @@ td.drop.dropping { background: color-mix(in srgb, var(--course, var(--accent)) 1
   .titlebar { gap: 10px; padding-inline: 12px; }
   .brand { gap: 8px; }
   .brand-name { font-size: 14px; }
-  .tab { gap: 5px; padding-inline: 8px; font-size: 13px; }
+  .tab { gap: 5px; padding-inline: 6px; font-size: 13px; }
 }
 @media (max-width: 760px) {
   .titlebar { gap: 6px; padding-inline: 8px; }
   .topnav { flex: 1; justify-content: space-between; gap: 0; }
-  .tab { padding-inline: 5px; }
+  .tab { padding-inline: 4px; }
   .brand-tile { width: 28px; height: 28px; }
 }
 
@@ -912,3 +912,4 @@ td.drop.dropping { background: color-mix(in srgb, var(--course, var(--accent)) 1
 .bterm { border-radius: var(--r-lg); border: 1px solid var(--hairline); background: var(--glass); padding: 10px; margin-bottom: 10px; }
 .bterm-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .bterm-head .st { flex: 1; }
+@media (max-width: 400px) { .tab { padding-inline: 2px; } }

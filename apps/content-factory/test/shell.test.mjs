@@ -1383,8 +1383,16 @@ test('Curriculum board: drag a section to another unit, review the exact change,
   assert.equal(await page.locator('.bcol[data-unit]').count(), phys.units.length);
   assert.deepEqual(await page.locator('.bcol[data-unit="u3"] .bcode').allTextContents(), phys.units.find((u) => u.unit === 3).sections.map((s) => s.code));
   await shot(page, 'cf-board');
-  // Drag 3.5 Friction onto U4, before 4.2.
-  await page.locator('[data-card="s3.5"]').dragTo(page.locator('[data-card="s4.2"]'), { targetPosition: { x: 40, y: 4 } });
+  // Drag 3.5 Friction onto U4, before 4.2 (the drag events themselves, so a column off to the side still takes the drop).
+  const drag = (from, to, dy) => page.evaluate(([a, b, y]) => {
+    const src = document.querySelector(a), dst = document.querySelector(b), dt = new DataTransfer(), r = dst.getBoundingClientRect();
+    const at = { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.left + 20, clientY: r.top + y };
+    src.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt }));
+    dst.dispatchEvent(new DragEvent('dragover', at));
+    dst.dispatchEvent(new DragEvent('drop', at));
+    document.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt }));
+  }, [from, to, dy]);
+  await drag('[data-card="s3.5"]', '[data-card="s4.2"]', 4);
   await page.locator('.bcol[data-unit="u4"] [data-card="s3.5"]').waitFor();
   assert.match(await page.locator('[data-card="s3.5"]').textContent(), /4\.2\s+Friction\s+was 3\.5/);
   assert.match(await page.locator('.bcol[data-unit="u3"] .bretired').textContent(), /3\.5\s*Retired, never reused/);
