@@ -166,7 +166,10 @@ pub fn watched_remove(state: S, id: String) -> Cmd<()> {
     Ok(())
 }
 
-pub(crate) fn with_ctx<T>(s: &AppState, f: impl FnOnce(&Ctx) -> Result<T, String>) -> Result<T, String> {
+pub(crate) fn with_ctx<T>(
+    s: &AppState,
+    f: impl FnOnce(&Ctx) -> Result<T, String>,
+) -> Result<T, String> {
     let p = s.active()?;
     let release = RecycleBin;
     let pack = (p.kind == ProfileKind::Teaching).then_some(&s.pack);
