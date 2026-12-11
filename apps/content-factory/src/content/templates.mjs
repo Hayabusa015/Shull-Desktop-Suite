@@ -17,7 +17,9 @@
  *   }
  *
  * Keys are the template families in WorkWork's preview catalog (app/public/previews/catalog.json).
- * `type` must be a Type in standards/NAMING.md (checked against the course tree, as canTicket does). */
+ * `type` must be a Type in standards/NAMING.md (checked against the course tree, as canTicket does).
+ * `descriptor` (optional) tells apart templates of the same type, such as "Multiple Choice", "Written" and
+ * "Edulastic" tests: it goes into every planned file name, through WorkWork's documentName(). */
 import { TEMPLATES, OPTIONS, DEFAULT_OPTIONS, FORMS } from './catalog.mjs';
 
 export const TEMPLATE_LIST = 'templates/content-factory.json';
@@ -41,6 +43,20 @@ export function familyOf(type) {
   return hit ? { id: hit[0], ...hit[1] } : null;
 }
 
+const wordsOf = (s) => String(s ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+/**
+ * The template a filed document came from. Where several templates make its type (three kinds of test), the one
+ * whose descriptor every file name carries; else the one without a descriptor; else the first.
+ */
+export function familyForResource(resource) {
+  const all = Object.entries(templates()).filter(([, t]) => t.type === resource.type).map(([id, t]) => ({ id, ...t }));
+  if (all.length < 2) return all[0] ?? null;
+  const files = (resource.files ?? []).map((f) => new Set(wordsOf(f.topic ?? f.path)));
+  const carries = (t) => files.length && files.every((w) => wordsOf(t.descriptor).every((d) => w.has(d)));
+  const matched = all.filter((t) => t.descriptor && carries(t)).sort((a, b) => wordsOf(b.descriptor).length - wordsOf(a.descriptor).length);
+  return matched[0] ?? all.find((t) => !t.descriptor) ?? all[0];
+}
+
 /** Is this template one a ticket can be made for? */
 export const canTicket = (familyId, pack) => !!templateFor(familyId) && !!pack?.types?.includes(templateFor(familyId).type);
 
@@ -62,6 +78,7 @@ export const versionLetters = (forms = {}) => (forms.abc ? ['A', 'B', 'C'] : for
 export const defaultSplit = (familyId) => (templateFor(familyId)?.split === 'combined' ? 'combined' : 'each');
 
 const SKILL = /^[a-z0-9][a-z0-9-]*$/;
+const DESCRIPTOR = /^[A-Z][A-Za-z]*(?: [A-Z][A-Za-z]*)*$/;
 const TYPE = /^[A-Z][A-Za-z0-9_]*$/;
 const FAMILY = /^[a-z0-9][a-z0-9-]*$/;
 
@@ -84,9 +101,10 @@ export function checkTemplateList(json, { types = null } = {}) {
       : !Array.isArray(t.formats) || !t.formats.length || t.formats.some((f) => !FORMATS.includes(f)) ? `its formats must be some of ${FORMATS.join(', ')}`
       : t.split != null && !['each', 'combined'].includes(t.split) ? 'split must be "each" or "combined"'
       : t.noKey != null && typeof t.noKey !== 'boolean' ? 'noKey must be true or false'
+      : t.descriptor != null && (typeof t.descriptor !== 'string' || !DESCRIPTOR.test(t.descriptor) || t.descriptor.length > 30) ? 'descriptor must be one to a few capitalised words, like "Multiple Choice"'
       : null;
     if (why) { problems.push(`${TEMPLATE_LIST}: "${id}" is left out because ${why}.`); continue; }
-    table[id] = { type: t.type, skill: t.skill, formats: [...new Set(t.formats)], ...(t.split === 'combined' ? { split: 'combined' } : {}), ...(t.noKey ? { noKey: true } : {}) };
+    table[id] = { type: t.type, skill: t.skill, formats: [...new Set(t.formats)], ...(t.split === 'combined' ? { split: 'combined' } : {}), ...(t.noKey ? { noKey: true } : {}), ...(t.descriptor ? { descriptor: t.descriptor } : {}) };
   }
   if (!Object.keys(table).length) return { table: null, problems: [...problems, `${TEMPLATE_LIST} lists no template Content Factory can use, so the built-in list is used.`] };
   return { table, problems };

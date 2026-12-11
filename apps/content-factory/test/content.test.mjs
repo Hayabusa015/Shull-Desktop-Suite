@@ -5,7 +5,8 @@ import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { TEMPLATES, EXAM_KINDS, OPTIONS, DEFAULT_OPTIONS } from '../src/content/catalog.mjs';
-import { templates, templateFor, templateSource, useTemplates, readTemplateList, checkTemplateList, familyOf, canTicket, optionsFor, formsFor, defaultSplit, tickForm, versionLetters, TEMPLATE_LIST } from '../src/content/templates.mjs';
+import { templates, templateFor, templateSource, useTemplates, readTemplateList, checkTemplateList, familyOf, canTicket, optionsFor, formsFor, defaultSplit, tickForm, versionLetters, familyForResource, TEMPLATE_LIST } from '../src/content/templates.mjs';
+import { planRevision } from '../src/create/revise.mjs';
 import { planJob } from '../src/create/job.mjs';
 import { ticketHead, ticketOutput } from '../src/content/ticket.mjs';
 import { overseerLine, promptHead, FILING_LINE } from '../src/content/prompt.mjs';
@@ -122,4 +123,82 @@ test('A, B and C versions make three parallel forms, each with its key', () => {
   assert.deepEqual(plan.resources[0].outputs.filter((o) => o.format === 'docx').map((o) => o.expectedName),
     ['3.1 Practice_Set A.docx', '3.1 Practice_Set A Key.docx', '3.1 Practice_Set B.docx', '3.1 Practice_Set B Key.docx', '3.1 Practice_Set C.docx', '3.1 Practice_Set C Key.docx']);
   assert.deepEqual([...new Set(plan.resources[0].outputs.map((o) => o.version))], ['A', 'B', 'C']);
+});
+
+/* WorkWork's three test templates share the Test type; each one's descriptor goes into its file names. */
+const TESTS = { schema: 'shull.templates/1', templates: {
+  worksheet: { type: 'Practice_Set', skill: 'build-document', formats: ['docx', 'pdf'] },
+  'practice-plain': { type: 'Practice_Set', skill: 'build-document', formats: ['docx', 'pdf'] },
+  'test-mc': { type: 'Test', skill: 'build-assessment', formats: ['docx', 'pdf'], split: 'combined', descriptor: 'Multiple Choice' },
+  'test-written': { type: 'Test', skill: 'build-assessment', formats: ['docx', 'pdf'], split: 'combined', descriptor: 'Written' },
+  'test-bank': { type: 'Test', skill: 'build-assessment', formats: ['docx', 'pdf'], split: 'combined', descriptor: 'Edulastic' },
+} };
+// documentName's unit form, as WorkWork writes it: descriptor words follow the title, minus any the title has.
+const wwNaming = { documentName: ({ type, sections, unit, unitTitle, topic, version, key, extension, descriptor }) => {
+  const single = sections.length === 1;
+  const label = `${type.replace(/_/g, ' ')}${version ? ` ${version}` : ''}${key ? ' Key' : ''}`;
+  const t = single ? topic : unitTitle;
+  const have = new Set(t.toLowerCase().split(/\s+/));
+  const extra = (descriptor ?? '').split(/\s+/).filter((w) => w && !have.has(w.toLowerCase())).join(' ');
+  return `${single ? `P${sections[0]}` : `P Unit ${unit}`} ${label} - ${t}${extra ? ` ${extra}` : ''}.${extension}`;
+} };
+const forces = { number: 3, title: 'Forces and Motion', short: 'Forces and Motion', sections: [{ code: '3.1', title: 'Newton' }, { code: '3.2', title: 'Friction' }] };
+const testPack = { naming: wwNaming, types: TYPES };
+
+test("three test templates plan three different file names, each with its template's word", () => {
+  const list = checkTemplateList(TESTS, { types: TYPES });
+  assert.deepEqual(list.problems, []);
+  assert.equal(list.table['test-mc'].descriptor, 'Multiple Choice');
+  useTemplates({ source: 'workwork', ...list });
+  const names = (familyId, forms = {}) => planJob({ pack: testPack, course: { slug: 'physics' }, unit: forces, codes: ['3.1', '3.2'], split: 'combined', familyId, forms, libreoffice: true })
+    .resources.flatMap((r) => r.outputs.filter((o) => o.format === 'docx').map((o) => o.expectedName));
+  assert.deepEqual(names('test-mc'), ['P Unit 3 Test - Forces and Motion Multiple Choice.docx']);
+  assert.deepEqual(names('test-written'), ['P Unit 3 Test - Forces and Motion Written.docx']);
+  assert.deepEqual(names('test-bank'), ['P Unit 3 Test - Forces and Motion Edulastic.docx']);
+  // with versions, keys and a modified form, the word stays and the form's word follows it
+  assert.deepEqual(names('test-written', { ab: true, key: true, modified: true }), [
+    'P Unit 3 Test A - Forces and Motion Written.docx', 'P Unit 3 Test A Key - Forces and Motion Written.docx',
+    'P Unit 3 Test B - Forces and Motion Written.docx', 'P Unit 3 Test B Key - Forces and Motion Written.docx',
+    'P Unit 3 Test - Forces and Motion Written Modified.docx', 'P Unit 3 Test Key - Forces and Motion Written Modified.docx',
+  ]);
+  // the ticket's differentiation is only the form (the schema allows one word); the template's word is in the name
+  const plan = planJob({ pack: testPack, course: { slug: 'physics' }, unit: forces, codes: ['3.1', '3.2'], split: 'combined', familyId: 'test-mc', forms: { modified: true }, libreoffice: true });
+  assert.deepEqual([...new Set(plan.resources[0].outputs.map((o) => o.differentiation ?? null))], [null, 'Modified']);
+  // the unit map has one column per type, not one per template
+  assert.deepEqual(columns().map((c) => c.type), ['Practice_Set', 'Test']);
+});
+
+test('a descriptor that is not a few capitalised words is left out with the reason', () => {
+  const { table, problems } = checkTemplateList({ schema: 'shull.templates/1', templates: {
+    ok: { type: 'Test', skill: 'build-assessment', formats: ['pdf'], descriptor: 'Multiple Choice' },
+    bad: { type: 'Test', skill: 'build-assessment', formats: ['pdf'], descriptor: 'multiple-choice!' },
+  } }, { types: TYPES });
+  assert.deepEqual(Object.keys(table), ['ok']);
+  assert.match(problems[0], /"bad" is left out because descriptor/);
+});
+
+test('a filed test is revised with the template whose word its file names carry', () => {
+  useTemplates({ source: 'workwork', ...checkTemplateList(TESTS, { types: TYPES }) });
+  const res = (topic) => ({ type: 'Test', files: [{ role: 'student', topic, path: `P Unit 3 Test - ${topic}.docx` }, { role: 'key', topic, path: `P Unit 3 Test Key - ${topic}.docx` }] });
+  assert.equal(familyForResource(res('Forces and Motion Multiple Choice')).id, 'test-mc');
+  assert.equal(familyForResource(res('Forces and Motion Written')).id, 'test-written');
+  assert.equal(familyForResource(res('Forces and Motion Edulastic')).id, 'test-bank');
+  assert.equal(familyForResource({ type: 'Practice_Set', files: [] }).id, 'worksheet');
+  assert.equal(familyForResource({ type: 'Lab', files: [] }), null);
+});
+
+test("revising a multiple-choice test keeps its files and doesn't read its word as a form", () => {
+  useTemplates({ source: 'workwork', ...checkTemplateList(TESTS, { types: TYPES }) });
+  const topic = 'Forces and Motion Multiple Choice';
+  const resource = { resourceId: 'R', title: 'Unit 3 Test', course: 'physics', unit: 3, scope: 'unit', sections: ['3.1', '3.2'], type: 'Test',
+    files: [{ role: 'student', format: 'docx', topic, path: `C:\\lib\\P Unit 3 Test - ${topic}.docx`, revisionId: 'r1' },
+      { role: 'student', format: 'docx', topic: `${topic} Modified`, path: `C:\\lib\\P Unit 3 Test - ${topic} Modified.docx`, revisionId: 'r2' }] };
+  const plan = planRevision({ resource, pack: testPack, course: { slug: 'physics' }, unit: forces, objectives: ['make-answer-key'], libreoffice: true });
+  assert.deepEqual(plan.problems, []);
+  assert.deepEqual(plan.outputs.map((o) => [o.role, o.differentiation ?? null, o.expectedName]), [
+    ['student', null, 'P Unit 3 Test - Forces and Motion Multiple Choice.docx'],
+    ['student', 'Modified', 'P Unit 3 Test - Forces and Motion Multiple Choice Modified.docx'],
+    ['key', null, 'P Unit 3 Test Key - Forces and Motion Multiple Choice.docx'],
+    ['key', 'Modified', 'P Unit 3 Test Key - Forces and Motion Multiple Choice Modified.docx'],
+  ]);
 });

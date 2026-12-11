@@ -50,7 +50,7 @@ export function planJob({ pack, course, unit, codes, split, familyId, forms = {}
         o.expectedName = pack.naming.documentName({
           course: course.slug, type: tpl.type, sections: group.map((s) => s.code), unit: unit.number,
           topic: sectionTopic(group[0]), unitTitle: unit.short || unit.title,
-          version: v.version, key: role === 'key', extension: format, descriptor: v.differentiation,
+          version: v.version, key: role === 'key', extension: format, descriptor: [tpl.descriptor, v.differentiation].filter(Boolean).join(' ') || undefined,
         });
       } catch (e) {
         o.error = String(e?.message ?? e);
@@ -93,7 +93,7 @@ export function buildPrompt({ family, course, unit, plan, notes = {}, options = 
   const sections = unit.sections.filter((s) => plan.resources.some((r) => r.sections.includes(s.code)));
   L.push(`- Sections: ${sections.map((s) => `${s.code} ${s.title}`).join('; ')}`);
   L.push(`- Template: ${family.name} (\`templates/${family.folder ?? family.id}/\`), built with the \`${tpl.skill}\` skill`);
-  L.push(`- Type: ${typeWords(tpl.type)}`);
+  L.push(`- Type: ${typeWords(tpl.type)}${tpl.descriptor ? ` (${tpl.descriptor})` : ''}`);
   L.push(`- Documents: ${plan.resources.length === 1 ? 'one document' : `${plan.resources.length} documents`}${plan.resources.length > 1 ? ', one per section' : sections.length > 1 ? ' covering all the sections' : ''}`);
   const asked = optionDefs.map((d) => {
     const v = options[d.id];
