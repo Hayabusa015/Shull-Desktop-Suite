@@ -1,0 +1,11 @@
+# Shull File Butler 0.7.5
+
+Includes everything in 0.7.4. This release turns on automatic updates.
+
+## New
+- **Updates arrive by themselves from now on.** File Butler checks once a day for a newer version (Settings › Updates; you can turn it off). When there is one, you get a notification and an **Update available** chip. **Update now** downloads it, checks its signature and installs it in a small progress window, with no administrator prompt.
+- **A new update key.** Updates are signed with a key made on your own PC. File Butler installs only updates signed with it.
+- **Renaming after unit renumbering is safer.** A rename that was interrupted (File Butler closed, or one file couldn't be moved) is kept and can be finished or undone later, Undo included. An old rename request can't swap files back after the rename is done.
+
+## Install
+Install this version by hand, once, on each PC: run the installer over the old one. Your files, settings and history are kept. Versions before 0.7.5 can't check the new key, which is why this one is manual. Every version after it comes through **Update now**.
