@@ -1118,7 +1118,7 @@ test('Talk to plan, Print or send, Google Calendar and the lesson template (play
   await page.getByText('Differentiation added to SHULL lesson.').waitFor();
   await page.locator('.lcard', { hasText: 'Balancing equations' }).click();
   await page.locator('.plpop').getByRole('button', { name: 'Edit' }).click();
-  await page.getByLabel('Differentiation').waitFor();
+  await page.locator('.pleditor').getByLabel('Differentiation').waitFor();
   assert.deepEqual(errors, []);
   await page.close();
 });
