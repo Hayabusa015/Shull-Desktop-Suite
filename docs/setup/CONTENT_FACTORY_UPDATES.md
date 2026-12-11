@@ -10,7 +10,7 @@ The one thing that has to happen is the publish, and it always goes the same way
    - the working tree has changes, or HEAD isn't origin/main
    - a file in `publish.json` is missing
    - a published module imports a file that isn't published
-   Otherwise it stamps the build (version, commit, date) into a copy of `src/core/build-info.mjs` outside the repository and prints the publish list.
+   Otherwise it stamps the build (version, commit, date) into a copy of `src/core/build-info.mjs` in `~/.shull-content-factory-release`, copies there any file the publish tool won't take as it is (a link, or a file with more than one hard link, such as `vendor/xterm.css` from `node_modules`), and prints the publish list.
 3. Publish exactly that list with the artifact publish tool: the printed `slug` (the one artifact in `publish.json`, never a new one), `label`, and every `files` entry as `as` plus `path`. When a file was taken out of `publish.json` since the last publish, name its served path under `remove`, so it leaves the app too.
 4. The status bar of the installed app then shows **Content Factory** and the commit, which is how Matt can see which version he has.
 
