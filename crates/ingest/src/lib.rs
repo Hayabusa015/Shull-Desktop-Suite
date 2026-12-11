@@ -3,6 +3,7 @@
 pub mod backup;
 pub mod diagnostics;
 pub mod docprops;
+pub mod drive_check;
 pub mod duplicates;
 pub mod engine;
 pub mod filters;

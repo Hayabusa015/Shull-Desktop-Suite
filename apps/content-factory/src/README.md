@@ -5,8 +5,8 @@ The app is one page (`index.html` loads `src/main.mjs`). Everything it serves is
 | Folder | What is in it |
 |---|---|
 | `content/` | Content Factory's own content, in one place: `catalog.mjs` (templates, options, extra forms, exam kinds, revision objectives, unit map statuses, agent names), `templates.mjs` (the template table in use: WorkWork's `templates/content-factory.json` when the clone has one, else the built-in table), `ticket.mjs` and `prompt.mjs` (the parts every ticket and prompt share) |
-| `create/` | Making a job: the template gallery, the section picker, unit jobs, exams, revisions |
-| `run/` | Running it: the job folder and queue, the control loop, the crew panel, progress |
+| `create/` | Making a job: the template gallery, the section picker, unit jobs, whole units (`wholeunit.mjs`: every document a unit needs, in WorkWork's build order), exams, revisions |
+| `run/` | Running it: the job folder and queue (with checkpoints and whole-unit runs), the control loop, the crew panel, progress |
 | `review/` | After a run: review and filing, PDF pages, the unit map |
 | `planner/` | The Planner: model, storage, views, session, scanning a week, talk to plan, the PDF, calendar files and Google Calendar |
 | `phone/` | Phone mode: requests sent from the phone, picked up by the PC |

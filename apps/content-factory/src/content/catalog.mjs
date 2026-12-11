@@ -103,3 +103,49 @@ export const STATUSES = [
 
 /** WorkWork's agents (and Claude Code's own helpers) by the name Matt knows them by. */
 export const ROLE_NAMES = { overseer: 'Overseer', designer: 'Designer', auditor: 'Auditor', researcher: 'Researcher', librarian: 'Librarian', secretary: 'Secretary', janitor: 'Janitor', 'textbook-page-designer': 'Textbook designer', 'general-purpose': 'Helper', Explore: 'Explorer', Plan: 'Planner' };
+
+/* ---------- whole units (playbook F) ---------- */
+
+/**
+ * The order a whole unit is built in, by WorkWork type. It repeats WorkWork's own order so the queue can be put
+ * in it: `workflows/build-deliverable.md`, "Build order within a section, and why" (deck, guided notes, practice
+ * set, lab or activity, quiz, study guide, unit test), with the unit roadmap and reading first because
+ * `workflows/unit-textbook.md` has students start the unit with the reading. If either workflow changes, change this.
+ * A type in no stage (a template WorkWork adds later) goes in the last stage, Other, so it can still be queued.
+ */
+export const UNIT_STAGES = [
+  { id: 'start', label: 'Start of the unit', types: ['Roadmap', 'Reading'], why: 'Students start the unit with the reading.' },
+  { id: 'slides', label: 'Slides', types: ['Slides'], why: 'The deck sets the vocabulary and the worked examples.' },
+  { id: 'notes', label: 'Guided notes', types: ['Guided_Notes'], why: 'Keyed one to one to the deck.' },
+  { id: 'practice', label: 'Practice sets', types: ['Practice_Set'], why: "Reuses the deck's worked examples at a higher difficulty." },
+  { id: 'labs', label: 'Labs and activities', types: ['Lab', 'Activity'], why: "Where a section's content supports one." },
+  { id: 'quiz', label: 'Quiz', types: ['Quiz'], why: 'Draws only on what the deck and the practice sets covered.' },
+  { id: 'study', label: 'Study guide', types: ['Study_Guide'], why: 'After the last section of the unit.' },
+  { id: 'test', label: 'Unit test', types: ['Test'], why: 'Last.' },
+  { id: 'other', label: 'Other', types: [], why: 'Templates WorkWork lists that have no place in the build order yet.' },
+];
+
+/**
+ * What a whole unit starts with ticked, and the extra forms each starts with. Read from Matt's filed units
+ * (Chemistry Unit 2: guided notes for the whole unit, a practice set per section, Quiz A, B and C, a study guide,
+ * an Edulastic test and a written test in versions A, B and C, every one with a key; Chemistry Unit 6: the roadmap
+ * and the reading with its key). A template not listed starts unticked, with a key where it can have one.
+ * How many test days and versions a course uses is its own DECISIONS.md fact; the Overseer checks it in each job.
+ */
+export const UNIT_DEFAULTS = {
+  'unit-roadmap': {},
+  reading: { key: true },
+  slide: {},
+  notes: { key: true },
+  worksheet: { key: true },
+  'quiz-versions': { key: true, abc: true },
+  'study-guide': { key: true },
+  'test-bank': { key: true },
+  'test-written': { key: true, abc: true },
+};
+
+/** In a whole unit these make one document for the unit, whatever they make on their own ("after the last section of the unit"). */
+export const UNIT_SPLIT = { 'study-guide': 'combined' };
+
+/** The stages the queue stops before, so Matt can check what came earlier: the quiz and test draw only on what the teaching documents covered. */
+export const UNIT_CHECKPOINTS = ['quiz'];

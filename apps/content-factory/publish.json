@@ -28,6 +28,10 @@
       "path": "apps/content-factory/src/views/create.mjs"
     },
     {
+      "as": "src/views/wholeunit.mjs",
+      "path": "apps/content-factory/src/views/wholeunit.mjs"
+    },
+    {
       "as": "src/views/queue.mjs",
       "path": "apps/content-factory/src/views/queue.mjs"
     },
@@ -118,6 +122,10 @@
     {
       "as": "src/create/exam.mjs",
       "path": "apps/content-factory/src/create/exam.mjs"
+    },
+    {
+      "as": "src/create/wholeunit.mjs",
+      "path": "apps/content-factory/src/create/wholeunit.mjs"
     },
     {
       "as": "src/run/crew.mjs",
