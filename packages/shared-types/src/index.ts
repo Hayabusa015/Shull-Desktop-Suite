@@ -91,6 +91,7 @@ export type { SampleResult } from './generated/SampleResult';
 export type { ScanRoot } from './generated/ScanRoot';
 export type { SearchHit } from './generated/SearchHit';
 export type { SectionCount } from './generated/SectionCount';
+export type { SectionMove } from './generated/SectionMove';
 export type { ShullScienceInfo } from './generated/ShullScienceInfo';
 export type { Status } from './generated/Status';
 export type { SweepStats } from './generated/SweepStats';

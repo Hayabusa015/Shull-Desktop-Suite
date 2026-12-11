@@ -82,6 +82,10 @@ export async function loadCourses(sys, dir, toUrl) {
     const loaded = { ...pack, origin: { dir, localChanges: state.localChanges } };
     // WorkWork's own naming module, for expected file names (documentName). Not part of the tree.
     Object.defineProperty(loaded, 'naming', { value: naming, enumerable: false });
+    // WorkWork's own curriculum module and the decisions text it was read from, for the curriculum
+    // editor (plan §11), which must see the exact lines. Not part of the tree.
+    Object.defineProperty(loaded, 'cur', { value: cur, enumerable: false });
+    Object.defineProperty(loaded, 'decisions', { value: Object.fromEntries(COURSES.map((c) => [c, text[`courses/${c}/DECISIONS.md`]])), enumerable: false });
     return loaded;
   } finally {
     delete globalThis[key];
