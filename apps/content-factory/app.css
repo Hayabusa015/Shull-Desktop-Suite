@@ -834,3 +834,31 @@ td.drop.dropping { background: color-mix(in srgb, var(--course, var(--accent)) 1
 .libitem .libmain { flex: 1 1 200px; }
 /* Queue folder paths can be one long token, especially with fallback system fonts. */
 #qfoot { overflow-wrap: anywhere; }
+
+/* Planner D3 and D4 (2026-12-11): Talk to plan, Print or send, days off from a calendar file, the lesson template. */
+.pltalk, .plout { margin: 0 0 18px; display: grid; gap: 10px; }
+.pltalk .phead, .plout .phead { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.pltalk .phead h2, .plout .phead h2 { margin: 0; font-family: var(--font-display); }
+.ptalk { display: grid; gap: 8px; }
+.ptalk.review { grid-template-columns: minmax(220px, 1fr) minmax(0, 2.2fr); gap: 16px; align-items: start; }
+@media (max-width: 900px) { .ptalk.review { grid-template-columns: 1fr; } }
+.ptalk-say { display: grid; gap: 6px; position: sticky; top: 8px; }
+.ptalk textarea#pl-talk-text { width: 100%; font: inherit; font-size: 14px; color: var(--text); background: color-mix(in srgb, var(--bg) 60%, transparent); border: 1px solid var(--hairline-strong); border-radius: 10px; padding: 10px 12px; resize: vertical; }
+.ptalk-live { margin: 0; min-height: 1.2em; font-style: italic; }
+.ptalk .pactions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.pl-mic.on { border-color: var(--warn); color: var(--warn); }
+.pl-mic.on .i { animation: plpulse 1.2s ease-in-out infinite; }
+@keyframes plpulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .pl-mic.on .i { animation: none; } }
+.tcell .prow { display: flex; flex-wrap: wrap; gap: 6px 10px; }
+.tcell .prow label { flex: 1 1 120px; }
+.scell label.blank { color: var(--text); }
+.scell label.blank input, .scell label.blank select, .scell label.blank textarea { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 10%, transparent); }
+.tblank { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--warn); }
+.plout h3 { margin: 6px 0 0; }
+.plout .pout { flex-wrap: wrap; align-items: center; }
+.plout .cnote { flex-basis: 100%; margin: 0; font-size: 12px; }
+.plout .ok { color: var(--accent-text); font-weight: 600; margin: 0; }
+.tpllist .tplrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 4px 0; }
+.tpllist .tplrow form { margin: 0; flex: 1 1 260px; }
+.tpllist .tplrow input { min-width: 0; flex: 1 1 160px; }

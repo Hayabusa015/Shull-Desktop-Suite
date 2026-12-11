@@ -7,6 +7,11 @@ import { plannerStore } from '../planner/plannerstore.mjs';
 import { plannerSession } from '../planner/plannersession.mjs';
 import { plannerHtml, todayHtml, readEditor, readScanForm, VIEWS as PLANNER_VIEWS } from '../planner/plannerview.mjs';
 import { scanInstructions, guessClass, readScan, moveProposal, proposalLessons, icanRequest, cleanIcan } from '../planner/planscan.mjs';
+import { talkInstructions, readTalk, readTalkForm, talkLessons } from '../planner/plantalk.mjs';
+import { printModel, pdfBytes, scopeRange } from '../planner/planpdf.mjs';
+import { icsFile, readIcsDaysOff, googlePlan, sendToGoogle, googleProblem, calendarsOf, GOOGLE } from '../planner/plancal.mjs';
+import { talkHtml, outHtml, icsDaysHtml, templateHtml } from '../planner/plannerextras.mjs';
+import { mondayOf } from '../planner/planner.mjs';
 
 export function install(app) {
   const { $, PDFJS, esc, icon, keep, renderMain, renderTree, state, toast } = app;
@@ -55,8 +60,115 @@ export function install(app) {
       view: P.view, date: P.date ?? todayIso(), editing: P.editing, conflict: P.conflict, editError: P.editError,
       imp: P.imp, stab: P.stab, settingsOpen: P.settingsOpen, pop: P.pop, drop: P.drop, density: P.density, undo: P.undo, removed: st?.removed ?? [], duplicates: P.session ? P.session.duplicates().length : 0,
       notice: P.notice, yearError: P.yearError, draft: P.draft, scan: P.scan, years: st?.years ?? [], renumber: st?.renumber ?? null,
+      panels: st?.year ? plPanels(st) : '', extraTabs: st?.year ? plTabs(st) : [],
     });
   }
+  /* ---------- D3 and D4: talk to plan, print or send, calendar files, the template ---------- */
+  /** Talk to plan and Print or send, above the grid while open. */
+  function plPanels(st) {
+    const P = state.planner;
+    return talkHtml(H, { talk: P.talk, year: st.year, courses: plCourses(), dictation: !!P.dictation, listening: !!P.listening })
+      + outHtml(H, { out: P.out, year: st.year, lessons: st.lessons, courses: plCourses(), date: P.date ?? todayIso(), can: P.can ?? {} });
+  }
+  function plTabs(st) {
+    const P = state.planner;
+    return [
+      { key: 'template', label: 'Lesson template', html: templateHtml(H, { year: st.year, tplId: P.tplId }) },
+      { key: 'ics', label: 'Days off from a file', html: icsDaysHtml(H, { year: st.year, icsDays: P.icsDays }) },
+    ];
+  }
+  const plUse = (name) => Promise.resolve(window.claude?.use?.(name)).catch(() => null);
+  /** The microphone (the artifact's `dictation`), wired once: partial words show live, final ones join the box. */
+  async function plDictation() {
+    const P = state.planner;
+    if (P.dictation !== undefined) return P.dictation;
+    const d = await plUse('dictation');
+    P.dictation = d ?? null;
+    if (d) {
+      d.onPartial?.(({ text }) => { const live = document.querySelector('.ptalk-live'); if (live) live.textContent = text; });
+      d.onFinal?.(({ text }) => {
+        const box = document.querySelector('#pl-talk-text');
+        const live = document.querySelector('.ptalk-live'); if (live) live.textContent = '';
+        if (!box || !text) return;
+        box.value = `${box.value}${box.value && !/\s$/.test(box.value) ? ' ' : ''}${text}`;
+        if (P.talk) P.talk.transcript = box.value;
+      });
+      d.onState?.(({ state: s1, reason }) => {
+        P.listening = s1 === 'listening';
+        const b = document.querySelector('[data-act="pl-talk-mic"]');
+        if (b) { b.classList.toggle('on', P.listening); b.setAttribute('aria-pressed', String(P.listening)); b.lastChild.textContent = P.listening ? 'Stop' : 'Start talking'; }
+        if (s1 === 'idle' && reason === 'hidden') toast('Listening stopped because the window was hidden.');
+      });
+    }
+    return P.dictation;
+  }
+  /** What this window can do for Print or send: save files, reach connectors, write to the PC. */
+  async function plCan() {
+    const [downloads, mcp] = await Promise.all([plUse('downloads'), plUse('mcp')]);
+    return { downloads, mcp, desktop: !!state.sys };
+  }
+  /** Save a file the Planner made: the viewer's Downloads through the `downloads` capability, else this PC's Downloads folder. */
+  async function plSave(filename, data, text = null) {
+    const can = state.planner.can ?? await plCan();
+    if (can.downloads) {
+      try { await can.downloads.save({ filename, data }); toast(`Saved ${filename}.`); return true; }
+      catch (e) {
+        if (e?.code === 'declined') return false;
+        if (e?.code === 'rate_limited') { toast('A save is already waiting for your answer.'); return false; }
+        if (!state.sys) { toast(`Couldn't save ${filename}: ${e?.message ?? e?.code ?? e}`); return false; }
+      }
+    }
+    if (state.sys) {
+      const dir = state.sys.join(state.sys.home, 'Downloads');
+      const path = state.sys.join(dir, filename);
+      await state.sys.mkdir(dir);
+      await state.sys.writeText(path, text ?? new TextDecoder('latin1').decode(data));
+      toast(`Saved ${filename} in Downloads.`);
+      state.sys.reveal(path)?.catch?.(() => {});
+      return true;
+    }
+    toast("This window can't save files. Open Content Factory in the Claude app to save it.");
+    return false;
+  }
+  /** Ask Claude to write up what was said, and show the cards for review. Nothing is saved here. */
+  async function plTalk(transcript) {
+    const P = state.planner, S = P.session;
+    const said = String(transcript ?? '').trim();
+    if (!said) { P.talk = { ...(P.talk ?? {}), stage: 'error', transcript: said, error: 'Say or type what you plan to teach first.' }; plRedraw(); return; }
+    if (P.listening) await P.dictation?.stop?.().catch(() => {});
+    P.talk = { stage: 'writing', transcript: said };
+    plRedraw();
+    try {
+      const sample = await plSample();
+      if (!sample) throw new Error("Writing it up needs Claude, and that isn't switched on in this copy of Content Factory yet.");
+      const r = await sample(talkInstructions({ transcript: said, year: S.state.year, courses: plCourses(), weekOf: P.date ?? todayIso(), today: todayIso() }), { modelTier: 'complex', cache: false });
+      const { cells, notes } = readTalk(r.text, { year: S.state.year, courses: plCourses() });
+      P.talk = cells.length ? { stage: 'review', transcript: said, cells, notes, keep: cells.map((c) => c.key) } : { stage: 'error', transcript: said, error: notes.join(' ') || 'No lesson was found in what was said.' };
+    } catch (e) {
+      P.talk = { stage: 'error', transcript: said, error: e?.code === 'rate_limited' ? 'Claude is busy right now. Try again in a minute.' : e?.code === 'not_granted' ? 'Content Factory needs your OK to ask Claude. Try again and allow it.' : String(e?.message ?? e) };
+    }
+    plRedraw();
+  }
+  const plFormClasses = (fd, name = 'classes') => fd.getAll(name).map(String);
+  // A class's template, picked in the Lesson template tab.
+  document.addEventListener('change', (e) => {
+    const sel = e.target.closest?.('select[data-act-change="pl-tpl-class"]');
+    const S = state.planner.session;
+    if (!sel || !S) return;
+    S.setClassTemplate(sel.dataset.class, sel.value).then((r) => { state.planner.notice = r.message ?? null; plRedraw(); }).catch(fail);
+  });
+  // The district's calendar file, read for days off to tick.
+  document.addEventListener('change', (e) => {
+    if (!e.target.classList?.contains('pl-icsfile')) return;
+    const f = e.target.files?.[0]; e.target.value = '';
+    const P = state.planner, S = P.session;
+    if (!f || !S?.state.year) return;
+    f.text().then((t) => {
+      P.icsDays = /BEGIN:VCALENDAR/i.test(t) ? { name: f.name, list: readIcsDaysOff(t, S.state.year) } : { name: f.name, error: `${f.name} isn't a calendar file (.ics).` };
+      P.stab = 'ics'; P.settingsOpen = true; plRedraw();
+    }).catch(fail);
+  });
+
   function plannerToday() {
     const P = state.planner;
     if (!P.ready) { openPlanner(); return ''; }
@@ -131,6 +243,18 @@ export function install(app) {
   }
   async function plannerActNow(act, b) {
     const P = state.planner, S = P.session;
+    // The microphone has to start straight from the click, before anything is awaited.
+    if (act === 'pl-talk-mic') {
+      const d = P.dictation;
+      if (!d) return true;
+      if (P.listening) { await d.stop().catch(() => {}); return true; }
+      const box = document.querySelector('#pl-talk-text'); if (box && P.talk) P.talk.transcript = box.value;
+      d.start().catch((e) => {
+        if (e?.code === 'not_granted') { P.dictation = null; toast('The microphone wasn\'t allowed, so type instead, or use Windows voice typing (Windows key + H).'); plRedraw(); }
+        else if (e?.code !== 'dismissed') toast(`The microphone didn't start: ${e?.message ?? e?.code ?? e}`);
+      });
+      return true;
+    }
     if (act === 'pl-open-tab') { $('.tab[data-tab="planner"]').click(); return true; }
     if (!act.startsWith('pl-')) return false;
     if (act === 'pl-day') { P.view = 'day'; keep('plView', 'day'); P.date = b.dataset.date || null; if (state.tab !== 'planner') $('.tab[data-tab="planner"]').click(); else plRedraw(); return true; }
@@ -205,6 +329,50 @@ export function install(app) {
       const r = await S.keepMine(P.mine, P.conflict);
       if (r.ok) { P.editing = structuredClone(r.lesson); P.conflict = null; P.notice = 'Saved your version.'; } else if (r.conflict) { P.conflict = r.conflict; P.mine = r.mine; } else toast(r.message);
     } else if (act === 'pl-scan-close') { P.scan = null; }
+    else if (act === 'pl-talk-open') {
+      P.talk = { stage: 'input', transcript: P.talk?.transcript ?? '' }; P.out = null; P.editing = null; P.pop = null;
+      plDictation().then(() => { if (P.talk) plRedraw(); }).catch(() => {});
+    } else if (act === 'pl-talk-close') {
+      if (P.listening) await P.dictation?.stop?.().catch(() => {});
+      P.talk = null;
+    } else if (act === 'pl-talk-redo') {
+      const box = document.querySelector('#pl-talk-text');
+      plTalk(box ? box.value : P.talk?.transcript).catch(fail); return true;
+    } else if (act === 'pl-out-open') {
+      const { from, to } = scopeRange(S.state.year, 'week', P.date ?? todayIso());
+      P.out = { scope: P.view === 'month' ? 'month' : P.view === 'day' ? 'day' : 'week', from, to, classIds: [] }; P.talk = null; P.editing = null; P.pop = null;
+      plCan().then((can) => { P.can = can; if (P.out) plRedraw(); }).catch(() => {});
+    } else if (act === 'pl-out-close') P.out = null;
+    else if (act === 'pl-gcal-cals') {
+      const mcp = P.can?.mcp; if (!mcp || !P.out) return true;
+      P.out.google = { ...(P.out.google ?? {}), stage: 'loading', message: 'Asking Google Calendar for your calendars…', error: null, done: null };
+      plRedraw();
+      try {
+        const r = await mcp.callTool(GOOGLE, 'list_calendars', {});
+        const calendars = calendarsOf(r.payload);
+        const links = (await S.calendarLinks()).links;
+        P.out.google = { ...P.out.google, stage: null, calendars, calendarId: links?.calendarId && calendars.some((c) => c.id === links.calendarId) ? links.calendarId : (calendars.find((c) => c.primary) ?? calendars[0])?.id ?? null, error: calendars.length ? null : "Google Calendar didn't list a calendar you can add events to." };
+      } catch (e) { P.out.google = { ...P.out.google, stage: null, error: googleProblem(e) }; }
+    } else if (act === 'pl-gcal-send') {
+      const g = P.out?.google, mcp = P.can?.mcp;
+      if (!g?.plan || !mcp) return true;
+      g.stage = 'sending'; g.error = null; g.done = null; g.message = 'Sending to Google Calendar…';
+      plRedraw();
+      const r = await sendToGoogle(g.plan, {
+        call: (tool, input) => mcp.callTool(GOOGLE, tool, input), calendarId: g.calendarId, links: g.links,
+        onProgress: (n, t) => { const el = document.querySelector('.plout .loading'); if (el) el.textContent = `Sending to Google Calendar… ${n} of ${t}`; },
+      });
+      const kept = await S.saveCalendarLinks(r.links);
+      const did = [r.done.created && `${r.done.created} added`, r.done.updated && `${r.done.updated} changed`, r.done.removed && `${r.done.removed} removed`].filter(Boolean).join(', ') || 'nothing changed';
+      g.stage = null; g.plan = null; g.links = r.links;
+      if (r.error) g.error = `${googleProblem(r.error)} So far: ${did}.`;
+      else g.done = `Google Calendar is up to date: ${did}.`;
+      if (!kept.ok) g.error = `${g.error ? `${g.error} ` : ''}${kept.message}`;
+    } else if (act === 'pl-tpl-pick') { P.tplId = b.dataset.tpl; P.stab = 'template'; P.settingsOpen = true; }
+    else if (act === 'pl-tpl-move' || act === 'pl-tpl-remove') {
+      const r = await S.editTemplate(b.dataset.tpl, act === 'pl-tpl-move' ? { op: 'move', fieldId: b.dataset.field, to: b.dataset.to } : { op: 'remove', fieldId: b.dataset.field });
+      P.tplId = b.dataset.tpl; P.stab = 'template'; P.settingsOpen = true; P.yearError = r.ok ? null : r.message; if (r.ok && act === 'pl-tpl-remove') P.notice = r.message;
+    }
     else if (act === 'pl-ican') {
       const form = document.querySelector('form[data-form="pl-lesson"]');
       const typed = form ? readEditor(new FormData(form), { lesson: P.editing, year: S.state.year }) : {};
@@ -296,6 +464,56 @@ export function install(app) {
         P.notice = `${r.message}${skipped.length ? ` Left out: ${why}` : ''} I can statements are marked as drafts until you check them.`;
         P.scan = null; P.view = 'week'; keep('plView', 'week'); P.date = p.weekOf;
       }
+    } else if (k === 'pl-talk-go') {
+      plTalk(fd.get('transcript')).catch(fail); return true;
+    } else if (k === 'pl-talk-save') {
+      const read = readTalkForm(fd, P.talk.cells, { courses: plCourses(), year: S.state.year });
+      const { lessons, skipped } = talkLessons(read.cells, { year: S.state.year, lessons: S.state.lessons, keep: read.keep, now: new Date().toISOString() });
+      const why = [...new Set(skipped.map((x) => x.reason))].join(' ');
+      if (!lessons.length) P.talk = { ...P.talk, transcript: read.transcript, cells: read.cells, keep: [...read.keep], error: why || 'No card is ticked to add.' };
+      else {
+        const r = await S.addLessons(lessons);
+        P.notice = `${r.message}${skipped.length ? ` Left out: ${why}` : ''}${lessons.some((l) => l.drafts?.length) ? ' I can statements are marked as drafts until you check them.' : ''}`;
+        P.talk = null; P.view = 'week'; keep('plView', 'week'); P.date = mondayOf(lessons.map((l) => l.date).sort()[0]);
+      }
+    } else if (k === 'pl-pdf') {
+      const scope = String(fd.get('scope') ?? 'week'), date = String(fd.get('date') ?? '') || (P.date ?? todayIso());
+      const [course, unit] = String(fd.get('unit') ?? '').split('|');
+      P.out = { ...P.out, scope, classIds: plFormClasses(fd), unit: fd.get('unit') ? String(fd.get('unit')) : null };
+      try {
+        const model = printModel({ year: S.state.year, lessons: S.state.lessons, courses: plCourses(), scope, date, classIds: plFormClasses(fd), unit: scope === 'unit' && course ? { course, unit: Number(unit) } : null });
+        const bytes = pdfBytes(model, { made: todayIso() });
+        await plSave(model.filename, bytes);
+      } catch (e) { toast(String(e?.message ?? e)); }
+      return true;
+    } else if (k === 'pl-ics') {
+      const from = String(fd.get('from')), to = String(fd.get('to'));
+      P.out = { ...P.out, from, to, classIds: plFormClasses(fd) };
+      if (to < from) { toast('The last day has to be after the first.'); return true; }
+      const f = icsFile({ year: S.state.year, lessons: S.state.lessons, courses: plCourses(), from, to, classIds: plFormClasses(fd), daysOff: fd.get('daysoff') === 'on' });
+      if (!f.lessons) { toast('No lessons are planned in those dates for those classes.'); return true; }
+      await plSave(`Lesson plans ${from} to ${to}.ics`, f.text, f.text);
+      return true;
+    } else if (k === 'pl-gcal-plan') {
+      const g = P.out.google ?? {};
+      const calendarId = String(fd.get('calendar') ?? g.calendarId ?? '') || null;
+      if (!g.calendars?.length) { toast('Choose a calendar first.'); return true; }
+      const from = String(fd.get('from')), to = String(fd.get('to'));
+      const r = await S.calendarLinks();
+      if (!r.ok) { P.out.google = { ...g, error: r.message }; plRedraw(); return true; }
+      const links = r.links?.calendarId === calendarId ? r.links : null;
+      const plan = googlePlan({ year: S.state.year, lessons: [...S.state.lessons, ...S.state.removed], courses: plCourses(), from, to, classIds: plFormClasses(fd), links });
+      const moved = r.links && !links ? ' Events sent to another calendar before stay where they are.' : '';
+      P.out.google = { ...g, calendarId, from, to, plan, links: links ?? { calendarId, events: {} }, error: null, done: moved ? moved.trim() : null };
+      P.out.classIds = plFormClasses(fd);
+    } else if (k === 'pl-ics-days') {
+      const ids = new Set(fd.getAll('ids').map(String));
+      const r = await S.addDaysOffList((P.icsDays?.list ?? []).filter((d) => ids.has(d.id)), { movePlan: fd.get('move') === 'on' });
+      P.settingsOpen = true; P.stab = 'ics'; P.yearError = r.ok ? null : r.message;
+      if (r.ok) { P.notice = r.message; P.icsDays = { ...P.icsDays, list: P.icsDays.list.map((d) => (ids.has(d.id) ? { ...d, added: true } : d)) }; }
+    } else if (k === 'pl-tpl-rename' || k === 'pl-tpl-add') {
+      const r = await S.editTemplate(f.dataset.tpl, k === 'pl-tpl-add' ? { op: 'add', label: fd.get('label'), kind: String(fd.get('kind') ?? 'text') } : { op: 'rename', fieldId: f.dataset.field, label: fd.get('label') });
+      P.tplId = f.dataset.tpl; P.stab = 'template'; P.settingsOpen = true; P.yearError = r.ok ? null : r.message; if (r.ok) P.notice = r.message;
     } else if (k === 'pl-lesson') {
       const change = readEditor(fd, { lesson: plLesson(P.editing.id), year: S.state.year });
       const r = await S.saveLesson(P.editing.id, change);

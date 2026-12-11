@@ -252,8 +252,8 @@ Paste: `Run playbook step E3.`
 | C10 Connect wizard, steps 1–4 | Sonnet | ✅ 2026-12-05 Matt's screenshot: all four checks green and "File Butler: connected" on his PC (File Butler 0.7.1, Teaching profile). Steps 5–6 (Opus, File Butler 0.7.2) not started |
 | D1 Planner model | Opus | ✅ 2026-12-05 (ADR-0024 accepted by Matt; `planner.mjs`, `plannerstore.mjs`, 16 tests, CI green) |
 | D2 Week grid | Sonnet | ☐ built 2026-12-05 on Opus, in the repo only: Planner tab (also in a plain browser), day/week/month views, Today card on the Unit map dashboard, lesson card editor on the class template, sections from WorkWork, Bump one lesson or the sequence, cancelled days, resources attached or dragged from the library, Make it. Published 2026-12-05 with `db` and `user` declared (ADR-0024 accepted). Template field editing in the app is left for D4. Tick after use on Matt's PC |
-| D3 Talk to plan | Sonnet | ☐ |
-| D4 Calendar, PDF, roll over | Sonnet | ☐ |
+| D3 Talk to plan | Sonnet | ☐ built 2026-12-11 on Opus, in the repo only (branch `claude/planner-extras-oat5on`, ADR-0024 addendum): mic through `dictation` or Win+H, Claude writes one card per class per day, unclear fields blank and highlighted, transcript beside the cards, nothing saved until Matt adds them. Needs `dictation` declared at publish. Tick after use on Matt's PC |
+| D4 Calendar, PDF, roll over | Sonnet | ☐ part built 2026-12-11 on Opus, in the repo only: PDF of a day, week, month or unit; calendar file (.ics); days off from the district's calendar file; Send to Google Calendar through Matt's connector; lesson template editing (D2's leftover). Roll over was built in D2. Still to build: unit timeline, standards coverage, pacing check, share link. Needs `downloads` and `mcp` (Google Calendar) declared at publish |
 | D5 Review | Opus | ☐ |
 | E1 Apply changes safely | Opus | ☐ |
 | E2 Drag-and-drop board | Sonnet | ☐ |
