@@ -409,7 +409,12 @@ test('notes, options and forms feed a preview of the names, the prompt and the t
   await page.getByRole('button', { name: 'Use the new prompt' }).click();
   assert.doesNotMatch(await prompt(), /My own line\./);
   assert.match(await prompt(), /P1\.2 Practice Set A - Acceleration\.docx/);
-  await page.locator('[data-form=ab]').uncheck();
+  // three versions instead of two: ticking A, B and C unticks A and B, and adds version C
+  await page.locator('[data-form=abc]').check();
+  assert.equal(await page.locator('[data-form=ab]').isChecked(), false);
+  assert.match(await prompt(), /P1\.2 Practice Set C - Acceleration\.docx/);
+  await page.locator('[data-form=abc]').uncheck();
+  assert.doesNotMatch(await prompt(), /Practice Set [ABC] - /);
   // the ticket, as File Butler will read it: no notes, WorkWork's commit, this computer's name
   await page.locator('.ticket summary').click();
   const ticket = await page.locator('.ticket pre').textContent();
@@ -744,15 +749,16 @@ test('Library and Revision mode: pick a filed document, say what to change, and 
   writeFileSync(original, '%PDF-1.4 the filed original');
   await fs.writeFile(join(outbox, 'library-index.json'), JSON.stringify({ schema: 'shull.generation/1', kind: 'library-index', writtenAt: '2026-12-04T12:11:00Z', libraryRoot: libRoot, resources: [
     { resourceId: RID, title: 'P1.2 Practice Set - Acceleration', course: 'physics', scope: 'section', unit: 1, sections: ['1.2'], type: 'Practice_Set', files: [file('student', 'pdf', 'P1.2 Practice Set - Acceleration.pdf')] },
-    { resourceId: '01M8VMHBR0W5BJ7QTCDTF1WCMA', title: 'P1.3 Quiz - Graphs', course: 'physics', scope: 'section', unit: 1, sections: ['1.3'], type: 'Quiz', files: [file('student', 'pdf', 'P1.3 Quiz - Graphs.pdf')] },
+    { resourceId: '01M8VMHBR0W5BJ7QTCDTF1WCMA', title: 'P1.3 Exit Ticket - Graphs', course: 'physics', scope: 'section', unit: 1, sections: ['1.3'], type: 'Exit_Ticket', files: [file('student', 'pdf', 'P1.3 Exit Ticket - Graphs.pdf')] },
   ] }));
   const { page, errors } = await open({ home, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git pull': { stdout: 'Already up to date.' } } });
   await page.locator('.cchip').first().waitFor();
   await page.locator('.tab[data-tab="library"]').click();
   await page.locator('.libitem').first().waitFor();
   assert.equal(await page.locator('.libitem').count(), 2);
-  // A type with no template can't be revised here, and says why.
-  assert.equal(await page.locator('.libitem', { hasText: 'Quiz' }).getByRole('button', { name: 'Revise' }).isDisabled(), true);
+  // A type with no template can't be revised here, and says why. (Exit tickets have none in
+  // WorkWork's templates/content-factory.json; quizzes do now.)
+  assert.equal(await page.locator('.libitem', { hasText: 'Exit Ticket' }).getByRole('button', { name: 'Revise' }).isDisabled(), true);
   await page.locator('#libtext').fill('accel');
   assert.equal(await page.locator('.libitem').count(), 1);
   await shot(page, 'cf-library');

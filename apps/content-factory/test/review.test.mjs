@@ -6,9 +6,9 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { documents, pdfPairs, runChecks, fileState, filedBadge, writeFileRequest, replaceable, newRequestId, versionAtLeast, decide, canDecide, needsReview, FILE_REQUEST_FROM } from '../src/review.mjs';
-import { createJobFolder, readJobFolder, jobStatus } from '../src/runner.mjs';
-import { loadReviews, saveReviews } from '../src/settings.mjs';
+import { documents, pdfPairs, runChecks, fileState, filedBadge, writeFileRequest, replaceable, newRequestId, versionAtLeast, decide, canDecide, needsReview, FILE_REQUEST_FROM } from '../src/review/review.mjs';
+import { createJobFolder, readJobFolder, jobStatus } from '../src/run/runner.mjs';
+import { loadReviews, saveReviews } from '../src/core/settings.mjs';
 import { nodeSys } from './helpers.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));

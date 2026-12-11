@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { jobPhase, jobStages, submitButton, segments, dial } from '../src/ui.mjs';
-import { viewCounts } from '../src/plannerview.mjs';
+import { jobPhase, jobStages, submitButton, segments, dial } from '../src/core/ui.mjs';
+import { viewCounts } from '../src/planner/plannerview.mjs';
 
 test('job statuses map to the six submission phases, from real states only', () => {
   assert.equal(jobPhase('queued').phase, 'queued');

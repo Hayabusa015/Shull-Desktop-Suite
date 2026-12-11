@@ -5,7 +5,7 @@ import { mkdtempSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execSync } from 'node:child_process';
-import { pullWorkWork } from '../src/setup.mjs';
+import { pullWorkWork } from '../src/core/setup.mjs';
 import { nodeSys } from './helpers.mjs';
 
 const ID = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };

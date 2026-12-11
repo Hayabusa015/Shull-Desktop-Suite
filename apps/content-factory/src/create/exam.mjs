@@ -6,25 +6,12 @@
  * and the study guide is built from templates/study-guide/ (SHULL-CHG-0165).
  * The prompt points at those rules and does not copy them. */
 
-import { CF_VERSION, promptTail } from './job.mjs';
+import { EXAM_KINDS, EXAM_LABEL, EXAM_SCOPES, DIFFICULTY, PHYSICS_WRITTEN_FIT } from '../content/catalog.mjs';
+import { ticketHead, ticketOutput } from '../content/ticket.mjs';
+import { promptHead, promptTail, typeWords } from '../content/prompt.mjs';
 
-export const EXAM_SCOPES = ['midterm', 'final'];
-export const EXAM_LABEL = { midterm: 'Midterm', final: 'Final' };
-
-/** What an exam can have: a study guide, a multiple-choice test (version A, for Edulastic), a written test
- * (1 to 3 versions). Each one ticked becomes its own job (SHULL-CHG-0171). */
-export const EXAM_KINDS = {
-  'study-guide': { name: 'Study guide', type: 'Study_Guide', skill: 'build-document', folder: 'study-guide', formats: ['docx', 'pdf'],
-    blurb: 'One guide to the big ideas of every unit the exam covers.' },
-  mc: { name: 'Multiple-choice test', type: 'Test', skill: 'build-assessment', folder: 'test', formats: ['docx', 'pdf'], format: 'multiple-choice',
-    blurb: 'Version A only, ready for Edulastic.', count: { min: 10, max: 100, def: 50, noun: 'questions' }, versions: { min: 1, max: 1, def: 1 } },
-  written: { name: 'Written test', type: 'Test', skill: 'build-assessment', folder: 'test', formats: ['docx', 'pdf'], format: 'written', descriptor: 'Written',
-    blurb: 'Worked problems, each version with its own key.', count: { min: 1, max: 20, def: 3, noun: 'problems' }, versions: { min: 1, max: 3, def: 2 } },
-};
-export const TEST_KINDS = ['mc', 'written'];
-export const DIFFICULTY = { 1: 'Recall', 2: 'Mostly recall', 3: 'Mixed', 4: 'Mostly multi-step', 5: 'Hardest multi-step' };
-/** Physics keeps its written sheet to 2 pages (courses/physics/DECISIONS.md); past this many problems it may not fit. An estimate. */
-export const PHYSICS_WRITTEN_FIT = 8;
+// The exam kinds and limits live in the catalog; exported here under the names this module has always had.
+export { EXAM_SCOPES, EXAM_LABEL, EXAM_KINDS, TEST_KINDS, DIFFICULTY, PHYSICS_WRITTEN_FIT } from '../content/catalog.mjs';
 
 /** The options an exam starts with: multiple choice ticked everywhere, written ticked for Physics (its DECISIONS format). */
 export function examDefaults(course) {
@@ -115,17 +102,13 @@ export function buildExamTicket({ plan, pack, course, scope, year, kindId, jobId
   const t = plan.options;
   const kind = EXAM_KINDS[kindId];
   return {
-    schema: 'shull.generation/1', kind: 'ticket', jobId, createdAt,
-    createdBy: { app: 'content-factory', version: CF_VERSION, device },
-    workwork: { commit: pack.commit, pulled, dirty: !!pack.origin?.localChanges },
+    ...ticketHead({ jobId, createdAt, device, pack, pulled }),
     course: course.slug,
     exam: { scope, schoolYear: year, units: plan.selection.numbers, ...(t ? { test: { format: kind.format, count: t.count, difficulty: t.difficulty, versions: t.versions } } : {}) },
     template: kind.folder, type: kind.type, promptFile: 'prompt.md',
     resources: plan.resources.map((r) => ({
       line: r.line, intent: 'new', scope: r.scope, sections: r.sections,
-      outputs: r.outputs.map(({ line, role, version, differentiation, format, expectedName, required }) => ({
-        line, role, ...(version ? { version } : {}), ...(differentiation ? { differentiation } : {}), format, expectedName, ...(required === false ? { required: false } : {}),
-      })),
+      outputs: r.outputs.map(ticketOutput),
     })),
   };
 }
@@ -133,15 +116,11 @@ export function buildExamTicket({ plan, pack, course, scope, year, kindId, jobId
 /** The prompt for an exam job. Like a unit job's, it starts at the Overseer and points at WorkWork's rules. */
 export function buildExamPrompt({ course, scope, year, kindId, plan, notes = '', jobFolder }) {
   const kind = EXAM_KINDS[kindId];
-  const L = [];
-  L.push('Start with the Overseer (`.claude/agents/overseer.md`). This is a classroom deliverable, so it routes through the Overseer from the start.');
-  L.push('');
-  L.push('This is a Content Factory job. Its filing follows `standards/DRIVE_ARCHITECTURE.md` §8 item 8 (SHULL-CHG-0149): the files go in the job folder, Matt approves by pressing File in Content Factory, and File Butler files them. Do not wait in this session for approval to file, and do not route to the Librarian.');
-  L.push('');
+  const L = [...promptHead()];
   L.push('## Job');
   L.push(`- Course: ${course.name}`);
-  L.push(`- Exam: ${scope === 'final' ? 'Final' : 'Midterm'}, ${year} school year (an exam-level document, SHULL-CHG-0166)`);
-  L.push(`- Document: ${kind.name.toLowerCase()} (${kind.type.replace(/_/g, ' ')}), one document covering everything below`);
+  L.push(`- Exam: ${EXAM_LABEL[scope === 'final' ? 'final' : 'midterm']}, ${year} school year (an exam-level document, SHULL-CHG-0166)`);
+  L.push(`- Document: ${kind.name.toLowerCase()} (${typeWords(kind.type)}), one document covering everything below`);
   L.push(`- Template: \`templates/${kind.folder}/\`, built with the \`${kind.skill}\` skill`);
   L.push('- Units and sections it covers:');
   for (const { unit, codes } of plan.selection.units) {

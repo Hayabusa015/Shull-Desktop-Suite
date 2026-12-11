@@ -5,26 +5,19 @@
  * their receipts), the decisions Matt made in Review, and File Butler's library index. Nothing is
  * "Approved" because a file exists; only Matt's decision says so. "Planned" and "Archived" are not
  * shown: they need the planner and a way to archive, which aren't built. */
-import { TEMPLATES } from './job.mjs';
-import { typeLabel } from './pick.mjs';
+import { STATUSES } from '../content/catalog.mjs';
+import { templates } from '../content/templates.mjs';
+import { typeLabel } from '../create/pick.mjs';
 
-/** Status of a square, in the order they read left to right in the legend. `done` counts as finished work. */
-export const STATUSES = [
-  { key: 'not-started', label: 'Not started', tone: 'off' },
-  { key: 'generating', label: 'Generating', tone: 'run' },
-  { key: 'generated', label: 'Generated', tone: 'wait' },
-  { key: 'attention', label: 'Needs attention', tone: 'bad' },
-  { key: 'needs-review', label: 'Needs review', tone: 'wait' },
-  { key: 'needs-revision', label: 'Needs revision', tone: 'bad' },
-  { key: 'filed', label: 'Filed', tone: 'ok' },
-  { key: 'approved', label: 'Approved', tone: 'ok', done: true },
-  { key: 'ready-for-class', label: 'Ready for class', tone: 'ok', done: true },
-];
+export { STATUSES } from '../content/catalog.mjs';
 const BY_KEY = new Map(STATUSES.map((s) => [s.key, s]));
 export const statusInfo = (key) => BY_KEY.get(key) ?? BY_KEY.get('not-started');
 
-/** The document types the map has columns for: the ones Content Factory can build. */
-export const COLUMNS = Object.values(TEMPLATES).map((t) => ({ type: t.type, label: typeLabel(t.type) }));
+/** The document types the map has columns for: the ones Content Factory can build (WorkWork's template list when it has one). */
+const currentColumns = () => [...new Set(Object.values(templates()).map((t) => t.type))].map((type) => ({ type, label: typeLabel(type) }));
+export { currentColumns as columns };
+/** The columns with the built-in template list. */
+export const COLUMNS = currentColumns();
 
 const ATTENTION = new Set(['mismatch', 'rejected', 'filing-failed', 'partly-filed', 'failed', 'interrupted']);
 
@@ -62,7 +55,7 @@ export function cellStatus({ course, unit, code, type, jobs, library = [], revie
 }
 
 /** The whole grid for a unit: one row per section, one square per column. */
-export function unitGrid({ course, unit, columns = COLUMNS, jobs, library, reviews }) {
+export function unitGrid({ course, unit, columns = currentColumns(), jobs, library, reviews }) {
   return unit.sections.map((s) => ({
     code: s.code, title: s.title,
     cells: columns.map((c) => ({ type: c.type, ...cellStatus({ course: course.slug, unit: unit.number, code: s.code, type: c.type, jobs, library, reviews }) })),
@@ -85,6 +78,6 @@ export function missing(grid) {
 }
 
 /** Squares for every unit of a course, for its progress bar. */
-export function courseCells({ course, columns = COLUMNS, jobs, library, reviews }) {
+export function courseCells({ course, columns = currentColumns(), jobs, library, reviews }) {
   return course.units.flatMap((u) => unitGrid({ course, unit: u, columns, jobs, library, reviews }).flatMap((r) => r.cells));
 }

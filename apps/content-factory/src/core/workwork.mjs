@@ -8,7 +8,7 @@
  * the one import it makes ("node:module") is pointed at a stand-in that hands back the shull_name.cjs
  * module already loaded from the clone, and nothing else (as File Butler's embedded engine does).
  */
-import { buildPack, COURSES } from './build.mjs';
+import { buildPack, COURSES } from '../build.mjs';
 
 export const WORKWORK_URL = 'https://github.com/Hayabusa015/WorkWork.git';
 const FILES = ['app/curriculum.mjs', 'templates/shull_name.cjs', 'standards/NAMING.md', ...COURSES.map((c) => `courses/${c}/DECISIONS.md`)];
