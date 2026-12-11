@@ -21,6 +21,7 @@ export function install(app) {
     const { course, unit } = currentUnit();
     if (!unit) return '<h1 class="page-title">Create</h1><p class="lede">No units were found in WorkWork.</p>';
     if (isExam()) return `<div data-course="${course.slug}">${createHead()}${examView(course)}</div>`;
+    if (state.exam === 'whole') return `<div data-course="${course.slug}">${createHead()}${unitView(course, unit)}${app.wholeView(course, unit)}</div>`;
     return `<div data-course="${course.slug}">${createHead()}
       ${galleryView(course)}
       ${unitView(course, unit)}
@@ -34,7 +35,7 @@ export function install(app) {
   /** The page title and the Unit / Midterm / Final switch. */
   function createHead() {
     return `<div class="gal-head"><h1 class="page-title">Create</h1>
-      <div class="seg examseg" role="group" aria-label="A unit, or a midterm or final exam">${[['unit', 'Unit'], ['midterm', 'Midterm'], ['final', 'Final']].map(([v, l]) => `<button data-act="exam-mode" data-v="${v}" aria-pressed="${state.exam === v}">${l}</button>`).join('')}</div></div>`;
+      <div class="seg examseg" role="group" aria-label="One template for a unit, a whole unit, or a midterm or final exam">${[['unit', 'Unit'], ['whole', 'Whole unit'], ['midterm', 'Midterm'], ['final', 'Final']].map(([v, l]) => `<button data-act="exam-mode" data-v="${v}" aria-pressed="${state.exam === v}">${l}</button>`).join('')}</div></div>`;
   }
 
   const exists = () => (state.library?.ok ? indexLibrary(state.library.resources) : null);

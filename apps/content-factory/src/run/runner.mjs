@@ -186,7 +186,11 @@ export function enqueue(q, jobId) {
   return { ...q, order: [...q.order, jobId], runs: { ...q.runs, [jobId]: q.runs[jobId] ?? { attempt: 0 } } };
 }
 
-export const dequeue = (q, jobId) => ({ ...q, order: q.order.filter((x) => x !== jobId) });
+/** Take a job out of the line; a checkpoint on it goes with it. */
+export function dequeue(q, jobId) {
+  const { [jobId]: _held, ...holds } = q.holds ?? {};
+  return { ...q, order: q.order.filter((x) => x !== jobId), ...(q.holds ? { holds } : {}) };
+}
 
 /** The next job to start, if the queue isn't paused and nothing is running. */
 export const nextJob = (q, runningId) => (q.paused || runningId ? null : q.order[0] ?? null);
@@ -195,4 +199,70 @@ export const nextJob = (q, runningId) => (q.paused || runningId ? null : q.order
 export function started(q, jobId, sessionId, now = new Date()) {
   const prev = q.runs[jobId] ?? { attempt: 0 };
   return { ...dequeue(q, jobId), runs: { ...q.runs, [jobId]: { ...prev, attempt: prev.attempt + 1, sessionId, startedAt: now.toISOString() } } };
+}
+
+/* ---------- checkpoints and whole-unit runs (playbook F) ---------- */
+
+/** Stop before this job when it comes up, so Matt can check what came before it. */
+export const holdBefore = (q, jobId) => ({ ...q, holds: { ...(q.holds ?? {}), [jobId]: true } });
+export const isHeld = (q, jobId) => !!q.holds?.[jobId];
+
+/** The line reached a held job: pause there and let the job go, so Resume starts it. `checkpoint` says where it stopped. */
+export function stopAtCheckpoint(q, jobId) {
+  const { [jobId]: _held, ...holds } = q.holds ?? {};
+  return { ...q, paused: true, holds, checkpoint: jobId };
+}
+
+/**
+ * Record a job as part of a whole-unit run. The run is made with its first job.
+ * @param {{id: string, course: string, unit: number, title: string}} run
+ */
+export function addToRun(q, run, jobId, now = new Date()) {
+  const units = { ...(q.units ?? {}) };
+  const r = units[run.id] ?? { course: run.course, unit: run.unit, title: run.title, createdAt: now.toISOString(), jobs: [] };
+  units[run.id] = { ...r, jobs: r.jobs.includes(jobId) ? r.jobs : [...r.jobs, jobId] };
+  return { ...q, units };
+}
+
+/** The run a job belongs to, if any: [runId, run]. */
+export const runOf = (q, jobId) => Object.entries(q.units ?? {}).find(([, r]) => r.jobs.includes(jobId)) ?? null;
+
+/**
+ * Put a job back in the line ahead of the later jobs of its run that are still waiting, so a retried
+ * document keeps its place in the build order. A job in no run goes at the end, as enqueue does.
+ */
+export function requeueInRun(q, jobId) {
+  const own = runOf(q, jobId)?.[1]?.jobs ?? null;
+  const base = dequeue(q, jobId);
+  const runs = { ...base.runs, [jobId]: base.runs[jobId] ?? { attempt: 0 } };
+  if (!own) return { ...base, order: [...base.order, jobId], runs };
+  const mine = own.indexOf(jobId);
+  const at = base.order.findIndex((x) => own.indexOf(x) > mine);
+  const order = at < 0 ? [...base.order, jobId] : [...base.order.slice(0, at), jobId, ...base.order.slice(at)];
+  return { ...base, order, runs };
+}
+
+/** Status keys a run's "Try the stopped ones again" picks up: runs that stopped or whose files didn't match. Cancelled ones were meant. */
+export const RETRY_IN_RUN = ['interrupted', 'failed', 'mismatch'];
+
+/**
+ * Where a whole-unit run stands, from its jobs' status keys.
+ * @param {{jobs: string[]}} run
+ * @param {(jobId: string) => string|null} keyOf  the job's status key, or null once its folder is gone
+ */
+export function runProgress(run, keyOf) {
+  const keys = run.jobs.map((id) => keyOf(id));
+  const count = (list) => keys.filter((k) => list.includes(k)).length;
+  const made = count(['generated', 'needs-review', 'file-requested', 'filing', 'filed']);
+  return {
+    total: run.jobs.length,
+    made,
+    filed: count(['filed']),
+    running: count(['generating']),
+    waiting: count(['queued', 'not-started']),
+    stopped: count(RETRY_IN_RUN),
+    attention: count(['rejected', 'partly-filed', 'filing-failed', 'unknown']),
+    cancelled: count(['cancelled']),
+    gone: keys.filter((k) => k == null).length,
+  };
 }

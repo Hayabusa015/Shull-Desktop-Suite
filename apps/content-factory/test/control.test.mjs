@@ -218,3 +218,36 @@ test('a run that writes .done.json closes itself once the terminal is quiet; off
   assert.ok(readdirSync(db).some((n) => /^\.done-attempt-1-/.test(n)), 'the earlier marker is kept aside');
   await until(() => !off.ctl.running);
 });
+
+test('a whole unit: the queue pauses at the checkpoint, Resume starts the held job; stopped jobs retry in place; Cancel the rest', async () => {
+  const { outbox, workwork, sys, ctl } = setup({ FAKE_CLAUDE_EXIT: '3' });
+  await sys.mkdir(workwork);
+  const run = { id: 'unit-chemistry-6-x', course: 'chemistry', unit: 6, title: 'Chemistry Unit 6' };
+  const [a, b, c, d] = [9, 10, 11, 12].map((h) => ticket(Date.UTC(2026, 11, 11, h)));
+  await ctl.submit(a, 'A', { run });
+  await ctl.submit(b, 'B', { run, hold: true });
+  await ctl.submit(c, 'C', { run });
+  await ctl.submit(d, 'D', { run });
+  assert.deepEqual(ctl.queue.units[run.id].jobs, [a, b, c, d].map((t) => t.jobId));
+  // A fails at once (FAKE_CLAUDE_EXIT); the line reaches B, which is held: it pauses there instead of starting B.
+  await until(() => ctl.queue.paused && ctl.queue.checkpoint === b.jobId);
+  assert.equal(ctl.running, null);
+  assert.deepEqual(ctl.queue.order, [b.jobId, c.jobId, d.jobId]);
+  assert.equal(existsSync(join(outbox, b.jobId, '.fake-claude-args.log')), false, 'B has not started');
+  // While paused, A is retried: it goes back in ahead of B, its place in the build order.
+  assert.equal(await ctl.retryRun(run.id), 1);
+  assert.deepEqual(ctl.queue.order, [a.jobId, b.jobId, c.jobId, d.jobId]);
+  assert.equal(ctl.running, null, 'still paused');
+  await ctl.setPaused(false);
+  assert.equal(ctl.queue.checkpoint, null);
+  await until(() => json(join(outbox, a.jobId, 'finished.json')).attempt === 2);
+  // A fails again; B was let go at the checkpoint, so it now runs.
+  await until(() => existsSync(join(outbox, b.jobId, 'finished.json')));
+  await ctl.setPaused(true);
+  // Cancel the rest: whatever of C and D is still waiting is cancelled and marked so for File Butler.
+  await until(() => ctl.running === null);
+  const waiting = ctl.queue.order.filter((id) => [c.jobId, d.jobId].includes(id));
+  assert.equal(await ctl.cancelRun(run.id), waiting.length);
+  assert.deepEqual(ctl.queue.order, []);
+  for (const id of waiting) assert.equal(json(join(outbox, id, 'finished.json')).outcome, 'cancelled');
+});

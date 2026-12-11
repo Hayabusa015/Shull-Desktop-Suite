@@ -613,6 +613,65 @@ test('Exam mode: from the Unit map, pick units, tick a multiple-choice and a wri
   await page.close();
 });
 
+test('Whole unit: every document a unit needs, in build order, queued as one job each, with a checkpoint', { skip: ww ? false : 'no WorkWork checkout' }, async () => {
+  const home = freshHome();
+  const settingsDir = join(home, '.config', 'shull-content-factory');
+  const outbox = join(home, 'Documents', 'Shull', 'Content Factory Outbox');
+  mkdirSync(settingsDir, { recursive: true });
+  mkdirSync(outbox, { recursive: true });
+  const fakeClaude = join(here, 'fixtures', 'fake-claude.mjs');
+  await fs.writeFile(join(settingsDir, 'settings.json'), JSON.stringify({ workwork: ww, setupDone: true, claude: fakeClaude }));
+  const { page, errors } = await open({ home, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git (fetch|merge --ff-only)': { stdout: 'Already up to date.' } } });
+  await page.locator('.cchip').first().waitFor();
+  await page.locator('[data-act=exam-mode][data-v=whole]').click();
+  await page.locator('.cchip', { hasText: 'Physics' }).click();
+  await page.locator('.ucard[data-c="physics"][data-u="1"]').click();
+  await page.locator('.wustage').first().waitFor();
+  assert.equal(await page.locator('.tcard').count(), 0, 'no template gallery for a whole unit');
+  // Stages in WorkWork's build order; the usual ones ticked.
+  const stages = await page.locator('.wustage .sub3').allTextContents();
+  const order = ['Slides', 'Guided notes', 'Practice sets', 'Study guide'].map((s) => stages.findIndex((t) => t.includes(s)));
+  assert.ok(order.every((i) => i >= 0) && order.every((i, n) => n === 0 || i > order[n - 1]), `stages in order: ${stages.join(' | ')}`);
+  const sections = await page.locator('.kcard.on .wusecs').first().locator('.xsec').count();
+  // Untick the last section of the slides, then put it back; tick a checkpoint before the study guide.
+  const slides = page.locator('.kcard.on', { has: page.locator('[data-act=wu-tick][data-fam=slide]') });
+  await slides.locator('.xsec').last().click();
+  assert.equal(await page.locator('.kcard.on', { has: page.locator('[data-act=wu-tick][data-fam=slide]') }).locator('.xsec[aria-pressed=true]').count(), sections - 1);
+  await page.locator('.kcard.on', { has: page.locator('[data-act=wu-tick][data-fam=slide]') }).locator('.xsec').last().click();
+  await page.locator('input[data-wucheck="study"]').check();
+  await page.locator('#wuplan .wuhold').waitFor();
+  await page.locator('[data-wunote]').fill('Use the cart track lab.');
+  const expected = sections * 2 + 2; // a deck and a practice set per section, one set of notes, one study guide
+  assert.match(await page.locator('#wuplan .okline').textContent(), new RegExp(`${expected} jobs`));
+  assert.match(await page.locator('.pickbar').textContent(), /pauses once/);
+  await shot(page, 'cf-whole-unit');
+  await page.locator('.pickbar [data-act=wu-generate]').click();
+  await page.waitForFunction((n) => document.querySelectorAll('.qitem').length >= n, expected, { timeout: 30000 });
+  // The run in the saved queue keeps the order the jobs were made in (two made in the same millisecond can sort either way by id).
+  const q = JSON.parse(readFileSync(join(settingsDir, 'jobs.json'), 'utf8'));
+  const run = Object.values(q.units ?? {});
+  assert.equal(run.length, 1);
+  const ids = run[0].jobs;
+  assert.equal(ids.length, expected);
+  assert.deepEqual([...ids].sort(), (await fs.readdir(outbox)).filter((n) => /^[0-9A-Z]{26}$/.test(n)).sort());
+  const tickets = ids.map((id) => JSON.parse(readFileSync(join(outbox, id, 'job.json'), 'utf8')));
+  const types = tickets.map((t) => t.type);
+  assert.deepEqual(types, [...Array(sections).fill('Slides'), 'Guided_Notes', ...Array(sections).fill('Practice_Set'), 'Study_Guide']);
+  assert.ok(tickets.every((t) => t.course === 'physics' && t.unit === 1));
+  const prompt2 = readFileSync(join(outbox, ids[1], 'prompt.md'), 'utf8');
+  assert.match(prompt2, new RegExp(`This is job 2 of ${expected} for Unit 1`));
+  assert.ok(prompt2.includes(ids[0]), 'it names the job folder of the document made before it');
+  assert.match(prompt2, /Use the cart track lab\./);
+  // The checkpoint is on the study guide, the last job.
+  assert.deepEqual(Object.keys(q.holds), [ids.at(-1)]);
+  await page.locator('#qruns .wurun').waitFor();
+  assert.match(await page.locator('#qruns .wurun').textContent(), /Physics Unit 1 · whole unit/);
+  await shot(page, 'cf-whole-unit-queue');
+  await page.locator('[data-act=pause]').click();
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('Review: pages side by side, the checks, your decision, then File asks File Butler and the receipt drives the badge', { skip: ww ? false : 'no WorkWork checkout' }, async () => {
   const home = freshHome();
   const settingsDir = join(home, '.config', 'shull-content-factory');

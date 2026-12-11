@@ -18,6 +18,7 @@ import { installRipple } from './core/ui.mjs';
 import { loadLibrary, toggleCode, allCodes } from './create/pick.mjs';
 
 import { install as installCreate } from './views/create.mjs';
+import { install as installWholeUnit } from './views/wholeunit.mjs';
 import { install as installQueue } from './views/queue.mjs';
 import { install as installReview } from './views/review.mjs';
 import { install as installUnitmap } from './views/unitmap.mjs';
@@ -411,6 +412,7 @@ import { install as installBoard } from './views/board.mjs';
   /* ---------- the page's parts (src/views): each installs its functions on `app` ---------- */
   Object.assign(app, { $, COURSE_ICON, PDFJS, XTERM, currentUnit, esc, icon, keep, readCourses, renderMain, renderStatus, renderTabs, renderTree, state, toast, whyNoPack });
   installCreate(app);
+  installWholeUnit(app);
 
   document.addEventListener('input', (e) => {
     const t = e.target;

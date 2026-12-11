@@ -82,9 +82,9 @@ export function buildTicket({ plan, pack, course, unit, familyId, jobId, created
 /**
  * The prompt Claude Code is given: the job, pointers into WorkWork (never its rules pasted in), the
  * expected files and what done means. It starts at the Overseer, WorkWork's own rule for every
- * classroom deliverable (plan §7).
+ * classroom deliverable (plan §7). `more` is extra lines before the tail (a whole unit says where the job sits).
  */
-export function buildPrompt({ family, course, unit, plan, notes = {}, options = {}, optionDefs = [], jobFolder }) {
+export function buildPrompt({ family, course, unit, plan, notes = {}, options = {}, optionDefs = [], jobFolder, more = [] }) {
   const tpl = templateFor(family.id);
   const L = [...promptHead()];
   L.push('## Job');
@@ -108,6 +108,7 @@ export function buildPrompt({ family, course, unit, plan, notes = {}, options = 
     if (overall) L.push(overall);
     for (const [s, n] of per) L.push(`- ${s.code} ${s.title}: ${n}`);
   }
+  L.push(...more);
   L.push(...promptTail({ course, skill: tpl.skill, folder: family.folder ?? family.id, plan, jobFolder }));
   return L.join('\n');
 }
