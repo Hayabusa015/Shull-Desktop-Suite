@@ -23,6 +23,42 @@
       "path": "apps/content-factory/src/main.mjs"
     },
     {
+      "as": "src/views/create.mjs",
+      "path": "apps/content-factory/src/views/create.mjs"
+    },
+    {
+      "as": "src/views/queue.mjs",
+      "path": "apps/content-factory/src/views/queue.mjs"
+    },
+    {
+      "as": "src/views/review.mjs",
+      "path": "apps/content-factory/src/views/review.mjs"
+    },
+    {
+      "as": "src/views/unitmap.mjs",
+      "path": "apps/content-factory/src/views/unitmap.mjs"
+    },
+    {
+      "as": "src/views/library.mjs",
+      "path": "apps/content-factory/src/views/library.mjs"
+    },
+    {
+      "as": "src/views/gallery.mjs",
+      "path": "apps/content-factory/src/views/gallery.mjs"
+    },
+    {
+      "as": "src/views/rules.mjs",
+      "path": "apps/content-factory/src/views/rules.mjs"
+    },
+    {
+      "as": "src/views/phone.mjs",
+      "path": "apps/content-factory/src/views/phone.mjs"
+    },
+    {
+      "as": "src/views/planner.mjs",
+      "path": "apps/content-factory/src/views/planner.mjs"
+    },
+    {
       "as": "src/core/host.mjs",
       "path": "apps/content-factory/src/core/host.mjs"
     },
