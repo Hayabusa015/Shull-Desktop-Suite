@@ -1095,7 +1095,7 @@ test('small windows: every tab fits, with nothing overlapping or poking out', { 
   const problems = [];
   for (const [w, h] of [[1360, 860], [1120, 700], [980, 640], [760, 700]]) {
     await page.setViewportSize({ width: w, height: h });
-    for (const tab of ['create', 'planner', 'map', 'queue', 'review', 'library', 'rules', 'settings']) {
+    for (const tab of ['create', 'planner', 'map', 'curriculum', 'queue', 'review', 'library', 'rules', 'settings']) {
       await page.locator(`.tab[data-tab="${tab}"]`).click();
       await page.waitForTimeout(250);
       if (tab === 'queue') await page.locator('.qitem').first().click().catch(() => {});
@@ -1356,6 +1356,83 @@ test('The PC builds a job sent from the phone, holds one whose section is gone, 
   await page.locator('.tab[data-tab="queue"]').click();
   await page.getByRole('button', { name: /Finished – hand to File Butler/ }).click();
   await page.locator('.qdetail .st.big', { hasText: 'waiting for File Butler' }).waitFor();
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('Curriculum board: drag a section to another unit, review the exact change, apply it through a change record, approve it', { skip: ww ? false : 'no WorkWork checkout' }, async () => {
+  const home = freshHome();
+  // A throwaway WorkWork copy: only what Content Factory reads, so the stand-in Secretary can change it.
+  const copy = join(home, 'WorkWork');
+  for (const f of ['app/curriculum.mjs', 'templates/shull_name.cjs', 'standards/NAMING.md', 'templates/content-factory.json', ...['chemistry', 'physics', 'geology'].map((c) => `courses/${c}/DECISIONS.md`)]) {
+    if (!existsSync(join(ww, f))) continue;
+    mkdirSync(dirname(join(copy, f)), { recursive: true });
+    await fs.copyFile(join(ww, f), join(copy, f));
+  }
+  await new Promise((ok) => execCb('git init -q && git add -A && git -c user.name=t -c user.email=t@t commit -qm copy', { cwd: copy }, ok));
+  const settingsDir = join(home, '.config', 'shull-content-factory');
+  mkdirSync(settingsDir, { recursive: true });
+  mkdirSync(join(home, 'Documents', 'Shull', 'Content Factory Outbox'), { recursive: true });
+  await fs.writeFile(join(settingsDir, 'settings.json'), JSON.stringify({ workwork: copy, setupDone: true, claude: join(here, 'fixtures', 'fake-secretary.mjs') }));
+  const { page, errors } = await open({ home, fake: { "fake-secretary\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git status --porcelain': { stdout: '' } } });
+  await page.locator('.tree-row.course').first().waitFor();
+  await page.locator('.tab[data-tab="curriculum"]').click();
+  await page.locator('.uchip[data-c="physics"]').click();
+  const cur = await import(new URL(`file://${join(ww, 'app/curriculum.mjs')}`).href);
+  const phys = cur.curriculum(readFileSync(join(ww, 'courses/physics/DECISIONS.md'), 'utf8'), 'physics');
+  assert.equal(await page.locator('.bcol[data-unit]').count(), phys.units.length);
+  assert.deepEqual(await page.locator('.bcol[data-unit="u3"] .bcode').allTextContents(), phys.units.find((u) => u.unit === 3).sections.map((s) => s.code));
+  await shot(page, 'cf-board');
+  // Drag 3.5 Friction onto U4, before 4.2.
+  await page.locator('[data-card="s3.5"]').dragTo(page.locator('[data-card="s4.2"]'), { targetPosition: { x: 40, y: 4 } });
+  await page.locator('.bcol[data-unit="u4"] [data-card="s3.5"]').waitFor();
+  assert.match(await page.locator('[data-card="s3.5"]').textContent(), /4\.2\s+Friction\s+was 3\.5/);
+  assert.match(await page.locator('.bcol[data-unit="u3"] .bretired').textContent(), /3\.5\s*Retired, never reused/);
+  assert.match(await page.locator('.btools').textContent(), /1 change on the board/);
+  // Alt+Down moves it one place down; Undo puts it back.
+  await page.locator('[data-card="s3.5"]').focus();
+  await page.keyboard.press('Alt+ArrowDown');
+  await page.waitForFunction(() => /4\.3/.test(document.querySelector('[data-card="s3.5"] .bcode')?.textContent ?? ''));
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await page.waitForFunction(() => /4\.2/.test(document.querySelector('[data-card="s3.5"] .bcode')?.textContent ?? ''));
+  await shot(page, 'cf-board-moved');
+  await page.getByRole('button', { name: 'Review the change' }).click();
+  await page.locator('#breview').waitFor();
+  assert.match(await page.locator('#breview .bdiff').textContent(), /`4\.2` Friction/);
+  assert.match(await page.locator('#breview .bknock').textContent(), /3\.5 → 4\.2\s*Friction/);
+  await shot(page, 'cf-board-review');
+  await page.getByRole('button', { name: 'Apply: write the change record' }).click();
+  await page.locator('#bterm').waitFor();
+  await page.waitForFunction(() => document.querySelector('#bterm')?.textContent.includes('Wrote the change record'), null, { timeout: 15000 });
+  const base = join(settingsDir, 'Curriculum changes');
+  const [id] = (await fs.readdir(base)).filter((n) => /^[0-9A-Z]{26}$/.test(n));
+  const change = JSON.parse(readFileSync(join(base, id, 'change.json'), 'utf8'));
+  assert.equal(change.course, 'physics');
+  assert.equal(change.codes['3.5'], '4.2');
+  assert.ok(change.hunks.some((h) => h.proposed.some((l) => l.includes('`4.2` Friction'))));
+  assert.match(readFileSync(join(base, id, 'record-prompt.md'), 'utf8'), /§1a step 1/);
+  assert.equal(await page.evaluate(() => window.__ptyLast.cwd), copy, 'Claude Code runs in the WorkWork clone');
+  assert.match(readFileSync(join(copy, 'courses/physics/DECISIONS.md'), 'utf8'), /`3\.5` Friction/, 'nothing in DECISIONS.md changes yet');
+  // The draft moved into the change folder: the board is back to what WorkWork says.
+  assert.equal(await page.locator('.bcol[data-unit="u3"] [data-card="s3.5"]').count(), 1);
+  await page.locator('.bterm').getByRole('button', { name: 'Finished' }).click();
+  await page.locator('.bchange', { hasText: 'Waiting for your decision' }).waitFor({ timeout: 10000 });
+  assert.match(await page.locator('.bchange').textContent(), /SHULL-CHG-9001\s*WorkWork says PENDING/);
+  await shot(page, 'cf-board-pending');
+  // Approve needs Matt's own words.
+  await page.getByRole('button', { name: 'Approve and apply' }).click();
+  await page.locator('.toast', { hasText: 'own words' }).waitFor();
+  await page.locator('[data-bwords]').fill('Approve, move Friction into Unit 4.');
+  await page.getByRole('button', { name: 'Approve and apply' }).click();
+  await page.waitForFunction(() => document.querySelector('#bterm')?.textContent.includes('Recorded the decision'), null, { timeout: 15000 });
+  assert.match(readFileSync(join(base, id, 'decision-prompt.md'), 'utf8'), /"Approve, move Friction into Unit 4\."/);
+  await page.locator('.bterm').getByRole('button', { name: 'Finished' }).click();
+  await page.locator('.bchange', { hasText: 'Applied to WorkWork' }).waitFor({ timeout: 10000 });
+  await page.locator('.bchange', { hasText: 'exactly as the board showed' }).waitFor({ timeout: 10000 });
+  assert.match(readFileSync(join(copy, 'courses/physics/DECISIONS.md'), 'utf8'), /`4\.2` Friction/);
+  // The board now reads the new curriculum from WorkWork.
+  assert.match(await page.locator('.bcol[data-unit="u4"]').textContent(), /4\.2\s*Friction/);
+  await shot(page, 'cf-board-applied');
   assert.deepEqual(errors, []);
   await page.close();
 });

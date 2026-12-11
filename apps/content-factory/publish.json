@@ -59,6 +59,10 @@
       "path": "apps/content-factory/src/views/planner.mjs"
     },
     {
+      "as": "src/views/board.mjs",
+      "path": "apps/content-factory/src/views/board.mjs"
+    },
+    {
       "as": "src/core/host.mjs",
       "path": "apps/content-factory/src/core/host.mjs"
     },
@@ -189,6 +193,18 @@
     {
       "as": "src/core/ui.mjs",
       "path": "apps/content-factory/src/core/ui.mjs"
+    },
+    {
+      "as": "src/curriculum/board.mjs",
+      "path": "apps/content-factory/src/curriculum/board.mjs"
+    },
+    {
+      "as": "src/curriculum/knockon.mjs",
+      "path": "apps/content-factory/src/curriculum/knockon.mjs"
+    },
+    {
+      "as": "src/curriculum/apply.mjs",
+      "path": "apps/content-factory/src/curriculum/apply.mjs"
     }
   ]
 }
