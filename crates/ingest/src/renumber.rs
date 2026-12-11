@@ -43,6 +43,20 @@ pub struct UnitMove {
     pub sections: BTreeMap<String, String>,
 }
 
+/// One section that moved to another code on its own (Content Factory's curriculum board), outside any
+/// unit that moved as a whole: its old code now has another title or is gone, and exactly one other code
+/// in the same course has its exact title.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct SectionMove {
+    pub course: String,
+    pub course_name: String,
+    pub from: String,
+    pub to: String,
+    pub title: String,
+}
+
 #[derive(Debug, Clone, Serialize, TS)]
 #[ts(export)]
 #[serde(rename_all = "camelCase")]
@@ -65,6 +79,8 @@ pub struct RenumberPlan {
     pub from_commit: String,
     pub to_commit: String,
     pub moves: Vec<UnitMove>,
+    /// Sections that moved on their own (see SectionMove).
+    pub sections: Vec<SectionMove>,
     pub rows: Vec<RenumberRow>,
 }
 
@@ -122,6 +138,33 @@ pub fn detect(old: &RulePack, new: &RulePack) -> Vec<UnitMove> {
     out
 }
 
+/// Sections that moved on their own between `old` and `new`, outside the units in `units` (which moved
+/// as a whole and carry their sections with them). Anything less certain than an exact, unique title
+/// match is left alone.
+pub fn detect_sections(old: &RulePack, new: &RulePack, units: &[UnitMove]) -> Vec<SectionMove> {
+    let mut out = vec![];
+    for (slug, oc) in &old.courses {
+        let Some(nc) = new.courses.get(slug) else { continue };
+        let live: Vec<&classify::rule_pack::Section> = nc.units.iter().flat_map(|u| u.sections.iter()).collect();
+        for ou in &oc.units {
+            if units.iter().any(|m| &m.course == slug && m.from == ou.number) {
+                continue;
+            }
+            for os in &ou.sections {
+                if live.iter().any(|x| x.code == os.code && x.title == os.title) {
+                    continue;
+                }
+                let hits: Vec<_> = live.iter().filter(|x| x.title == os.title && x.code != os.code).collect();
+                if let [ns] = hits.as_slice() {
+                    out.push(SectionMove { course: slug.clone(), course_name: nc.name.clone(), from: os.code.clone(), to: ns.code.clone(), title: os.title.clone() });
+                }
+            }
+        }
+    }
+    out.sort_by(|a, b| (&a.course, &a.from).cmp(&(&b.course, &b.from)));
+    out
+}
+
 fn setting(db: &ProfileDb, key: &str) -> Option<String> {
     db.conn
         .query_row("SELECT value_json FROM profile_settings WHERE key=?1", [key], |r| r.get(0))
@@ -174,12 +217,13 @@ pub fn check(db: &ProfileDb, lib: &Library, pack: &RulePack) -> Result<Option<Re
     if let Some(plan) = batch::plan(db, lib, pack)? { return Ok(Some(plan)); }
     let Some(old) = baseline(db, &pack.commit) else { return Ok(None) };
     let moves = detect(&old, pack);
-    let rows = if moves.is_empty() { vec![] } else { plan_rows(lib, pack, &moves) };
+    let sections = detect_sections(&old, pack, &moves);
+    let rows = if moves.is_empty() && sections.is_empty() { vec![] } else { plan_all(lib, pack, &moves, &sections) };
     if rows.is_empty() {
         let _ = mark_checked(db, pack);
         return Ok(None);
     }
-    Ok(Some(RenumberPlan { from_commit: old.commit, to_commit: pack.commit.clone(), moves, rows }))
+    Ok(Some(RenumberPlan { from_commit: old.commit, to_commit: pack.commit.clone(), moves, sections, rows }))
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -308,6 +352,82 @@ fn file_row(course: &classify::rule_pack::Course, ms: &[&UnitMove], path: &str, 
         return Some(row(path, name, &format!("{}{}{}", &c[1], m.to, &c[3]), "file", "rename", None));
     }
     None
+}
+
+/// Every rename for units that moved and sections that moved on their own, deepest first.
+pub fn plan_all(lib: &Library, pack: &RulePack, moves: &[UnitMove], sections: &[SectionMove]) -> Vec<RenumberRow> {
+    let mut rows = plan_rows(lib, pack, moves);
+    let mut courses: Vec<&str> = sections.iter().map(|m| m.course.as_str()).collect();
+    courses.sort();
+    courses.dedup();
+    for slug in courses {
+        let Some(course) = pack.courses.get(slug) else { continue };
+        let ms: Vec<&SectionMove> = sections.iter().filter(|m| m.course == slug).collect();
+        let Some((cdir, _)) = kids(lib.root()).into_iter().find(|(n, d)| *d && n.eq_ignore_ascii_case(&course.name)) else {
+            continue;
+        };
+        walk_sections(lib, course, &ms, &cdir, &mut rows);
+    }
+    let mut seen = HashSet::new();
+    rows.retain(|r| seen.insert(r.path.to_lowercase()));
+    mark_conflicts(lib, &mut rows);
+    rows.sort_by(|a, b| depth(&b.path).cmp(&depth(&a.path)).then(a.path.cmp(&b.path)));
+    rows
+}
+
+fn unit_of(code: &str) -> &str {
+    code.split_once('.').map_or(code, |(u, _)| u)
+}
+
+/// Section folders and files named for a section that moved on its own. Within the same unit they're
+/// renamed in place. A section that moved to another unit would have to move to that unit's folder,
+/// which File Butler doesn't do yet: those are listed as "check" and left as they are.
+fn walk_sections(lib: &Library, course: &classify::rule_pack::Course, ms: &[&SectionMove], dir: &str, rows: &mut Vec<RenumberRow>) {
+    let section_re = Regex::new(r"(?i)^section\s+0*(\d+)\.(\d+)\s*-\s*(.+)$").unwrap();
+    let letter = regex::escape(&course.letter);
+    let file_re = Regex::new(&format!(r"(?i)^({letter})?0*(\d+)\.(\d+)(\D.*)$")).unwrap();
+    let Ok(abs) = lib.resolve(dir) else { return };
+    let elsewhere = |m: &SectionMove| {
+        Some(format!(
+            "{} is now {}, in Unit {}. File Butler renames inside a unit's folder but doesn't move documents to another unit's folder yet, so this is left as it is.",
+            m.from,
+            m.to,
+            unit_of(&m.to)
+        ))
+    };
+    for (name, is_dir) in kids(&abs) {
+        let path = join(dir, &name);
+        if is_dir {
+            if let Some(c) = section_re.captures(&name) {
+                let code = format!("{}.{}", c[1].parse::<u32>().unwrap_or(0), &c[2]);
+                if let Some(m) = ms.iter().find(|m| m.from == code) {
+                    if unit_of(&m.to) != unit_of(&m.from) {
+                        rows.push(row(&path, &name, &name, "folder", "check", elsewhere(m)));
+                        continue;
+                    }
+                    let (u, s) = m.to.split_once('.').unwrap_or((&m.to, ""));
+                    let title = folder_title(&m.title);
+                    let to = format!("Section {:02}.{s} - {title}", u.parse::<u32>().unwrap_or(0));
+                    let (status, reason) = if c[3].trim().eq_ignore_ascii_case(&title) {
+                        ("rename", None)
+                    } else {
+                        ("check", Some(format!("Its name doesn't say \"{title}\", so File Butler won't guess what's in it.")))
+                    };
+                    rows.push(row(&path, &name, &to, "folder", status, reason));
+                }
+            }
+            walk_sections(lib, course, ms, &path, rows);
+        } else if let Some(c) = file_re.captures(&name) {
+            let code = format!("{}.{}", c[2].parse::<u32>().unwrap_or(0), &c[3]);
+            if let Some(m) = ms.iter().find(|m| m.from == code) {
+                if unit_of(&m.to) != unit_of(&m.from) {
+                    rows.push(row(&path, &name, &name, "file", "check", elsewhere(m)));
+                } else {
+                    rows.push(row(&path, &name, &format!("{}{}{}", c.get(1).map_or("", |x| x.as_str()), m.to, &c[4]), "file", "rename", None));
+                }
+            }
+        }
+    }
 }
 
 /// A rename into a name that is taken (Windows ignores case) is a conflict, unless the entry holding
@@ -501,6 +621,88 @@ mod tests {
         let rows = plan_rows(&lib, &new, &detect(&old, &new));
         let r = rows.iter().find(|r| r.from == "C Unit 7 Reading - The Mole.pdf").unwrap();
         assert_eq!(r.status, "conflict");
+    }
+
+    /// The embedded pack with Physics 3.5 Friction moved into Unit 4 as 4.2 (4.2–4.4 move down one),
+    /// as Content Factory's curriculum board would write it.
+    fn friction_moved(old: &RulePack) -> RulePack {
+        let mut new = old.clone();
+        new.commit = "after-board".into();
+        let p = new.courses.get_mut("physics").unwrap();
+        let u3 = p.units.iter().position(|u| u.number == 3).unwrap();
+        let u4 = p.units.iter().position(|u| u.number == 4).unwrap();
+        let fi = p.units[u3].sections.iter().position(|s| s.title == "Friction").unwrap();
+        let mut friction = p.units[u3].sections.remove(fi);
+        friction.code = "4.2".into();
+        for s in p.units[u4].sections.iter_mut().skip(1) {
+            let k: u32 = s.code.split_once('.').unwrap().1.parse().unwrap();
+            s.code = format!("4.{}", k + 1);
+        }
+        p.units[u4].sections.insert(1, friction);
+        new
+    }
+
+    #[test]
+    fn a_section_moved_on_its_own_renames_within_its_unit_and_lists_the_one_that_left() {
+        let (_d, db, lib) = env();
+        let old = RulePack::embedded();
+        let new = friction_moved(&old);
+        let units = detect(&old, &new);
+        assert!(units.is_empty(), "no unit moved as a whole: {units:?}");
+        let secs = detect_sections(&old, &new, &units);
+        let pairs: Vec<(&str, &str)> = secs.iter().map(|m| (m.from.as_str(), m.to.as_str())).collect();
+        assert_eq!(pairs, vec![("3.5", "4.2"), ("4.2", "4.3"), ("4.3", "4.4"), ("4.4", "4.5")]);
+        assert!(detect_sections(&new, &new, &[]).is_empty(), "no change, no moves");
+        let ke = new.courses["physics"].units.iter().find(|u| u.number == 4).unwrap().sections[2].title.clone();
+        let fr = folder_title("Friction");
+        let ke_folder = folder_title(&ke);
+        for rel in [
+            format!("Physics/Unit 03 - Forces and Motion/Section 03.5 - {fr}/P3.5 Practice Set - Friction.docx"),
+            format!("Physics/Unit 04 - Work, Energy & Power/Section 04.2 - {ke_folder}/P4.2 Guided Notes - KE.docx"),
+            "Physics/Unit 04 - Work, Energy & Power/P4.3 Quiz - PE.docx".to_string(),
+            "Physics/Unit 04 - Work, Energy & Power/P4.1 Quiz - Work.docx".to_string(),
+            "Chemistry/Unit 04 - Chemical Bonding/C4.2 Practice Set - Ionic Bonding.docx".to_string(),
+        ] {
+            mk(&lib, &rel);
+        }
+        let rows = plan_all(&lib, &new, &units, &secs);
+        let find = |from: &str| rows.iter().find(|r| r.from == from).unwrap_or_else(|| panic!("{from}: {rows:?}"));
+        assert_eq!(find(&format!("Section 04.2 - {ke_folder}")).to, format!("Section 04.3 - {ke_folder}"));
+        assert_eq!(find("P4.2 Guided Notes - KE.docx").to, "P4.3 Guided Notes - KE.docx");
+        assert_eq!(find("P4.3 Quiz - PE.docx").to, "P4.4 Quiz - PE.docx");
+        // The section that went to another unit is listed, never moved or renamed.
+        let left = find(&format!("Section 03.5 - {fr}"));
+        assert_eq!((left.status.as_str(), left.to.as_str()), ("check", left.from.as_str()));
+        assert!(left.reason.as_deref().unwrap().contains("Unit 4"));
+        assert!(!rows.iter().any(|r| r.from.starts_with("P3.5") && r.status == "rename"), "its documents stay as they are");
+        assert!(!rows.iter().any(|r| r.from.starts_with("P4.1") || r.from.starts_with("C4.2")), "unmoved sections and other courses untouched");
+
+        let items: Vec<RenumberItem> = rows.iter().filter(|r| r.status == "rename").map(|r| RenumberItem { path: r.path.clone(), to: r.to.clone() }).collect();
+        let res = apply(&db, &lib, Some(&new), &items, true).unwrap();
+        assert!(res.failed.is_empty(), "{:?}", res.failed);
+        let root = lib.root();
+        assert!(root.join(format!("Physics/Unit 04 - Work, Energy & Power/Section 04.3 - {ke_folder}/P4.3 Guided Notes - KE.docx")).exists());
+        assert!(root.join("Physics/Unit 04 - Work, Energy & Power/P4.4 Quiz - PE.docx").exists());
+        assert!(root.join(format!("Physics/Unit 03 - Forces and Motion/Section 03.5 - {fr}/P3.5 Practice Set - Friction.docx")).exists());
+        let back = apply(&db, &lib, Some(&new), &res.undo, false).unwrap();
+        assert!(back.failed.is_empty(), "{:?}", back.failed);
+        assert!(root.join(format!("Physics/Unit 04 - Work, Energy & Power/Section 04.2 - {ke_folder}/P4.2 Guided Notes - KE.docx")).exists());
+    }
+
+    #[test]
+    fn check_offers_a_section_move_from_the_stored_rules() {
+        let (_d, mut db, lib) = env();
+        let old = RulePack::embedded();
+        let mut old = old.clone();
+        old.commit = "before-board".into();
+        let new = friction_moved(&old);
+        db.seed_from_rule_pack(&old).unwrap();
+        db.seed_from_rule_pack(&new).unwrap();
+        mk(&lib, "Physics/Unit 04 - Work, Energy & Power/P4.4 Quiz - Energy.docx");
+        let plan = check(&db, &lib, &new).unwrap().expect("a plan");
+        assert!(plan.moves.is_empty());
+        assert_eq!(plan.sections.len(), 4);
+        assert!(plan.rows.iter().any(|r| r.to == "P4.5 Quiz - Energy.docx"));
     }
 
     #[test]
