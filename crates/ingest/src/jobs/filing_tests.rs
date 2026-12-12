@@ -235,6 +235,12 @@ fn a_new_job_is_filed_on_the_pc_and_in_shull_science_and_checked() {
         serde_json::from_slice(&fs::read(e.outbox.join(LIBRARY_INDEX)).unwrap()).unwrap();
     let errs = schema_errors(library_index_validator(), &idx);
     assert!(errs.is_empty(), "{errs:?}\n{idx:#}");
+    assert_eq!(
+        check_library_index(&e.outbox, e.lib.root()).unwrap(),
+        idx["writtenAt"]
+    );
+    assert!(check_library_index(&e.outbox, &dir).is_err());
+    assert!(check_library_index(&dir, e.lib.root()).is_err());
     let res = idx["resources"].as_array().unwrap();
     assert_eq!(res.len(), 2);
     assert_eq!(res[0]["files"].as_array().unwrap().len(), 4);

@@ -108,12 +108,14 @@ test('personal profile: file to a folder and remember it as a rule', async () =>
   await expectNames(page, []);
   await page.getByRole('status').filter({ hasText: 'previous version is kept' }).waitFor();
   await page.locator('.topnav .tab', { hasText: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Watched folders', exact: true }).click();
   await page.locator('.watch-row', { hasText: '.gcode files → Gaming' }).waitFor();
   await page.close();
 });
 
 test('watched folders: add, refuse a duplicate, set a course hint, remove', async () => {
   const { page } = await open('Settings');
+  await page.getByRole('button', { name: 'Watched folders', exact: true }).click();
   await page.locator('.watch-row', { hasText: 'Downloads' }).waitFor();
   await page.getByLabel('Folder kind').selectOption('ai-output');
   await page.getByLabel('Folder path').fill('C:\\Users\\Preview\\AI Output');
@@ -132,6 +134,7 @@ test('watched folders: add, refuse a duplicate, set a course hint, remove', asyn
 
 test('thresholds refuse an auto level below the suggestion level', async () => {
   const { page } = await open('Settings');
+  await page.getByRole('button', { name: 'Watched folders', exact: true }).click();
   await page.getByLabel('Auto-file threshold').fill('0.5');
   await page.getByLabel('Suggestion threshold').fill('0.8');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
@@ -195,6 +198,7 @@ test('Inbox: a big import is sorted in groups, one decision per group', async ()
 
 test('rules: the status bar and Settings say where the rules come from; a non-clone folder is refused', async () => {
   const { page, errors } = await open('Settings');
+  await page.getByRole('button', { name: 'WorkWork', exact: true }).click();
   const bar = page.locator('.statusbar');
   await bar.getByRole('button', { name: /^Rules: WorkWork clone @ bfad000$/ }).waitFor();
   const card = page.locator('section', { hasText: 'Rules from WorkWork' });
@@ -231,5 +235,18 @@ test('Content Factory: Settings shows the outbox and the SHULL Science folder; a
   await page.waitForTimeout(1500); // let the button's done tick fade
   await card.screenshot({ path: process.env.SHOT_CF ?? '/dev/null' }).catch(() => {});
   assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('Settings checks the library match and offers recovery at narrow widths', async () => {
+  const page = await browser.newPage({ viewport: { width: 1040, height: 760 }, colorScheme: 'light' });
+  await page.goto(URL_ + '?wrongLibrary');
+  await page.locator('.topnav .tab', { hasText: 'Settings' }).click();
+  await page.getByText(/outbox points to a different library/).waitFor();
+  await page.getByRole('button', { name: 'Check again', exact: true }).click();
+  await page.getByText(/outbox points to a different library/).waitFor();
+  assert.equal(await page.locator('.settings-shell').evaluate(el => el.scrollWidth <= el.clientWidth), true);
+  await page.getByRole('button', { name: 'Review jobs' }).click();
+  await page.locator('.ready-page').waitFor();
   await page.close();
 });

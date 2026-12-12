@@ -142,6 +142,7 @@ pub fn run() {
             rules_cmds::rules_set_clone,
             rules_cmds::rules_reload,
             job_cmds::outbox_get,
+            job_cmds::outbox_check,
             job_cmds::outbox_set,
             job_cmds::jobs_list,
             job_cmds::jobs_file,

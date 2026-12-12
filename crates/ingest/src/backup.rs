@@ -419,7 +419,9 @@ pub fn verify_all(
         let mut q = r
             .db
             .conn
-            .prepare("SELECT m.resource_file_id, m.remote_id, rv.sha256, rv.md5 FROM remote_mappings m JOIN resource_files f ON f.id=m.resource_file_id JOIN revisions rv ON rv.id=f.current_revision_id WHERE m.destination_id=?1 AND m.remote_revision=f.current_revision_id")
+            .prepare("SELECT m.resource_file_id, m.remote_id, rv.sha256, rv.md5 FROM remote_mappings m JOIN resource_files f ON f.id=m.resource_file_id JOIN revisions rv ON rv.id=f.current_revision_id
+                      JOIN variants v ON v.id=f.variant_id JOIN resources r ON r.id=v.resource_id
+                      WHERE r.archived=0 AND m.destination_id=?1 AND m.remote_revision=f.current_revision_id")
             .map_err(e2s)?;
         let v = q
             .query_map([&dest.id], |x| {
@@ -479,12 +481,12 @@ pub struct BackupStatus {
 
 pub fn status(db: &ProfileDb) -> Result<BackupStatus, String> {
     let dest = destination(db)?;
-    let count = |sql: &str| -> u32 {
+    let count = |sql: &str| {
         db.conn
-            .query_row(sql, [], |r| r.get::<_, i64>(0))
-            .unwrap_or(0) as u32
+            .query_row(sql, [], |r| r.get::<_, u32>(0))
+            .map_err(|e| e.to_string())
     };
-    let tracked = count("SELECT COUNT(*) FROM resource_files f JOIN variants v ON v.id=f.variant_id JOIN resources r ON r.id=v.resource_id WHERE r.archived=0");
+    let tracked = count("SELECT COUNT(*) FROM resource_files f JOIN variants v ON v.id=f.variant_id JOIN resources r ON r.id=v.resource_id WHERE r.archived=0")?;
     let Some(d) = dest else {
         return Ok(BackupStatus {
             tracked,
@@ -492,32 +494,36 @@ pub fn status(db: &ProfileDb) -> Result<BackupStatus, String> {
         });
     };
     // A file is backed up when the destination holds its *current* revision.
-    let by_state = |state: &str| -> u32 {
+    let by_state = |state: &str| {
         db.conn
             .query_row(
-                "SELECT COUNT(*) FROM remote_mappings m JOIN resource_files f ON f.id=m.resource_file_id WHERE m.destination_id=?1 AND m.remote_revision=f.current_revision_id AND m.verify_state=?2",
+                "SELECT COUNT(DISTINCT f.id) FROM remote_mappings m
+                 JOIN resource_files f ON f.id=m.resource_file_id
+                 JOIN variants v ON v.id=f.variant_id JOIN resources r ON r.id=v.resource_id
+                 WHERE r.archived=0 AND m.destination_id=?1
+                   AND m.remote_revision=f.current_revision_id AND m.verify_state=?2",
                 params![d.id, state],
-                |r| r.get::<_, i64>(0),
+                |r| r.get::<_, u32>(0),
             )
-            .unwrap_or(0) as u32
+            .map_err(|e| e.to_string())
     };
-    let jobs = |state: &str| -> u32 {
+    let jobs = |state: &str| {
         db.conn
             .query_row(
                 "SELECT COUNT(*) FROM backup_jobs WHERE destination_id=?1 AND state=?2",
                 params![d.id, state],
-                |r| r.get::<_, i64>(0),
+                |r| r.get::<_, u32>(0),
             )
-            .unwrap_or(0) as u32
+            .map_err(|e| e.to_string())
     };
     Ok(BackupStatus {
         tracked,
-        verified: by_state("verified"),
-        written: by_state("written"),
-        queued: jobs("queued"),
-        retrying: jobs("retry"),
-        paused: jobs("paused"),
-        failed: jobs("failed"),
+        verified: by_state("verified")?,
+        written: by_state("written")?,
+        queued: jobs("queued")?,
+        retrying: jobs("retry")?,
+        paused: jobs("paused")?,
+        failed: jobs("failed")?,
         last_backup_at: db.conn.query_row("SELECT MAX(finished_at) FROM backup_jobs WHERE destination_id=?1 AND state IN ('verified','written')", [&d.id], |r| r.get(0)).ok().flatten(),
         last_error: db
             .conn

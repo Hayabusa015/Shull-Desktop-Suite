@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Moon, ShieldCheck, Sun, TriangleAlert } from '../lib/icons';
-import type { AppInfo, IntegrityReport, OAuthInfo, Preferences, ProfileSummary } from '@shull/shared-types';
+import { backupSummary } from '../lib/backup';
+import { whenIso } from '../lib/format';
+import { HardDrive, FolderInput, BookOpen, User, Settings as Gear, Cloud, Moon, ShieldCheck, Sun, TriangleAlert } from '../lib/icons';
+import type { BackupStatus, AppInfo, IntegrityReport, OAuthInfo, Preferences, ProfileSummary } from '@shull/shared-types';
 import { api, isTauri, onlySearchIndex, onRules, pickFolder, subscribe } from '../api';
 import { rulesLabel } from '../lib/rules';
 import { ProfileForm } from './ProfileForm';
@@ -9,10 +11,46 @@ import { ContentFactorySettings } from './ContentFactorySettings';
 import { AsyncButton } from '../components/AsyncButton';
 import { UpdatesCard } from '../components/UpdatesCard';
 
-export function Settings({ profiles, onProfiles, theme, setTheme, notify }: {
+const pages = [
+  ['storage', HardDrive, 'Storage & sync', 'Content Factory, Drive, backup'],
+  ['folders', FolderInput, 'Watched folders', 'Downloads and filing rules'],
+  ['profiles', User, 'Profiles', 'Switch or add a library'],
+  ['rules', BookOpen, 'WorkWork', 'Curriculum and file names'],
+  ['general', Gear, 'General', 'Theme, scans, alerts and versions'],
+  ['support', ShieldCheck, 'Updates & help', 'Database and diagnostics'],
+] as const;
+export type SettingsPage = typeof pages[number][0] | 'google';
+
+export function Settings({ profiles, onProfiles, theme, setTheme, notify, page, select, onView }: {
+  page: SettingsPage; select: (page: SettingsPage) => void;
+  onView: (view: 'backup' | 'ready' | 'drivecheck') => void;
   profiles: ProfileSummary[]; onProfiles: () => void; theme: 'dark' | 'light'; setTheme: (t: 'dark' | 'light') => void; notify: (m: string) => void;
 }) {
   const active = profiles.find((p) => p.active);
+  useEffect(() => {
+    document.querySelector('.settings-shell')?.closest('.page')?.scrollTo(0, 0);
+  }, [page]);
+  const [backup, setBackup] = useState<BackupStatus | null>(null);
+  const [backupError, setBackupError] = useState('');
+  useEffect(() => {
+    if (page !== 'storage') return;
+    let live = true;
+    let timer: number;
+    setBackup(null);
+    setBackupError('');
+    async function refresh() {
+      try {
+        const result = await api.backupView();
+        if (live) { setBackup(result.status); setBackupError(''); }
+      } catch (error) {
+        if (live) { setBackup(null); setBackupError(String(error)); }
+      }
+      if (live) timer = window.setTimeout(refresh, 10000);
+    }
+    refresh();
+    return () => { live = false; clearTimeout(timer); };
+  }, [active?.id, page]);
+  const summary = backupSummary(backup);
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [integrity, setIntegrity] = useState<IntegrityReport | null>(null);
   const [checking, setChecking] = useState(false);
@@ -42,11 +80,48 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify }: {
   const gaps = info?.rulePack.courses.filter((c) => c.unmappedCodes.length) ?? [];
   const origin = info?.rulePack.origin;
   return (
-    <div>
-      <h1 className="page-title">Settings</h1>
+    <div className="settings-shell">
+      <div className="settings-heading">
+        <h1 className="page-title">Settings</h1>
+        <button className="btn" onClick={() => select('profiles')}><User size={16} />{active?.name}</button>
+      </div>
       <div className="settings-grid">
-        {active && <IntakeSettings key={active.id} profile={active} notify={notify} />}
-        {active?.kind === 'teaching' && <ContentFactorySettings key={`cf-${active.id}`} notify={notify} />}
+        <nav className="settings-nav" aria-label="Settings categories">
+          {pages.map(([key, Icon, label, hint]) => (
+            <button key={key} aria-current={(page === 'google' ? 'storage' : page) === key ? 'page' : undefined} aria-label={label}
+              onClick={() => select(key)}>
+              <Icon size={20} weight={page === key ? 'duotone' : 'regular'} aria-hidden />
+              <span>{label}<small>{key === 'storage' && active?.kind !== 'teaching' ? 'Library and backup' : hint}</small></span>
+            </button>
+          ))}
+        </nav>
+        <div className="settings-content">
+        {page === 'storage' && active && <>
+          {active.kind === 'teaching' ?
+            <ContentFactorySettings key={active.id} profile={active} onView={onView} /> :
+            <section className="card"><h2 className="section">Personal library</h2>
+              <div className="mono">{active.rootPath}</div>
+              <p className="route-note">Switch to a Teaching profile to connect Content Factory.</p>
+            </section>}
+          <section className="card" aria-label="Library backup">
+            <div className="settings-heading">
+              <h2 className="section"><Cloud size={21} /> Library backup</h2>
+              <button className="btn" onClick={() => onView('backup')}>{backup && !backup.destination ? 'Set up backup' : 'Open Backup'}</button>
+            </div>
+            <p role="status" className={backupError || summary.problem ? 'notice' : ''}>
+              {backupError || (backup ? summary.text : 'Checking backup…')}
+            </p>
+            {backup?.destination && <div className="mono">{backup.destination.label}</div>}
+            <p className="route-note">{backup?.lastBackupAt && <>Last backup {whenIso(backup.lastBackupAt)}. </>}
+              This separate backup keeps versions. To bring changes from another PC into this library, open Backup and check for newer versions.
+            </p>
+            <button className="linkish" onClick={() => select('google')}>Advanced Google sign-in settings</button>
+          </section>
+        </>}
+        <div hidden={page !== 'folders'}>
+          {active && <IntakeSettings key={active.id} profile={active} notify={notify} />}
+        </div>
+        <div hidden={page !== 'profiles'}>
         <section className="card" aria-labelledby="s-profiles">
           <h2 className="section" id="s-profiles" style={{ marginTop: 0 }}>Profiles</h2>
           {profiles.map((p) => (
@@ -64,13 +139,39 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify }: {
             defaultName={profiles.some((p) => p.kind === 'personal') ? 'Teaching 2' : 'Personal'} onCreated={(m) => { notify(m); onProfiles(); }} />
         </section>
 
-        <section className="card" aria-labelledby="s-look">
+        </div>
+        <section hidden={page !== 'general'} className="card" aria-labelledby="s-look">
           <h2 className="section" id="s-look" style={{ marginTop: 0 }}>Appearance</h2>
           <div className="radio-row">
             <label><input type="radio" name="theme" checked={theme === 'dark'} onChange={() => setTheme('dark')} /> <Moon size={16} aria-hidden /> Dark</label>
             <label><input type="radio" name="theme" checked={theme === 'light'} onChange={() => setTheme('light')} /> <Sun size={16} aria-hidden /> Light</label>
           </div>
 
+          <h2 className="section">Preferences</h2>
+          {prefs && (
+            <div className="pref-list">
+              <label className="switch"><input type="checkbox" checked={prefs.launchAtStartup} onChange={(e) => setPref('launchAtStartup', e.target.checked)} /><span className="track" aria-hidden /> Start File Butler when I sign in to Windows</label>
+              <label className="switch"><input type="checkbox" checked={prefs.startHidden} disabled={!prefs.launchAtStartup} onChange={(e) => setPref('startHidden', e.target.checked)} /><span className="track" aria-hidden /> …and keep it in the tray until I open it</label>
+              <label className="switch"><input type="checkbox" checked={prefs.readScans} onChange={(e) => setPref('readScans', e.target.checked)} /><span className="track" aria-hidden /> Read scanned PDFs and photos, so they can be filed and found</label>
+              <p className="route-note">Uses Windows’ built-in text recognition, on this computer only. Anything read from a scan is suggested in the Inbox, never filed on its own. Scanned student work is read for filing only; its text isn’t kept for search.</p>
+              <p className="route-note">Show a Windows notification, while File Butler isn't in front, when:</p>
+              <label className="switch"><input type="checkbox" checked={prefs.notifyReview} onChange={(e) => setPref('notifyReview', e.target.checked)} /><span className="track" aria-hidden /> a file needs a decision</label>
+              <label className="switch"><input type="checkbox" checked={prefs.notifyFiled} onChange={(e) => setPref('notifyFiled', e.target.checked)} /><span className="track" aria-hidden /> a file was filed, or a new version kept</label>
+              <label className="switch"><input type="checkbox" checked={prefs.notifyBackup} onChange={(e) => setPref('notifyBackup', e.target.checked)} /><span className="track" aria-hidden /> backup has a problem</label>
+            </div>
+          )}
+
+          <h2 className="section">Versions</h2>
+          <label className="switch">
+            <input type="checkbox" checked={!!stamp} disabled={stamp === null} onChange={async (e) => { const on = e.target.checked; setStamp(on); try { await api.setStamping(on); } catch (x) { setStamp(!on); notify(String(x)); } }} />
+            <span className="track" aria-hidden /> Add a hidden document ID when filing Word, PowerPoint and Excel files
+          </label>
+          <p className="route-note" style={{ marginTop: 6 }}>
+            The ID lives in the file's custom properties (File → Info → Properties → Advanced). It lets File Butler recognise a document as the same one after it's renamed, emailed or edited on another computer. PDFs and other files are never changed.
+          </p>
+
+        </section>
+        <section hidden={page !== 'rules'} className="card">
           <h2 className="section">Rules from WorkWork</h2>
           {info ? (
             <>
@@ -110,30 +211,10 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify }: {
             </>
           ) : <p>Loading…</p>}
 
-          <h2 className="section">Preferences</h2>
-          {prefs && (
-            <div className="pref-list">
-              <label className="switch"><input type="checkbox" checked={prefs.launchAtStartup} onChange={(e) => setPref('launchAtStartup', e.target.checked)} /><span className="track" aria-hidden /> Start File Butler when I sign in to Windows</label>
-              <label className="switch"><input type="checkbox" checked={prefs.startHidden} disabled={!prefs.launchAtStartup} onChange={(e) => setPref('startHidden', e.target.checked)} /><span className="track" aria-hidden /> …and keep it in the tray until I open it</label>
-              <label className="switch"><input type="checkbox" checked={prefs.readScans} onChange={(e) => setPref('readScans', e.target.checked)} /><span className="track" aria-hidden /> Read scanned PDFs and photos, so they can be filed and found</label>
-              <p className="route-note">Uses Windows’ built-in text recognition, on this computer only. Anything read from a scan is suggested in the Inbox, never filed on its own. Scanned student work is read for filing only; its text isn’t kept for search.</p>
-              <p className="route-note">Show a Windows notification, while File Butler isn't in front, when:</p>
-              <label className="switch"><input type="checkbox" checked={prefs.notifyReview} onChange={(e) => setPref('notifyReview', e.target.checked)} /><span className="track" aria-hidden /> a file needs a decision</label>
-              <label className="switch"><input type="checkbox" checked={prefs.notifyFiled} onChange={(e) => setPref('notifyFiled', e.target.checked)} /><span className="track" aria-hidden /> a file was filed, or a new version kept</label>
-              <label className="switch"><input type="checkbox" checked={prefs.notifyBackup} onChange={(e) => setPref('notifyBackup', e.target.checked)} /><span className="track" aria-hidden /> backup has a problem</label>
-            </div>
-          )}
-
-          <h2 className="section">Versions</h2>
-          <label className="switch">
-            <input type="checkbox" checked={!!stamp} disabled={stamp === null} onChange={async (e) => { const on = e.target.checked; setStamp(on); try { await api.setStamping(on); } catch (x) { setStamp(!on); notify(String(x)); } }} />
-            <span className="track" aria-hidden /> Tag Word, PowerPoint and Excel files File Butler files with a hidden document ID
-          </label>
-          <p className="route-note" style={{ marginTop: 6 }}>
-            The ID lives in the file's custom properties (File → Info → Properties → Advanced). It lets File Butler recognise a document as the same one after it's renamed, emailed or edited on another computer. PDFs and other files are never changed.
-          </p>
-
-          <h2 className="section">Backup: Google sign-in</h2>
+        </section>
+        <section hidden={page !== 'google'} className="card">
+          <button className="linkish" onClick={() => select('storage')}>← Storage &amp; sync</button>
+          <h2 className="section">Google sign-in</h2>
           {oauth?.builtIn ? (
             <p className="route-note">Google sign-in is built into this copy of File Butler.</p>
           ) : (
@@ -144,12 +225,15 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify }: {
               </p>
               <div className="form-grid">
                 <label>Client ID<input type="text" value={cid} onChange={(e) => setCid(e.target.value)} placeholder="…apps.googleusercontent.com" /></label>
-                <label>Client secret<input type="text" value={csec} onChange={(e) => setCsec(e.target.value)} placeholder={oauth?.hasSecret ? '(saved)' : 'optional for Desktop clients'} autoComplete="off" /></label>
+                <label>Client secret<input type="password" value={csec} onChange={(e) => setCsec(e.target.value)} placeholder={oauth?.hasSecret ? '(saved)' : 'optional for Desktop clients'} autoComplete="off" /></label>
               </div>
               <AsyncButton onRun={async () => { await api.oauthSet(cid, csec || null); setCsec(''); setOauth(await api.oauthGet()); notify(cid ? 'Google sign-in client saved' : 'Google sign-in client removed'); }}>Save sign-in client</AsyncButton>
             </>
           )}
 
+        </section>
+        <section hidden={page !== 'support'} className="card">
+          <UpdatesCard prefs={prefs} setPref={setPref} notify={notify} />
           <h2 className="section">Database</h2>
           <AsyncButton disabled={checking} onRun={async () => { setChecking(true); try { setIntegrity(await api.integrity()); } finally { setChecking(false); } }}>
             <ShieldCheck size={16} /> Run integrity check
@@ -167,7 +251,7 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify }: {
               </span>
             </div>
           )}
-          <UpdatesCard prefs={prefs} setPref={setPref} notify={notify} />
+
 
           <h2 className="section">Help</h2>
           <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>If something isn’t working, save a report and send it along. It lists file names, counts and error messages: never what’s inside your documents, and never passwords or sign-in tokens.</p>
@@ -184,6 +268,7 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify }: {
             </dl>
           )}
         </section>
+        </div>
       </div>
     </div>
   );

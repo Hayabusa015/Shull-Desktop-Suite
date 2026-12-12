@@ -94,3 +94,12 @@ test('checking writes nothing', async () => {
   await checkConnection(sys, checks);
   assert.equal(readdirSync(dir).join(), before);
 });
+
+test('a version alone cannot make an incomplete or incompatible library look connected', async () => {
+  for (const change of [{ resources: null }, { resources: [null] }, { schema: 'unknown' }, { libraryRoot: '' }]) {
+    const { sys, checks } = world({ index: { ...idx(), ...change } });
+    const result = await checkConnection(sys, checks);
+    assert.equal(result.connected, false);
+    assert.equal(by(result).outbox, 'bad');
+  }
+});

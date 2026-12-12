@@ -269,7 +269,7 @@ import { install as installBoard } from './views/board.mjs';
     } else if (c) parts.push(`<span><i class="dot warn"></i>WorkWork: ${c.workwork?.ok ? 'reading…' : 'not set up'}</span>`);
     if (c) {
       parts.push(`<span><i class="dot ${c.claude?.ok ? 'ok' : 'warn'}"></i>${c.claude?.ok ? esc(c.claude.detail) : 'Claude Code not found'}</span>`);
-      const fbs = state.connection ? statusLine(state.connection) : { tone: c.outbox?.watched ? 'ok' : c.outbox?.ok ? '' : 'warn', text: `File Butler: ${c.outbox?.watched ? 'watching the outbox' : c.outbox?.ok ? 'not watching yet' : 'no outbox'}` };
+      const fbs = state.connection ? statusLine(state.connection) : { tone: c.outbox?.watched ? 'ok' : c.outbox?.ok ? '' : 'warn', text: `File Butler: ${c.outbox?.watched ? 'library index found' : c.outbox?.ok ? 'not watching yet' : 'no outbox'}` };
       parts.push(`<span><i class="dot ${fbs.tone}"></i>${esc(fbs.text)}</span>`);
     }
     if (state.mode !== 'browser' && state.mode !== 'phone') parts.push(`<span><i class="dot ${state.remote.store ? 'ok' : ''}"></i>${state.remote.store ? 'Phone jobs: on' : 'Sync: not set up yet'}</span>`);
@@ -336,7 +336,7 @@ import { install as installBoard } from './views/board.mjs';
     const items = cn.steps.map((s) => `<li class="cstep ${s.state}" data-step="${s.id}"><span class="st">${s.state === 'ok' ? icon('check', { size: 14 }) : s.state === 'bad' ? icon('warn', { size: 14 }) : icon('info', { size: 14 })}</span>
       <div><div class="name">${esc(s.label)}</div><div class="det">${esc(s.detail)}</div>${s.fix ? `<div class="fix">${esc(s.fix)}</div>` : ''}</div></li>`).join('');
     return `<section class="connect ${cn.connected ? 'ok' : ''}" aria-label="Connect File Butler"><h2>Connect File Butler</h2>
-      <p class="det">${esc(cn.connected ? `Connected. Documents left in the outbox are filed when you press File. It needs File Butler ${MIN_FILE_BUTLER} or newer, open from your Teaching profile.` : cn.headline)}</p>
+      <p class="det">${esc(cn.connected ? `Connected via the library index. Keep File Butler open to process File requests. It needs File Butler ${MIN_FILE_BUTLER} or newer, open from your Teaching profile.` : cn.headline)}</p>
       <ol class="csteps">${items}</ol></section>`;
   }
 
@@ -592,7 +592,8 @@ import { install as installBoard } from './views/board.mjs';
         await readCourses();
       } else if (act === 'outbox') {
         state.checks.outbox = await findOutbox(state.sys, state.settings.outbox, { create: true });
-        toast('Outbox made. File Butler picks it up the next time it starts.');
+        state.connection = await checkConnection(state.sys, state.checks);
+        toast('Outbox made. Check the same folder in File Butler → Settings → Storage & sync.');
         renderMain(); renderStatus();
         if (ready(state.checks)) await readCourses();
       } else if (act === 'variant') {

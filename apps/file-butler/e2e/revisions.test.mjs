@@ -144,6 +144,7 @@ test('Duplicates view: put back, recycle, keep one copy; the sidebar count follo
 test('Settings: the document ID tag can be switched off', async () => {
   const { page, errors } = await openApp();
   await page.locator('.topnav .tab', { hasText: 'Settings' }).click();
+  await page.getByRole('button', { name: 'General', exact: true }).click();
   const sw = page.getByLabel(/hidden document ID/);
   await page.waitForFunction(() => [...document.querySelectorAll('.switch')].some((l) => /hidden document ID/.test(l.textContent) && l.querySelector('input:checked:not(:disabled)')));
   assert.ok(await sw.isChecked());
@@ -156,6 +157,7 @@ test('Settings: the document ID tag can be switched off', async () => {
 test('Settings: a diagnostics report can be saved and shown', async () => {
   const { page, errors } = await openApp();
   await page.locator('.topnav .tab', { hasText: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Updates & help', exact: true }).click();
   await page.getByRole('button', { name: 'Save diagnostics report' }).click();
   await page.getByRole('status').filter({ hasText: 'File Butler diagnostics' }).waitFor();
   await page.getByRole('button', { name: 'Show in folder' }).click();
@@ -166,6 +168,7 @@ test('Settings: a diagnostics report can be saved and shown', async () => {
 test('Updates: up to date, and checking is a choice', async () => {
   const { page, errors } = await openApp();
   await page.locator('.topnav .tab', { hasText: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Updates & help', exact: true }).click();
   await page.getByRole('heading', { name: 'Updates' }).waitFor();
   assert.ok(await page.getByLabel(/Check for updates once a day/).isChecked());
   await page.getByRole('button', { name: /Check for updates/ }).click();
@@ -198,6 +201,7 @@ test('Updates: a new version is announced, and installs only on "Update now"', a
 test('Settings: reading scanned PDFs is on, and can be switched off', async () => {
   const { page, errors } = await openApp();
   await page.locator('.topnav .tab', { hasText: 'Settings' }).click();
+  await page.getByRole('button', { name: 'General', exact: true }).click();
   const sw = page.getByLabel(/Read scanned PDFs and photos/);
   await page.waitForFunction(() => [...document.querySelectorAll('.switch input')].some((i) => i.checked && !i.disabled));
   assert.ok(await sw.isChecked());
@@ -212,6 +216,7 @@ test('Settings: a new profile on a Drive folder keeps its draft across tabs, is 
   const { page, errors } = await openApp();
   const settings = page.locator('.topnav .tab', { hasText: 'Settings' });
   await settings.click();
+  await page.getByRole('button', { name: 'Profiles', exact: true }).click();
   const form = page.getByRole('form', { name: 'Add a profile' });
   await form.getByLabel('Teaching').check();
   // The default folder arrives a moment after the form opens; type over it once it's there, as a person

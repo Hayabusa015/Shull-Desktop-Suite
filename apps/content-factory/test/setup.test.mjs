@@ -37,6 +37,8 @@ test('making the outbox is the only write; File Butler watching shows as library
   assert.equal(o.dir, defaults(sys).outbox);
   assert.equal(o.watched, false);
   writeFileSync(join(o.dir, 'library-index.json'), '{}');
+  assert.equal((await findOutbox(sys)).watched, false);
+  writeFileSync(join(o.dir, 'library-index.json'), JSON.stringify({ schema: 'shull.generation/1', kind: 'library-index', libraryRoot: h, resources: [] }));
   assert.equal((await findOutbox(sys)).watched, true);
 });
 

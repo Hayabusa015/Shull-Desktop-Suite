@@ -1,6 +1,7 @@
 /* First-run setup (plan §4): find Claude Code, get WorkWork, connect File Butler, check Python and
  * LibreOffice. Every check takes `sys` (the desktop API, wrapped in host.mjs; a fake in tests) and
  * returns { ok, detail, problem, fix } in plain words. Nothing here deletes or overwrites anything. */
+import { readIndex } from './connect.mjs';
 import { checkWorkWork, WORKWORK_URL } from './workwork.mjs';
 
 const run = async (sys, cmd, opts = {}) => {
@@ -152,11 +153,11 @@ export async function findOutbox(sys, chosen, { create = false } = {}) {
     if (!create) return { ok: false, dir, detail: null, problem: "The Content Factory outbox isn't made yet.", watched: false };
     await sys.mkdir(dir);
   }
-  const index = sys.join(dir, 'library-index.json');
-  const watched = await sys.exists(index);
+  const index = await readIndex(sys, dir);
+  const watched = index.state === 'ok';
   return {
     ok: true, dir, watched, detail: dir, problem: null,
-    note: watched ? 'File Butler is watching it.' : 'File Butler picks it up the next time it starts (Teaching profile).',
+    note: watched ? 'File Butler has indexed this folder.' : index.state === 'unreadable' ? 'Cannot read the library index. Check File Butler settings.' : 'Choose this folder in File Butler → Settings → Storage & sync.',
   };
 }
 
