@@ -99,7 +99,7 @@ pub fn watched_add(
         return Err("unknown folder kind".into());
     }
     let mut s = lock(&state);
-    crate::library_cmds::outside_links(&s, &p)?;
+    s.outside_links(&p)?;
     let pid = s.active()?.id.clone();
     if let Some(c) = &course_hint {
         if s.active()?.kind != ProfileKind::Teaching || !s.pack.courses.contains_key(c) {

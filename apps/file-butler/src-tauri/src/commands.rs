@@ -56,7 +56,7 @@ pub fn create_profile(
     root: String,
 ) -> Cmd<ProfileSummary> {
     let mut s = lock(&state);
-    crate::library_cmds::outside_links(&s, std::path::Path::new(&root))?;
+    s.outside_links(std::path::Path::new(&root))?;
     let pack = s.pack.clone();
     let p = s
         .store
@@ -67,6 +67,8 @@ pub fn create_profile(
             (kind == ProfileKind::Teaching).then_some(&pack),
         )
         .map_err(|e| e.to_string())?;
+    s.restart_backup(&p.id);
+    s.restart_engine(&p.id);
     if s.active.is_none() {
         s.activate(&p.id)?;
         allow_assets(&app, &s);

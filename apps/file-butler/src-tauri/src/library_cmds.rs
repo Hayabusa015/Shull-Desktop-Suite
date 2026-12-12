@@ -19,24 +19,29 @@ pub fn library_links(state: S) -> Cmd<Vec<(String, Vec<String>)>> {
     let s = lock(&state);
     let mut roots = Vec::new();
     for (_, id, lib) in other_libraries(&s)? {
-        let names = lib
-            .tree_children("")
-            .map_err(|e| e.to_string())?
-            .into_iter()
-            .map(|e| e.name)
-            .collect();
+        let mut names = Vec::new();
+        if let Ok(entries) = std::fs::read_dir(lib) {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if entry.file_type().is_ok_and(|ty| ty.is_dir())
+                    && !name.starts_with('.')
+                    && !ingest::filters::is_ignored(&name)
+                {
+                    names.push(name);
+                }
+            }
+        }
+        names.sort();
         roots.push((id, names));
     }
     Ok(roots)
 }
-type NamedLibrary = (String, String, file_registry::Library);
+type NamedLibrary = (String, String, PathBuf);
 fn other_libraries(s: &AppState) -> Cmd<Vec<NamedLibrary>> {
     let mut libs = Vec::new();
     for p in s.store.list_profiles().map_err(|e| e.to_string())? {
         if !p.active && std::path::Path::new(&p.root_path).is_dir() {
-            if let Ok(lib) = file_registry::Library::new(PathBuf::from(p.root_path)) {
-                libs.push((p.name, p.id, lib));
-            }
+            libs.push((p.name, p.id, PathBuf::from(p.root_path)));
         }
     }
     Ok(libs)
@@ -48,7 +53,7 @@ pub async fn library_find(state: S<'_>, query: String) -> Cmd<Vec<LibraryMatches
     let libs = other_libraries(&lock(&state))?;
     tauri::async_runtime::spawn_blocking(move || {
         libs.into_iter()
-            .map(|(name, id, lib)| (name, id, library_ops::search(&lib, &query, 15)))
+            .map(|(name, id, lib)| (name, id, library_ops::search_names(&lib, &query, 15)))
             .collect()
     })
     .await
@@ -96,30 +101,7 @@ pub fn sync_connect(
         if sync::link(&p.db).is_some() {
             return Err("Disconnect this library before choosing another folder.".into());
         }
-        for pid in s.store.profile_ids().map_err(|e| e.to_string())? {
-            let other = s
-                .store
-                .open_profile(&pid, &s.pack)
-                .map_err(|e| e.to_string())?;
-            let overlaps = |path: &std::path::Path| file_registry::paths::overlaps(dir, path);
-            if overlaps(other.library.root())
-                || sync::link(&other.db).is_some_and(|l| overlaps(&l.folder))
-                || ingest::backup::destination(&other.db)?.is_some_and(|d| {
-                    d.kind == "drive-desktop" && overlaps(std::path::Path::new(&d.location))
-                })
-                || ingest::jobs::outbox(&other.db)
-                    .is_some_and(|(path, _)| overlaps(std::path::Path::new(&path)))
-                || ingest::watched::list(&other.db)
-                    .map_err(|e| e.to_string())?
-                    .iter()
-                    .any(|w| overlaps(std::path::Path::new(&w.path)))
-            {
-                return Err(
-                    "Choose a separate sync folder outside libraries, backups and watched folders."
-                        .into(),
-                );
-            }
-        }
+        s.check_link_folder(dir)?;
     }
     let teaching = p.kind == ProfileKind::Teaching;
     s.stop_backup(&id);
@@ -129,17 +111,4 @@ pub fn sync_connect(
     });
     s.restart_backup(&id);
     result
-}
-
-pub(crate) fn outside_links(s: &AppState, dir: &std::path::Path) -> Cmd<()> {
-    for pid in s.store.profile_ids().map_err(|e| e.to_string())? {
-        let profile = s
-            .store
-            .open_profile(&pid, &s.pack)
-            .map_err(|e| e.to_string())?;
-        if sync::link(&profile.db).is_some_and(|l| file_registry::paths::overlaps(dir, &l.folder)) {
-            return Err("Choose a folder separate from the Home and school sync folder.".into());
-        }
-    }
-    Ok(())
 }

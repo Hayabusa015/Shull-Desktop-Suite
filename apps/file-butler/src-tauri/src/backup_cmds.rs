@@ -74,7 +74,7 @@ pub fn backup_use_folder(state: S, root: String) -> Cmd<BackupStatus> {
         }
         let dest =
             root.join(destination_folder_name(&p.name).replace('/', std::path::MAIN_SEPARATOR_STR));
-        crate::library_cmds::outside_links(&s, &dest)?;
+        s.outside_links(&dest)?;
         drive_provider::check_destination_name(&dest.to_string_lossy())
             .map_err(|e| e.to_string())?;
         if file_registry::paths::overlaps(&dest, p.library.root()) {
