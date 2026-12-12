@@ -56,6 +56,7 @@ pub fn create_profile(
     root: String,
 ) -> Cmd<ProfileSummary> {
     let mut s = lock(&state);
+    crate::library_cmds::outside_links(&s, std::path::Path::new(&root))?;
     let pack = s.pack.clone();
     let p = s
         .store

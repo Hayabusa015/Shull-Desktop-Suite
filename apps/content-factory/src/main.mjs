@@ -621,14 +621,24 @@ import { install as installBoard } from './views/board.mjs';
         await navigator.clipboard.writeText($('#prompt').value).then(() => toast('Prompt copied.'), () => toast("Couldn't copy. Select the text and copy it."));
       } else if (act === 'view-review') {
         state.reviewJob = b.dataset.id; keep('reviewJob', state.reviewJob); renderMain();
-      } else if (act === 'decide') {
+      } else if (act === 'decide' || act === 'approve-save') {
+        if (act === 'approve-save') {
+          if (b.disabled) return;
+          b.disabled = true;
+        }
         const job = state.ctl.jobs.find((j) => j.ticket.jobId === b.dataset.id);
         const a = canDecide(job, b.dataset.d, state.reviews);
         if (!a.can) throw new Error(a.why);
         state.reviews = decide(state.reviews, b.dataset.id, b.dataset.d, state.reviewNote[b.dataset.id] ?? state.reviews[b.dataset.id]?.note ?? '');
         await saveReviews(state.sys, state.reviews);
         renderReviewParts(); rerenderReview(true); refreshMap();
-        toast(`${DECISIONS[b.dataset.d]}.`);
+        if (act === 'approve-save') {
+          const f = fileState(job);
+          if (!f.can || f.key !== 'ready') throw new Error(f.why || 'Approval saved. Check filing status.');
+          await writeFileRequest(state.sys, job, { version: CF_VERSION });
+          await state.ctl.refresh();
+          toast('Approved. Waiting for File Butler to confirm both copies.');
+        } else toast(`${DECISIONS[b.dataset.d]}.`);
       } else if (act === 'file') {
         const job = state.ctl.jobs.find((j) => j.ticket.jobId === b.dataset.id);
         const f = fileState(job);

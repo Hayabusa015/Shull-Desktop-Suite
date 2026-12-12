@@ -3,7 +3,8 @@ import { backupSummary } from '../lib/backup';
 import { whenIso } from '../lib/format';
 import { HardDrive, FolderInput, BookOpen, User, Settings as Gear, Cloud, Moon, ShieldCheck, Sun, TriangleAlert } from '../lib/icons';
 import type { BackupStatus, AppInfo, IntegrityReport, OAuthInfo, Preferences, ProfileSummary } from '@shull/shared-types';
-import { api, isTauri, onlySearchIndex, onRules, pickFolder, subscribe } from '../api';
+import { LinkedLibrary } from './LinkedLibrary';
+import { api, type SyncInfo, isTauri, onlySearchIndex, onRules, pickFolder, subscribe } from '../api';
 import { rulesLabel } from '../lib/rules';
 import { ProfileForm } from './ProfileForm';
 import { IntakeSettings } from './IntakeSettings';
@@ -14,14 +15,14 @@ import { UpdatesCard } from '../components/UpdatesCard';
 const pages = [
   ['storage', HardDrive, 'Storage & sync', 'Content Factory, Drive, backup'],
   ['folders', FolderInput, 'Watched folders', 'Downloads and filing rules'],
-  ['profiles', User, 'Profiles', 'Switch or add a library'],
   ['rules', BookOpen, 'WorkWork', 'Curriculum and file names'],
   ['general', Gear, 'General', 'Theme, scans, alerts and versions'],
   ['support', ShieldCheck, 'Updates & help', 'Database and diagnostics'],
 ] as const;
-export type SettingsPage = typeof pages[number][0] | 'google';
+export type SettingsPage = typeof pages[number][0] | 'google' | 'profiles';
 
-export function Settings({ profiles, onProfiles, theme, setTheme, notify, page, select, onView }: {
+export function Settings({ profiles, onProfiles, theme, setTheme, notify, page, select, onView, sync, onSync }: {
+  sync: SyncInfo | null; onSync: (info: SyncInfo) => void;
   page: SettingsPage; select: (page: SettingsPage) => void;
   onView: (view: 'backup' | 'ready' | 'drivecheck') => void;
   profiles: ProfileSummary[]; onProfiles: () => void; theme: 'dark' | 'light'; setTheme: (t: 'dark' | 'light') => void; notify: (m: string) => void;
@@ -83,7 +84,7 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify, page, 
     <div className="settings-shell">
       <div className="settings-heading">
         <h1 className="page-title">Settings</h1>
-        <button className="btn" onClick={() => select('profiles')}><User size={16} />{active?.name}</button>
+        <button className="btn" aria-label="Libraries" aria-pressed={page === 'profiles'} onClick={() => select('profiles')}><User size={16} />Manage libraries · {active?.name}</button>
       </div>
       <div className="settings-grid">
         <nav className="settings-nav" aria-label="Settings categories">
@@ -97,11 +98,12 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify, page, 
         </nav>
         <div className="settings-content">
         {page === 'storage' && active && <>
+          <LinkedLibrary active={active} sync={sync} onSync={onSync}/>
           {active.kind === 'teaching' ?
             <ContentFactorySettings key={active.id} profile={active} onView={onView} /> :
             <section className="card"><h2 className="section">Personal library</h2>
               <div className="mono">{active.rootPath}</div>
-              <p className="route-note">Switch to a Teaching profile to connect Content Factory.</p>
+              <p className="route-note">Select Teaching in Files to use Content Factory.</p>
             </section>}
           <section className="card" aria-label="Library backup">
             <div className="settings-heading">
@@ -113,7 +115,7 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify, page, 
             </p>
             {backup?.destination && <div className="mono">{backup.destination.label}</div>}
             <p className="route-note">{backup?.lastBackupAt && <>Last backup {whenIso(backup.lastBackupAt)}. </>}
-              This separate backup keeps versions. To bring changes from another PC into this library, open Backup and check for newer versions.
+              Backup keeps a separate recovery copy. Use Home and school for automatic transfers between PCs.
             </p>
             <button className="linkish" onClick={() => select('google')}>Advanced Google sign-in settings</button>
           </section>
@@ -123,7 +125,8 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify, page, 
         </div>
         <div hidden={page !== 'profiles'}>
         <section className="card" aria-labelledby="s-profiles">
-          <h2 className="section" id="s-profiles" style={{ marginTop: 0 }}>Profiles</h2>
+          <h2 className="section" id="s-profiles" style={{ marginTop: 0 }}>Libraries</h2>
+          <p className="route-note">All libraries appear in Files. Teaching uses WorkWork rules. Personal is optional and stays outside Content Factory.</p>
           {profiles.map((p) => (
             <div key={p.id} className="profile-row">
               <span className={`kind-dot ${p.kind}`} aria-hidden />
@@ -131,10 +134,10 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify, page, 
                 <div>{p.name} <small style={{ color: 'var(--text-muted)' }}>· {p.kind}{p.active ? ' · active' : ''}</small></div>
                 <div className="ppath" title={p.rootPath}>{p.rootPath}</div>
               </div>
-              {!p.active && <AsyncButton onRun={async () => { await api.switchProfile(p.id); onProfiles(); }}>Switch</AsyncButton>}
+              {!p.active && <AsyncButton onRun={async () => { await api.switchProfile(p.id); onProfiles(); }}>Select</AsyncButton>}
             </div>
           ))}
-          <h2 className="section">Add a profile</h2>
+          <h2 className="section">Add a library</h2>
           <ProfileForm defaultKind={profiles.some((p) => p.kind === 'personal') ? 'teaching' : 'personal'}
             defaultName={profiles.some((p) => p.kind === 'personal') ? 'Teaching 2' : 'Personal'} onCreated={(m) => { notify(m); onProfiles(); }} />
         </section>

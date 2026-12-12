@@ -164,10 +164,10 @@ test('unit overview lists every section and filters to it', async () => {
 
 test('profile isolation in the UI: switching hides the other profile entirely', async () => {
   const { page } = await openApp();
-  await page.getByLabel('Profile').selectOption({ label: 'Personal' });
+  await page.locator('.library-root').getByRole('button', { name: 'Personal', exact:true }).click();
   await expectRows(page, ['Coaching', 'Gaming']);
   assert.equal(await page.locator('.tree-row', { hasText: 'Chemistry' }).count(), 0);
-  await page.getByLabel('Profile').selectOption({ label: 'Teaching' });
+  await page.locator('.library-root').getByRole('button', { name: 'Teaching', exact:true }).click();
   await expectRows(page, ['Chemistry', 'Geology', 'Physics']);
   await page.close();
 });
@@ -278,5 +278,37 @@ test('Files: checked items go to the Recycle Bin from the toolbar', async () => 
   await page.getByRole('dialog').getByRole('button', { name: 'Move to Recycle Bin' }).click();
   await page.waitForFunction((n) => document.querySelectorAll('.trow').length === n - 2, before);
   assert.equal(await bar.count(), 0, 'the bar goes away once nothing is selected');
+  await page.close();
+});
+
+test('one sidebar, search and favorites navigate across libraries', async () => {
+  const {page,errors} = await openApp();
+  page.setDefaultTimeout(5000);
+  await page.locator('.other-folder', {hasText:'Coaching'}).click();
+  await expectRows(page, ['Practice plan.docx']);
+  await page.locator('.trow').first().click({button:'right'});
+  await page.getByText('Add to Favorites', {exact:true}).click();
+  await page.keyboard.press('Control+k');
+  await page.getByRole('combobox',{name: /Search files/}).fill('Unit 07');
+  await page.getByRole('option', {name:/^Unit 07 - The Mole/}).first().click();
+  await expectRows(page, UNIT7);
+  await page.getByRole('button', {name:'Favorites',exact:true}).click();
+  await page.getByRole('button',{name:'Practice plan.docx',exact:true}).click();
+  await expectRows(page, ['Practice plan.docx']);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('linking requires confirmation and can be disconnected', async () => {
+  const {page,errors} = await openApp();
+  page.setDefaultTimeout(5000);
+  await page.locator('.topnav .tab',{hasText:'Settings'}).click();
+  const button = name => page.getByRole('button',{name,exact:true});
+  page.once('dialog', d=>d.accept('G:/My Drive/Private Library'));
+  await button('Set up first PC').click();
+  await button('Start syncing').click();
+  await button('Disconnect this PC').click();
+  await button('Set up first PC').waitFor();
+  assert.deepEqual(errors, []);
   await page.close();
 });

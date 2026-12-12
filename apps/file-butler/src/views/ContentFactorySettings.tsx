@@ -59,7 +59,7 @@ export function ContentFactorySettings({ profile, onView }: Props) {
           <strong>Content Factory outbox</strong>
           {outbox && <div className="mono">{outbox.path ?? 'No folder selected'}</div>}
           <div role="status" className={error ? 'notice' : 'route-note'}>
-            {error || (index ? 'Library index matches this profile · Updated ' + index :
+            {error || (index ? 'Library index matches this library · Updated ' + index :
               outbox && !outbox.path ? 'Choose the folder where Content Factory leaves jobs.' : 'Checking the library index…')}
           </div>
           <div className="pactions">

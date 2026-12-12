@@ -169,6 +169,7 @@ impl AppState {
             Some(o) => o,
             None => {
                 let d = ingest::jobs::default_outbox().filter(|d| d.is_dir())?;
+                crate::library_cmds::outside_links(self, &d).ok()?;
                 self.store.claim_watch(&d, profile_id).ok()?;
                 let s = d.to_string_lossy().to_string();
                 ingest::jobs::set_outbox(&p.db, Some(&s)).ok()?;
@@ -184,6 +185,10 @@ impl AppState {
             stability_ms: 2000,
             course_hint: None,
         })
+    }
+
+    pub fn stop_backup(&mut self, profile_id: &str) {
+        self.backups.remove(profile_id);
     }
 
     pub fn poke_backup(&self, profile_id: &str) {

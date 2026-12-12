@@ -119,9 +119,9 @@ test('personal profiles have no Ready tab', async () => {
   const page = await browser.newPage({ viewport: { width: 1280, height: 860 }, colorScheme: 'dark' });
   await page.goto(URL_);
   await page.locator('.topnav .tab', { hasText: 'Ready' }).waitFor();
-  await page.getByLabel('Profile').selectOption({ label: 'Personal' });
+  await page.locator('.library-root').getByRole('button', { name: 'Personal', exact:true }).click();
   await page.locator('.topnav .tab', { hasText: 'Ready' }).waitFor({ state: 'detached' });
-  await page.getByLabel('Profile').selectOption({ label: 'Teaching' });
+  await page.locator('.library-root').getByRole('button', { name: 'Teaching', exact:true }).click();
   await page.locator('.topnav .tab', { hasText: 'Ready' }).waitFor();
   await page.close();
 });

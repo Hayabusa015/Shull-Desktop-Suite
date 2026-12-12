@@ -1,0 +1,476 @@
+//! Explicitly linked Drive for Desktop folders. A library ID belongs to the link,
+//! never to the local database. Immutable content and one catalog per writer keep
+//! offline edits separate. Never mirror a delete or replace a divergent copy.
+use crate::{
+    backup,
+    resources::{self, Revs},
+};
+use drive_provider::{Manifest, ManifestFile, ManifestRevision};
+use file_registry::{
+    library::{sha256_file, validate_name},
+    ProfileDb,
+};
+use rusqlite::{params, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{HashMap, HashSet},
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+};
+
+const LINK: &str = "sync.library";
+const REPORT: &str = "sync.result";
+const MARKER: &str = "library.json";
+type Result<T> = std::result::Result<T, String>;
+fn err(e: impl ToString) -> String {
+    e.to_string()
+}
+fn uid() -> String {
+    ulid::Ulid::new().to_string()
+}
+fn valid(s: &str) -> bool {
+    ulid::Ulid::from_string(s).is_ok() && s.len() == 26
+}
+#[derive(Serialize, Deserialize, PartialEq)]
+struct Marker {
+    id: String,
+    teaching: bool,
+    format: u8,
+}
+#[derive(Serialize, Deserialize)]
+pub struct Link {
+    pub folder: PathBuf,
+    marker: Marker,
+}
+#[derive(Serialize, Deserialize, Default, Debug)]
+pub struct Report {
+    pub sent: usize,
+    pub received: usize,
+    pub issues: Vec<String>,
+    pub checked: String,
+}
+pub fn link(db: &ProfileDb) -> Option<Link> {
+    serde_json::from_str(&resources::setting(db, LINK)?).ok()
+}
+pub fn status(db: &ProfileDb) -> serde_json::Value {
+    let folder = link(db).map(|l| l.folder);
+    let report =
+        resources::setting(db, REPORT).and_then(|s| serde_json::from_str::<Report>(&s).ok());
+    serde_json::json!({"folder":folder,"report":report})
+}
+fn regular(p: &Path) -> Result<()> {
+    let md = fs::symlink_metadata(p).map_err(err)?;
+    if !md.is_file() {
+        return Err("Expected a regular file in the linked folder.".into());
+    }
+    Ok(())
+}
+fn read_marker(folder: &Path) -> Result<Marker> {
+    let p = folder.join(MARKER);
+    regular(&p).map_err(|_| {
+        "Library unavailable. Check Drive for Desktop and wait for the folder to sync."
+    })?;
+    let m: Marker = serde_json::from_slice(&fs::read(p).map_err(err)?).map_err(err)?;
+    if !valid(&m.id) || m.format != 1 {
+        return Err("Unknown library format.".into());
+    }
+    Ok(m)
+}
+fn save(db: &ProfileDb, key: &str, value: &impl Serialize) -> Result<()> {
+    resources::set_setting(db, key, &serde_json::to_string(value).map_err(err)?).map_err(err)
+}
+pub fn configure(
+    db: &ProfileDb,
+    folder: Option<&Path>,
+    teaching: bool,
+    create: bool,
+) -> Result<()> {
+    let Some(folder) = folder else {
+        save(db, LINK, &())?;
+        return save(db, REPORT, &());
+    };
+    drive_provider::check_destination_name(&folder.to_string_lossy()).map_err(err)?;
+    if !folder.is_absolute() || !folder.is_dir() {
+        return Err("Choose an existing folder.".into());
+    }
+    if create {
+        if fs::read_dir(folder).map_err(err)?.next().is_some() {
+            return Err("Create a new empty folder in My Drive, or connect to an existing File Butler library.".into());
+        }
+        let mut file = fs::File::create_new(folder.join(MARKER)).map_err(err)?;
+        let marker = Marker {
+            id: uid(),
+            teaching,
+            format: 1,
+        };
+        file.write_all(&serde_json::to_vec(&marker).map_err(err)?)
+            .map_err(err)?;
+        file.sync_all().map_err(err)?;
+    }
+    let marker = read_marker(folder)?;
+    if marker.teaching != teaching {
+        return Err("Teaching and personal files need separate sync folders.".into());
+    }
+    save(db, REPORT, &())?;
+    save(
+        db,
+        LINK,
+        &Link {
+            folder: folder.to_owned(),
+            marker,
+        },
+    )
+}
+
+fn safe_path(path: &str) -> Result<()> {
+    for part in path.split('/') {
+        if part.is_empty() || part.starts_with('.') || part.contains('\\') || part.starts_with("~$")
+        {
+            return Err("Hidden or invalid path.".into());
+        }
+        validate_name(part).map_err(err)?;
+    }
+    Ok(())
+}
+fn validate(f: &ManifestFile) -> Result<&ManifestRevision> {
+    safe_path(&f.path)?;
+    if !valid(&f.id)
+        || !valid(&f.variant_id)
+        || !f.extension.chars().all(|c| c.is_ascii_alphanumeric())
+        || f.extension.len() > 16
+    {
+        return Err("Invalid file identity.".into());
+    }
+    let mut ids = HashSet::new();
+    for rev in &f.revisions {
+        if rev.size < 0
+            || !valid(&rev.id)
+            || rev.parent.as_ref().is_some_and(|p| !valid(p))
+            || !ids.insert(&rev.id)
+            || rev.sha256.len() != 64
+            || !rev.sha256.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return Err("Invalid revision in linked library.".into());
+        }
+    }
+    f.revisions
+        .iter()
+        .find(|v| Some(&v.id) == f.head_revision_id.as_ref())
+        .ok_or("Incomplete file record.".into())
+}
+
+fn blob(folder: &Path, sha: &str) -> PathBuf {
+    folder.join(format!("{sha}.data"))
+}
+fn publish(folder: &Path, r: &Revs, m: &mut Manifest, report: &mut Report) -> Result<()> {
+    for f in &mut m.files {
+        f.remote_id = None;
+        let head = validate(f)?;
+        let to = blob(folder, &head.sha256);
+        if to.exists() {
+            regular(&to)?;
+            if fs::metadata(&to).map_err(err)?.len() != head.size as u64 {
+                return Err(format!("{}: incomplete linked copy. Check Drive.", f.path));
+            }
+            continue;
+        }
+        let src = r.lib.resolve(&f.path).map_err(err)?;
+        regular(&src)?;
+        let tmp = folder.join(format!("{}.tmp", uid()));
+        let result: Result<()> = (|| {
+            fs::copy(&src, &tmp).map_err(err)?;
+            if sha256_file(&tmp).map_err(err)? != head.sha256 {
+                return Err(format!("{} changed during sync. Retrying.", f.path));
+            }
+            fs::rename(&tmp, &to).map_err(err)?;
+            Ok(())
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(tmp);
+        }
+        result?;
+        report.sent += 1;
+    }
+    // The catalog only changes when the resources change.
+    m.written_at.clear();
+    Ok(())
+}
+
+fn receive(r: &Revs, folder: &Path, m: &Manifest, f: &ManifestFile) -> Result<bool> {
+    let rev = validate(f)?;
+    let dest = r.lib.resolve(&f.path).map_err(err)?;
+    let local:Option<(String,String,String,bool)>=r.db.conn.query_row(
+ "SELECT f.current_path,v.id,rv.id,r.archived FROM resource_files f JOIN variants v ON f.variant_id=v.id JOIN resources r ON r.id=v.resource_id JOIN revisions rv ON rv.id=f.current_revision_id WHERE f.id=?1",
+ [&f.id],|x|Ok((x.get(0)?,x.get(1)?,x.get(2)?,x.get(3)?))).optional().map_err(err)?;
+    let src = blob(folder, &rev.sha256);
+    if local.as_ref().map_or(true, |(_, _, id, _)| *id != rev.id) {
+        let mut check =
+            r.db.conn
+                .prepare("SELECT resource_file_id,sha256 FROM revisions WHERE id=?1")
+                .map_err(err)?;
+        for v in &f.revisions {
+            let prior = check
+                .query_row([&v.id], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })
+                .optional()
+                .map_err(err)?;
+            if prior.is_some_and(|(file, sha)| file != f.id || sha != v.sha256) {
+                return Err("Inconsistent revision identity. Check both copies.".into());
+            }
+        }
+    }
+    if let Some((path, variant, head, archived)) = local {
+        if archived {
+            return Ok(false);
+        }
+        if path != f.path || variant != f.variant_id {
+            return Err("Different locations. Review both copies.".into());
+        }
+        if head == rev.id {
+            return Ok(false);
+        }
+        // A slow PC must never roll a newer local version back.
+        if r.db
+            .conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM revisions WHERE id=?1 AND resource_file_id=?2)",
+                params![rev.id, f.id],
+                |x| x.get::<_, bool>(0),
+            )
+            .map_err(err)?
+        {
+            return Ok(false);
+        }
+        let mut chain = Vec::new();
+        let mut cursor = rev;
+        while cursor.id != head {
+            if chain.len() >= f.revisions.len() {
+                return Err("Invalid revision chain.".into());
+            }
+            chain.push(cursor);
+            cursor=f.revisions.iter().find(|v|Some(&v.id)==cursor.parent.as_ref()).ok_or("Both PCs edited this file. Both versions are kept. Review the originals before continuing.")?;
+        }
+        regular(&dest)?;
+        regular(&src)?;
+        if sha256_file(&dest).map_err(err)? != cursor.sha256 {
+            return Err("Local edits detected. Recheck after saving.".into());
+        }
+        if sha256_file(&src).map_err(err)? != rev.sha256 {
+            return Err("Waiting for the matching Drive copy.".into());
+        }
+        for v in chain.iter().rev().take(chain.len() - 1) {
+            r.db.conn.execute("INSERT OR IGNORE INTO revisions (id,resource_file_id,parent_revision_id,sha256,size,device_id,observed_at,provenance,state,file_name) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,'archived',?9)",params![v.id,f.id,v.parent,v.sha256,v.size,v.device_id,v.observed_at,v.provenance,v.file_name]).map_err(err)?;
+        }
+        resources::apply_synced(r, &f.id, &src, &rev.sha256, &rev.id, &head)?;
+        if chain.len() > 1 {
+            r.db.conn.execute("UPDATE revisions SET parent_revision_id=?1 WHERE id=?2 AND resource_file_id=?3",params![rev.parent,rev.id,f.id]).map_err(err)?;
+        }
+    } else {
+        if dest.exists() {
+            return Err("Same name, different file. Both copies kept.".into());
+        }
+        regular(&src)?;
+        if sha256_file(&src).map_err(err)? != rev.sha256 {
+            return Err("Waiting for Drive to finish copying.".into());
+        }
+        let mut one = m.clone();
+        one.files = vec![f.clone()];
+        one.variants.retain(|v| v.id == f.variant_id);
+        if one.variants.len() != 1 {
+            return Err("Invalid document variant.".into());
+        }
+        let parent = dest.parent().ok_or("Missing parent")?;
+        fs::create_dir_all(parent).map_err(err)?;
+        let tmp = parent.join(format!(".{}.butler-tmp", uid()));
+        let result: Result<()> = (|| {
+            fs::copy(&src, &tmp).map_err(err)?;
+            if sha256_file(&tmp).map_err(err)? != rev.sha256 {
+                return Err("Downloaded bytes changed.".into());
+            }
+            // Create without replacing a file which appeared during the transfer.
+            fs::hard_link(&tmp, &dest).map_err(err)?;
+            match backup::rebuild(r.db, r.lib, None, &[one]) {
+                Ok(st) if st.files == 1 => Ok(()),
+                _ => Err("File preserved on disk. Check for an existing library entry.".into()),
+            }
+        })();
+        let _ = fs::remove_file(tmp);
+        result?;
+        let _ = crate::index::add(r.db, r.lib, &f.path);
+    }
+    let _ = r.db.log_activity(
+        "sync.received",
+        &format!("Received {}", f.path),
+        Some(&f.id),
+    );
+    Ok(true)
+}
+
+pub fn cycle(r: &Revs, l: &Link) -> Result<Report> {
+    let folder = &l.folder;
+    if file_registry::paths::overlaps(folder, r.lib.root()) {
+        return Err("The linked folder overlaps this library.".into());
+    }
+    if read_marker(folder)? != l.marker || l.marker.teaching != r.pack.is_some() {
+        return Err("Wrong library. Reconnect the original folder.".into());
+    }
+    let mut report = Report::default();
+    let device = resources::device_id(r.db);
+    let own = folder.join(format!("{device}.catalog"));
+    let mut incoming: HashMap<String, Vec<(Manifest, ManifestFile)>> = HashMap::new();
+    for entry in fs::read_dir(folder).map_err(err)? {
+        let path = entry.map_err(err)?.path();
+        if path == own || path.extension().and_then(|s| s.to_str()) != Some("catalog") {
+            continue;
+        }
+        regular(&path)?;
+        let docs: Vec<Manifest> =
+            serde_json::from_slice(&fs::read(&path).map_err(err)?).map_err(err)?;
+        for mut m in docs {
+            if m.profile_id != l.marker.id
+                || !valid(&m.resource.id)
+                || m.format != drive_provider::MANIFEST_FORMAT
+            {
+                return Err("A catalog belongs to another library.".into());
+            }
+            for f in std::mem::take(&mut m.files) {
+                validate(&f)?;
+                incoming
+                    .entry(f.id.clone())
+                    .or_default()
+                    .push((m.clone(), f));
+            }
+        }
+    }
+    for entries in incoming.values() {
+        let mut heads = HashSet::new();
+        let tips: Vec<_> = entries
+            .iter()
+            .filter(|(_, f)| {
+                let id = f.head_revision_id.as_ref().unwrap();
+                heads.insert(id)
+                    && !entries.iter().any(|(_, other)| {
+                        other.head_revision_id != f.head_revision_id
+                            && other.revisions.iter().any(|v| &v.id == id)
+                    })
+            })
+            .collect();
+        if tips.len() != 1 {
+            report.issues.push(format!(
+                "{}: conflicting copies on other PCs.",
+                entries[0].1.path
+            ));
+            continue;
+        }
+        let (m, f) = tips[0];
+        match receive(r, folder, m, f) {
+            Ok(true) => report.received += 1,
+            Ok(false) => {}
+            Err(e) => report.issues.push(format!("{}: {e}", f.path)),
+        }
+    }
+    let mut stmt =
+        r.db.conn
+            .prepare("SELECT id FROM resources WHERE archived=0 ORDER BY id")
+            .map_err(err)?;
+    let ids = stmt
+        .query_map([], |x| x.get::<_, String>(0))
+        .map_err(err)?
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(err)?;
+    drop(stmt);
+    let mut docs = Vec::new();
+    let mut failed = HashSet::new();
+    for id in ids {
+        let mut m = backup::manifest(r.db, &l.marker.id, &id)?;
+        if m.files.is_empty() {
+            continue;
+        }
+        if let Err(error) = publish(folder, r, &mut m, &mut report) {
+            report.issues.push(format!("{}: {error}", m.resource.title));
+            failed.insert(id);
+            continue;
+        }
+        docs.push(m);
+    }
+    // Keep the last published entries for locked or incomplete documents.
+    if !failed.is_empty() && own.exists() {
+        regular(&own)?;
+        let prior: Vec<Manifest> =
+            serde_json::from_slice(&fs::read(&own).map_err(err)?).map_err(err)?;
+        docs.extend(
+            prior
+                .into_iter()
+                .filter(|m| failed.contains(&m.resource.id)),
+        );
+        docs.sort_by(|a, b| a.resource.id.cmp(&b.resource.id));
+    }
+    let bytes = serde_json::to_vec(&docs).map_err(err)?;
+    if fs::read(&own).ok().as_ref() != Some(&bytes) {
+        let tmp = folder.join(format!("{}.tmp", uid()));
+        fs::write(&tmp, bytes).map_err(err)?;
+        fs::rename(tmp, own).map_err(err)?;
+    }
+    Ok(report)
+}
+pub fn run(r: &Revs) -> Option<Report> {
+    let l = link(r.db)?;
+    let mut report = cycle(r, &l).unwrap_or_else(|e| Report {
+        issues: vec![e],
+        ..Report::default()
+    });
+    report.checked = file_registry::time::now_rfc3339();
+    let _ = save(r.db, REPORT, &report);
+    Some(report)
+}
+
+// Content Factory can ask for a fresh check, but cannot choose any file or folder.
+pub fn request(db: &ProfileDb) -> Option<(PathBuf, String)> {
+    let (path, true) = crate::jobs::outbox(db)? else {
+        return None;
+    };
+    let dir = PathBuf::from(path);
+    let file = dir.join("sync-request.txt");
+    let md = fs::symlink_metadata(&file).ok()?;
+    if !md.is_file() || md.len() > 64 {
+        return None;
+    }
+    let nonce = fs::read_to_string(&file).ok()?;
+    if nonce.is_empty()
+        || !nonce
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    {
+        return None;
+    }
+    Some((dir, nonce))
+}
+
+pub fn acknowledge(r: &Revs, nonce: Option<&str>, report: Option<&Report>) -> Result<()> {
+    if r.pack.is_none() {
+        return Ok(());
+    }
+    let Some((path, true)) = crate::jobs::outbox(r.db) else {
+        return Ok(());
+    };
+    let dir = PathBuf::from(path);
+    let status = dir.join("sync-status.json");
+    if report.is_none() && !status.exists() {
+        return Ok(());
+    }
+    let ctx = crate::Ctx {
+        db: r.db,
+        lib: r.lib,
+        pack: r.pack,
+        release: r.release,
+        thresholds: crate::watched::thresholds(r.db),
+        opts: crate::txn::Options::default(),
+    };
+    crate::jobs::filing::write_library_index(&ctx, &dir)?;
+    let body = serde_json::json!({"enabled":report.is_some(),"nonce":nonce,"checked":report.map(|v|&v.checked),"issues":report.map(|v|v.issues.len()).unwrap_or(0)});
+    let tmp = dir.join(format!(".{}.tmp", uid()));
+    fs::write(&tmp, body.to_string()).map_err(err)?;
+    fs::rename(tmp, status).map_err(err)
+}

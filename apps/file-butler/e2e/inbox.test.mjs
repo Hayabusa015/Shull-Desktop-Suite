@@ -85,7 +85,7 @@ test('choose dialog: filing is only possible once identified, and shows where it
 
 test('personal profile: file to a folder and remember it as a rule', async () => {
   const { page } = await open('Files');
-  await page.getByLabel('Profile').selectOption({ label: 'Personal' });
+  await page.locator('.library-root').getByRole('button', { name: 'Personal', exact:true }).click();
   await page.locator('.topnav .tab', { hasText: 'Inbox' }).click();
   await expectNames(page, ['benchy.gcode', 'Practice plan.docx']);
   await page.locator('li', { hasText: 'benchy.gcode' }).getByRole('button', { name: /Choose/ }).click();
@@ -148,6 +148,7 @@ test('drag an inbox card onto a sidebar folder to file it there', async () => {
   await page.locator('.topnav .tab', { hasText: 'Inbox' }).click();
   await page.locator('.inbox-item').first().waitFor();
   const card = await page.locator('.inbox-item', { hasText: 'scan0001' }).locator('.inbox-name').boundingBox();
+  await page.locator('.tree-row', { hasText: 'Unit 02' }).hover({trial:true});
   const folder = await page.locator('.tree-row', { hasText: 'Unit 02' }).boundingBox();
   await page.mouse.move(card.x + 10, card.y + 8);
   await page.mouse.down();

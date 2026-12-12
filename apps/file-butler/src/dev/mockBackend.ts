@@ -42,6 +42,8 @@ let profiles: ProfileSummary[] = FRESH ? [] : [
 const activity: ActivityEvent[] = [{ id: 'a1', at: new Date(now - DAY).toISOString(), kind: 'profile.created', summary: 'Profile "Teaching" created' }];
 
 const KIND: Record<string, EntryKind> = { docx: 'document', pptx: 'presentation', pdf: 'pdf', png: 'image', txt: 'text', xlsx: 'spreadsheet' };
+const linked = new Map<string,string>();
+const mockSync = () => ({ folder: linked.get(active().id) ?? null, report: linked.has(active().id) ? { sent: 1, received: 2, issues: [], checked: new Date().toISOString() } : null });
 const active = () => profiles.find((p) => p.active)!;
 const root = () => trees[active().kind];
 const COURSES: Record<string, string> = { chemistry: 'chemistry', physics: 'physics', geology: 'geology' };
@@ -504,6 +506,18 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
       });
     }
     case 'library_import': return (a.paths as string[]).map((p) => ({ source: p, dest: null, error: 'importing needs the desktop app', renamed: false, alreadyThere: false }));
+    case 'sync_status': return mockSync();
+    case 'sync_now': return;
+    case 'sync_connect':
+      if (a.id !== active().id) throw new Error('Library changed');
+      if (a.path) linked.set(a.id, a.path); else linked.delete(a.id);
+      return mockSync();
+    case 'library_links': return profiles.filter(p => !p.active).map(p => [p.id, trees[p.kind].children?.filter(c=>c.dir).map(c=>c.name) ?? []]);
+    case 'library_find': return profiles.filter(p => !p.active).map(p => {
+      const all: Entry[] = []; walk(trees[p.kind], '', all);
+      const hits = all.filter(e => e.name.toLowerCase().includes(a.query.toLowerCase()));
+      return [p.name, p.id, hits.map(e => ({ name:e.name, path:e.path, isFolder:e.kind==='folder', inText:false, snippet:null }))];
+    });
     case 'library_search': {
       const all: Entry[] = []; walk(root(), '', all);
       const words = String(a.query).toLowerCase().split(/\s+/).filter(Boolean);

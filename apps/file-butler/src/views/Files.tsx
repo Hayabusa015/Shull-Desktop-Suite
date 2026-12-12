@@ -11,6 +11,7 @@ import { useDnd } from '../lib/dnd';
 import { useSmoothScroll } from '../lib/smooth';
 import { previewFor } from '../lib/preview';
 import { bytes, when } from '../lib/format';
+import { remember, toggleFavorite, isFavorite } from './QuickFiles';
 import { readPref, writePref } from '../lib/prefs';
 import { ContextMenu, type MenuItem } from '../components/ContextMenu';
 import { ConfirmDialog, NameDialog } from '../components/Dialogs';
@@ -166,7 +167,10 @@ export function Files({ profile, cwd, go, notify, onView, filterText, onImport }
   };
 
   const act = async (fn: () => Promise<unknown>, ok?: string) => { try { await fn(); if (ok) notify(ok); } catch (e) { notify(String(e)); } };
-  const open = (e: Entry) => (e.kind === 'folder' ? go(e.path) : act(() => api.open(e.path)));
+  const open = (e: Entry) => act(async () => {
+    if (e.kind === 'folder') go(e.path); else await api.open(e.path);
+    remember(profile.id,e.path,e.kind === 'folder');
+  });
   const reveal = (e: Entry) => act(() => api.reveal(e.path));
   const copyPath = (e: Entry) => act(async () => navigator.clipboard.writeText(await api.absolutePath(e.path)), 'Path copied');
   const addFiles = async () => {
@@ -183,6 +187,7 @@ export function Files({ profile, cwd, go, notify, onView, filterText, onImport }
     const paths = many ? [...selected] : [e.path];
     return [
       { label: e.kind === 'folder' ? 'Open folder' : 'Open', icon: <ExternalLink size={16} />, onSelect: () => open(e), disabled: many },
+      { label: isFavorite(profile.id,e.path) ? 'Remove from Favorites' : 'Add to Favorites', onSelect: () => toggleFavorite(profile.id,e.path,e.kind === 'folder'), disabled: many },
       { label: 'Show in Explorer', icon: <FolderOpen size={16} />, onSelect: () => reveal(e), disabled: many },
       'separator',
       many

@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Check, ChevronDown, ChevronRight, Clock, Cloud, Copy, FolderSearch, GraduationCap, SidebarToggle, Star, Trash2, User, type Icon } from '../lib/icons';
+import { Check, ChevronRight, Clock, Cloud, Copy, FolderSearch, GraduationCap, SidebarToggle, Star, Trash2, User, type Icon } from '../lib/icons';
 import { glide } from '../lib/motion';
 import type { BackupStatus, Entry, ProfileSummary } from '@shull/shared-types';
 import { backupSummary } from '../lib/backup';
-import { api, isTauri } from '../api';
+import { api, isTauri, type SyncInfo } from '../api';
 import { cached, load, onInvalidate, prefetch } from '../lib/cache';
 import { useSmoothScroll } from '../lib/smooth';
 import { CourseIcon, FileIcon } from './FileIcon';
@@ -56,8 +56,8 @@ function SideLink({ icon: I, label, on, onClick, tip, children }: { icon: Icon; 
   );
 }
 
-export function Sidebar({ profiles, active, onSwitch, cwd, go, view, onView, duplicates, onImport, rail = false, onToggleRail, backup }: {
-  profiles: ProfileSummary[]; active: ProfileSummary; onSwitch: (id: string) => void; cwd: string; go: (p: string) => void; view: View; onView: (v: View) => void; duplicates: number; onImport: () => void;
+export function Sidebar({ profiles, active, onSwitch, cwd, go, view, onView, duplicates, onImport, rail = false, onToggleRail, backup, sync, onSync, onSearch }: {
+  profiles: ProfileSummary[]; active: ProfileSummary; onSwitch: (id: string, path?: string) => void; sync: SyncInfo | null; onSync: () => void; onSearch: () => void; cwd: string; go: (p: string) => void; view: View; onView: (v: View) => void; duplicates: number; onImport: () => void;
   rail?: boolean; onToggleRail?: () => void; backup?: BackupStatus | null;
 }) {
   const bk = backupSummary(backup ?? null);
@@ -75,21 +75,20 @@ export function Sidebar({ profiles, active, onSwitch, cwd, go, view, onView, dup
   }, [cwd]);
   useEffect(() => setExpanded(new Set()), [active.id]);
   const toggle = (p: string, open?: boolean) => setExpanded((s) => { const n = new Set(s); (open ?? !n.has(p)) ? n.add(p) : n.delete(p); return n; });
-  const other = profiles.find((p) => !p.active);
+  const [links, setLinks] = useState(new Map<string, string[]>());
+  useEffect(() => {
+    let live = true;
+    api.libraryLinks().then(rows => { if (live) setLinks(new Map(rows)); }).catch(() => {});
+    return () => { live = false; };
+  }, [active.id, profiles.length, version]);
   const courses = roots.filter((r) => r.course);
   const rest = roots.filter((r) => !r.course);
 
   return (
     <aside className={`sidebar${rail ? ' rail' : ''}`} aria-label="Library">
-      <label className="profile-pick">
-        <span className="avatar" aria-hidden>{active.kind === 'teaching' ? <GraduationCap size={15} /> : <User size={15} />}</span>
-        <span className="sr-only">Profile</span>
-        <select value={active.id} onChange={(e) => onSwitch(e.target.value)}>
-          {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-        </select>
-        <ChevronDown size={17} className="chev" aria-hidden />
-      </label>
-
+      <button className="btn search-libraries" onClick={onSearch} aria-label="Search all files" data-tip="Search all files · Ctrl+K">
+        <FolderSearch size={19} /><span className="lbl">Search all files</span>{!rail && <kbd>Ctrl K</kbd>}
+      </button>
       <div className="side-card side-scroll" ref={scrollRef} data-autoscroll>
         <div>
           <div className="side-title">
@@ -101,16 +100,15 @@ export function Sidebar({ profiles, active, onSwitch, cwd, go, view, onView, dup
             )}
           </div>
           <button type="button" className="import-cta press" onClick={onImport} data-tip="Find & import files"><FolderSearch size={17} weight="duotone" /> <span className="lbl">Find &amp; import files…</span></button>
-          <ul className="tree" role="tree" aria-label="Library folders">
-            {[...courses, ...rest].map((r) => <Node key={r.path} entry={r} cwd={cwd} depth={0} expanded={expanded} toggle={toggle} go={go} />)}
-          </ul>
-          {roots.length === 0 && <div className="drop-hint" data-drop="">Your library is empty. Drag files or folders here.</div>}
-          {other && (
-            <>
-              <div className="side-sep" />
-              <SideLink icon={other.kind === 'teaching' ? GraduationCap : User} label={other.name} tip={`Switch to ${other.name}`} onClick={() => onSwitch(other.id)} />
-            </>
-          )}
+          {profiles.map(p => <div className="library-root" key={p.id}>
+            <SideLink icon={p.kind === 'teaching' ? GraduationCap : User} label={p.name} on={p.active && cwd === ''}
+              onClick={() => p.active ? go('') : onSwitch(p.id)} />
+            {p.active ? <ul className="tree" role="tree" aria-label="Library folders">
+              {[...courses, ...rest].map((r) => <Node key={r.path} entry={r} cwd={cwd} depth={0} expanded={expanded} toggle={toggle} go={go} />)}
+            </ul> : !rail && links.get(p.id)?.map(path =>
+              <button key={path} className="other-folder" onClick={() => onSwitch(p.id,path)}><FileIcon kind="folder" size={19} /><span>{path}</span></button>)}
+          </div>)}
+          {!roots.length && <div className="drop-hint" data-drop="">Drop files into {active.name}</div>}
           <div className="side-sep" />
           <SideLink icon={Star} label="Favorites" on={view === 'favorites'} onClick={() => onView('favorites')} />
           <SideLink icon={Clock} label="Recent" on={view === 'recent'} onClick={() => onView('recent')} />
@@ -125,8 +123,11 @@ export function Sidebar({ profiles, active, onSwitch, cwd, go, view, onView, dup
       </div>
 
       <div className="side-card sync-card">
-        <h3 className="lbl">Sync &amp; Backup</h3>
-        <div className="sync-row" data-tip="Local (Master)"><span className="chk"><Check size={12} strokeWidth={3.5} /></span> <span className="lbl">Local (Master)</span></div>
+        <h3 className="lbl">{active.name}</h3>
+        <button className="sync-row as-link press" onClick={onSync} data-tip="Home and school sync">
+          <Cloud size={17}/><span className="lbl">{sync?.folder ? sync.report ? sync.report.issues.length ? 'Sync needs attention' : 'Drive folder checked' : 'Checking linked PCs…' : 'Connect another PC'}</span>
+        </button>
+        <div className="sync-row" data-tip="Local (Master)"><span className="chk"><Check size={12} strokeWidth={3.5} /></span> <span className="lbl">Local library</span></div>
         <button type="button" className="sync-row as-link press" onClick={() => onView('backup')} data-tip={`Google Drive: ${bk.short}`}>
           {bk.complete ? <span className="chk"><Check size={12} strokeWidth={3.5} /></span> : <span className={`chk off${bk.on ? ' pending' : ''}${bk.problem ? ' problem' : ''}`} />}
           <span className="lbl">Google Drive (Backup)</span>
