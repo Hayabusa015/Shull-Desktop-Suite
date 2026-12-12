@@ -6,6 +6,7 @@ mod drive_check_cmds;
 mod import_cmds;
 mod ingest_cmds;
 mod job_cmds;
+mod library_cmds;
 mod prefs;
 mod revision_cmds;
 mod rules_cmds;
@@ -230,6 +231,11 @@ pub fn run() {
             ui_cmds::library_move,
             ui_cmds::library_import,
             ui_cmds::library_search,
+            library_cmds::library_links,
+            library_cmds::library_find,
+            library_cmds::sync_status,
+            library_cmds::sync_now,
+            library_cmds::sync_connect,
             ui_cmds::rename_plan,
             ui_cmds::renumber_check,
             ui_cmds::renumber_apply,

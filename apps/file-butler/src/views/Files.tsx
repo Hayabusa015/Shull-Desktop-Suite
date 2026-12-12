@@ -11,6 +11,7 @@ import { useDnd } from '../lib/dnd';
 import { useSmoothScroll } from '../lib/smooth';
 import { previewFor } from '../lib/preview';
 import { bytes, when } from '../lib/format';
+import { remember, toggleFavorite, isFavorite } from './QuickFiles';
 import { readPref, writePref } from '../lib/prefs';
 import { ContextMenu, type MenuItem } from '../components/ContextMenu';
 import { ConfirmDialog, NameDialog } from '../components/Dialogs';
@@ -92,7 +93,7 @@ export function Files({ profile, cwd, go, notify, onView, filterText, onImport }
   const [sort, setSort] = useState<{ key: SortKey; asc: boolean }>(() => readPref('librarySort', { key: 'name' as SortKey, asc: true }));
   const [filter, setFilter] = useState('');
   const [showFilter, setShowFilter] = useState(false);
-  const [tab, setTab] = useState<'resources' | 'overview' | 'revisions'>('resources');
+  const [tab, setTab] = useState<'resources' | 'overview'>('resources');
   const [showDetails, setShowDetails] = useState(() => readPref('libraryPreview', true));
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -166,7 +167,10 @@ export function Files({ profile, cwd, go, notify, onView, filterText, onImport }
   };
 
   const act = async (fn: () => Promise<unknown>, ok?: string) => { try { await fn(); if (ok) notify(ok); } catch (e) { notify(String(e)); } };
-  const open = (e: Entry) => (e.kind === 'folder' ? go(e.path) : act(() => api.open(e.path)));
+  const open = (e: Entry) => act(async () => {
+    if (e.kind === 'folder') go(e.path); else await api.open(e.path);
+    remember(profile.id,e.path,e.kind === 'folder');
+  });
   const reveal = (e: Entry) => act(() => api.reveal(e.path));
   const copyPath = (e: Entry) => act(async () => navigator.clipboard.writeText(await api.absolutePath(e.path)), 'Path copied');
   const addFiles = async () => {
@@ -183,6 +187,7 @@ export function Files({ profile, cwd, go, notify, onView, filterText, onImport }
     const paths = many ? [...selected] : [e.path];
     return [
       { label: e.kind === 'folder' ? 'Open folder' : 'Open', icon: <ExternalLink size={16} />, onSelect: () => open(e), disabled: many },
+      { label: isFavorite(profile.id,e.path) ? 'Remove from Favorites' : 'Add to Favorites', onSelect: () => toggleFavorite(profile.id,e.path,e.kind === 'folder'), disabled: many },
       { label: 'Show in Explorer', icon: <FolderOpen size={16} />, onSelect: () => reveal(e), disabled: many },
       'separator',
       many
@@ -250,6 +255,8 @@ export function Files({ profile, cwd, go, notify, onView, filterText, onImport }
   const isUnit = s?.kind === 'unit';
   const covered = isUnit ? s!.sections.filter((x) => x.files > 0).length : 0;
   const pct = isUnit && s!.sections.length ? covered / s!.sections.length : s?.kind === 'course' && s.unitsTotal ? s.unitsPresent / s.unitsTotal : null;
+  // Keep the grid stable between the two clicks that open a folder.
+  const displayDetails = showDetails && tab === 'resources' && (mode === 'grid' || selected.size > 0 || isUnit);
   const heroCourse = s?.course ?? null;
   const title = !cwd ? `${profile.name} Library` : s?.title ?? crumbs[crumbs.length - 1]?.name ?? '';
 
@@ -267,39 +274,37 @@ export function Files({ profile, cwd, go, notify, onView, filterText, onImport }
         ))}
       </nav>
 
-      <div className={`workspace${showDetails ? '' : ' no-details'}`}>
-        <div className="files-col">
-          <section className="panel hero" {...courseAttr(heroCourse)} aria-label="Folder summary">
-            <div className="hero-tile" aria-hidden>{!cwd ? <BookOpen size={46} /> : heroCourse && (s?.kind === 'unit' || s?.kind === 'course') ? <CourseIcon course={heroCourse} size={52} /> : <FileIcon kind="folder" size={56} />}</div>
-            <div className="hero-main">
-              <h1 title={title}>{title}</h1>
-              <div className="hero-meta">
-                <span>
-                  {heroCourse && <><b>{COURSE[heroCourse]}</b>{'  ·  '}</>}
-                  {s ? `${s.files.toLocaleString()} ${s.files === 1 ? 'resource' : 'resources'}` : '…'}
-                  {isUnit && `  ·  ${covered} of ${s!.sections.length} sections have files`}
-                  {s?.kind === 'course' && `  ·  ${s.unitsPresent} of ${s.unitsTotal} units have a folder`}
-                  {s && !isUnit && s.kind !== 'course' && `  ·  ${bytes(s.bytes)}`}
-                  {!cwd && intake && `  ·  ${intake.inbox} waiting in the Inbox`}
-                </span>
-              </div>
-              {pct != null && <div className="meter" role="progressbar" aria-valuenow={Math.round(pct * 100)} aria-valuemin={0} aria-valuemax={100} aria-label="Sections with files"><span style={{ width: `${Math.max(3, Math.round(pct * 100))}%` }} /></div>}
-              {!cwd && intake && intake.watched === 0 && <div className="route-note">Not watching any folders yet. <button className="linkish" onClick={() => onView('settings')}>Watch Downloads</button> and new files will be organized as they arrive.</div>}
-            </div>
-            <div className="hero-actions">
-              <button className="btn primary press" onClick={addFiles} disabled={!isTauri} title={isTauri ? 'Copy files into this folder (or drag them in from Explorer)' : 'Available in the desktop app'}><Plus size={17} /> Add</button>
-              <button className="btn press" onClick={() => setDialog({ type: 'newFolder' })}><FolderPlus size={16} /> New folder</button>
-              <button className="btn icon press" aria-label="Folder actions" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); folderMenu(r.right - 220, r.bottom + 6); }}><MoreHorizontal size={18} /></button>
-            </div>
-          </section>
+      <section className="hero" {...courseAttr(heroCourse)} aria-label="Folder summary">
+        <div className="hero-main">
+          <h1 className="page-title" title={title}>{title}</h1>
+          <div className="hero-meta">
+            <span>
+              {heroCourse && <><b>{COURSE[heroCourse]}</b>{'  ·  '}</>}
+              {s ? `${s.files.toLocaleString()} ${s.files === 1 ? 'resource' : 'resources'}` : '…'}
+              {isUnit && `  ·  ${covered} of ${s!.sections.length} sections have files`}
+              {s?.kind === 'course' && `  ·  ${s.unitsPresent} of ${s.unitsTotal} units have a folder`}
+              {s && !isUnit && s.kind !== 'course' && `  ·  ${bytes(s.bytes)}`}
+              {!cwd && intake && `  ·  ${intake.inbox} waiting in the Inbox`}
+            </span>
+          </div>
+          {pct != null && <div className="meter" role="progressbar" aria-valuenow={Math.round(pct * 100)} aria-valuemin={0} aria-valuemax={100} aria-label="Sections with files"><span style={{ width: `${Math.max(3, Math.round(pct * 100))}%` }} /></div>}
+          {!cwd && intake && intake.watched === 0 && <div className="route-note">Not watching any folders yet. <button className="linkish" onClick={() => onView('settings')}>Watch Downloads</button> and new files will be organized as they arrive.</div>}
+        </div>
+        <div className="hero-actions">
+          <button className="btn primary press" onClick={addFiles} disabled={!isTauri} title={isTauri ? 'Copy files into this folder (or drag them in from Explorer)' : 'Available in the desktop app'}><Plus size={17} /> Add</button>
+          <button className="btn press" onClick={() => setDialog({ type: 'newFolder' })}><FolderPlus size={16} /> New folder</button>
+          <button className="btn icon press" aria-label="Folder actions" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); folderMenu(r.right - 220, r.bottom + 6); }}><MoreHorizontal size={18} /></button>
+        </div>
+      </section>
 
+      <div className={`workspace${displayDetails ? '' : ' no-details'}`}>
+        <div className="files-col">
           <section className="panel files-panel" aria-label="Contents">
             <div className="subbar">
-              <div role="tablist" aria-label="Folder views" style={{ display: 'contents' }}>
-                <button role="tab" aria-selected={tab === 'resources'} className="subtab press" onClick={() => setTab('resources')}><FolderOpen size={17} /> Resources</button>
-                {isUnit && <button role="tab" aria-selected={tab === 'overview'} className="subtab press" onClick={() => setTab('overview')}><BookOpen size={17} /> Unit Overview</button>}
-                <button role="tab" aria-selected={tab === 'revisions'} className="subtab press" onClick={() => setTab('revisions')}><RefreshCw size={16} /> Revisions</button>
-              </div>
+              {isUnit ? <div className="seg-pill" role="tablist" aria-label="Folder views">
+                <button role="tab" aria-selected={tab === 'resources'} className={`seg-pill__tab press${tab === 'resources' ? ' is-active' : ''}`} onClick={() => setTab('resources')}><FolderOpen size={17} /> Resources</button>
+                <button role="tab" aria-selected={tab === 'overview'} className={`seg-pill__tab press${tab === 'overview' ? ' is-active' : ''}`} onClick={() => setTab('overview')}><BookOpen size={17} /> Unit Overview</button>
+              </div> : <strong className="resources-title">Resources</strong>}
               <span className="grow" />
               {tab === 'resources' && (
                 <>
@@ -341,15 +346,14 @@ export function Files({ profile, cwd, go, notify, onView, filterText, onImport }
                   <div className="overview enter" {...courseAttr(heroCourse)}>
                     {s.sections.map((sec) => (
                       <button key={sec.code} type="button" className={`sec press${sec.files ? '' : ' zero'}`} onClick={() => { setFilter(`${sec.code} `); setShowFilter(true); setTab('resources'); }} title={`Show files for ${sec.code}`}>
-                        <span className="code">{sec.code}</span><span className="t">{sec.title}</span>
-                        <span className="c">{sec.files ? `${sec.files} file${sec.files === 1 ? '' : 's'}` : 'nothing yet'}</span>
+                        <span className="code">{sec.code}</span><span className="t title">{sec.title}</span>
+                        <span className="c short">{sec.files ? `${sec.files} file${sec.files === 1 ? '' : 's'}` : 'nothing yet'}</span>
                       </button>
                     ))}
-                    {s.unitLevelFiles > 0 && <div className="sec" style={{ cursor: 'default' }}><span className="code">U{s.unit}</span><span className="t">Unit-wide files</span><span className="c">{s.unitLevelFiles}</span></div>}
-                    <div className="route-note" style={{ gridColumn: '1 / -1' }}>Sections and titles come from the course's DECISIONS.md. Counts are files whose names carry that section code.</div>
+                    {s.unitLevelFiles > 0 && <div className="sec" style={{ cursor: 'default' }}><span className="code">U{s.unit}</span><span className="t title">Unit-wide files</span><span className="c short">{s.unitLevelFiles} {s.unitLevelFiles === 1 ? 'file' : 'files'}</span></div>}
+                    <div className="route-note" style={{ gridColumn: '1 / -1' }}>Choose a section to see files with that section code.</div>
                   </div>
                 )}
-                {tab === 'revisions' && <div className="empty"><RefreshCw size={26} aria-hidden /><div>Revision history arrives in Phase 3.</div><div style={{ fontSize: 12 }}>File Butler will keep the current file plus five previous versions of each resource.</div></div>}
                 {tab === 'resources' && (error ? <div className="empty" role="alert">{error}</div>
                   : loading && !entries.length ? <div className="empty">Loading…</div>
                   : shown.length === 0 ? (
@@ -376,7 +380,7 @@ export function Files({ profile, cwd, go, notify, onView, filterText, onImport }
                               onPointerDown={(ev) => pointerDown(ev, e)} onClick={(ev) => click(ev, e)} onDoubleClick={() => open(e)} onContextMenu={(ev) => itemMenu(e, ev)}
                               onPointerEnter={e.kind === 'folder' ? () => prefetch(e.path) : undefined}>
                               <span role="gridcell"><span className={`check${sel ? ' on' : ''}`}>{sel ? <Check size={12} strokeWidth={3} className="draw" /> : null}</span></span>
-                              <span className="nm" role="gridcell"><FileIcon kind={e.kind} /><span title={e.name}>{e.name}</span></span>
+                              <span className="nm" role="gridcell">{e.course && !cwd ? <CourseIcon course={e.course} size={21} /> : <FileIcon kind={e.kind} />}<span title={e.name}>{e.name}</span></span>
                               <span className="muted" role="gridcell">{e.kind === 'folder' ? 'Folder' : typeLabel(e.kind, e.extension)}</span>
                               <span className="muted" role="gridcell">{when(e.modified)}</span>
                               <span className="muted num" role="gridcell">{e.kind === 'folder' ? '' : bytes(e.size)}</span>
@@ -407,7 +411,7 @@ export function Files({ profile, cwd, go, notify, onView, filterText, onImport }
           </section>
         </div>
 
-        {showDetails && (
+        {displayDetails && (
           <DetailsPanel entry={one} count={selected.size} profile={profile} summary={summary} onOpen={open} onReveal={reveal}
             onRename={(e) => setDialog({ type: 'rename', entry: e })} menuFor={(e, x, y) => setMenu({ x, y, items: itemMenuItems(e) })} onView={onView} notify={notify} go={go} />
         )}

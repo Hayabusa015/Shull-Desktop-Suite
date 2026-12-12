@@ -97,8 +97,8 @@ test('the check is offered in a teaching profile only', async () => {
   await page.goto(URL_);
   await page.waitForSelector('.trow');
   await page.getByRole('button', { name: 'PC and Drive check' }).waitFor();
-  await page.locator('.profile-pick select').selectOption({ label: 'Personal' });
-  await page.waitForFunction(() => document.querySelector('.profile-pick select')?.selectedOptions[0]?.textContent === 'Personal');
+  await page.locator('.library-root').getByRole('button', { name: 'Personal', exact:true }).click();
+  await page.locator('.library-root .side-link[aria-current]', {hasText:'Personal'}).waitFor();
   assert.equal(await page.getByRole('button', { name: 'PC and Drive check' }).count(), 0);
   await page.close();
 });

@@ -1,5 +1,5 @@
 import logo from '@shull/design-system/logo.svg';
-import { Activity, CloudUpload, FolderOpen, History, Inbox, ListChecks, Package, Minus, Search, Settings, Square, X, Check } from '../lib/icons';
+import { Activity, CloudUpload, FolderOpen, History, Inbox, ListChecks, Package, Minus, Settings, Square, X, Check } from '../lib/icons';
 import { AnimatePresence, motion } from 'motion/react';
 import type { Icon } from '../lib/icons';
 import { glide } from '../lib/motion';
@@ -18,7 +18,7 @@ const NAV: { id: View; label: string; icon: Icon }[] = [
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
 
-export function TitleBar({ view, onView, inbox, ready = 0, teaching = false, backupOn, onSearch }: { view: View; onView: (v: View) => void; inbox: number; ready?: number; teaching?: boolean; backupOn: boolean; onSearch: () => void }) {
+export function TitleBar({ view, onView, inbox, ready = 0, teaching = false, backupOn }: { view: View; onView: (v: View) => void; inbox: number; ready?: number; teaching?: boolean; backupOn: boolean }) {
   return (
     <header className="titlebar" data-tauri-drag-region>
       <div className="brand" data-tauri-drag-region>
@@ -33,7 +33,7 @@ export function TitleBar({ view, onView, inbox, ready = 0, teaching = false, bac
           const on = view === n.id;
           const I = n.icon;
           return (
-            <button key={n.id} type="button" className="tab press" aria-current={on ? 'page' : undefined} onClick={() => onView(n.id)} data-tip={n.label}>
+            <button key={n.id} type="button" className="tab press" aria-label={n.label} aria-current={on ? 'page' : undefined} onClick={() => onView(n.id)} data-tip={n.label}>
               {on && <motion.span layoutId="tab-glow" className="tab-glow" transition={glide} aria-hidden />}
               <I size={19} weight={on ? 'duotone' : 'regular'} className="tab-icon" />
               <span className="lbl">{n.label}</span>
@@ -52,9 +52,6 @@ export function TitleBar({ view, onView, inbox, ready = 0, teaching = false, bac
         })}
       </nav>
       <div className="drag-fill" data-tauri-drag-region />
-      <button type="button" className="searchbox press" onClick={onSearch} aria-label="Search files, resources, or units (Ctrl+K)">
-        <Search size={17} aria-hidden /><span>Search files, resources, or units…</span><kbd className="kbd">Ctrl + K</kbd>
-      </button>
       {isTauri ? (
         <div className="winctl">
           <button type="button" aria-label="Minimize" onClick={() => windowAction('minimize')}><Minus size={16} /></button>

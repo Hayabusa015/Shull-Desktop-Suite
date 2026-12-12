@@ -110,9 +110,20 @@ pub fn start(
                 emit("search-rebuilt", "The search index was damaged and is being rebuilt. Your files weren't affected.".into());
             }
             let _ = ingest::search::forget_unread_scans(&db, pack.is_none());
+            let mut answered = None;
             while !stop2.load(Ordering::SeqCst) {
                 let revs = Revs { db: &db, lib: &library, pack: pack.as_ref(), release: &release };
                 let _ = resources::sweep(&revs);
+                let request = ingest::sync::request(&db);
+                let report = ingest::sync::run(&revs);
+                if let Some(result) = &report {
+                    if result.received > 0 || result.sent > 0 {
+                        emit("sync", format!("Received {} files and sent {} to the linked folder.", result.received, result.sent));
+                    }
+                }
+                if ingest::sync::acknowledge(&revs, request.as_ref().map(|(_, token)| token.as_str()), report.as_ref()).is_ok() {
+                    answered = request;
+                }
                 // Search index: a bounded slice of work per cycle; a big library catches up over a few.
                 let private = pack.is_none();
                 let mut more = true;
@@ -170,9 +181,15 @@ pub fn start(
                         }
                     }
                 }
-                match rx.recv_timeout(Duration::from_secs(120)) {
-                    Ok(()) | Err(RecvTimeoutError::Timeout) => {}
-                    Err(RecvTimeoutError::Disconnected) => break,
+                if report.is_some() {
+                    // Wake for a revision request without re-scanning the library on each poll.
+                    for _ in 0..30 {
+                        if stop2.load(Ordering::SeqCst) || !matches!(rx.recv_timeout(Duration::from_secs(2)), Err(RecvTimeoutError::Timeout)) || ingest::sync::request(&db) != answered {
+                            break;
+                        }
+                    }
+                } else if matches!(rx.recv_timeout(Duration::from_secs(120)), Err(RecvTimeoutError::Disconnected)) {
+                    break;
                 }
             }
         })

@@ -757,8 +757,10 @@ test('Review: pages side by side, the checks, your decision, then File asks File
   await receipt('ready', {}, '0.7.1');
   await page.waitForFunction(() => !document.querySelector('[data-act=file]').disabled, null, { timeout: 10000 });
   const before = (await fs.readdir(dir)).sort();
-  await page.locator('[data-act=file]').click();
+  await page.getByRole('button', {name:'Needs revision',exact:true}).click();
+  await page.locator('[data-act=approve-save]').click();
   await page.locator('.filecard.requested').waitFor();
+  assert.equal(JSON.parse(readFileSync(join(settingsDir, 'reviews.json'), 'utf8'))[jobId].state, 'approved');
   assert.match(await page.locator('.filecard .fwhy').textContent(), /File Butler needs to be open/);
   const request = JSON.parse(readFileSync(join(dir, 'file-request.json'), 'utf8'));
   assert.deepEqual([request.kind, request.jobId, request.ticketSha256, request.requestedBy.app], ['file-request', jobId, sha, 'content-factory']);

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Undo2 } from './lib/icons';
 import type { BackupStatus, Preferences, ProfileSummary, RulePackInfo } from '@shull/shared-types';
 import { backupSummary } from './lib/backup';
-import { api, isTauri, onExternalDrop, onIngest, onProfileChanged, onRules, onUpdateAvailable, onlySearchIndex, subscribe } from './api';
+import { api, type SyncInfo, isTauri, onExternalDrop, onIngest, onProfileChanged, onRules, onUpdateAvailable, onlySearchIndex, subscribe } from './api';
 import { MotionConfig, AnimatePresence, motion } from 'motion/react';
 import { DndProvider, useDnd, type DragPayload } from './lib/dnd';
 import { invalidate } from './lib/cache';
@@ -16,6 +16,7 @@ import { TipLayer } from './components/TipLayer';
 import { Files } from './views/Files';
 import { Ready } from './views/Ready';
 import { Inbox } from './views/Inbox';
+import { QuickFiles, remember } from './views/QuickFiles';
 import { Settings, type SettingsPage } from './views/Settings';
 import { Activity } from './views/Activity';
 import { Placeholder } from './views/Placeholder';
@@ -101,7 +102,21 @@ export function App() {
   useEffect(() => writePref('view2', view), [view]);
   useEffect(() => writePref('sidebarCollapsed', collapsed), [collapsed]);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), toast.undo ? 7000 : 3800); return () => clearTimeout(t); }, [toast]);
-  useEffect(() => { setCwd(''); invalidate(); }, [active?.id]);
+  const nextFolder = useRef<{id:string; path:string} | null>(null);
+  const [sync,setSync] = useState<SyncInfo | null>(null);
+  useEffect(() => {
+    const next = nextFolder.current;
+    setCwd(next && next.id === active?.id ? next.path : '');
+    nextFolder.current = null;
+    invalidate();
+    setSync(null);
+    if (!active) return;
+    let live = true;
+    const refresh = () => api.syncStatus().then(info => { if (live) setSync(info); }).catch(() => {});
+    refresh();
+    const timer = window.setInterval(refresh, 5000);
+    return () => { live = false; clearInterval(timer); };
+  }, [active?.id]);
 
   const backupRequest = useRef(0);
   useEffect(() => { setBackup(null); }, [active?.id]);
@@ -132,7 +147,7 @@ export function App() {
   useEffect(() => subscribe(onIngest((e) => {
       if (!active || e.profileId !== active.id) return;
       invalidate(); refreshStatus();
-      if (['filed', 'revised', 'review', 'duplicate', 'failed', 'watch-error', 'recovered', 'backup-stopped', 'search-rebuilt', 'job'].includes(e.kind)) notify(e.summary);
+      if (['filed', 'revised', 'review', 'duplicate', 'failed', 'watch-error', 'sync', 'recovered', 'backup-stopped', 'search-rebuilt', 'job'].includes(e.kind)) notify(e.summary);
     })), [active?.id, refreshStatus, notify]); // eslint-disable-line react-hooks/exhaustive-deps
   // The rules in use (WorkWork clone or built in), shown in the status bar; reloaded live.
   const [rules, setRules] = useState<RulePackInfo | null>(null);
@@ -163,7 +178,18 @@ export function App() {
 
   const go = useCallback((p: string) => { setCwd(p); setView('files'); }, []);
   const chooseTheme = (t: Theme) => { setTheme(t); writePref('theme', t); };
-  const switchProfile = async (id: string) => { setProfiles(await api.switchProfile(id)); };
+  const switchProfile = async (id: string, path = '', file = false) => {
+    try {
+      const folder = file ? parentOf(path) : path;
+      if (id !== active?.id) {
+        const next = await api.switchProfile(id);
+        nextFolder.current = { id, path: folder };
+        invalidate(); setProfiles(next);
+      }
+      go(folder);
+      if (file) { await api.open(path); remember(id,path,false); }
+    } catch (e) { notify(String(e)); }
+  };
 
   const onDrop = useCallback(async (p: DragPayload, target: string) => {
     if (p.kind === 'inbox') {
@@ -193,7 +219,7 @@ export function App() {
   if (!active) {
     return (
       <div className="app" style={{ gridTemplateRows: '64px 1fr' }}>
-        <TitleBar view="files" onView={() => {}} inbox={0} backupOn={false} onSearch={() => {}} />
+        <TitleBar view="files" onView={() => {}} inbox={0} backupOn={false} />
         <main className="page" />
         <SetupAssistant active={null} onProfilesChanged={reload} onDone={finishSetup} />
       </div>
@@ -206,22 +232,23 @@ export function App() {
     <DndProvider onDrop={onDrop}>
       <div className="app">
         {!isTauri && <div className="preview-banner" role="note">Preview data: running outside the desktop app</div>}
-        <TitleBar view={view} onView={setView} inbox={inbox} ready={ready} teaching={active.kind === 'teaching'} backupOn={backupSummary(backup).complete} onSearch={() => setPalette(true)} />
+        <TitleBar view={view} onView={setView} inbox={inbox} ready={ready} teaching={active.kind === 'teaching'} backupOn={backupSummary(backup).complete} />
         <div className={`body${collapsed ? ' collapsed' : ''}`}>
-          <Sidebar profiles={profiles} active={active} onSwitch={switchProfile} cwd={view === 'files' ? cwd : '\u0000'} go={go} view={view} onView={setView} duplicates={dupes} onImport={() => setImporting(true)} rail={collapsed} onToggleRail={() => setCollapsed((c) => !c)} backup={backup} />
+          <Sidebar key={active.id} sync={sync} onSync={() => openSettings('storage')} onSearch={() => setPalette(true)} profiles={profiles} active={active} onSwitch={switchProfile} cwd={view === 'files' ? cwd : '\u0000'} go={go} view={view} onView={setView} duplicates={dupes} onImport={() => setImporting(true)} rail={collapsed} onToggleRail={() => setCollapsed((c) => !c)} backup={backup} />
           <main className="main" id="main">
             {active.kind === 'teaching' && <RenumberOffer profileId={active.id} rulesCommit={rules?.commit} notify={notify} onChanged={() => { invalidate(); refreshStatus(); }} />}
             {view === 'files' && <><Files key={active.id} profile={active} cwd={cwd} go={go} notify={notify} onView={setView} filterText="" onImport={() => setImporting(true)} /><ExternalDropLayer enabled cwd={cwd} cwdName={cwdName} notify={notify} /></>}
             {view === 'ready' && active.kind === 'teaching' && <Page k="ready"><Ready notify={notify} onCount={setReady} /></Page>}
             {view === 'inbox' && <Page k="inbox"><Inbox key={active.id} profile={active} notify={notify} onView={setView} onCount={setInbox} /></Page>}
+            {(view === 'favorites' || view === 'recent') && <Page k={view}><QuickFiles kind={view} profiles={profiles} jump={switchProfile}/></Page>}
             {view === 'activity' && <Page k="activity"><Activity profile={active} /></Page>}
-            {view === 'settings' && <Page k="settings"><Settings key={active.id} page={settingsPage} select={setSettingsPage} onView={setView} profiles={profiles} onProfiles={reload} theme={theme} setTheme={chooseTheme} notify={notify} /></Page>}
+            {view === 'settings' && <Page k="settings"><Settings sync={sync} onSync={setSync} key={active.id} page={settingsPage} select={setSettingsPage} onView={setView} profiles={profiles} onProfiles={reload} theme={theme} setTheme={chooseTheme} notify={notify} /></Page>}
             {view === 'revisions' && <Page k="revisions"><Revisions go={(p) => { setView('files'); go(p); }} /></Page>}
             {view === 'duplicates' && <Page k="duplicates"><DuplicatesView notify={notify} onCount={setDupes} /></Page>}
             {view === 'drivecheck' && active.kind === 'teaching' && <Page k="drivecheck"><DriveCheck key={active.id} notify={notify} /></Page>}
             {view === 'backup' && <Page k="backup"><Backup key={active.id} notify={notify} onChanged={refreshStatus} /></Page>}
             {view === 'rules' && <Page k="rules"><Rules profile={active} notify={notify} /></Page>}
-            {!['files', 'inbox', 'ready', 'activity', 'settings', 'revisions', 'duplicates', 'drivecheck', 'backup', 'rules'].includes(view) && <Page k={view}><Placeholder id={view} /></Page>}
+            {!['files', 'favorites', 'recent', 'inbox', 'ready', 'activity', 'settings', 'revisions', 'duplicates', 'drivecheck', 'backup', 'rules'].includes(view) && <Page k={view}><Placeholder id={view} /></Page>}
             {view !== 'files' && <ExternalDropLayer enabled={false} cwd={cwd} cwdName={cwdName} notify={notify} />}
           </main>
         </div>
@@ -229,8 +256,8 @@ export function App() {
       </div>
       {prefs && !prefs.setupDone && !importing && <SetupAssistant active={active} onProfilesChanged={reload} onDone={finishSetup} />}
       {importing && <ImportWizard profile={active} onClose={() => { setImporting(false); invalidate(); refreshStatus(); }} onView={setView} go={go} />}
-      {palette && <CommandPalette onClose={() => setPalette(false)} go={go} onView={setView} teaching={active.kind === 'teaching'} onImport={() => setImporting(true)}
-        openFile={(p) => { go(parentOf(p)); api.open(p).catch((e) => notify(String(e))); }} />}
+      {palette && <CommandPalette key={active.id} jump={switchProfile} onClose={() => setPalette(false)} go={go} onView={setView} teaching={active.kind === 'teaching'} onImport={() => setImporting(true)}
+        openFile={(p) => switchProfile(active.id,p,true)} />}
       <AnimatePresence>
         {toast && (
           <motion.div className="toast" role="status" key={toast.id}

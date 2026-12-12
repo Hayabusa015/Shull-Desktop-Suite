@@ -14,7 +14,7 @@ export function cached(path: string): Entry[] | undefined {
 export function load(path: string): Promise<Entry[]> {
   const cur = inflight.get(path);
   if (cur) return cur;
-  const p = api.list(path).then((e) => { cache.set(path, e); inflight.delete(path); return e; }, (err) => { inflight.delete(path); throw err; });
+  const p = api.list(path).then((e) => { if (inflight.get(path) === p) { cache.set(path, e); inflight.delete(path); } return e; }, (err) => { if (inflight.get(path) === p) inflight.delete(path); throw err; });
   inflight.set(path, p);
   return p;
 }
@@ -28,6 +28,8 @@ export function prefetch(path: string) {
 
 /** The library changed: forget everything and tell views to reload. */
 export function invalidate() {
+  window.clearTimeout(hoverTimer);
+  inflight.clear();
   cache.clear();
   listeners.forEach((l) => l());
 }

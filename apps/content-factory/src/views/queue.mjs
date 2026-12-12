@@ -99,7 +99,7 @@ export function install(app) {
       }
       const jobId = newJobId();
       // `hold` and `run` come from a whole unit: pause the queue before this job, and the run it belongs to.
-      const { ticket, prompt, copies, hold, run } = make({ pulled, jobId, createdAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z') });
+      const { ticket, prompt, copies, hold, run } = await make({ pulled, jobId, createdAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z') });
       const bad = checkTicket(ticket);
       if (bad.length) throw new Error(bad.map((p) => p.message).join(' '));
       await ctl.submit(ticket, prompt.split('<job-id>').join(jobId), { copies, hold, run });

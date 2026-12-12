@@ -54,7 +54,7 @@ fn e2s<E: std::fmt::Display + 'static>(e: E) -> String {
 // ------------------------------------------------------------------------------------------------
 // Settings
 
-fn setting(db: &ProfileDb, key: &str) -> Option<String> {
+pub(crate) fn setting(db: &ProfileDb, key: &str) -> Option<String> {
     db.conn
         .query_row(
             "SELECT value_json FROM profile_settings WHERE key=?1",
@@ -65,7 +65,7 @@ fn setting(db: &ProfileDb, key: &str) -> Option<String> {
         .ok()
         .flatten()
 }
-fn set_setting(db: &ProfileDb, key: &str, json: &str) -> rusqlite::Result<()> {
+pub(crate) fn set_setting(db: &ProfileDb, key: &str, json: &str) -> rusqlite::Result<()> {
     db.conn
         .execute("INSERT INTO profile_settings (key, value_json) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json", params![key, json])
         .map(|_| ())
@@ -894,11 +894,45 @@ pub fn apply_as(
     stamp: bool,
     keep_id: Option<&str>,
 ) -> Result<String, String> {
+    apply_guarded(r, file_id, src, sha, prov, stamp, (keep_id, None))
+}
+
+pub(crate) fn apply_synced(
+    r: &Revs,
+    file_id: &str,
+    src: &Path,
+    sha: &str,
+    id: &str,
+    expected: &str,
+) -> Result<String, String> {
+    apply_guarded(
+        r,
+        file_id,
+        src,
+        sha,
+        Provenance::Refresh,
+        false,
+        (Some(id), Some(expected)),
+    )
+}
+
+fn apply_guarded(
+    r: &Revs,
+    file_id: &str,
+    src: &Path,
+    sha: &str,
+    prov: Provenance,
+    stamp: bool,
+    (keep_id, expected): (Option<&str>, Option<&str>),
+) -> Result<String, String> {
     let f = file_by_id(r.db, file_id)
         .map_err(e2s)?
         .ok_or("That document is no longer tracked")?;
     let head = capture_in_place(r, &f)?;
     let cur = r.lib.resolve(&f.current_path).map_err(e2s)?;
+    if expected.is_some() && expected != head.as_ref().map(|h| h.id.as_str()) {
+        return Err("The local copy changed during sync. Both versions kept.".into());
+    }
     // (1) The bytes being replaced must be safe in the store first.
     if let (Some(h), true) = (&head, cur.exists()) {
         if stored_ok(r.lib, h).is_none() {
@@ -960,6 +994,10 @@ pub fn apply_as(
     if let Err(e) = store_copy(r.lib, &tmp, &srel, &new_sha, false) {
         let _ = fs::remove_file(&tmp);
         return Err(e);
+    }
+    if expected.is_some() && sha256_file(&cur).ok().as_ref() != head.as_ref().map(|h| &h.sha) {
+        let _ = fs::remove_file(&tmp);
+        return Err("The local copy changed before replacement.".into());
     }
     // (4) Replace. If the file is open in Word this fails and nothing has changed.
     if let Err(e) = fs::rename(&tmp, &cur) {

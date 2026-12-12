@@ -481,3 +481,71 @@ fn archived_copies_do_not_mask_new_unprotected_files() {
     let s = status(&a.db).unwrap();
     assert_eq!((s.tracked, s.written, s.verified), (1, 0, 0));
 }
+
+#[test]
+fn linked_pcs_sync_offline_edits_preserve_conflicts_and_support_restore() {
+    use crate::sync::{configure, run};
+    let d = tempfile::tempdir().unwrap();
+    let home = computer(d.path(), "home");
+    let work = computer(d.path(), "work");
+    let dir = d.path().join("Drive");
+    fs::create_dir(&dir).unwrap();
+    configure(&home.db, Some(&dir), true, true).unwrap();
+    assert!(configure(&work.db, Some(&dir), false, false).is_err());
+    configure(&work.db, Some(&dir), true, false).unwrap();
+    let path = "Chemistry/1.1 Lab - Test.pdf";
+    let f = home.file(path, b"first");
+    assert_eq!(run(&home.r()).unwrap().sent, 1);
+    assert_eq!(run(&work.r()).unwrap().received, 1);
+    assert_eq!(fs::read(work.lib.root().join(path)).unwrap(), b"first");
+    assert_eq!(run(&home.r()).unwrap().received, 0);
+    let offline = d.path().join("Offline");
+    fs::rename(&dir, &offline).unwrap();
+    work.new_version(&f.file_id, b"second", d.path());
+    assert!(!run(&work.r()).unwrap().issues.is_empty());
+    assert!(!dir.exists());
+    fs::rename(&offline, &dir).unwrap();
+    assert_eq!(run(&work.r()).unwrap().sent, 1);
+    assert_eq!(run(&home.r()).unwrap().received, 1);
+    assert_eq!(fs::read(home.lib.root().join(path)).unwrap(), b"second");
+    resources::restore(&home.r(), &f.revision_id, false).unwrap();
+    assert_eq!(fs::read(home.lib.root().join(path)).unwrap(), b"first");
+    work.new_version(&f.file_id, b"third", d.path());
+    run(&work.r()).unwrap();
+    assert!(!run(&home.r()).unwrap().issues.is_empty());
+    assert!(!run(&work.r()).unwrap().issues.is_empty());
+    assert_eq!(fs::read(home.lib.root().join(path)).unwrap(), b"first");
+    assert_eq!(fs::read(work.lib.root().join(path)).unwrap(), b"third");
+    configure(&home.db, None, true, false).unwrap();
+    assert!(run(&home.r()).is_none());
+}
+#[test]
+fn linked_pcs_retry_incomplete_transfer_and_refuse_unrelated_files() {
+    use crate::sync::{configure, run};
+    let d = tempfile::tempdir().unwrap();
+    let a = computer(d.path(), "a");
+    let b = computer(d.path(), "b");
+    let dir = d.path().join("Drive");
+    fs::create_dir(&dir).unwrap();
+    configure(&a.db, Some(&dir), true, true).unwrap();
+    configure(&b.db, Some(&dir), true, false).unwrap();
+    let path = "Physics/Lab.pdf";
+    a.file(path, b"a");
+    run(&a.r()).unwrap();
+    let blob = fs::read_dir(&dir)
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| p.extension().unwrap() == "data")
+        .unwrap();
+    fs::write(&blob, b"incomplete").unwrap();
+    assert!(!run(&b.r()).unwrap().issues.is_empty());
+    assert!(!b.lib.root().join(path).exists());
+    fs::write(&blob, b"a").unwrap();
+    assert_eq!(run(&b.r()).unwrap().received, 1);
+    a.file("Other.pdf", b"other");
+    b.file("Other.pdf", b"mine");
+    run(&a.r()).unwrap();
+    assert!(!run(&b.r()).unwrap().issues.is_empty());
+    assert_eq!(fs::read(b.lib.root().join("Other.pdf")).unwrap(), b"mine");
+}

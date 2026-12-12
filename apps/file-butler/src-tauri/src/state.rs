@@ -12,6 +12,10 @@ pub const CLONE_KEY: &str = "workwork.clone";
 /// reach profile data through `active` (ADR-0008, acceptance test 14). Background ingest engines run
 /// for every profile that watches folders, each on its own connection, and never serve the UI.
 pub struct AppState {
+    // Only reserved paths cross worker boundaries. No inactive database handles.
+    links: HashMap<String, PathBuf>,
+    destinations: HashMap<String, PathBuf>,
+    watches: HashMap<String, Vec<PathBuf>>,
     pub store: AppStore,
     /// The rules in use: live from the WorkWork clone, or built in (`pack.origin` says which).
     pub pack: RulePack,
@@ -39,6 +43,9 @@ impl AppState {
             data_dir,
             active: None,
             import_plan: None,
+            links: HashMap::new(),
+            destinations: HashMap::new(),
+            watches: HashMap::new(),
             engines: HashMap::new(),
             backups: HashMap::new(),
             notify,
@@ -47,9 +54,12 @@ impl AppState {
             s.activate(&id)?;
         }
         s.reseed();
-        for id in s.store.profile_ids().map_err(|e| e.to_string())? {
-            s.restart_engine(&id);
-            s.restart_backup(&id);
+        let ids = s.store.profile_ids().map_err(|e| e.to_string())?;
+        for id in &ids {
+            s.restart_backup(id);
+        }
+        for id in &ids {
+            s.restart_engine(id);
         }
         Ok(s)
     }
@@ -117,6 +127,10 @@ impl AppState {
                 folders.push(outbox);
             }
         }
+        self.watches.insert(
+            profile_id.into(),
+            folders.iter().map(|f| PathBuf::from(&f.path)).collect(),
+        );
         if !folders.iter().any(|f| f.enabled) {
             return;
         }
@@ -145,6 +159,17 @@ impl AppState {
             return;
         };
         let pack = (p.kind == ProfileKind::Teaching).then(|| self.pack.clone());
+        self.links.remove(profile_id);
+        if let Some(link) = ingest::sync::link(&p.db) {
+            self.links.insert(profile_id.into(), link.folder);
+        }
+        self.destinations.remove(profile_id);
+        if let Ok(Some(dest)) = ingest::backup::destination(&p.db) {
+            if dest.kind == "drive-desktop" {
+                self.destinations
+                    .insert(profile_id.into(), PathBuf::from(dest.location));
+            }
+        }
         let oauth = crate::backup_worker::oauth_client(&self.store);
         let w = crate::backup_worker::start(
             profile_id.to_string(),
@@ -169,6 +194,7 @@ impl AppState {
             Some(o) => o,
             None => {
                 let d = ingest::jobs::default_outbox().filter(|d| d.is_dir())?;
+                self.outside_links(&d).ok()?;
                 self.store.claim_watch(&d, profile_id).ok()?;
                 let s = d.to_string_lossy().to_string();
                 ingest::jobs::set_outbox(&p.db, Some(&s)).ok()?;
@@ -184,6 +210,40 @@ impl AppState {
             stability_ms: 2000,
             course_hint: None,
         })
+    }
+
+    pub fn outside_links(&self, dir: &std::path::Path) -> Result<(), String> {
+        if self
+            .links
+            .values()
+            .any(|l| file_registry::paths::overlaps(dir, l))
+        {
+            return Err("Choose a folder separate from the Home and school sync folder.".into());
+        }
+        Ok(())
+    }
+
+    pub fn check_link_folder(&self, dir: &std::path::Path) -> Result<(), String> {
+        self.outside_links(dir)?;
+        let roots = self.store.library_roots().map_err(|e| e.to_string())?;
+        let paths = roots
+            .iter()
+            .map(|(_, path)| path)
+            .chain(self.watches.values().flatten())
+            .chain(self.destinations.values());
+        for path in paths {
+            if file_registry::paths::overlaps(dir, path) {
+                return Err(
+                    "Choose a separate sync folder outside libraries, backups and watched folders."
+                        .into(),
+                );
+            }
+        }
+        Ok(())
+    }
+
+    pub fn stop_backup(&mut self, profile_id: &str) {
+        self.backups.remove(profile_id);
     }
 
     pub fn poke_backup(&self, profile_id: &str) {

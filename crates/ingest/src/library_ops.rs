@@ -352,12 +352,17 @@ pub struct SearchHit {
 
 /// Name search over the library (fresh walk, case-insensitive, all words must match).
 pub fn search(lib: &Library, query: &str, limit: usize) -> Vec<SearchHit> {
+    search_names(lib.root(), query, limit)
+}
+
+/// Read only directory entries under a configured library root, never files or databases.
+pub fn search_names(root: &Path, query: &str, limit: usize) -> Vec<SearchHit> {
     let words: Vec<String> = query.split_whitespace().map(|w| w.to_lowercase()).collect();
     if words.is_empty() {
         return vec![];
     }
     let mut hits = Vec::new();
-    let mut stack = vec![lib.root().to_path_buf()];
+    let mut stack = vec![root.to_path_buf()];
     let mut seen = 0usize;
     while let Some(d) = stack.pop() {
         let Ok(rd) = fs::read_dir(&d) else { continue };
@@ -377,7 +382,12 @@ pub fn search(lib: &Library, query: &str, limit: usize) -> Vec<SearchHit> {
             let l = name.to_lowercase();
             if words.iter().all(|w| l.contains(w)) {
                 hits.push(SearchHit {
-                    path: index::rel_path(lib, &e.path()),
+                    path: e
+                        .path()
+                        .strip_prefix(root)
+                        .unwrap_or_else(|_| Path::new(""))
+                        .to_string_lossy()
+                        .replace('\\', "/"),
                     name: name.clone(),
                     is_folder: ft.is_dir(),
                     snippet: None,

@@ -2,6 +2,8 @@
 
 **File Butler** organizes local libraries and manages backup. **Content Factory** creates teaching materials and sends them to File Butler through a shared outbox. Repo Command remains an interface.
 
+File Butler 0.8.0 brings Teaching and Personal into one sidebar. See [Home and school](docs/user/FILE_BUTLER_GUIDE.md#home-and-school) to link two PCs through a private Drive for Desktop folder.
+
 In File Butler, open **Settings → Storage & sync** with a Teaching profile to compare the outbox, library and SHULL Science paths. See the [user guide](docs/user/FILE_BUTLER_GUIDE.md) for filing and backup checks.
 
 | Start here | |

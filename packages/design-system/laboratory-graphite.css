@@ -352,3 +352,28 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
 .seg-pill__tab.is-active .seg-pill__chip { background-color: color-mix(in srgb, var(--sds-graphite) 12%, transparent); color: var(--on-accent); border-color: transparent; }
 .seg-pill__tab:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 [data-theme="light"] .seg-pill__tab:not(.is-active) .seg-pill__chip { color: var(--text); }
+
+/* Desktop shell metrics and course cards shared by Content Factory and File Butler.
+   Keep these below the app rules. Narrow screens use each app's compact navigation. */
+:root { --sidebar: 280px; --rail: 76px; --page-inset: clamp(16px, 3vw, 36px); }
+.page-title { font-family: var(--font-display); font-size: clamp(30px, 3.4vw, 40px); line-height: 1.05; letter-spacing: -.01em; font-weight: 700; text-wrap: balance; }
+@media (min-width: 901px) {
+  :where(.titlebar) { gap: 18px; }
+  .topnav { gap: 2px; padding: 3px; scroll-padding-inline: 3px; overflow-x: auto; scrollbar-width: none; }
+  :where(.tab) { flex: 0 0 auto; font-size: 14px; padding-inline: 12px; }
+  .tab .badge { background: var(--selected); }
+  .sidebar { padding: 14px 10px 14px 14px; }
+  .side-scroll { padding: 10px 8px; }
+  .tree-row { padding: 0 8px 0 4px; font-size: 14px; }
+  .statusbar { font-size: 13px; padding-inline: 16px; }
+}
+:where(.brand-name) { font-weight: 700; font-size: 16.5px; line-height: 1.1; white-space: nowrap; }
+.brand-sub { font-size: 12px; color: var(--text-muted); white-space: nowrap; }
+.side-title { display: flex; align-items: center; justify-content: space-between; font-weight: 700; font-size: 15.5px; padding: 0 2px 6px 10px; min-height: 34px; }
+.tree-row.course { font-weight: 650; font-size: 14.5px; }
+.tree-row .tname { flex: 1; padding: 6px 0; line-height: 1.3; overflow-wrap: anywhere; }
+.sec .code { font-family: var(--font-display); font-size: 30px; font-weight: 700; line-height: 1; color: var(--course-ink); font-variant-numeric: tabular-nums; }
+.sec .title { font-weight: 650; font-size: 15px; line-height: 1.3; }
+.sec .short { color: var(--text-muted); font-size: 12.5px; }
+.main .seg-pill { max-width: 100%; height: auto; min-height: 44px; flex-wrap: wrap; border-radius: 12px; }
+.main .seg-pill__tab { min-height: 34px; padding: 6px 12px; }
