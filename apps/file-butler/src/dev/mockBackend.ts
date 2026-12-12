@@ -34,7 +34,7 @@ const FRESH = typeof location !== 'undefined' && location.search.includes('fresh
 let renumberDone = false;
 let renumberUndoPending = false;
 let renumberUndoFailed = false;
-let renumberUndo: { path: string; to: string }[] = [];
+let renumberUndo: { path: string; to: string; dest?: string }[] = [];
 let profiles: ProfileSummary[] = FRESH ? [] : [
   { id: 'p-teaching', name: 'Teaching', kind: 'teaching', rootPath: 'C:\\Users\\Preview\\Documents\\Shull File Butler\\Teaching', active: true },
   { id: 'p-personal', name: 'Personal', kind: 'personal', rootPath: 'C:\\Users\\Preview\\Documents\\Shull File Butler\\Personal', active: false },
@@ -43,7 +43,13 @@ const activity: ActivityEvent[] = [{ id: 'a1', at: new Date(now - DAY).toISOStri
 
 const KIND: Record<string, EntryKind> = { docx: 'document', pptx: 'presentation', pdf: 'pdf', png: 'image', txt: 'text', xlsx: 'spreadsheet' };
 const linked = new Map<string,string>();
-const mockSync = () => ({ folder: linked.get(active().id) ?? null, report: linked.has(active().id) ? { sent: 1, received: 2, issues: [], checked: new Date().toISOString() } : null });
+/** `?sync-moves` in the URL: the other linked PC renamed two documents (one of them on both PCs). */
+let syncMoves = typeof location !== 'undefined' && location.search.includes('sync-moves') ? [
+  { fileId: 'f1', from: 'Physics/Unit 03 - Forces and Motion/P3.5 Quiz - Friction.docx', to: 'Physics/Unit 04 - Work, Energy & Power/P4.2 Quiz - Friction.docx', seq: 2, both: false },
+  { fileId: 'f2', from: 'Chemistry/Unit 06 - Nomenclature/C6.1 Notes.docx', to: 'Chemistry/Unit 06 - Nomenclature/C6.1 Notes - Ionic Names.docx', seq: 1, both: true },
+] : [];
+if (syncMoves.length) linked.set('p-teaching', 'G:\\My Drive\\Butler Link Teaching');
+const mockSync = () => ({ folder: linked.get(active().id) ?? null, report: linked.has(active().id) ? { sent: 1, received: 2, issues: [], checked: new Date().toISOString(), moves: syncMoves } : null });
 const active = () => profiles.find((p) => p.active)!;
 const root = () => trees[active().kind];
 const COURSES: Record<string, string> = { chemistry: 'chemistry', physics: 'physics', geology: 'geology' };
@@ -508,6 +514,18 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
     case 'library_import': return (a.paths as string[]).map((p) => ({ source: p, dest: null, error: 'importing needs the desktop app', renamed: false, alreadyThere: false }));
     case 'sync_status': return mockSync();
     case 'sync_now': return;
+    case 'sync_follow': {
+      const moves = a.moves as typeof syncMoves;
+      const undoing = moves.some((m) => !syncMoves.some((x) => x.fileId === m.fileId));
+      syncMoves = undoing ? [...syncMoves, ...moves.map((m) => ({ ...m, from: m.to, to: m.from }))] : syncMoves.filter((x) => !moves.some((m) => m.fileId === x.fileId));
+      log('sync.moved', `Moved ${moves.length} documents to match the other PC`);
+      return { moved: moves.length, failed: [], undo: undoing ? [] : moves.map((m) => ({ ...m, from: m.to, to: m.from, seq: m.seq - 1, both: false })) };
+    }
+    case 'sync_keep': {
+      const moves = a.moves as typeof syncMoves;
+      syncMoves = syncMoves.filter((x) => !moves.some((m) => m.fileId === x.fileId));
+      return moves.length;
+    }
     case 'sync_connect':
       if (a.id !== active().id) throw new Error('Library changed');
       if (a.path) linked.set(a.id, a.path); else linked.delete(a.id);
@@ -561,6 +579,15 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
         rows: renumberUndo.map((i) => ({ ...i, from: i.path.split('/').pop()!, kind: 'folder', status: 'rename', reason: null })),
       };
       if (typeof location === 'undefined' || !location.search.includes('renumber') || renumberDone) return null;
+      // ?renumber-move: Physics Friction moved from Unit 3 to Unit 4 on the Curriculum board.
+      if (location.search.includes('renumber-move')) return {
+        fromCommit: 'be482f8', toCommit: '7f78ed3', moves: [],
+        sections: [{ course: 'physics', courseName: 'Physics', from: '3.5', to: '4.2', title: 'Friction' }],
+        rows: [
+          { path: 'Physics/Unit 03 - Forces and Motion/Section 03.5 - Friction/P3.5 Practice Set - Friction.docx', from: 'P3.5 Practice Set - Friction.docx', to: 'P4.2 Practice Set - Friction.docx', kind: 'file', status: 'rename', reason: null },
+          { path: 'Physics/Unit 03 - Forces and Motion/Section 03.5 - Friction', from: 'Section 03.5 - Friction', to: 'Section 04.2 - Friction', kind: 'folder', status: 'move', reason: null, dest: 'Physics/Unit 04 - Work, Energy & Power' },
+        ],
+      };
       return {
         fromCommit: 'be482f8', toCommit: '7f78ed3',
         moves: [
@@ -576,7 +603,7 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
       };
     }
     case 'renumber_apply': {
-      const items = a.items as { path: string; to: string }[];
+      const items = a.items as { path: string; to: string; dest?: string }[];
       if (!a.finish || renumberUndoPending) {
         if (!a.finish && location.search.includes('undo-failure') && !renumberUndoFailed) {
           renumberUndoFailed = true;
@@ -590,7 +617,7 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
         return { renamed: items.length, failed: [], undo: [] };
       }
       renumberDone = true;
-      renumberUndo = items.map((i) => ({ path: [...i.path.split('/').slice(0, -1), i.to].join('/'), to: i.path.split('/').pop()! }));
+      renumberUndo = items.map((i) => ({ path: [...(i.dest ? i.dest.split('/') : i.path.split('/').slice(0, -1)), i.to].join('/'), to: i.path.split('/').pop()!, ...(i.dest ? { dest: i.path.split('/').slice(0, -1).join('/') } : {}) }));
       log('library.renumbered', `Renumbered ${items.length} files and folders to follow WorkWork`);
       return { renamed: items.length, failed: [], undo: renumberUndo };
     }

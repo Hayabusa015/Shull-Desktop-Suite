@@ -339,6 +339,30 @@ impl Library {
         self.entry(&dst)
     }
 
+    /// Move into another existing library folder under `new_name` (an in-place rename on this
+    /// drive). Refuses to overwrite, including a case-only clash on Windows, and refuses to move a
+    /// folder into itself.
+    pub fn move_into(&self, rel: &str, dest_rel: &str, new_name: &str) -> Result<Entry, LibraryError> {
+        validate_name(new_name)?;
+        let src = self.resolve(rel)?;
+        if !src.exists() || src == self.root {
+            return Err(LibraryError::NotFound(rel.into()));
+        }
+        let dir = self.resolve(dest_rel)?;
+        if !dir.is_dir() {
+            return Err(LibraryError::NotFound(dest_rel.into()));
+        }
+        if dir.starts_with(&src) {
+            return Err(LibraryError::Io("a folder can't be moved into itself".into()));
+        }
+        let dst = dir.join(new_name);
+        if exists_case_insensitive(&dir, new_name)? {
+            return Err(LibraryError::Exists(self.rel_of(&dst)));
+        }
+        fs::rename(&src, &dst)?;
+        self.entry(&dst)
+    }
+
     /// Send to the Recycle Bin (recoverable). Never a permanent delete.
     pub fn move_to_recycle_bin(&self, rel: &str) -> Result<(), LibraryError> {
         let p = self.resolve(rel)?;

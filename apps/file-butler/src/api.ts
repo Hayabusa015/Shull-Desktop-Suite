@@ -32,13 +32,18 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
   return backend<T>(cmd, args);
 }
 
-export type SyncInfo = { folder: string | null; report: { checked: string; sent: number; received: number; issues: string[] } | null };
+/** A document in another place on the other linked PC (ingest::sync::Move). `both`: both PCs moved it. */
+export type SyncMove = { fileId: string; from: string; to: string; seq: number; both: boolean };
+export type FollowResult = { moved: number; failed: string[]; undo: SyncMove[] };
+export type SyncInfo = { folder: string | null; report: { checked: string; sent: number; received: number; issues: string[]; moves?: SyncMove[] } | null };
 export type LibraryMatches = [string, string, SearchHit[]];
 export const api = {
   libraryLinks: () => call<[string, string[]][]>('library_links'),
   libraryFind: (query: string) => call<LibraryMatches[]>('library_find', { query }),
   syncStatus: () => call<SyncInfo>('sync_status'),
   syncNow: (id: string) => call<void>('sync_now', { id }),
+  syncFollow: (id: string, moves: SyncMove[]) => call<FollowResult>('sync_follow', { id, moves }),
+  syncKeep: (id: string, moves: SyncMove[]) => call<number>('sync_keep', { id, moves }),
   syncConnect: (id: string, path: string | null, create: boolean) => call<SyncInfo>('sync_connect', { id, path, create }),
   appInfo: () => call<AppInfo>('app_info'),
   rulesSetClone: (path: string | null) => call<RulePackInfo>('rules_set_clone', { path }),

@@ -237,6 +237,11 @@ export function App() {
           <Sidebar key={active.id} sync={sync} onSync={() => openSettings('storage')} onSearch={() => setPalette(true)} profiles={profiles} active={active} onSwitch={switchProfile} cwd={view === 'files' ? cwd : '\u0000'} go={go} view={view} onView={setView} duplicates={dupes} onImport={() => setImporting(true)} rail={collapsed} onToggleRail={() => setCollapsed((c) => !c)} backup={backup} />
           <main className="main" id="main">
             {active.kind === 'teaching' && <RenumberOffer profileId={active.id} rulesCommit={rules?.commit} notify={notify} onChanged={() => { invalidate(); refreshStatus(); }} />}
+            {(sync?.report?.moves?.length ?? 0) > 0 && !(view === 'settings' && settingsPage === 'storage') && (
+              <div className="renumber-banner" role="status" data-testid="sync-moves-banner">
+                <span><strong>Moved on your other PC.</strong> {sync!.report!.moves!.length} document{sync!.report!.moves!.length === 1 ? ' is' : 's are'} in a different place there.</span>
+                <button type="button" className="btn primary press" onClick={() => openSettings('storage')}>Review</button>
+              </div>)}
             {view === 'files' && <><Files key={active.id} profile={active} cwd={cwd} go={go} notify={notify} onView={setView} filterText="" onImport={() => setImporting(true)} /><ExternalDropLayer enabled cwd={cwd} cwdName={cwdName} notify={notify} /></>}
             {view === 'ready' && active.kind === 'teaching' && <Page k="ready"><Ready notify={notify} onCount={setReady} /></Page>}
             {view === 'inbox' && <Page k="inbox"><Inbox key={active.id} profile={active} notify={notify} onView={setView} onCount={setInbox} /></Page>}

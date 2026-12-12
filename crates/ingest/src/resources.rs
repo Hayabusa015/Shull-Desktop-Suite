@@ -1186,10 +1186,11 @@ pub fn set_pinned(db: &ProfileDb, revision_id: &str, pinned: bool) -> Result<(),
 // ------------------------------------------------------------------------------------------------
 // Library moves and the consistency sweep
 
-/// A library file or folder moved from `old` to `new` (library-relative). Keeps identity attached.
+/// A library file or folder moved from `old` to `new` (library-relative). Keeps identity attached,
+/// and counts the move so a linked PC can tell that this is the newest location (sync).
 pub fn on_moved(db: &ProfileDb, old: &str, new: &str) {
     let _ = db.conn.execute(
-        "UPDATE resource_files SET current_path = ?2 || substr(current_path, length(?1) + 1) WHERE current_path = ?1 OR current_path LIKE ?1 || '/%'",
+        "UPDATE resource_files SET current_path = ?2 || substr(current_path, length(?1) + 1), location_seq = location_seq + 1 WHERE current_path = ?1 OR current_path LIKE ?1 || '/%'",
         params![old, new],
     );
 }
@@ -1276,7 +1277,7 @@ pub fn sweep(r: &Revs) -> Result<SweepStats, String> {
             Some(np) => {
                 r.db.conn
                     .execute(
-                        "UPDATE resource_files SET current_path=?1 WHERE id=?2",
+                        "UPDATE resource_files SET current_path=?1, location_seq=location_seq+1 WHERE id=?2",
                         params![np, id],
                     )
                     .map_err(e2s)?;

@@ -19,9 +19,68 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod follow;
+pub use follow::{follow, keep, FollowResult, Move};
+
 const LINK: &str = "sync.library";
 const REPORT: &str = "sync.result";
 const MARKER: &str = "library.json";
+/// The rule sets the other linked PCs have already brought their libraries in line with.
+const PEER_RULES: &str = "sync.peer_rules";
+
+/// What this PC tells the others, beside its catalog (`<device>.state`). Older versions ignore it.
+#[derive(Serialize, Deserialize, Default, PartialEq)]
+struct PeerState {
+    /// The WorkWork rules this library follows: after a renumbering is applied (or left as is) on one
+    /// PC, the other PC gets the renames through sync instead of offering the same renumbering again.
+    #[serde(default)]
+    renumbered: Option<String>,
+}
+
+/// Another linked PC already followed (or left as is) the renumbering for these rules.
+pub fn peer_followed(db: &ProfileDb, commit: &str) -> bool {
+    link(db).is_some()
+        && resources::setting(db, PEER_RULES)
+            .and_then(|s| serde_json::from_str::<Vec<String>>(&s).ok())
+            .is_some_and(|v| v.iter().any(|c| c == commit))
+}
+
+fn exchange_state(r: &Revs, folder: &Path, device: &str) -> Result<()> {
+    let mine = PeerState {
+        renumbered: crate::renumber::checked_commit(r.db),
+    };
+    let own = folder.join(format!("{device}.state"));
+    let bytes = serde_json::to_vec(&mine).map_err(err)?;
+    if fs::read(&own).ok().as_ref() != Some(&bytes) {
+        let tmp = folder.join(format!("{}.tmp", uid()));
+        fs::write(&tmp, &bytes).map_err(err)?;
+        fs::rename(tmp, own).map_err(err)?;
+    }
+    let mut peers = Vec::new();
+    for entry in fs::read_dir(folder).map_err(err)? {
+        let path = entry.map_err(err)?.path();
+        if path.extension().and_then(|s| s.to_str()) != Some("state")
+            || path.file_stem().and_then(|s| s.to_str()) == Some(device)
+        {
+            continue;
+        }
+        let Ok(md) = fs::symlink_metadata(&path) else { continue };
+        if !md.is_file() || md.len() > 4096 {
+            continue;
+        }
+        if let Some(c) = fs::read(&path)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<PeerState>(&b).ok())
+            .and_then(|s| s.renumbered)
+            .filter(|c| c.len() <= 128)
+        {
+            peers.push(c);
+        }
+    }
+    peers.sort();
+    peers.dedup();
+    save(r.db, PEER_RULES, &peers)
+}
 type Result<T> = std::result::Result<T, String>;
 fn err(e: impl ToString) -> String {
     e.to_string()
@@ -49,6 +108,10 @@ pub struct Report {
     pub received: usize,
     pub issues: Vec<String>,
     pub checked: String,
+    /// Documents in another place on the other PC, waiting for Matt to move them here too (or keep
+    /// them where they are). Nothing moves until he chooses.
+    #[serde(default)]
+    pub moves: Vec<follow::Move>,
 }
 pub fn link(db: &ProfileDb) -> Option<Link> {
     serde_json::from_str(&resources::setting(db, LINK)?).ok()
@@ -197,14 +260,20 @@ fn publish(folder: &Path, r: &Revs, m: &mut Manifest, report: &mut Report) -> Re
     Ok(())
 }
 
-fn receive(r: &Revs, folder: &Path, m: &Manifest, f: &ManifestFile) -> Result<bool> {
+fn receive(
+    r: &Revs,
+    folder: &Path,
+    m: &Manifest,
+    f: &ManifestFile,
+    moves: &mut Vec<Move>,
+) -> Result<bool> {
     let rev = validate(f)?;
     let dest = r.lib.resolve(&f.path).map_err(err)?;
-    let local:Option<(String,String,String,bool)>=r.db.conn.query_row(
- "SELECT f.current_path,v.id,rv.id,r.archived FROM resource_files f JOIN variants v ON f.variant_id=v.id JOIN resources r ON r.id=v.resource_id JOIN revisions rv ON rv.id=f.current_revision_id WHERE f.id=?1",
- [&f.id],|x|Ok((x.get(0)?,x.get(1)?,x.get(2)?,x.get(3)?))).optional().map_err(err)?;
+    let local:Option<(String,String,String,bool,u32)>=r.db.conn.query_row(
+ "SELECT f.current_path,v.id,rv.id,r.archived,f.location_seq FROM resource_files f JOIN variants v ON f.variant_id=v.id JOIN resources r ON r.id=v.resource_id JOIN revisions rv ON rv.id=f.current_revision_id WHERE f.id=?1",
+ [&f.id],|x|Ok((x.get(0)?,x.get(1)?,x.get(2)?,x.get(3)?,x.get(4)?))).optional().map_err(err)?;
     let src = blob(folder, &rev.sha256);
-    if local.as_ref().map_or(true, |(_, _, id, _)| *id != rev.id) {
+    if local.as_ref().map_or(true, |(_, _, id, _, _)| *id != rev.id) {
         let mut check =
             r.db.conn
                 .prepare("SELECT resource_file_id,sha256 FROM revisions WHERE id=?1")
@@ -221,12 +290,35 @@ fn receive(r: &Revs, folder: &Path, m: &Manifest, f: &ManifestFile) -> Result<bo
             }
         }
     }
-    if let Some((path, variant, head, archived)) = local {
+    if let Some((path, variant, head, archived, seq)) = local {
         if archived {
             return Ok(false);
         }
-        if path != f.path || variant != f.variant_id {
+        if variant != f.variant_id {
             return Err("Different locations. Review both copies.".into());
+        }
+        if path != f.path {
+            // The copy with the higher move count has the newer place. A lower count means this PC
+            // moved it since: the other PC is offered this PC's place instead. Content waits until
+            // both copies are in the same place.
+            if f.location_seq >= seq {
+                moves.push(Move {
+                    file_id: f.id.clone(),
+                    from: path,
+                    to: f.path.clone(),
+                    seq: f.location_seq,
+                    both: f.location_seq == seq,
+                });
+            }
+            return Ok(false);
+        }
+        if f.location_seq > seq {
+            r.db.conn
+                .execute(
+                    "UPDATE resource_files SET location_seq=?1 WHERE id=?2",
+                    params![f.location_seq, f.id],
+                )
+                .map_err(err)?;
         }
         if head == rev.id {
             return Ok(false);
@@ -292,7 +384,15 @@ fn receive(r: &Revs, folder: &Path, m: &Manifest, f: &ManifestFile) -> Result<bo
             // Create without replacing a file which appeared during the transfer.
             fs::hard_link(&tmp, &dest).map_err(err)?;
             match backup::rebuild(r.db, r.lib, None, &[one]) {
-                Ok(st) if st.files == 1 => Ok(()),
+                Ok(st) if st.files == 1 => {
+                    r.db.conn
+                        .execute(
+                            "UPDATE resource_files SET location_seq=?1 WHERE id=?2",
+                            params![f.location_seq, f.id],
+                        )
+                        .map_err(err)?;
+                    Ok(())
+                }
                 _ => Err("File preserved on disk. Check for an existing library entry.".into()),
             }
         })();
@@ -365,7 +465,7 @@ pub fn cycle(r: &Revs, l: &Link) -> Result<Report> {
             continue;
         }
         let (m, f) = tips[0];
-        match receive(r, folder, m, f) {
+        match receive(r, folder, m, f, &mut report.moves) {
             Ok(true) => report.received += 1,
             Ok(false) => {}
             Err(e) => report.issues.push(format!("{}: {e}", f.path)),
@@ -413,6 +513,10 @@ pub fn cycle(r: &Revs, l: &Link) -> Result<Report> {
         fs::write(&tmp, bytes).map_err(err)?;
         fs::rename(tmp, own).map_err(err)?;
     }
+    if let Err(e) = exchange_state(r, folder, &device) {
+        report.issues.push(format!("Couldn't share renumbering status: {e}"));
+    }
+    report.moves.sort_by(|a, b| a.to.cmp(&b.to));
     Ok(report)
 }
 pub fn run(r: &Revs) -> Option<Report> {
@@ -424,6 +528,18 @@ pub fn run(r: &Revs) -> Option<Report> {
     report.checked = file_registry::time::now_rfc3339();
     let _ = save(r.db, REPORT, &report);
     Some(report)
+}
+
+/// Take documents Matt has dealt with (moved here too, or kept) out of the last check's list, so it
+/// doesn't show them again before the next check.
+pub fn forget_moves(db: &ProfileDb, file_ids: &[String]) -> Result<()> {
+    let Some(mut report) =
+        resources::setting(db, REPORT).and_then(|s| serde_json::from_str::<Report>(&s).ok())
+    else {
+        return Ok(());
+    };
+    report.moves.retain(|m| !file_ids.contains(&m.file_id));
+    save(db, REPORT, &report)
 }
 
 // Content Factory can ask for a fresh check, but cannot choose any file or folder.

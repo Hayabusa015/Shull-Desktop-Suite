@@ -75,6 +75,44 @@ pub fn sync_now(state: S, id: String) -> Cmd<()> {
     Ok(())
 }
 
+/// Move documents to where the other linked PC has them (or back, for Undo). The background check
+/// is paused while files move, then runs again.
+#[tauri::command]
+pub fn sync_follow(state: S, id: String, moves: Vec<sync::Move>) -> Cmd<sync::FollowResult> {
+    let mut s = lock(&state);
+    if s.active()?.id != id {
+        return Err("The active library changed. Check the list again.".into());
+    }
+    s.stop_backup(&id);
+    let result = s.active().map(|p| {
+        let pack = (p.kind == ProfileKind::Teaching).then_some(&s.pack);
+        let r = ingest::resources::Revs { db: &p.db, lib: &p.library, pack, release: &ingest::txn::RecycleBin };
+        let out = sync::follow(&r, &moves);
+        let ids: Vec<String> = moves.iter().map(|m| m.file_id.clone()).collect();
+        let _ = sync::forget_moves(&p.db, &ids);
+        out
+    });
+    s.restart_backup(&id);
+    result
+}
+
+/// Keep documents where they are on this PC; the other PC is offered this place instead.
+#[tauri::command]
+pub fn sync_keep(state: S, id: String, moves: Vec<sync::Move>) -> Cmd<usize> {
+    let s = lock(&state);
+    let p = s.active()?;
+    if p.id != id {
+        return Err("The active library changed. Check the list again.".into());
+    }
+    let pack = (p.kind == ProfileKind::Teaching).then_some(&s.pack);
+    let r = ingest::resources::Revs { db: &p.db, lib: &p.library, pack, release: &ingest::txn::RecycleBin };
+    let n = sync::keep(&r, &moves)?;
+    let ids: Vec<String> = moves.iter().map(|m| m.file_id.clone()).collect();
+    sync::forget_moves(&p.db, &ids)?;
+    s.poke_backup(&id);
+    Ok(n)
+}
+
 #[tauri::command]
 pub fn sync_connect(
     app: AppHandle,

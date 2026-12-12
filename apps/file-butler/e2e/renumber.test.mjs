@@ -80,3 +80,49 @@ test('failed Undo reports the error and keeps the remaining changes available', 
   await page.locator('.toast', { hasText: 'Finished 1 item' }).waitFor();
   await page.close();
 });
+
+test('a section moved to another unit is offered as a move into that unit', async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await page.goto(`${URL_}?renumber-move`);
+  const banner = page.getByTestId('renumber-banner');
+  await banner.waitFor();
+  assert.match(await banner.textContent(), /Physics Friction is now 4\.2/);
+  await banner.getByRole('button', { name: /Review 2 changes/ }).click();
+  const rows = page.getByTestId('renumber-row');
+  await rows.first().waitFor();
+  const moved = await rows.nth(1).textContent();
+  assert.match(moved, /Section 03\.5 - Friction.*Unit 04 - Work, Energy & Power\/Section 04\.2 - Friction.*Will move/);
+  await page.getByRole('button', { name: /^Move and rename 2/ }).click();
+  await page.locator('.toast', { hasText: 'Renamed 2 items' }).waitFor();
+  assert.equal(await banner.count(), 0);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('moves made on the other PC wait for Matt, then move with Undo', async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await page.goto(`${URL_}?sync-moves`);
+  const banner = page.getByTestId('sync-moves-banner');
+  await banner.waitFor();
+  assert.match(await banner.textContent(), /2 documents are in a different place there/);
+  await banner.getByRole('button', { name: 'Review' }).click();
+  const list = page.getByTestId('sync-moves');
+  await list.waitFor();
+  assert.equal(await page.getByTestId('sync-move').count(), 2);
+  assert.match(await list.textContent(), /Moved on both/);
+  assert.equal(await banner.count(), 0, 'no banner on the page that already shows the list');
+  await list.getByRole('button', { name: 'Move here too' }).click();
+  await page.locator('.toast', { hasText: 'Moved 2 documents' }).waitFor();
+  await list.waitFor({ state: 'detached' });
+  await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
+  await page.locator('.toast', { hasText: 'Moves undone' }).waitFor();
+  await page.getByTestId('sync-moves').waitFor();
+  await page.getByRole('button', { name: 'Keep them here' }).click();
+  await page.locator('.toast', { hasText: 'Kept 2 documents here' }).waitFor();
+  assert.deepEqual(errors, []);
+  await page.close();
+});

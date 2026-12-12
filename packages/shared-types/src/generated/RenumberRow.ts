@@ -10,6 +10,11 @@ path: string, from: string, to: string,
  */
 kind: string, 
 /**
- * "rename" | "conflict" | "check"
+ * "rename" | "move" | "conflict" | "check"
  */
-status: string, reason: string | null, };
+status: string, reason: string | null, 
+/**
+ * Library-relative folder the item moves into, when it leaves its folder (a section that moved to
+ * another unit). Absent for a rename in place. The folder is made if it isn't there yet.
+ */
+dest?: string, };
