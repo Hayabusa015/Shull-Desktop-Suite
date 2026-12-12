@@ -180,6 +180,15 @@ pub struct ManifestFile {
     pub remote_id: Option<String>,
     /// Oldest first.
     pub revisions: Vec<ManifestRevision>,
+    /// How many times the file has moved or been renamed, counted across linked PCs (sync). The
+    /// copy with the higher number has the newer location. Left out while 0, so older manifests and
+    /// older File Butler versions read the same.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub location_seq: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

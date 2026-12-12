@@ -613,7 +613,7 @@ pub fn manifest(db: &ProfileDb, profile_id: &str, resource_id: &str) -> Result<M
         let mut q = db
             .conn
             .prepare(
-                "SELECT f.id, f.variant_id, f.format_role, f.extension, f.current_path, f.current_revision_id, m.remote_id
+                "SELECT f.id, f.variant_id, f.format_role, f.extension, f.current_path, f.current_revision_id, m.remote_id, f.location_seq
                  FROM resource_files f JOIN variants v ON v.id=f.variant_id LEFT JOIN remote_mappings m ON m.resource_file_id=f.id WHERE v.resource_id=?1 ORDER BY f.id",
             )
             .map_err(e2s)?;
@@ -627,12 +627,13 @@ pub fn manifest(db: &ProfileDb, profile_id: &str, resource_id: &str) -> Result<M
                     r.get(4)?,
                     r.get(5)?,
                     r.get(6)?,
+                    r.get::<_, u32>(7)?,
                 ))
             })
             .map_err(e2s)?
             .collect::<Result<Vec<_>, _>>()
             .map_err(e2s)?;
-        for (id, variant_id, format_role, extension, path, head, remote_id) in rows {
+        for (id, variant_id, format_role, extension, path, head, remote_id, location_seq) in rows {
             let mut rq = db
                 .conn
                 .prepare("SELECT id, parent_revision_id, sha256, size, observed_at, doc_modified_at, provenance, device_id, file_name FROM revisions WHERE resource_file_id=?1 ORDER BY observed_at, id")
@@ -663,6 +664,7 @@ pub fn manifest(db: &ProfileDb, profile_id: &str, resource_id: &str) -> Result<M
                 head_revision_id: head,
                 remote_id,
                 revisions,
+                location_seq,
             });
         }
     }

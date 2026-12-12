@@ -235,6 +235,8 @@ pub fn run() {
             library_cmds::library_find,
             library_cmds::sync_status,
             library_cmds::sync_now,
+            library_cmds::sync_follow,
+            library_cmds::sync_keep,
             library_cmds::sync_connect,
             ui_cmds::rename_plan,
             ui_cmds::renumber_check,

@@ -25,7 +25,7 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify, page, 
   sync: SyncInfo | null; onSync: (info: SyncInfo) => void;
   page: SettingsPage; select: (page: SettingsPage) => void;
   onView: (view: 'backup' | 'ready' | 'drivecheck') => void;
-  profiles: ProfileSummary[]; onProfiles: () => void; theme: 'dark' | 'light'; setTheme: (t: 'dark' | 'light') => void; notify: (m: string) => void;
+  profiles: ProfileSummary[]; onProfiles: () => void; theme: 'dark' | 'light'; setTheme: (t: 'dark' | 'light') => void; notify: (m: string, undo?: () => void) => void;
 }) {
   const active = profiles.find((p) => p.active);
   useEffect(() => {
@@ -98,7 +98,7 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify, page, 
         </nav>
         <div className="settings-content">
         {page === 'storage' && active && <>
-          <LinkedLibrary active={active} sync={sync} onSync={onSync}/>
+          <LinkedLibrary active={active} sync={sync} onSync={onSync} notify={notify}/>
           {active.kind === 'teaching' ?
             <ContentFactorySettings key={active.id} profile={active} onView={onView} /> :
             <section className="card"><h2 className="section">Personal library</h2>

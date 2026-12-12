@@ -1,6 +1,7 @@
-/* When WorkWork moves units to new numbers (SHULL-CHG-0172 swapped Chemistry U7 and U8), the library
-   still has the old numbers. This offers the renames: a banner says what moved, the dialog lists every
-   file and folder with its new name, and nothing changes until Matt applies it. Rows File Butler isn't
+/* When WorkWork moves units to new numbers (SHULL-CHG-0172 swapped Chemistry U7 and U8), or a section to
+   another unit (the Curriculum board), the library still has the old numbers and places. This offers the
+   renames and moves: a banner says what moved, the dialog lists every file and folder with its new name
+   (and new unit folder, for a move), and nothing changes until Matt applies it. Rows File Butler isn't
    sure of are shown and left alone. The toast offers Undo. */
 import { useCallback, useEffect, useState } from 'react';
 import { Dialog, Heading, Modal, ModalOverlay } from 'react-aria-components';
@@ -9,7 +10,9 @@ import { api } from '../api';
 import { AsyncButton } from './AsyncButton';
 import { ArrowRight } from '../lib/icons';
 
-const STATUS: Record<string, string> = { rename: 'Will rename', conflict: 'Name taken', check: 'Left as is' };
+const STATUS: Record<string, string> = { rename: 'Will rename', move: 'Will move', conflict: 'Name taken', check: 'Left as is' };
+/** "Unit 04 - Work, Energy & Power/Section 04.2 - Friction": the new place, without the course folder. */
+const place = (dest: string | undefined, to: string) => dest ? `${dest.split('/').slice(1).join('/')}/${to}` : to;
 
 export function RenumberOffer({ profileId, rulesCommit, notify, onChanged }: {
   profileId: string; rulesCommit: string | undefined; notify: (msg: string, undo?: () => void) => void; onChanged: () => void;
@@ -20,7 +23,8 @@ export function RenumberOffer({ profileId, rulesCommit, notify, onChanged }: {
   useEffect(refresh, [refresh, profileId, rulesCommit]);
   if (!plan) return null;
 
-  const ready = plan.rows.filter((r) => r.status === 'rename');
+  const ready = plan.rows.filter((r) => r.status === 'rename' || r.status === 'move');
+  const moving = ready.some((r) => r.status === 'move');
   const left = plan.rows.length - ready.length;
   const recovering = plan.moves.length === 0 && plan.sections.length === 0;
   const moved = [
@@ -51,13 +55,13 @@ export function RenumberOffer({ profileId, rulesCommit, notify, onChanged }: {
                   <li key={r.path} className={`rn-${r.status === 'check' ? 'unknown' : r.status}`} data-testid="renumber-row">
                     <span className="mono rn-from">{r.from}</span>
                     <ArrowRight size={14} aria-hidden />
-                    <span className="mono rn-to">{r.to}</span>
+                    <span className="mono rn-to">{place(r.dest, r.to)}</span>
                     <span className="rn-status" title={r.reason ?? undefined}>{STATUS[r.status] ?? r.status}</span>
                   </li>
                 ))}
               </ul>
               <p className="route-note">
-                Only the number changes in a file's name. Folders get WorkWork's title for their new number. Nothing is overwritten, and renamed files keep their version history and backup.
+                Only the number changes in a file's name. Folders get WorkWork's title for their new number. {moving && 'A section that moved to another unit goes into that unit\'s folder with everything in it, and its other documents go to the same subfolder there. '}Nothing is overwritten, and renamed files keep their version history and backup.
                 {left > 0 && ` ${left} item${left === 1 ? '' : 's'} File Butler isn't sure about stay as they are (hover for why).`}
               </p>
               <div className="row">
@@ -66,7 +70,7 @@ export function RenumberOffer({ profileId, rulesCommit, notify, onChanged }: {
                 }}>Leave as is</button>
                 <button type="button" className="btn press" onClick={() => setOpen(false)}>Not now</button>
                 <AsyncButton className="btn primary" disabled={ready.length === 0} onRun={async () => {
-                  const res = await api.renumberApply(ready.map((r) => ({ path: r.path, to: r.to })), true);
+                  const res = await api.renumberApply(ready.map((r) => ({ path: r.path, to: r.to, dest: r.dest })), true);
                   setOpen(false); setPlan(null); onChanged();
                   const undo = res.undo.length ? () => {
                     api.renumberApply(res.undo, false).then((back) => {
@@ -78,7 +82,7 @@ export function RenumberOffer({ profileId, rulesCommit, notify, onChanged }: {
                   } : undefined;
                   notify(`${recovering ? 'Finished' : 'Renamed'} ${res.renamed} item${res.renamed === 1 ? '' : 's'}${res.failed.length ? ` · Stopped: ${res.failed[0]}` : ''}`, undo);
                   if (res.failed.length || recovering) refresh();
-                }}>Rename {ready.length || ''}</AsyncButton>
+                }}>{moving ? 'Move and rename' : 'Rename'} {ready.length || ''}</AsyncButton>
               </div>
             </Dialog>
           </Modal>

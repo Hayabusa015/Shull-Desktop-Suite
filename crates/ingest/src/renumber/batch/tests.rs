@@ -20,12 +20,19 @@ fn items(pairs: &[(&str, &str)]) -> Vec<RenumberItem> {
         .map(|(path, to)| RenumberItem {
             path: (*path).into(),
             to: (*to).into(),
+            dest: None,
         })
         .collect()
 }
 
-fn rename(lib: &Library, from: &str, to: &str) -> Result<(), String> {
-    lib.rename(from, to).map(|_| ()).map_err(|e| e.to_string())
+/// The default rename: `target` is library-relative, in the same folder or another one.
+fn rename(lib: &Library, from: &str, target: &str) -> Result<(), String> {
+    if parent(target) == parent(from) {
+        lib.rename(from, last(target)).map(|_| ())
+    } else {
+        lib.move_into(from, parent(target), last(target)).map(|_| ())
+    }
+    .map_err(|e| e.to_string())
 }
 
 fn bytes(lib: &Library, path: &str) -> String {
@@ -223,6 +230,7 @@ fn undo_restores_the_exact_baseline_and_the_original_offer() {
             .map(|r| RenumberItem {
                 path: r.path.clone(),
                 to: r.to.clone(),
+                dest: r.dest.clone(),
             })
             .collect::<Vec<_>>();
         let r = apply(&db, &lib, Some(&new), &requested, true).unwrap();
@@ -303,4 +311,59 @@ fn a_partial_unit_migration_never_replans_completed_unit_files() {
         .join(new_dir)
         .join("C7.1 Practice Set.docx")
         .exists());
+}
+
+#[test]
+fn a_move_to_another_folder_survives_a_crash_and_undo_removes_the_folder_it_made() {
+    for after_move in [false, true] {
+        let (d, db, lib) = env();
+        put(&lib, "U3/S5/a.txt", "A");
+        let requested = vec![RenumberItem {
+            path: "U3/S5".into(),
+            to: "S2".into(),
+            dest: Some("U4/New".into()),
+        }];
+        let crash = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = apply_with(&db, &lib, None, &requested, true, &mut |from, to| {
+                if after_move {
+                    rename(&lib, from, to).unwrap();
+                }
+                panic!("power loss");
+            });
+        }));
+        assert!(crash.is_err());
+        drop(db);
+        let db = open_profile_db(&d.path().join("p.db")).unwrap();
+        let r = apply(&db, &lib, None, &[], true).unwrap();
+        assert!(r.failed.is_empty(), "{:?}", r.failed);
+        assert_eq!(bytes(&lib, "U4/New/S2/a.txt"), "A");
+        assert!(!lib.root().join("U3/S5").exists());
+        assert_eq!(r.undo.len(), 1);
+        assert_eq!(r.undo[0].dest.as_deref(), Some("U3"));
+        let back = apply(&db, &lib, None, &r.undo, false).unwrap();
+        assert!(back.failed.is_empty(), "{:?}", back.failed);
+        assert_eq!(bytes(&lib, "U3/S5/a.txt"), "A");
+        assert!(!lib.root().join("U4").exists(), "folders made for the move are removed once empty");
+    }
+}
+
+#[test]
+fn a_move_never_overwrites_and_a_failed_move_keeps_its_place_in_the_batch() {
+    let (_d, db, lib) = env();
+    put(&lib, "U3/a.txt", "A");
+    put(&lib, "U3/b.txt", "B");
+    put(&lib, "U4/a2.txt", "taken");
+    // A second file appeared at the destination after the preview.
+    let requested = vec![
+        RenumberItem { path: "U3/a.txt".into(), to: "a2.txt".into(), dest: Some("U4".into()) },
+        RenumberItem { path: "U3/b.txt".into(), to: "b2.txt".into(), dest: Some("U4".into()) },
+    ];
+    let r = apply(&db, &lib, None, &requested, true).unwrap();
+    assert_eq!(r.failed.len(), 1, "{:?}", r.failed);
+    assert_eq!(bytes(&lib, "U4/a2.txt"), "taken");
+    assert_eq!(bytes(&lib, "U3/a.txt"), "A");
+    // The rest is still offered from the saved batch.
+    let p = super::plan(&db, &lib, &RulePack::embedded()).unwrap().unwrap();
+    assert_eq!(p.rows.len(), 2);
+    assert!(p.rows.iter().all(|r| r.status == "move" && r.dest.as_deref() == Some("U4")));
 }

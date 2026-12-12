@@ -13,6 +13,26 @@ struct Item {
     current: String,
     to: String,
     kind: String,
+    /// The folder it moves into (tracked as folders above it move). None: renamed in place.
+    #[serde(default)]
+    dest: Option<String>,
+    /// For a move, the folder it came from (tracked the same way), for Undo.
+    #[serde(default)]
+    home: Option<String>,
+}
+
+impl Item {
+    /// Where it ends up: `to` in its destination folder, or in its own folder.
+    fn target(&self) -> String {
+        join(self.dest.as_deref().unwrap_or(parent(&self.current)), &self.to)
+    }
+    fn done(&self) -> bool {
+        self.current == self.target()
+    }
+    /// Where Undo puts it back.
+    fn origin(&self) -> String {
+        join(self.home.as_deref().unwrap_or(parent(&self.current)), last(&self.original))
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -30,6 +50,9 @@ struct Batch {
     undoing: bool,
     finished: bool,
     step: Option<Step>,
+    /// Folders this batch made for moves, outermost first. Undo removes the ones left empty.
+    #[serde(default)]
+    created: Vec<String>,
 }
 
 fn load(db: &ProfileDb) -> Result<Option<Batch>, String> {
@@ -86,12 +109,24 @@ fn fingerprint(lib: &Library, rel: &str) -> Result<String, String> {
 fn moved(db: &ProfileDb, b: &mut Batch, from: &str, to: &str) {
     library_ops::reindex_prefix(db, from, to);
     let prefix = format!("{from}/");
-    for item in &mut b.items {
-        if item.current == from {
-            item.current = to.into();
-        } else if item.current.starts_with(&prefix) {
-            item.current = format!("{to}{}", &item.current[from.len()..]);
+    let follow = |p: &mut String| {
+        if p == from {
+            *p = to.into();
+        } else if p.starts_with(&prefix) {
+            *p = format!("{to}{}", &p[from.len()..]);
         }
+    };
+    for item in &mut b.items {
+        follow(&mut item.current);
+        if let Some(d) = item.dest.as_mut() {
+            follow(d);
+        }
+        if let Some(h) = item.home.as_mut() {
+            follow(h);
+        }
+    }
+    for c in &mut b.created {
+        follow(c);
     }
 }
 
@@ -116,10 +151,11 @@ fn recover(db: &ProfileDb, lib: &Library, b: &mut Batch) -> Result<(), String> {
 fn pending(b: &Batch) -> Vec<RenumberItem> {
     b.items
         .iter()
-        .filter(|i| last(&i.current) != i.to)
+        .filter(|i| !i.done())
         .map(|i| RenumberItem {
             path: i.current.clone(),
             to: i.to.clone(),
+            dest: i.dest.clone(),
         })
         .collect()
 }
@@ -127,10 +163,11 @@ fn pending(b: &Batch) -> Vec<RenumberItem> {
 fn undo(b: &Batch) -> Vec<RenumberItem> {
     b.items
         .iter()
-        .filter(|i| last(&i.current) != last(&i.original))
+        .filter(|i| i.current != i.origin())
         .map(|i| RenumberItem {
             path: i.current.clone(),
             to: last(&i.original).into(),
+            dest: i.home.clone(),
         })
         .collect()
 }
@@ -157,8 +194,11 @@ pub(super) fn plan(
     let rows = b
         .items
         .iter()
-        .filter(|i| last(&i.current) != i.to)
-        .map(|i| row(&i.current, last(&i.current), &i.to, &i.kind, "rename", None))
+        .filter(|i| !i.done())
+        .map(|i| match &i.dest {
+            Some(d) if d != parent(&i.current) => move_row(&i.current, last(&i.current), &i.to, &i.kind, d),
+            _ => row(&i.current, last(&i.current), &i.to, &i.kind, "rename", None),
+        })
         .collect();
     Ok(Some(RenumberPlan {
         from_commit: String::new(),
@@ -192,25 +232,43 @@ fn new_batch(
     let mut sources = HashSet::new();
     let mut targets = HashSet::new();
     let mut entries = vec![];
-    for i in items.iter().filter(|i| last(&i.path) != i.to) {
+    let relative = |p: &str| {
+        !p.contains('\\') && !p.split('/').any(|p| p == "." || p == ".." || p.is_empty())
+    };
+    for i in items {
+        // A move into its own folder is a rename in place.
+        let dest = i.dest.clone().filter(|d| d != parent(&i.path));
+        if dest.is_none() && last(&i.path) == i.to {
+            continue;
+        }
         validate_name(&i.to).map_err(|e| e.to_string())?;
         let path = lib.resolve(&i.path).map_err(|e| e.to_string())?;
         if !path.exists() || path == lib.root() {
             return Err(format!("{}: not found", i.path));
         }
-        if i.path.contains('\\')
-            || i.path
-                .split('/')
-                .any(|p| p == "." || p == ".." || p.is_empty())
-        {
+        if !relative(&i.path) {
             return Err("Renames need library-relative paths with forward slashes.".into());
         }
-        if i.path.eq_ignore_ascii_case(&join(parent(&i.path), &i.to)) {
+        if let Some(d) = &dest {
+            if !relative(d) {
+                return Err("Moves need library-relative folders with forward slashes.".into());
+            }
+            for part in d.split('/') {
+                validate_name(part).map_err(|e| e.to_string())?;
+            }
+            let abs = lib.resolve(d).map_err(|e| e.to_string())?;
+            if abs.starts_with(&path) {
+                return Err(format!("{}: a folder can't move into itself", i.path));
+            }
+            if abs.exists() && !abs.is_dir() {
+                return Err(format!("{d} isn't a folder"));
+            }
+        }
+        let target = join(dest.as_deref().unwrap_or(parent(&i.path)), &i.to);
+        if i.path.eq_ignore_ascii_case(&target) {
             return Err("A unit renumbering cannot be a case-only rename.".into());
         }
-        if !sources.insert(i.path.to_lowercase())
-            || !targets.insert(join(parent(&i.path), &i.to).to_lowercase())
-        {
+        if !sources.insert(i.path.to_lowercase()) || !targets.insert(target.to_lowercase()) {
             return Err(
                 "Two renames use the same source or destination. Refresh the preview.".into(),
             );
@@ -220,6 +278,8 @@ fn new_batch(
             current: i.path.clone(),
             to: i.to.clone(),
             kind: if path.is_dir() { "folder" } else { "file" }.into(),
+            home: dest.as_ref().map(|_| parent(&i.path).to_string()),
+            dest,
         });
     }
     entries.sort_by(|a, b| {
@@ -243,24 +303,55 @@ fn new_batch(
         undoing: false,
         finished: false,
         step: None,
+        created: vec![],
     })
 }
 
+/// Make the folders a move needs, recording each one before the batch goes on.
+fn make_folders(db: &ProfileDb, lib: &Library, b: &mut Batch, dir: &str) -> Result<(), String> {
+    let mut missing = vec![];
+    let mut cursor = dir;
+    while !cursor.is_empty() && !lib.resolve(cursor).map_err(|e| e.to_string())?.exists() {
+        missing.push(cursor.to_string());
+        cursor = parent(cursor);
+    }
+    for rel in missing.into_iter().rev() {
+        let abs = lib.resolve(&rel).map_err(|e| e.to_string())?;
+        fs::create_dir(&abs).map_err(|e| format!("{rel}: {e}"))?;
+        b.created.push(rel);
+        save(db, b)?;
+    }
+    Ok(())
+}
+
+/// After an Undo: remove the folders this batch made, if nothing is in them now.
+fn remove_made_folders(lib: &Library, b: &mut Batch) {
+    for rel in b.created.drain(..).rev() {
+        if let Ok(abs) = lib.resolve(&rel) {
+            let _ = fs::remove_dir(abs);
+        }
+    }
+}
+
+/// Rename or move `from` to the library-relative `target`.
 fn rename_one(
     db: &ProfileDb,
     lib: &Library,
     b: &mut Batch,
     from: &str,
-    to: &str,
+    target: &str,
     rename: &mut impl FnMut(&str, &str) -> Result<(), String>,
 ) -> Result<(), String> {
+    if parent(target) != parent(from) {
+        make_folders(db, lib, b, parent(target))?;
+    }
     b.step = Some(Step {
         from: from.into(),
-        to: join(parent(from), to),
+        to: target.into(),
         fingerprint: fingerprint(lib, from)?,
     });
     save(db, b)?;
-    let result = rename(from, to);
+    let result = rename(from, target);
     // Also reconcile an error after the OS rename, e.g. failure to read the new entry metadata.
     recover(db, lib, b)?;
     result
@@ -295,23 +386,24 @@ fn run(
         undo: vec![],
     };
     for n in 0..b.items.len() {
-        let from = b.items[n].current.clone();
-        let to = b.items[n].to.clone();
-        if last(&from) == to {
+        if b.items[n].done() {
             continue;
         }
-        let target = join(parent(&from), &to);
+        let from = b.items[n].current.clone();
+        let target = b.items[n].target();
         let holder = b
             .items
             .iter()
-            .find(|i| i.current.eq_ignore_ascii_case(&target) && last(&i.current) != i.to)
+            .find(|i| i.current.eq_ignore_ascii_case(&target) && !i.done())
             .map(|i| i.current.clone());
         let operation = (|| {
             if let Some(holder) = holder {
-                let temp = format!("~renumber {}", ulid::Ulid::new());
+                let temp = join(parent(&holder), &format!("~renumber {}", ulid::Ulid::new()));
                 rename_one(db, lib, b, &holder, &temp, rename)?;
             }
-            rename_one(db, lib, b, &from, &to, rename)
+            // The target was worked out before any parking; recompute after it.
+            let target = b.items[n].target();
+            rename_one(db, lib, b, &from, &target, rename)
         })();
         match operation {
             Ok(()) => result.renamed += 1,
@@ -329,6 +421,9 @@ fn run(
     }
     result.undo = if b.undoing { pending(b) } else { undo(b) };
     if result.failed.is_empty() {
+        if b.undoing {
+            remove_made_folders(lib, b);
+        }
         finish(db, b)?;
     }
     if result.renamed > 0 {
@@ -351,8 +446,13 @@ pub(super) fn apply(
     items: &[RenumberItem],
     forward: bool,
 ) -> Result<RenumberResult, String> {
-    apply_with(db, lib, pack, items, forward, &mut |from, to| {
-        lib.rename(from, to).map(|_| ()).map_err(|e| e.to_string())
+    apply_with(db, lib, pack, items, forward, &mut |from, target| {
+        if parent(target) == parent(from) {
+            lib.rename(from, last(target)).map(|_| ())
+        } else {
+            lib.move_into(from, parent(target), last(target)).map(|_| ())
+        }
+        .map_err(|e| e.to_string())
     })
 }
 
@@ -370,10 +470,10 @@ fn apply_with(
             recover(db, lib, &mut b)?;
             if !forward && !b.undoing {
                 // Refuse an old toast belonging to a different completed batch.
-                let keys = |items: &[RenumberItem]| -> HashSet<(String, String)> {
+                let keys = |items: &[RenumberItem]| -> HashSet<(String, String, Option<String>)> {
                     items
                         .iter()
-                        .map(|i| (i.path.clone(), i.to.clone()))
+                        .map(|i| (i.path.clone(), i.to.clone(), i.dest.clone()))
                         .collect()
                 };
                 if b.finished && keys(items) != keys(&undo(&b)) {
@@ -383,6 +483,7 @@ fn apply_with(
                 b.finished = false;
                 for i in &mut b.items {
                     i.to = last(&i.original).into();
+                    i.dest = i.home.clone();
                 }
             } else if b.finished {
                 return Err("This renumbering was already undone.".into());

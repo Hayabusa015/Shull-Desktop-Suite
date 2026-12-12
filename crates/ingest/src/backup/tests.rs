@@ -549,3 +549,138 @@ fn linked_pcs_retry_incomplete_transfer_and_refuse_unrelated_files() {
     assert!(!run(&b.r()).unwrap().issues.is_empty());
     assert_eq!(fs::read(b.lib.root().join("Other.pdf")).unwrap(), b"mine");
 }
+
+/// Two linked PCs with one shared document each side has received.
+fn linked_pair(d: &Path, path: &str) -> (Computer, Computer, PathBuf, resources::Registered) {
+    use crate::sync::{configure, run};
+    let home = computer(d, "home");
+    let work = computer(d, "work");
+    let dir = d.join("Drive");
+    fs::create_dir(&dir).unwrap();
+    configure(&home.db, Some(&dir), true, true).unwrap();
+    configure(&work.db, Some(&dir), true, false).unwrap();
+    let f = home.file(path, b"first");
+    run(&home.r()).unwrap();
+    assert_eq!(run(&work.r()).unwrap().received, 1);
+    (home, work, dir, f)
+}
+
+fn rename_here(c: &Computer, from: &str, to_name: &str) -> String {
+    let e = c.lib.rename(from, to_name).unwrap();
+    crate::library_ops::reindex_prefix(&c.db, from, &e.path);
+    e.path
+}
+
+#[test]
+fn a_rename_on_one_pc_is_offered_on_the_other_and_follows_with_undo() {
+    use crate::sync::{follow, run};
+    let d = tempfile::tempdir().unwrap();
+    let old = "Physics/Unit 03 - Forces and Motion/P3.5 Quiz - Friction.docx";
+    let (home, work, _dir, f) = linked_pair(d.path(), old);
+    // Moved to another unit and renamed, into a folder the other PC doesn't have yet.
+    let new = "Physics/Unit 04 - Work, Energy & Power/P4.2 Quiz - Friction.docx";
+    fs::create_dir_all(home.lib.root().join("Physics/Unit 04 - Work, Energy & Power")).unwrap();
+    let e = home.lib.move_into(old, "Physics/Unit 04 - Work, Energy & Power", "P4.2 Quiz - Friction.docx").unwrap();
+    assert_eq!(e.path, new);
+    crate::library_ops::reindex_prefix(&home.db, old, new);
+    run(&home.r()).unwrap();
+    // The other PC gets one offer, not a warning, and nothing moves on its own.
+    let r = run(&work.r()).unwrap();
+    assert!(r.issues.is_empty(), "{:?}", r.issues);
+    assert_eq!(r.moves.len(), 1, "{:?}", r.moves);
+    assert_eq!((r.moves[0].from.as_str(), r.moves[0].to.as_str(), r.moves[0].both), (old, new, false));
+    assert!(work.lib.root().join(old).exists());
+    // Home doesn't get offered its own old place back.
+    let h = run(&home.r()).unwrap();
+    assert!(h.moves.is_empty() && h.issues.is_empty(), "{h:?}");
+    // Follow: the file moves, its version history stays, and the old unit folder it emptied goes.
+    let done = follow(&work.r(), &r.moves);
+    assert_eq!((done.moved, done.failed.len()), (1, 0), "{:?}", done.failed);
+    assert_eq!(fs::read(work.lib.root().join(new)).unwrap(), b"first");
+    assert!(!work.lib.root().join("Physics/Unit 03 - Forces and Motion").exists());
+    assert!(work.lib.root().join("Physics").exists(), "never the course folder");
+    let r = run(&work.r()).unwrap();
+    assert!(r.moves.is_empty() && r.issues.is_empty(), "{r:?}");
+    // Edits flow again in the new place.
+    work.new_version(&f.file_id, b"second", d.path());
+    run(&work.r()).unwrap();
+    assert_eq!(run(&home.r()).unwrap().received, 1);
+    assert_eq!(fs::read(home.lib.root().join(new)).unwrap(), b"second");
+    // Undo puts it back, and the move is offered again.
+    let back = follow(&work.r(), &done.undo);
+    assert_eq!(back.moved, 1, "{:?}", back.failed);
+    assert!(work.lib.root().join(old).exists());
+    let r = run(&work.r()).unwrap();
+    assert_eq!(r.moves.len(), 1, "{r:?}");
+}
+
+#[test]
+fn both_pcs_moved_it_so_matt_picks_and_keep_offers_this_place_to_the_other() {
+    use crate::sync::{follow, keep, run};
+    let d = tempfile::tempdir().unwrap();
+    let path = "Chemistry/1.1 Lab - Test.pdf";
+    let (home, work, _dir, _f) = linked_pair(d.path(), path);
+    rename_here(&home, path, "1.1 Lab - Home name.pdf");
+    rename_here(&work, path, "1.1 Lab - Work name.pdf");
+    run(&home.r()).unwrap();
+    let w = run(&work.r()).unwrap();
+    let h = run(&home.r()).unwrap();
+    assert!(w.issues.is_empty() && h.issues.is_empty(), "{w:?} {h:?}");
+    assert!(w.moves[0].both && h.moves[0].both, "the same count in two places: Matt picks");
+    // Keep work's name: home is offered work's place instead.
+    assert_eq!(keep(&work.r(), &w.moves).unwrap(), 1);
+    assert!(run(&work.r()).unwrap().moves.is_empty());
+    let h = run(&home.r()).unwrap();
+    assert_eq!(h.moves.len(), 1);
+    assert!(!h.moves[0].both);
+    assert_eq!(h.moves[0].to, "Chemistry/1.1 Lab - Work name.pdf");
+    assert_eq!(follow(&home.r(), &h.moves).moved, 1);
+    assert!(run(&home.r()).unwrap().moves.is_empty());
+    assert!(run(&work.r()).unwrap().moves.is_empty());
+    assert!(home.lib.root().join("Chemistry/1.1 Lab - Work name.pdf").exists());
+}
+
+#[test]
+fn following_never_overwrites_and_refuses_a_stale_offer() {
+    use crate::sync::{follow, run};
+    let d = tempfile::tempdir().unwrap();
+    let path = "Geology/3.1 Notes - Rocks.docx";
+    let (home, work, _dir, _f) = linked_pair(d.path(), path);
+    rename_here(&home, path, "3.1 Notes - Minerals.docx");
+    run(&home.r()).unwrap();
+    let r = run(&work.r()).unwrap();
+    assert_eq!(r.moves.len(), 1);
+    // Something already holds the name on this PC (ignoring case).
+    fs::write(work.lib.root().join("Geology/3.1 NOTES - minerals.docx"), b"mine").unwrap();
+    let res = follow(&work.r(), &r.moves);
+    assert_eq!((res.moved, res.failed.len()), (0, 1));
+    assert!(res.failed[0].contains("already there"), "{:?}", res.failed);
+    assert_eq!(fs::read(work.lib.root().join("Geology/3.1 NOTES - minerals.docx")).unwrap(), b"mine");
+    assert!(work.lib.root().join(path).exists());
+    // Moved by hand meanwhile: the old offer no longer applies.
+    fs::remove_file(work.lib.root().join("Geology/3.1 NOTES - minerals.docx")).unwrap();
+    rename_here(&work, path, "3.1 Notes - Elsewhere.docx");
+    let res = follow(&work.r(), &r.moves);
+    assert_eq!(res.moved, 0);
+    assert!(res.failed[0].contains("changed since"), "{:?}", res.failed);
+}
+
+#[test]
+fn a_renumbering_applied_on_one_pc_is_shared_with_the_other() {
+    use crate::sync::{peer_followed, run};
+    let d = tempfile::tempdir().unwrap();
+    let (home, work, dir, _f) = linked_pair(d.path(), "Physics/1.1 Notes.docx");
+    let mut rules = classify::RulePack::embedded();
+    rules.commit = "after-board".into();
+    assert!(!peer_followed(&work.db, &rules.commit));
+    crate::renumber::mark_checked(&home.db, &rules).unwrap();
+    run(&home.r()).unwrap();
+    run(&work.r()).unwrap();
+    assert!(peer_followed(&work.db, &rules.commit));
+    assert!(!peer_followed(&home.db, &rules.commit), "its own status isn't a peer's");
+    // An unreadable or oversized status file is ignored rather than stopping sync.
+    fs::write(dir.join("ZZZZZZZZZZZZZZZZZZZZZZZZZZ.state"), vec![b'x'; 5000]).unwrap();
+    assert!(run(&work.r()).unwrap().issues.is_empty());
+    crate::sync::configure(&work.db, None, true, false).unwrap();
+    assert!(!peer_followed(&work.db, &rules.commit), "only while linked");
+}
