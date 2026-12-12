@@ -107,7 +107,7 @@ test('second PC: Connect another PC opens the wizard, which finds the folder the
   assert.match(await w.getByTestId('sw-preview').textContent(), /connects to G:\\My Drive\\Butler Link Teaching/);
   await w.getByRole('button', { name: 'Connect this PC' }).click();
   await w.getByText('Teaching is connected').waitFor();
-  await w.locator('.wiz-foot').getByRole('button', { name: 'Close' }).click();
+  await w.locator('.wiz-head').getByRole('button', { name: 'Close' }).click(); // the corner X closes from any step
   await page.locator('.sync-row', { hasText: /Drive folder checked|Checking linked PCs/ }).waitFor();
   assert.deepEqual(errors, []);
   await page.close();
