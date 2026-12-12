@@ -238,12 +238,16 @@ export function plannerSession(store, { now = () => new Date().toISOString() } =
     }),
 
     /** A new lesson on a date, or on the class's next free day. */
-    addLesson: ({ classId, date = null }) => wrap(async () => {
+    addLesson: ({ classId, date = null, copy = null }) => wrap(async () => {
       const cls = s.year.classes.find((c) => c.id === classId);
       if (!cls) return { ok: false, message: 'That class isn\'t in this year.' };
       const d = date ?? nextFreeDay(s.year, s.lessons, cls);
-      const order = s.lessons.filter((l) => l.classId === classId && l.date === d).length;
-      const l = newLesson({ classId, date: d, order, now: now() });
+      if (copy && (!classDays(s.year, cls).includes(d) || s.year.classes.find((c) => c.id === copy.classId)?.course !== cls.course)) {
+        return { ok: false, message: 'Choose a meeting day for the same course.' };
+      }
+      const order = s.lessons.filter((l) => l.classId === classId && l.date === d).reduce((next, l) => Math.max(next, l.order + 1), 0);
+      const content = copy ? { section: copy.section, fields: copy.fields, standards: copy.standards, resources: copy.resources, drafts: copy.drafts } : {};
+      const l = newLesson({ ...content, classId, date: d, order, now: now() });
       const r = await saveLessons([l]);
       if (!r.saved.length) return { ok: false, message: 'That lesson couldn\'t be saved.' };
       s.lessons.push(l);

@@ -1102,7 +1102,7 @@ test('small windows: every tab fits, with nothing overlapping or poking out', { 
 });
 
 test('Planner: three levels of detail, and dragging a lesson to a day with a choice when one is there', async () => {
-  const { page, errors } = await open({ home: freshHome(), installed: true, planner: true });
+  const { page, errors } = await open({ home: freshHome(), installed: false, planner: true });
   await page.locator('.tab[data-tab="planner"]').click();
   const { start, end } = plannerDates();
   await page.getByLabel('First day').fill(start);
@@ -1120,16 +1120,43 @@ test('Planner: three levels of detail, and dragging a lesson to a day with a cho
     await page.getByRole('button', { name: 'Save' }).click();
     await page.locator('.lcard', { hasText: topic }).waitFor();
   }
-  // Detail: compact shows the title only; semi adds the kinds of parts; full lists them.
+  await page.getByRole('button', { name: 'Dynamic', exact: true }).click();
+  const alpha = page.locator('.d-dynamic', { hasText: 'Alpha' });
+  await alpha.hover();
+  const preview = page.locator('.dynamic-preview:popover-open');
+  await preview.waitFor();
+  assert.match(await preview.innerText(), /Taking notes/);
+  assert.doesNotMatch(await alpha.innerText(), /Taking notes/);
+  await page.keyboard.press('Escape');
+  await preview.waitFor({ state: 'hidden' });
+  const bravo = page.locator('.d-dynamic', { hasText: 'Bravo' });
+  await bravo.focus();
+  await preview.waitFor();
+  assert.match(await preview.innerText(), /Bravo/);
+  await page.keyboard.press('Escape');
+  // Detail: compact shows the title only; semi previews the first procedure; full lists them.
   await page.getByRole('button', { name: 'Compact' }).click();
   assert.equal(await page.locator('.lcard.d-compact').count(), 2);
-  assert.equal(await page.locator('.lcard .lkinds').count(), 0);
+  assert.equal(await page.locator('.lcard .ldetail', { hasText: 'Procedures' }).count(), 0);
   await page.getByRole('button', { name: 'Semi' }).click();
-  assert.equal(await page.locator('.lcard .lkinds').count(), 2);
+  assert.equal(await page.locator('.lcard .ldetail', { hasText: 'Procedures' }).count(), 2);
   await page.getByRole('button', { name: 'Full' }).click();
   await page.locator('.lcard .lparts').first().waitFor();
   assert.match(await page.locator('.lcard', { hasText: 'Alpha' }).innerText(), /Friction/);
   await page.getByRole('button', { name: 'Semi' }).click();
+  // Copy the entire outline onto another meeting day, then edit the new lesson independently.
+  await page.locator('.lcard', { hasText: 'Alpha' }).click();
+  await page.getByRole('button', { name: 'Copy lesson' }).click();
+  await page.locator('.week .plpaste').nth(2).click();
+  const pasted = page.locator('.week td.drop').nth(2).locator('.lcard');
+  await pasted.click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  assert.equal(await page.getByLabel('The lesson').inputValue(), 'Notes: Taking notes\nLab: Friction');
+  await page.getByLabel('Lesson topic').fill('Alpha follow-up');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await pasted.filter({ hasText: 'Alpha follow-up' }).click();
+  await page.getByRole('button', { name: 'Remove', exact: true }).click();
+  await pasted.waitFor({ state: 'detached' });
   // Drag Alpha onto Bravo's day: the day glows, and letting go asks what to do.
   const cell = (t) => page.locator('.week td.drop', { has: page.locator('.lcard', { hasText: t }) });
   const bravoDate = await cell('Bravo').getAttribute('data-date');

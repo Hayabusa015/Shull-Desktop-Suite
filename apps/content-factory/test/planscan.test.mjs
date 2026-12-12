@@ -30,7 +30,7 @@ const form = (entries) => { const f = new FormData(); for (const [k, v] of entri
 test("Matt's template: unit and section, topic, I can, the lesson's parts, assessment, materials, prep", () => {
   const y = year();
   assert.equal(y.classes[0].templateId, 'shull');
-  assert.deepEqual(y.templates[0].fields.map((f) => f.label), ['Unit and section', 'Lesson topic', 'I can statement', 'The lesson', 'Assessment', 'Materials', 'Prep & reminders']);
+  assert.deepEqual(y.templates[0].fields.map((f) => f.label), ['Unit and section', 'Lesson topic', 'I can statement', 'The lesson', 'Assessment', 'Materials', 'Videos & viewing notes', 'Video links', 'Prep & reminders']);
   // A year made before it gets the template; its classes move onto it; lessons keep their text.
   const old = { ...y, templates: [defaultTemplate()], classes: y.classes.map((c) => ({ ...c, templateId: 'standard' })) };
   const t = useShullTemplate(old);
@@ -361,4 +361,30 @@ test('importing chosen lessons of a stored year into a class of another year', a
   const again = await s.readYear(old);
   assert.deepEqual(again.lessons.map((l) => [l.id, l.date]).sort(), before.map((l) => [l.id, l.date]).sort());
   assert.equal((await s.importLessons({ sourceLessons: src.lessons, sourceClassId: oldClass, ids: [], targetClassId: target })).ok, false);
+});
+
+test('pasting a lesson appends an independent planned copy with its outline and attachments', async () => {
+  const store = plannerStore(fakeDb().db, 'teacher');
+  const session = plannerSession(store);
+  await session.createYear({ start: '2026-08-24', end: '2027-06-03' });
+  for (const name of ['Geology A', 'Geology B']) await session.addClass({ name, course: 'geology' });
+  const [first, second] = session.state.year.classes;
+  const source = await session.addLesson({ classId: first.id, date: '2026-08-24' });
+  const fields = { topic: 'Plate tectonics', ican: 'Explain mountain formation', lesson: [{ kind: 'Video', text: 'Everest' }], videos: 'Pause at the uplift diagram', videoLinks: 'https://example.org/lesson' };
+  const { lesson } = await session.saveLesson(source.lesson.id, { fields, status: 'taught', resources: ['worksheet'], standards: ['standard-one'] });
+  const destination = { classId: second.id, date: '2026-08-25' };
+  const existing = await session.addLesson(destination);
+  const copy = await session.addLesson({ ...destination, copy: lesson });
+  assert.ok(copy.ok);
+  assert.notEqual(copy.lesson.id, lesson.id);
+  assert.equal(copy.lesson.status, 'planned');
+  assert.ok(copy.lesson.order > existing.lesson.order);
+  assert.deepEqual(copy.lesson.fields, fields);
+  assert.deepEqual(copy.lesson.resources, lesson.resources);
+  assert.deepEqual(copy.lesson.standards, lesson.standards);
+  await session.saveLesson(copy.lesson.id, { fields: { ...fields, topic: 'Follow-up' } });
+  const reopened = plannerSession(store);
+  await reopened.load();
+  assert.equal(reopened.state.lessons.find((l) => l.id === lesson.id).fields.topic, 'Plate tectonics');
+  assert.equal(reopened.state.lessons.find((l) => l.id === copy.lesson.id).fields.topic, 'Follow-up');
 });

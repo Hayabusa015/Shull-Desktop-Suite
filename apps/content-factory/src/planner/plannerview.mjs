@@ -144,13 +144,20 @@ export function nextFreeDay(year, lessons, cls, from = year.start) {
 
 const courseOf = (year, classId) => year.classes.find((c) => c.id === classId)?.course ?? '';
 
-export const DENSITIES = [['compact', 'Compact'], ['semi', 'Semi'], ['full', 'Full']];
+export const DENSITIES = [['compact', 'Compact'], ['semi', 'Semi'], ['full', 'Full'], ['dynamic', 'Dynamic']];
 
 /**
  * A lesson card. `density` is how much of the lesson it shows: compact (the title), semi (plus the unit
  * code, I can statement and its parts' kinds), full (everything written, in full).
  */
 function lessonChip(h, year, l, courses, resources, density = 'semi') {
+  if (density === 'dynamic') {
+    const unit = l.section?.unit;
+    const unitName = courses?.find((c) => c.slug === l.section?.course)?.units.find((u) => u.number === unit)?.title;
+    return `<button type="button" class="lcard press d-dynamic ${h.esc(l.status)}" data-act="pl-open" data-id="${h.esc(l.id)}" data-preview-day="${h.esc(l.date)}" data-course="${h.esc(courseOf(year, l.classId))}" ${l.status === 'taught' ? '' : 'draggable="true"'}>
+      ${unit != null ? `<span class="dynamic-unit">Unit ${h.esc(unit)}${unitName ? ` · ${h.esc(unitName)}` : ''}</span>` : ''}
+      <b>${h.esc(l.fields?.topic?.trim() || 'Untitled lesson')}</b></button>`;
+  }
   const problems = lessonProblems(l, { year, courses });
   const made = l.section?.code ? resourcesFor(resources, l.section).length : 0;
   const cls = year.classes.find((c) => c.id === l.classId);
@@ -161,10 +168,10 @@ function lessonChip(h, year, l, courses, resources, density = 'semi') {
   const draft = l.drafts?.length ? `<span class="ldraft" title="Has a drafted I can statement to check">draft</span>` : '';
   let detail = '';
   if (density === 'semi') {
-    detail = `${ican && text(ican) ? `<span class="ldetail lican">${h.esc(text(ican))}</span>` : ''}${list.length ? `<span class="lkinds">${[...new Set(list.map((p) => p.kind))].map((k) => `<i>${h.esc(k)}</i>`).join('')}</span>` : ''}`;
+    detail = `${ican && text(ican) ? `<span class="ldetail lican"><em>Objective</em>${h.esc(text(ican))}</span>` : ''}${list.length ? `<span class="ldetail"><em>Procedures</em>${h.esc(list[0].text)}${list.length > 1 ? ` <small>+${list.length - 1} more</small>` : ''}</span>` : ''}`;
   } else if (density === 'full') {
-    const more = (tpl?.fields ?? []).filter((f) => ['assessment', 'materials', 'prep'].includes(f.id) && text(f));
-    detail = `${ican && text(ican) ? `<span class="ldetail lican">${h.esc(text(ican))}</span>` : ''}${list.length ? `<ul class="lparts">${list.map((p) => `<li><b>${h.esc(p.kind)}</b> ${h.esc(p.text)}</li>`).join('')}</ul>` : ''}${more.map((f) => `<span class="ldetail"><em>${h.esc(f.label)}</em> ${h.esc(text(f))}</span>`).join('')}`;
+    const more = (tpl?.fields ?? []).filter((f) => ['text', 'materials', 'agenda'].includes(f.kind) && f.id !== 'topic' && text(f));
+    detail = `${ican && text(ican) ? `<span class="ldetail lican"><em>Objective</em>${h.esc(text(ican))}</span>` : ''}${list.length ? `<span class="ldetail"><em>Procedures</em></span><ul class="lparts">${list.map((p) => `<li><b>${h.esc(p.kind)}</b> ${h.esc(p.text)}</li>`).join('')}</ul>` : ''}${more.map((f) => `<span class="ldetail"><em>${h.esc(f.label)}</em> ${h.esc(text(f))}</span>`).join('')}`;
   }
   const code = l.fields?.topic && l.section?.code ? `<span class="lcode">${h.esc(l.section.code)}</span>` : '';
   const drag = l.status === 'taught' ? '' : ' draggable="true"';
@@ -177,7 +184,7 @@ function lessonChip(h, year, l, courses, resources, density = 'semi') {
 }
 
 function dayHead(h, d) {
-  return `<span class="dname">${h.esc(d.label)}</span>${d.off ? `<span class="doff">${h.esc(d.off)}</span>` : d.short ? `<span class="dshort">${h.esc(d.short)}</span>` : ''}`;
+  return `<time class="week-date" datetime="${d.date}" aria-label="${h.esc(d.label)}"><span>${WD[weekday(d.date) - 1]}</span><b>${Number(d.date.slice(8))}</b></time>${d.off ? `<span class="doff">${h.esc(d.off)}</span>` : d.short ? `<span class="dshort">${h.esc(d.short)}</span>` : ''}`;
 }
 
 /** "Scan a week": a file picker for a scan (PDF) or a photo. A label, so the browser opens it natively. */
@@ -194,9 +201,9 @@ export function popHtml(h, { year, lesson: l, courses = [] }) {
   const movable = l.date && l.status !== 'taught';
   const sec = l.section?.code ? `<span class="lcode">${h.esc(l.section.code)}</span> ` : '';
   const rows = [
-    ican && text(ican) ? `<p class="pop-ican">${draft ? '<span class="ldraft">draft</span> ' : ''}${h.esc(text(ican))}${draft ? ` <button type="button" class="btn press" data-act="pl-approve" data-id="${h.esc(l.id)}">${h.icon('check', { size: 14 })}Looks good</button>` : ''}</p>` : '',
-    parts && Array.isArray(l.fields?.[parts.id]) && l.fields[parts.id].length ? `<ul class="pop-parts">${l.fields[parts.id].map((p) => `<li><b>${h.esc(p.kind)}</b> ${h.esc(p.text)}</li>`).join('')}</ul>` : '',
-    ...tpl.fields.filter((f) => ['assessment', 'materials', 'prep'].includes(f.id) && text(f)).map((f) => `<p class="pop-line"><span class="muted">${h.esc(f.label)}</span> ${h.esc(text(f))}</p>`),
+    ican && text(ican) ? `<p class="pop-ican"><strong class="outline-label">Objective</strong>${draft ? '<span class="ldraft">draft</span> ' : ''}${h.esc(text(ican))}${draft ? ` <button type="button" class="btn press" data-act="pl-approve" data-id="${h.esc(l.id)}">${h.icon('check', { size: 14 })}Looks good</button>` : ''}</p>` : '',
+    parts && Array.isArray(l.fields?.[parts.id]) && l.fields[parts.id].length ? `<div><strong class="outline-label">Procedures</strong><ul class="pop-parts">${l.fields[parts.id].map((p) => `<li><b>${h.esc(p.kind)}</b> ${h.esc(p.text)}</li>`).join('')}</ul></div>` : '',
+    ...tpl.fields.filter((f) => ['text', 'materials', 'agenda'].includes(f.kind) && f.id !== 'topic' && text(f)).map((f) => `<p class="pop-line"><span class="muted">${h.esc(f.label)}</span> ${h.esc(text(f))}</p>`),
   ].join('');
   return `<div class="plpop" role="dialog" aria-label="Lesson" data-id="${h.esc(l.id)}" data-course="${h.esc(cls?.course ?? '')}">
     <div class="pop-head"><div><span class="muted">${h.esc(cls?.name ?? '')} · ${h.esc(l.date ? dayLabel(l.date) : 'Unscheduled')}</span><b>${sec}${h.esc(lessonTitle(l, courses))}</b></div>
@@ -204,7 +211,7 @@ export function popHtml(h, { year, lesson: l, courses = [] }) {
     ${rows || '<p class="muted">Nothing written yet.</p>'}
     ${movable ? `<div class="pop-move"><button type="button" class="btn press arrow" data-act="pl-bump" data-by="-1" title="Move this lesson one class day earlier"><span class="arr l">←</span> Pull back</button><button type="button" class="btn press arrow" data-act="pl-bump" data-by="1" title="Move this lesson one class day later">Bump <span class="arr r">→</span></button></div>
       <div class="pop-move small"><span class="muted">From here on</span><button type="button" class="btn press arrow" data-act="pl-bump-all" data-by="-1"><span class="arr l">←</span> Pull back</button><button type="button" class="btn press arrow" data-act="pl-bump-all" data-by="1">Bump <span class="arr r">→</span></button></div>` : ''}
-    <div class="pop-foot"><button type="button" class="btn press" data-act="pl-edit" data-id="${h.esc(l.id)}">Edit</button><button type="button" class="btn danger press" data-act="pl-remove" data-id="${h.esc(l.id)}">Remove</button></div>
+    <div class="pop-foot"><button type="button" class="btn press" data-act="pl-copy" data-id="${h.esc(l.id)}">Copy lesson</button><button type="button" class="btn press" data-act="pl-edit" data-id="${h.esc(l.id)}">Edit</button><button type="button" class="btn danger press" data-act="pl-remove" data-id="${h.esc(l.id)}">Remove</button></div>
   </div>`;
 }
 
@@ -278,57 +285,70 @@ function toolbar(h, view, model, year, density = null, around = null) {
   /* From Uiverse.io by uiverse-astronaut: the segmented control (laboratory-graphite.css .seg-pill). Each chip is
      the number of lessons planned in that day, week or month. */
   const views = VIEWS.map((v) => `<button type="button" class="seg-pill__tab${v === view ? ' is-active' : ''}" data-act="pl-view" data-view="${v}" aria-pressed="${v === view}" aria-label="${VIEW_LABEL[v]}, ${n[v]} lesson${n[v] === 1 ? '' : 's'}">${VIEW_LABEL[v]}<span class="seg-pill__chip" aria-hidden="true">${n[v]}</span></button>`).join('');
-  return `<div class="pltools">
-    <div class="seg-pill" role="group" aria-label="View">${views}</div>
+  return `<div class="pltools calendar-tools">
+    <div class="calendar-period"><span class="calendar-year">${h.esc(year.label)}</span><h2 class="pltitle">${h.esc(model.title)}</h2></div>
     <div class="plnav">
       <button type="button" class="icon-btn press" data-act="pl-go" data-date="${h.esc(model.prev ?? '')}" ${model.prev ? '' : 'disabled'} aria-label="Back"><span class="flip">${h.icon('caret')}</span></button>
-      <h2 class="pltitle">${h.esc(model.title)}</h2>
       <button type="button" class="icon-btn press" data-act="pl-go" data-date="${h.esc(model.next ?? '')}" ${model.next ? '' : 'disabled'} aria-label="Forward">${h.icon('caret')}</button>
       <button type="button" class="btn press" data-act="pl-today">Today</button>
     </div>
+    <div class="calendar-actions"><div class="seg-pill" role="group" aria-label="View">${views}</div>
     ${density ? `<div class="segs" role="group" aria-label="How much of each lesson to show">${DENSITIES.map(([d, t]) => `<button type="button" class="seg-btn" data-act="pl-density" data-density="${d}" aria-pressed="${d === density}">${t}</button>`).join('')}</div>` : ''}
     ${scanButton(h)}
-    <span class="muted">${h.esc(year.label)} · ${h.esc(dayLabel(year.start))} to ${h.esc(dayLabel(year.end))}</span>
+    </div>
   </div>`;
 }
 
-export function weekHtml(h, { year, lessons, date, courses, resources, density = 'semi' }) {
+function pasteButton(h, year, clipboard, cls, date) {
+  if (!clipboard || year.classes.find((c) => c.id === clipboard.classId)?.course !== cls.course) return '';
+  return `<button type="button" class="btn press plpaste" data-act="pl-paste" data-class="${h.esc(cls.id)}" data-date="${date}">Paste lesson</button>`;
+}
+
+export function weekHtml(h, { year, lessons, date, courses, resources, clipboard, density = 'semi' }) {
   const m = weekModel(year, lessons, date);
-  const head = m.days.map((d) => `<th scope="col" class="${d.off ? 'brk' : d.outside ? 'off' : ''}">${dayHead(h, d)}</th>`).join('');
+  const head = m.days.map((d) => `<th scope="col" class="${d.off ? 'brk' : d.outside ? 'off' : ''}">${density === 'dynamic' ? `<button type="button" class="dynamic-date" data-act="pl-day" data-date="${d.date}" data-preview-day="${d.date}" aria-label="Open ${h.esc(d.label)}">${dayHead(h, d)}</button>` : dayHead(h, d)}</th>`).join('');
   const rows = m.rows.map((r) => `<tr data-course="${h.esc(r.cls.course)}"><th scope="row"><span class="cdot"></span>${h.esc(r.cls.name)}</th>${r.cells.map((c) => {
     if (!c.meets) return `<td class="nomeet${m.days.find((d) => d.date === c.date)?.off ? ' brk' : ''}"></td>`;
-    const add = `<button type="button" class="ladd press" data-act="pl-add" data-class="${h.esc(r.cls.id)}" data-date="${c.date}" aria-label="Add a lesson for ${h.esc(r.cls.name)} on ${h.esc(dayLabel(c.date))}">+</button>`;
-    return `<td class="drop" data-class="${h.esc(r.cls.id)}" data-date="${c.date}">${c.lessons.map((l) => lessonChip(h, year, l, courses, resources, density)).join('')}${add}</td>`;
+    const add = `<button type="button" class="ladd press" data-act="pl-add" data-class="${h.esc(r.cls.id)}" data-date="${c.date}" aria-label="Add a lesson for ${h.esc(r.cls.name)} on ${h.esc(dayLabel(c.date))}">+ Add lesson</button>`;
+    return `<td class="drop" data-class="${h.esc(r.cls.id)}" data-date="${c.date}">${c.lessons.map((l) => lessonChip(h, year, l, courses, resources, density)).join('')}${add}${pasteButton(h, year, clipboard, r.cls, c.date)}</td>`;
   }).join('')}</tr>`).join('');
   const later = year.classes.map((cls) => ({ cls, ls: unscheduled(lessons, cls.id) })).filter((x) => x.ls.length);
   const drafts = m.rows.flatMap((r) => r.cells.flatMap((c) => c.lessons ?? [])).filter((l) => l.drafts?.length);
+  const previews = density === 'dynamic' ? m.days.map((d) => {
+    const classes = m.rows.filter((r) => r.cells.some((c) => c.date === d.date && (c.meets || c.lessons.length)));
+    return `<aside popover="manual" role="tooltip" id="day-preview-${d.date}" class="dynamic-preview"><h3>${h.esc(d.label)}</h3>
+      ${classes.map((r) => {
+        const cell = r.cells.find((c) => c.date === d.date);
+        return `<section data-course="${h.esc(r.cls.course)}"><h4>${h.esc(r.cls.name)}</h4>${cell.lessons.map((l) => dayLesson(h, year, l, courses, resources, true)).join('') || '<p>No lesson planned.</p>'}</section>`;
+      }).join('') || `<p>${h.esc(d.off || 'No classes scheduled.')}</p>`}</aside>`;
+  }).join('') : '';
   const banner = drafts.length ? `<div class="notice" role="status">${h.icon('pulse')}<span>${drafts.length} I can statement${drafts.length === 1 ? ' is a draft' : 's are drafts'} this week. Click a lesson to read and check it, or <button type="button" class="btn press" data-act="pl-approve-week" data-ids="${h.esc(drafts.map((l) => l.id).join(','))}">Mark this week checked</button></span></div>` : '';
   return `${toolbar(h, 'week', m, year, density, { lessons, date })}${banner}
-    <div class="weekwrap"><table class="week"><thead><tr><th></th>${head}</tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="weekwrap"><table class="week"><thead><tr><th scope="col">Class</th>${head}</tr></thead><tbody>${rows}</tbody></table></div>${previews}
     ${later.length ? `<h3 class="sub">Unscheduled</h3><p class="muted">Pushed past the last day, or waiting for a date. Drag one onto a day to schedule it.</p>${later.map((x) => `<div class="unsched" data-course="${h.esc(x.cls.course)}"><b>${h.esc(x.cls.name)}</b>${x.ls.map((l) => lessonChip(h, year, l, courses, resources, 'semi')).join('')}</div>`).join('')}` : ''}`;
 }
 
-export function dayHtml(h, { year, lessons, date, courses, resources }) {
+export function dayHtml(h, { year, lessons, date, courses, resources, clipboard }) {
   const m = dayModel(year, lessons, date);
   const body = m.day.off ? `<div class="card"><p style="margin:0"><strong>${h.esc(m.day.off)}.</strong> No classes.</p></div>`
     : m.rows.filter((r) => r.meets).map((r) => `<section class="card dayclass" data-course="${h.esc(r.cls.course)}"><h3><span class="cdot"></span>${h.esc(r.cls.name)}</h3>
       ${r.lessons.length ? r.lessons.map((l) => dayLesson(h, year, l, courses, resources)).join('') : '<p class="muted">Nothing planned yet.</p>'}
-      <button type="button" class="btn press" data-act="pl-add" data-class="${h.esc(r.cls.id)}" data-date="${m.day.date}">Add a lesson</button></section>`).join('') || '<p class="muted">No class meets on this day.</p>';
+      <button type="button" class="btn press" data-act="pl-add" data-class="${h.esc(r.cls.id)}" data-date="${m.day.date}">Add a lesson</button> ${pasteButton(h, year, clipboard, r.cls, m.day.date)}</section>`).join('') || '<p class="muted">No class meets on this day.</p>';
   return `${toolbar(h, 'day', m, year, null, { lessons, date })}${m.day.short ? `<p class="dshort">${h.esc(m.day.short)}</p>` : ''}<div class="dayview">${body}</div>`;
 }
 
-function dayLesson(h, year, l, courses, resources) {
+function dayLesson(h, year, l, courses, resources, preview = false) {
   const cls = year.classes.find((c) => c.id === l.classId);
   const tpl = year.templates.find((t) => t.id === cls?.templateId) ?? year.templates[0];
-  const lines = tpl.fields.filter((f) => ['text', 'agenda', 'ican', 'parts'].includes(f.kind) && f.id !== 'topic')
+  const lines = tpl.fields.filter((f) => ['text', 'agenda', 'ican', 'parts', 'materials'].includes(f.kind) && f.id !== 'topic')
     .map((f) => [f.label + (f.kind === 'ican' && l.drafts?.includes('ican') ? ' (draft)' : ''), f.kind === 'parts' ? partsToText(l.fields?.[f.id]) : String(l.fields?.[f.id] ?? '').trim()]).filter(([, v]) => v);
-  return `<div class="dlesson">${lessonChip(h, year, l, courses, resources, 'compact')}${lines.length ? `<dl>${lines.map(([k, v]) => `<dt>${h.esc(k)}</dt><dd>${h.esc(v)}</dd>`).join('')}</dl>` : ''}</div>`;
+  return `<div class="dlesson">${preview ? `<strong>${h.esc(l.fields?.topic || lessonTitle(l, courses))}</strong>` : lessonChip(h, year, l, courses, resources, 'compact')}${lines.length ? `<dl>${lines.map(([k, v]) => `<dt>${h.esc(k)}</dt><dd>${h.esc(v)}</dd>`).join('')}</dl>` : ''}</div>`;
 }
 
 export function monthHtml(h, { year, lessons, date, courses }) {
   const m = monthModel(year, lessons, date);
   const head = shownWeekdays(year).map((wd) => `<th scope="col">${WD[wd - 1]}</th>`).join('');
-  const rows = m.weeks.map((w) => `<tr>${w.map((d) => `<td class="${d.inMonth ? '' : 'out'} ${d.off ? 'brk' : d.outside ? 'off' : ''}"><button type="button" class="mday press" data-act="pl-day" data-date="${d.date}"><span class="mnum">${Number(d.date.slice(8, 10))}</span>${d.off && d.inMonth ? `<span class="doff">${h.esc(d.off)}</span>` : ''}${d.classes.map((x) => `<span class="mcls" data-course="${h.esc(x.cls.course)}" title="${h.esc(`${x.cls.name}: ${x.lessons.map((l) => lessonTitle(l, courses)).join(', ')}`)}"><i class="cdot"></i>${h.esc(lessonTitle(x.lessons[0], courses))}${x.lessons.length > 1 ? ` +${x.lessons.length - 1}` : ''}</span>`).join('')}</button></td>`).join('')}</tr>`).join('');
+  const rows = m.weeks.map((w) => `<tr>${w.map((d) => `<td class="${d.inMonth ? '' : 'out'} ${d.off ? 'brk' : d.outside ? 'off' : ''}"><button type="button" class="mday press" data-act="pl-day" data-date="${d.date}"><span class="mnum">${Number(d.date.slice(8, 10))}</span>${d.off && d.inMonth ? `<span class="doff">${h.esc(d.off)}</span>` : ''}${d.classes.map((x) => `<span class="mcls" data-course="${h.esc(x.cls.course)}" title="${h.esc(`${x.cls.name}: ${x.lessons.map((l) => lessonTitle(l, courses)).join(', ')}`)}"><strong>${h.esc(x.cls.name)}</strong>${x.lessons.map((l) => `<span>${h.esc(lessonTitle(l, courses))}</span>`).join('')}</span>`).join('')}</button></td>`).join('')}</tr>`).join('');
   return `${toolbar(h, 'month', m, year, null, { lessons, date })}<div class="weekwrap"><table class="month"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 

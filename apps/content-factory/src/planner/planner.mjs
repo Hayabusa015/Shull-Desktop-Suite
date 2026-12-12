@@ -86,6 +86,8 @@ export function shullTemplate(id = 'shull') {
       { id: 'lesson', label: 'The lesson', kind: 'parts' },
       { id: 'assessment', label: 'Assessment', kind: 'text' },
       { id: 'materials', label: 'Materials', kind: 'materials' },
+      { id: 'videos', label: 'Videos & viewing notes', kind: 'text' },
+      { id: 'videoLinks', label: 'Video links', kind: 'text' },
       { id: 'prep', label: 'Prep & reminders', kind: 'text' },
     ],
   };
@@ -96,7 +98,12 @@ export function shullTemplate(id = 'shull') {
  * keep whatever they hold (fields are keyed by id), so nothing is lost. `changed` says whether to save.
  */
 export function useShullTemplate(year) {
-  if (year.templates.some((t) => t.id === 'shull')) return { year, changed: false };
+  const existing = year.templates.find((t) => t.id === 'shull');
+  if (existing) {
+    const missing = shullTemplate().fields.filter((f) => ['videos', 'videoLinks'].includes(f.id) && !existing.fields.some((x) => x.id === f.id));
+    if (!missing.length) return { year, changed: false };
+    return { year: { ...year, templates: year.templates.map((t) => t === existing ? { ...t, fields: [...t.fields, ...missing] } : t) }, changed: true };
+  }
   const y = clone(year);
   y.templates = [shullTemplate(), ...y.templates];
   y.classes = y.classes.map((c) => (c.templateId === 'standard' || !c.templateId ? { ...c, templateId: 'shull' } : c));
