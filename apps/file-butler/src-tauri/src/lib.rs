@@ -10,6 +10,7 @@ mod library_cmds;
 mod prefs;
 mod revision_cmds;
 mod rules_cmds;
+mod setup_health;
 mod state;
 mod tray;
 mod ui_cmds;
@@ -238,6 +239,10 @@ pub fn run() {
             library_cmds::sync_follow,
             library_cmds::sync_keep,
             library_cmds::sync_connect,
+            setup_health::setup_health,
+            setup_health::sync_find_folders,
+            setup_health::sync_suggest_folder,
+            setup_health::sync_make_folder,
             ui_cmds::rename_plan,
             ui_cmds::renumber_check,
             ui_cmds::renumber_apply,

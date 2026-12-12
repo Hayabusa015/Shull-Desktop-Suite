@@ -11,6 +11,7 @@ import { IntakeSettings } from './IntakeSettings';
 import { ContentFactorySettings } from './ContentFactorySettings';
 import { AsyncButton } from '../components/AsyncButton';
 import { UpdatesCard } from '../components/UpdatesCard';
+import { SyncSetupCard } from './SyncWizard';
 
 const pages = [
   ['storage', HardDrive, 'Storage & sync', 'Content Factory, Drive, backup'],
@@ -21,7 +22,8 @@ const pages = [
 ] as const;
 export type SettingsPage = typeof pages[number][0] | 'google' | 'profiles';
 
-export function Settings({ profiles, onProfiles, theme, setTheme, notify, page, select, onView, sync, onSync }: {
+export function Settings({ profiles, onProfiles, theme, setTheme, notify, page, select, onView, sync, onSync, onSyncWizard, setupStamp = 0 }: {
+  onSyncWizard: () => void; setupStamp?: number;
   sync: SyncInfo | null; onSync: (info: SyncInfo) => void;
   page: SettingsPage; select: (page: SettingsPage) => void;
   onView: (view: 'backup' | 'ready' | 'drivecheck') => void;
@@ -98,6 +100,7 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify, page, 
         </nav>
         <div className="settings-content">
         {page === 'storage' && active && <>
+          <SyncSetupCard onOpen={onSyncWizard} profileId={active.id} stamp={setupStamp} />
           <LinkedLibrary active={active} sync={sync} onSync={onSync} notify={notify}/>
           {active.kind === 'teaching' ?
             <ContentFactorySettings key={active.id} profile={active} onView={onView} /> :

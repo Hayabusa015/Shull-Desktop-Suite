@@ -35,7 +35,13 @@ let renumberDone = false;
 let renumberUndoPending = false;
 let renumberUndoFailed = false;
 let renumberUndo: { path: string; to: string; dest?: string }[] = [];
-let profiles: ProfileSummary[] = FRESH ? [] : [
+/** `?matt` in the URL: the setup Matt had on 12 Dec 2026. A second teaching library named Personal is
+ *  the SHULL Science folder itself and is open; Teaching (in Documents) watches the outbox. */
+const MATT = typeof location !== 'undefined' && location.search.includes('matt');
+let profiles: ProfileSummary[] = FRESH ? [] : MATT ? [
+  { id: 'p-teaching', name: 'Teaching', kind: 'teaching', rootPath: 'C:\\Users\\Preview\\Documents\\Shull File Butler\\Teaching', active: false },
+  { id: 'p-personal', name: 'Personal', kind: 'teaching', rootPath: 'G:\\My Drive\\SHULL Science', active: true },
+] : [
   { id: 'p-teaching', name: 'Teaching', kind: 'teaching', rootPath: 'C:\\Users\\Preview\\Documents\\Shull File Butler\\Teaching', active: true },
   { id: 'p-personal', name: 'Personal', kind: 'personal', rootPath: 'C:\\Users\\Preview\\Documents\\Shull File Butler\\Personal', active: false },
 ];
@@ -381,6 +387,42 @@ function explain(m: RuleMatch, name: string, wf: string): string | null {
 }
 
 let outbox: string | null = 'C:\\Users\\Preview\\Documents\\Shull\\Content Factory Outbox';
+/** The library that watches `outbox` (one owner per folder, as in the app). */
+let outboxOwner = 'p-teaching';
+const CF_OUTBOX = 'C:\\Users\\Preview\\Documents\\Shull\\Content Factory Outbox';
+/** `?second-pc` in the URL: a Home and school folder made on the other PC is in My Drive. */
+const SECOND_PC = typeof location !== 'undefined' && location.search.includes('second-pc');
+const LINK_DIR = 'G:\\My Drive\\Shull Home and School';
+const sameish = (a: string, b: string) => a.toLowerCase().replace(/[\\/]+$/, '') === b.toLowerCase().replace(/[\\/]+$/, '');
+const inside = (p: string, dir: string) => sameish(p, dir) || p.toLowerCase().startsWith(dir.toLowerCase().replace(/[\\/]+$/, '') + '\\');
+/** The preview's setup check (the app's is setup_health.rs::diagnose). */
+function setupHealthMock() {
+  const ss = shullScience ?? SHULL_SCIENCE_FOUND;
+  const libs = profiles.map((p) => ({
+    id: p.id, name: p.name, kind: p.kind, root: p.rootPath, active: p.active, link: linked.get(p.id) ?? null,
+    outbox: p.kind === 'teaching' && outbox && p.id === outboxOwner ? outbox : null,
+    backup: p.active && bdest ? bdest.label : null, backupKnown: p.active,
+    isShullScience: inside(p.rootPath, ss) || inside(ss, p.rootPath), inDrive: inside(p.rootPath, 'G:\\My Drive'),
+  }));
+  const usable = libs.filter((l) => l.kind === 'teaching' && !l.isShullScience);
+  const watcher = libs.find((l) => l.outbox && sameish(l.outbox, CF_OUTBOX));
+  const cf = watcher ?? usable.find((l) => l.name === 'Teaching') ?? usable[0];
+  const issues: { code: string; severity: string; title: string; detail: string; library: string | null; step: string }[] = [];
+  const add = (code: string, severity: string, title: string, detail: string, library: string | null, step: string) => issues.push({ code, severity, title, detail, library, step });
+  for (const l of libs) {
+    if (l.isShullScience) add('library-is-shull-science', 'problem', `The ${l.name} library is the SHULL Science folder`, `${l.root} is your shared SHULL Science folder. Nothing has been moved.`, l.id, 'library');
+    else if (l.inDrive) add('library-in-drive', 'advice', `The ${l.name} library is inside Google Drive`, 'A library in Documents with Home and school sync is safer.', l.id, 'library');
+  }
+  const open = libs.find((l) => l.active);
+  if (cf && open && cf.id !== open.id) add('other-library-open', 'advice', `You're looking at the ${open.name} library`, `Content Factory files into the ${cf.name} library.`, cf.id, 'library');
+  if (!watcher && cf) add(cf.outbox ? 'outbox-mismatch' : 'outbox-unwatched', 'problem', "File Butler isn't watching Content Factory's outbox", `Content Factory leaves finished documents in ${CF_OUTBOX}.`, cf.id, 'outbox');
+  if (cf && !cf.link) add('not-synced', 'advice', `Home and school isn't set up for ${cf.name}`, 'Your other PC connects to the same Drive folder.', cf.id, 'sync');
+  if (cf && cf.backupKnown && !cf.backup) add('no-backup', 'advice', `${cf.name} isn't backed up`, 'A backup keeps a separate recovery copy.', cf.id, 'backup');
+  return {
+    libraries: libs, contentFactory: { outbox: CF_OUTBOX, installed: true, outboxExists: true, indexLibrary: watcher?.root ?? null, watchedBy: watcher?.id ?? null },
+    driveRoots: ['G:\\My Drive'], shullScience: ss, shullScienceProblem: null, cfLibrary: cf?.id ?? null, issues,
+  };
+}
 let clonePath = 'C:\\Users\\Preview\\Documents\\Shull\\WorkWork';
 let shullScience: string | null = null;
 const SHULL_SCIENCE_FOUND = 'G:\\My Drive\\SHULL Science';
@@ -409,8 +451,15 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
     case 'outbox_check':
       if (new URLSearchParams(location.search).has('wrongLibrary')) throw new Error('This outbox points to a different library.');
       return '2026-12-01T12:00:00Z';
-    case 'outbox_get': return { path: outbox, defaultPath: 'C:\\Users\\Preview\\Documents\\Shull\\Content Factory Outbox', teaching: active().kind === 'teaching' };
-    case 'outbox_set': outbox = a.path ?? null; return { path: outbox, defaultPath: 'C:\\Users\\Preview\\Documents\\Shull\\Content Factory Outbox', teaching: true };
+    case 'setup_health': return setupHealthMock();
+    case 'sync_find_folders': return SECOND_PC ? [{ path: 'G:\\My Drive\\Butler Link Teaching', teaching: true }] : [];
+    case 'sync_suggest_folder': return `${LINK_DIR}\\${active().name}`;
+    case 'sync_make_folder':
+      if (/shull science/i.test(a.path)) throw new Error("Home and school can't use a folder inside SHULL Science. Choose a new empty folder elsewhere in My Drive.");
+      if ([...linked.values()].some((l) => sameish(l, a.path))) throw new Error(`${a.path} isn't empty. Home and school on your first PC needs a new empty folder.`);
+      return a.path;
+    case 'outbox_get': return { path: MATT && outboxOwner !== active().id ? null : outbox, defaultPath: 'C:\\Users\\Preview\\Documents\\Shull\\Content Factory Outbox', teaching: active().kind === 'teaching' };
+    case 'outbox_set': outbox = a.path ?? null; outboxOwner = active().id; return { path: outbox, defaultPath: 'C:\\Users\\Preview\\Documents\\Shull\\Content Factory Outbox', teaching: true };
     case 'jobs_list': return JSON.parse(JSON.stringify(jobs));
     case 'filed_badge': return badgeMock(a.path);
     case 'jobs_file': { await new Promise((r) => setTimeout(r, 450)); return fileMock(a.jobId); }
