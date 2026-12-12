@@ -4,6 +4,16 @@
 
 export const LIBRARY_INDEX = 'library-index.json';
 
+// Share the envelope check with Setup so a broken index cannot look connected.
+export function parseLibraryIndex(text) {
+  const j = JSON.parse(text.replace(/^\uFEFF/, ''));
+  if (j?.schema !== 'shull.generation/1' || j.kind !== 'library-index' ||
+      !Array.isArray(j.resources) || !j.resources.every(r => Array.isArray(r?.files) && Array.isArray(r.sections))) {
+    throw new Error('Invalid library index');
+  }
+  return j;
+}
+
 /**
  * File Butler's index of what is filed, read from the outbox. It never throws: no file just means
  * File Butler hasn't written one yet.
@@ -16,8 +26,7 @@ export async function loadLibrary(sys, outboxDir) {
     return { ok: false, problem: "File Butler hasn't written its library index yet. Open File Butler with your Teaching profile; sections will show what already exists." };
   }
   try {
-    const j = JSON.parse(await sys.readText(file));
-    if (j?.kind !== 'library-index' || !Array.isArray(j.resources)) throw new Error('not an index');
+    const j = parseLibraryIndex(await sys.readText(file));
     return { ok: true, writtenAt: j.writtenAt, libraryRoot: typeof j.libraryRoot === 'string' && j.libraryRoot ? j.libraryRoot : null, resources: j.resources };
   } catch {
     return { ok: false, problem: "File Butler's library index couldn't be read." };

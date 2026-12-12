@@ -36,6 +36,7 @@ export const api = {
   appInfo: () => call<AppInfo>('app_info'),
   rulesSetClone: (path: string | null) => call<RulePackInfo>('rules_set_clone', { path }),
   rulesReload: () => call<RulePackInfo>('rules_reload'),
+  outboxCheck: () => call<string>('outbox_check'),
   outboxGet: () => call<OutboxInfo>('outbox_get'),
   outboxSet: (path: string | null) => call<OutboxInfo>('outbox_set', { path }),
   jobsList: () => call<GenerationJob[]>('jobs_list'),

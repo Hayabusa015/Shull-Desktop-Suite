@@ -231,6 +231,7 @@ test('the active tab carries one gliding highlight, and an async button ends on 
   const { page, errors } = await openApp();
   assert.equal(await page.locator('.tab-glow').count(), 1);
   await page.getByRole('button', { name: /^Settings/ }).click();
+  await page.getByRole('button', { name: 'Updates & help', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('.tab[aria-current="page"] .tab-glow'));
   assert.equal(await page.locator('.tab-glow').count(), 1);
   const btn = page.locator('button.async', { hasText: 'Run integrity check' });

@@ -1,17 +1,28 @@
-# Shull File Butler: user guide (version 0.7.0)
+# Shull File Butler: user guide
 
 File Butler keeps your teaching and personal files organized on your own computer. Your local files are the real copies. The backup goes to File Butler's own Google Drive folder, never into `SHULL Science/`.
 
-## New in 0.7: documents from Content Factory
+## Documents from Content Factory
 
 Teaching profile only. Content Factory writes finished documents to its outbox; File Butler reads them, checks them, and lists them under **Ready**.
 
 1. Open **Ready**. Each card is one finished job: the document, course and unit, and its student copies and keys. The number on the tab is how many are waiting.
 2. Press **File**. The document goes into your library and is copied into SHULL Science through Google Drive for Desktop. Both copies are checked.
-3. If something fails (usually Drive for Desktop isn't running), the card moves to **Needs attention** with the reason. Your library copy is already safe. Press **Try again** when it's fixed.
+3. If something fails (usually Drive for Desktop isn't running), the card moves to **Needs attention** with the reason. Check which copies succeeded. Press **Try again** when it's fixed.
 4. Select the document later and the details panel shows the **Filed** badge: On PC, SHULL Science, when, and that Drive for Desktop uploads it.
 
-Set the folders in Settings › Content Factory. File Butler never deletes, moves or renames anything in SHULL Science, and never replaces a file it didn't put there.
+### Check storage and sync
+
+Open **Settings → Storage & sync** in the Teaching profile.
+
+![Storage and sync settings with preview data](storage-and-sync.png)
+
+- Compare the outbox path with the one in Content Factory’s setup. **Check again** reads the library index and checks the SHULL Science folder. The date shows when the index changed. It can stay the same for days if your library hasn’t changed.
+- Confirm the library path before filing. Use **Review jobs** for failed or incomplete jobs. **Compare files** opens the PC and Drive comparison.
+- A checked SHULL Science copy means the file reached the folder. Check Google Drive for Desktop to see whether the upload finished.
+- **Library backup** is separate. Open **Backup → Check backups** to check existing copies. On a second PC, use **Check for newer versions** and review the changes before refreshing.
+
+File Butler's filing process preserves the names and locations of existing SHULL Science files. It only replaces copies it filed itself.
 
 ## New in 0.6
 
@@ -30,11 +41,11 @@ Each step can be skipped and changed later.
 
 **Online-only Drive files** are skipped by Find & Import (and counted), so it never downloads your whole Drive.
 
-**Scans and photos.** Scanned PDFs from the copier, and photos of documents, are read with Windows' own text recognition, on this computer only. File Butler reads the printed heading or `U1 / S1.3` code and suggests where the scan goes. A scan always waits in the Inbox for you to confirm, because a scan can be misread. Scanned handouts become searchable with Ctrl+K, every page. Scanned student work (in a folder like *Student Work* or *Graded*, or with a name filled in) is read only to file it; its text isn't kept, so searching a student's name won't find inside it. Settings › Preferences › *Read scanned PDFs and photos* turns this off.
+**Scans and photos.** Scanned PDFs from the copier, and photos of documents, are read with Windows' own text recognition, on this computer only. File Butler reads the printed heading or `U1 / S1.3` code and suggests where the scan goes. A scan always waits in the Inbox for you to confirm, because a scan can be misread. Scanned handouts become searchable with Ctrl+K, every page. Scanned student work (in a folder like *Student Work* or *Graded*, or with a name filled in) is read only to file it; its text isn't kept, so searching a student's name won't find inside it. Settings › General › *Read scanned PDFs and photos* turns this off.
 
-**Updates.** Once a day File Butler checks for a new version. When there is one, you get a notification and an **Update available** chip in the status bar. Click it (or open Settings › Updates), read what's new, and choose **Update now**. File Butler closes, installs the update in a small window (no administrator prompt) and opens again, with your files and settings untouched. Only updates signed by File Butler install. You can turn the daily check off and use **Check for updates** instead.
+**Updates.** Once a day File Butler checks for a new version. When there is one, you get a notification and an **Update available** chip in the status bar. Click it (or open Settings › Updates & help), read what's new, and choose **Update now**. File Butler closes, installs the update in a small window (no administrator prompt) and opens again, with your files and settings untouched. Only updates signed by File Butler install. You can turn the daily check off and use **Check for updates** instead.
 
-**If something isn't working:** Settings › Help › **Save diagnostics report** saves a text file on your Desktop. It lists file names, counts and errors only: never what's inside your documents, and never passwords. **Show in folder** opens it.
+**If something isn't working:** Settings › Updates & help › **Save diagnostics report** saves a text file on your Desktop. It lists file names, counts and errors only: never what's inside your documents, and never passwords. **Show in folder** opens it.
 
 ## What 0.1 does
 
@@ -58,14 +69,14 @@ Each step can be skipped and changed later.
 
 **Previews of Word and PowerPoint files** now use the same thumbnails Windows Explorer shows. If there's none, the details panel offers **Open in Word**.
 
-**Settings → Preferences:** start File Butler when you sign in to Windows (it waits in the tray), and choose which Windows notifications you get.
+**Settings → General:** start File Butler when you sign in to Windows (it waits in the tray), and choose which Windows notifications you get.
 
 ## Backup to Google Drive (0.4)
 
 Open **Backup** in the top bar and pick one:
 
 - **Google Drive for Desktop.** If Google Drive is installed (a **G:** drive or a **My Drive** folder), choose it and click **Back up to this folder**. File Butler copies your files to `My Drive\Shull File Butler\<profile>` and Drive uploads them. File Butler can see that a file reached the Drive folder, but not that Drive finished uploading it, so it says **In Drive folder**, never "verified".
-- **Google Drive (sign in).** Click **Sign in with Google** and approve in the browser. File Butler uploads to Google itself and checks every file against Google's checksum, so **Backed up** means verified. It asks only for access to the files it creates; it can't see the rest of your Drive. This option needs a Google sign-in client (**Settings → Backup: Google sign-in**).
+- **Google Drive (sign in).** Click **Sign in with Google** and approve in the browser. File Butler uploads to Google itself and checks every file against Google's checksum, so **Backed up** means verified. It asks only for access to the files it creates; it can't see the rest of your Drive. This option needs a Google sign-in client (**Settings → Storage & sync → Advanced Google sign-in settings**).
 
 What you'll see:
 - **Status bar, sidebar and title bar:** *Google Drive: backed up*, *in Drive folder*, *12 waiting*, *sign in needed*, or *not set up*.
@@ -89,7 +100,7 @@ What you'll see:
 - **Revisions** (top bar) lists the newest versions across the library.
 - **Duplicates** (sidebar) lists repeat downloads that were set aside (**Put back** or **Recycle Bin**), and identical files sitting in two folders (choose which one to keep).
 - **PC and Drive check** (sidebar, teaching profile) compares the course folders on this PC with **SHULL Science** in Google Drive (through Google Drive for Desktop) and lists, by course and unit, what's only on this PC, only in SHULL Science, a different size on each side, or in a different folder. Google Docs, Sheets and Slides are listed apart, since they live only in Drive. The check only looks: it lists folders and never opens or downloads a file. **Copy to SHULL Science** or **Copy to this PC** puts one document in the matching folder on the other side (or **Copy all** for a unit, after you confirm). A copy never replaces a file that's already there, it's checked byte for byte afterwards, and nothing is deleted or moved on either side.
-- **Hidden document ID.** Word, PowerPoint and Excel files File Butler files get a small ID in their custom properties, so they're recognised after being renamed, emailed or edited at home. PDFs are never changed. Switch it off in **Settings → Versions**.
+- **Hidden document ID.** Word, PowerPoint and Excel files File Butler files get a small ID in their custom properties, so they're recognised after being renamed, emailed or edited at home. PDFs are never changed. Switch it off in **Settings → General → Versions**.
 
 ## Bringing in your existing files (0.2.2)
 

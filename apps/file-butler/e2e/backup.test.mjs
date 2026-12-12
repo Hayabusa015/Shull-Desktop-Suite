@@ -113,6 +113,7 @@ test('Google sign-in: verified backups and a Rebuild from backup action', async 
 test('Settings: a Google sign-in client can be entered and is checked', async () => {
   const { page, errors } = await openApp();
   await tab(page, 'Settings');
+  await page.getByRole('button', { name: 'Advanced Google sign-in settings', exact: true }).click();
   const id = page.getByLabel('Client ID');
   await id.fill('not-a-client');
   await page.getByRole('button', { name: 'Save sign-in client' }).click();

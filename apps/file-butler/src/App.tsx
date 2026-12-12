@@ -16,7 +16,7 @@ import { TipLayer } from './components/TipLayer';
 import { Files } from './views/Files';
 import { Ready } from './views/Ready';
 import { Inbox } from './views/Inbox';
-import { Settings } from './views/Settings';
+import { Settings, type SettingsPage } from './views/Settings';
 import { Activity } from './views/Activity';
 import { Placeholder } from './views/Placeholder';
 import { Revisions } from './views/Revisions';
@@ -74,6 +74,8 @@ function ExternalDropLayer({ enabled, cwd, cwdName, notify }: { enabled: boolean
 
 export function App() {
   const [profiles, setProfiles] = useState<ProfileSummary[] | null>(null);
+  const [settingsPage, setSettingsPage] = useState<SettingsPage>('storage');
+  const openSettings = (page: SettingsPage) => { setSettingsPage(page); setView('settings'); };
   const [view, setView] = useState<View>(() => readPref('view2', 'files'));
   const [cwd, setCwd] = useState('');
   const [collapsed, setCollapsed] = useState(() => readPref('sidebarCollapsed', false));
@@ -101,19 +103,24 @@ export function App() {
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), toast.undo ? 7000 : 3800); return () => clearTimeout(t); }, [toast]);
   useEffect(() => { setCwd(''); invalidate(); }, [active?.id]);
 
+  const backupRequest = useRef(0);
+  useEffect(() => { setBackup(null); }, [active?.id]);
   const refreshStatus = useCallback(() => {
     if (!active) return;
     api.intake().then((s) => {
       setInbox(s.inbox);
       api.integrity().then((r) => setHealth(r.ok
         ? { ok: true, msg: s.watched ? (s.running ? `All systems operational · watching ${s.watched} folder${s.watched === 1 ? '' : 's'}` : 'Watching paused') : 'All systems operational · no folders watched' }
-        : onlySearchIndex(r) ? { ok: false, msg: 'Search index damaged: Settings › Database can rebuild it (your files are fine)' }
+        : onlySearchIndex(r) ? { ok: false, msg: 'Search index damaged: Settings › Updates & help › Database can rebuild it (your files are fine)' }
         : { ok: false, msg: 'Database check found problems (see Settings)' })).catch(() => {});
     }).catch(() => {});
     if (active.kind === 'teaching') api.jobsList().then((j) => setReady(j.filter((x) => x.state === 'ready').length)).catch(() => {}); else setReady(0);
     api.summary('').then((x) => setFiles(x.files)).catch(() => {});
     api.duplicates().then((d) => setDupes(d.quarantined.length + d.groups.length)).catch(() => {});
-    api.backupView().then((b) => setBackup(b.status)).catch(() => {});
+    const request = ++backupRequest.current;
+    api.backupView().then((b) => {
+      if (backupRequest.current === request) setBackup(b.status);
+    }).catch(() => { if (backupRequest.current === request) setBackup(null); });
   }, [active?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { refreshStatus(); }, [refreshStatus]);
   useEffect(() => { if (active) api.prefs().then(setPrefs).catch(() => {}); }, [active?.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -137,7 +144,7 @@ export function App() {
   const [updateVersion, setUpdateVersion] = useState<string | null>(null);
   useEffect(() => {
     api.updateStatus().then((s) => setUpdateVersion(s.available?.version ?? null)).catch(() => {});
-    return subscribe(onUpdateAvailable((u) => { setUpdateVersion(u.version); notify(`File Butler ${u.version} is ready to install (Settings › Updates).`); }));
+    return subscribe(onUpdateAvailable((u) => { setUpdateVersion(u.version); notify(`File Butler ${u.version} is ready to install (Settings › Updates & help).`); }));
   }, [notify]);
   useEffect(() => {
     const h = (e: Event) => notify((e as CustomEvent<string>).detail);
@@ -208,17 +215,17 @@ export function App() {
             {view === 'ready' && active.kind === 'teaching' && <Page k="ready"><Ready notify={notify} onCount={setReady} /></Page>}
             {view === 'inbox' && <Page k="inbox"><Inbox key={active.id} profile={active} notify={notify} onView={setView} onCount={setInbox} /></Page>}
             {view === 'activity' && <Page k="activity"><Activity profile={active} /></Page>}
-            {view === 'settings' && <Page k="settings"><Settings profiles={profiles} onProfiles={reload} theme={theme} setTheme={chooseTheme} notify={notify} /></Page>}
+            {view === 'settings' && <Page k="settings"><Settings key={active.id} page={settingsPage} select={setSettingsPage} onView={setView} profiles={profiles} onProfiles={reload} theme={theme} setTheme={chooseTheme} notify={notify} /></Page>}
             {view === 'revisions' && <Page k="revisions"><Revisions go={(p) => { setView('files'); go(p); }} /></Page>}
             {view === 'duplicates' && <Page k="duplicates"><DuplicatesView notify={notify} onCount={setDupes} /></Page>}
             {view === 'drivecheck' && active.kind === 'teaching' && <Page k="drivecheck"><DriveCheck key={active.id} notify={notify} /></Page>}
-            {view === 'backup' && <Page k="backup"><Backup notify={notify} onChanged={refreshStatus} /></Page>}
+            {view === 'backup' && <Page k="backup"><Backup key={active.id} notify={notify} onChanged={refreshStatus} /></Page>}
             {view === 'rules' && <Page k="rules"><Rules profile={active} notify={notify} /></Page>}
             {!['files', 'inbox', 'ready', 'activity', 'settings', 'revisions', 'duplicates', 'drivecheck', 'backup', 'rules'].includes(view) && <Page k={view}><Placeholder id={view} /></Page>}
             {view !== 'files' && <ExternalDropLayer enabled={false} cwd={cwd} cwdName={cwdName} notify={notify} />}
           </main>
         </div>
-        <StatusBar ok={health.ok} message={health.msg} profile={active.name} files={files} inbox={inbox} backup={backup} rules={rules} onRules={() => setView('settings')} update={updateVersion} onUpdate={() => setView('settings')} />
+        <StatusBar ok={health.ok} message={health.msg} profile={active.name} files={files} inbox={inbox} backup={backup} rules={rules} onRules={() => openSettings('rules')} update={updateVersion} onUpdate={() => openSettings('support')} />
       </div>
       {prefs && !prefs.setupDone && !importing && <SetupAssistant active={active} onProfilesChanged={reload} onDone={finishSetup} />}
       {importing && <ImportWizard profile={active} onClose={() => { setImporting(false); invalidate(); refreshStatus(); }} onView={setView} go={go} />}

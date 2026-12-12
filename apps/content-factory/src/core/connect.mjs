@@ -12,7 +12,7 @@
 /** The first File Butler that answers a File request (A5). */
 export const MIN_FILE_BUTLER = '0.7.1';
 
-const LIBRARY_INDEX = 'library-index.json';
+import { LIBRARY_INDEX, parseLibraryIndex } from '../create/pick.mjs';
 
 /** "0.7.1" -> [0, 7, 1]; null if it isn't one. */
 export function parseVersion(v) {
@@ -28,13 +28,13 @@ export function compareVersions(a, b) {
   return 0;
 }
 
-async function readIndex(sys, outboxDir) {
+export async function readIndex(sys, outboxDir) {
   if (!outboxDir) return { state: 'no-outbox' };
   const file = sys.join(outboxDir, LIBRARY_INDEX);
-  if (!(await sys.exists(file))) return { state: 'none' };
   try {
-    const j = JSON.parse((await sys.readText(file)).replace(/^﻿/, ''));
-    if (j?.kind !== 'library-index') throw new Error('not an index');
+    if (!(await sys.exists(file))) return { state: 'none' };
+    const j = parseLibraryIndex(await sys.readText(file));
+    if (!j.libraryRoot || typeof j.libraryRoot !== 'string') throw new Error('Missing library root');
     return { state: 'ok', version: j.fileButler?.version ?? null, writtenAt: j.writtenAt ?? null, rulesSource: j.fileButler?.rulesSource ?? null, root: j.libraryRoot ?? null };
   } catch {
     return { state: 'unreadable' };
@@ -63,10 +63,10 @@ export async function checkConnection(sys, checks) {
   else add('version', `File Butler is ${MIN_FILE_BUTLER} or newer`, 'wait', "Not known yet: File Butler tells us its version in the index it writes into the outbox.");
 
   // 3. The same outbox.
-  if (!outbox?.ok) add('outbox', 'File Butler watches the same outbox', 'bad', outbox?.problem ?? "The outbox isn't made yet.", 'Make the outbox in the list above. File Butler adopts it the next time it starts.');
-  else if (index.state === 'ok') add('outbox', 'File Butler watches the same outbox', 'ok', `Its index is in ${outbox.dir}.`);
-  else if (index.state === 'unreadable') add('outbox', 'File Butler watches the same outbox', 'bad', "File Butler's index is in the outbox but couldn't be read.", 'Open File Butler so it writes the index again.');
-  else add('outbox', 'File Butler watches the same outbox', 'wait', "File Butler hasn't written its index in this outbox yet.", fb?.ok ? 'Open File Butler with your Teaching profile. It picks the outbox up when it starts.' : undefined);
+  if (!outbox?.ok) add('outbox', 'File Butler has indexed this outbox', 'bad', outbox?.problem ?? "The outbox isn't made yet.", 'Make the outbox in the list above. File Butler adopts it the next time it starts.');
+  else if (index.state === 'ok') add('outbox', 'File Butler has indexed this outbox', 'ok', `Index in ${outbox.dir}. Library: ${index.root}.`);
+  else if (index.state === 'unreadable') add('outbox', 'File Butler has indexed this outbox', 'bad', "File Butler's index is in the outbox but couldn't be read.", 'Open File Butler so it writes the index again.');
+  else add('outbox', 'File Butler has indexed this outbox', 'wait', "File Butler hasn't written its index in this outbox yet.", fb?.ok ? 'Open File Butler with your Teaching profile. In File Butler → Settings → Storage & sync, choose this same outbox.' : undefined);
 
   // 4. A Teaching profile. Only a Teaching profile watches the outbox, and only a Teaching profile writes the index.
   if (index.state === 'ok') add('profile', 'It has run from a Teaching profile', 'ok', index.rulesSource === 'built-in' ? "Yes. It is using its built-in rules, not your WorkWork clone's. Open File Butler with the clone available to change that." : 'Yes.');

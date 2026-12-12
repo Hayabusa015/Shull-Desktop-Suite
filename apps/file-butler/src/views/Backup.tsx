@@ -83,7 +83,7 @@ export function Backup({ notify, onChanged }: { notify: (m: string) => void; onC
     );
   }
 
-  const done = s.verified + s.written;
+  const done = d.kind === 'drive-api' ? s.verified : s.written;
   return (
     <div>
       <h1 className="page-title">Backup</h1>
@@ -99,7 +99,9 @@ export function Backup({ notify, onChanged }: { notify: (m: string) => void; onC
           <AsyncButton className="btn" onRun={async () => {
             const r = await api.backupVerify();
             const bad = (r['mismatch'] ?? 0) + (r['remote-missing'] ?? 0);
-            notify(bad ? `${bad} backup cop${bad === 1 ? 'y needs' : 'ies need'} sending again; they're queued.` : 'Every backed-up file checked out.');
+            const checked = d.kind === 'drive-api' ? r.verified ?? 0 : r.written ?? 0;
+            notify(bad ? `${bad} backup cop${bad === 1 ? 'y needs' : 'ies need'} sending again. They're queued.`
+              : `${checked} of ${s.tracked} files checked ${d.kind === 'drive-api' ? 'in Google Drive' : 'in the Drive folder'}.`);
             await load();
           }}><ShieldCheck size={16} /> Check backups</AsyncButton>
         </div>

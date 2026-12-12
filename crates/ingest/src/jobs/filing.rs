@@ -34,11 +34,27 @@ pub const LIBRARY_INDEX: &str = "library-index.json";
 const SHULL_SCIENCE_KEY: &str = "shull_science.path";
 pub const SHULL_SCIENCE: &str = "SHULL Science";
 
-#[cfg(test)]
 const LIBRARY_INDEX_SCHEMA: &str =
     include_str!("../../../../packages/generation-schema/schema/library-index.schema.json");
 
-#[cfg(test)]
+/// Check the same handoff Content Factory reads, without triggering filing or a rewrite.
+pub fn check_library_index(outbox: &Path, root: &Path) -> Result<String, String> {
+    if !outbox.is_dir() {
+        return Err("Outbox unavailable. Reconnect the folder or choose another outbox.".into());
+    }
+    let bytes = fs::read(outbox.join(LIBRARY_INDEX))
+        .map_err(|e| format!("Cannot read the library index yet. Check again after File Butler finishes scanning. {e}"))?;
+    let value: serde_json::Value = serde_json::from_slice(&bytes)
+        .map_err(|_| "Unreadable library index. Check folder permissions and retry.")?;
+    if !library_index_validator().is_valid(&value) {
+        return Err("The outbox contains an invalid library index.".into());
+    }
+    if value["libraryRoot"].as_str() != Some(root.to_string_lossy().as_ref()) {
+        return Err("This outbox points to a different library. Check the Teaching profile and outbox in both apps.".into());
+    }
+    Ok(value["writtenAt"].as_str().unwrap_or_default().to_owned())
+}
+
 pub(crate) fn library_index_validator() -> &'static jsonschema::Validator {
     static V: OnceLock<jsonschema::Validator> = OnceLock::new();
     V.get_or_init(|| compile(LIBRARY_INDEX_SCHEMA))

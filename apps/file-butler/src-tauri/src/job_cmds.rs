@@ -41,6 +41,23 @@ pub fn outbox_get(state: S) -> Cmd<OutboxInfo> {
     })
 }
 
+/// Report when the configured outbox last published this profile's index.
+#[tauri::command]
+pub fn outbox_check(state: S) -> Cmd<String> {
+    let (dir, root) = {
+        let s = lock(&state);
+        let p = s.active()?;
+        let Some((path, true)) = ingest::jobs::outbox(&p.db) else {
+            return Err("Choose the same outbox as Content Factory.".into());
+        };
+        if p.kind != ProfileKind::Teaching || !s.watching(&p.id) {
+            return Err("Open a Teaching profile with file watching enabled.".into());
+        }
+        (PathBuf::from(path), p.library.root().to_path_buf())
+    };
+    filing::check_library_index(&dir, &root)
+}
+
 /// Watch this folder as the Content Factory outbox (None: stop watching it).
 #[tauri::command]
 pub fn outbox_set(app: AppHandle, state: S, path: Option<String>) -> Cmd<OutboxInfo> {

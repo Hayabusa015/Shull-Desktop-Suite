@@ -463,3 +463,21 @@ fn second_computer_sees_a_newer_version_and_refreshes_explicitly() {
     );
     let _ = RefCell::new(0);
 }
+
+#[test]
+fn archived_copies_do_not_mask_new_unprotected_files() {
+    let d = tempfile::tempdir().unwrap();
+    let a = computer(d.path(), "a");
+    a.file("Physics/1.3 Lab - Motion Graphs.pdf", b"old");
+    let folder = DesktopFolder::new(d.path().join("Drive/Shull File Butler/Teaching"));
+    let dest = desktop_dest(&a, &folder);
+    run(&a.r(), &folder, &dest, "P", 50).unwrap();
+    assert_eq!(status(&a.db).unwrap().written, 1);
+    a.db.conn
+        .execute("UPDATE resources SET archived=1", [])
+        .unwrap();
+    assert!(verify_all(&a.r(), &folder, &dest).unwrap().is_empty());
+    a.file("Physics/1.4 Lab - Velocity.pdf", b"new");
+    let s = status(&a.db).unwrap();
+    assert_eq!((s.tracked, s.written, s.verified), (1, 0, 0));
+}

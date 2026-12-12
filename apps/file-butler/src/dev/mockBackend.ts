@@ -398,6 +398,9 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
     case 'app_info':
       return { version: '0.1.0-preview', deviceId: 'PREVIEW', dataDir: '(preview: in memory)', rulePack: rulePack() };
     case 'rules_reload': return rulePack();
+    case 'outbox_check':
+      if (new URLSearchParams(location.search).has('wrongLibrary')) throw new Error('This outbox points to a different library.');
+      return '2026-12-01T12:00:00Z';
     case 'outbox_get': return { path: outbox, defaultPath: 'C:\\Users\\Preview\\Documents\\Shull\\Content Factory Outbox', teaching: active().kind === 'teaching' };
     case 'outbox_set': outbox = a.path ?? null; return { path: outbox, defaultPath: 'C:\\Users\\Preview\\Documents\\Shull\\Content Factory Outbox', teaching: true };
     case 'jobs_list': return JSON.parse(JSON.stringify(jobs));
