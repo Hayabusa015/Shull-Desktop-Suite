@@ -835,6 +835,129 @@ td.drop.dropping { background: color-mix(in srgb, var(--course, var(--accent)) 1
 /* Queue folder paths can be one long token, especially with fallback system fonts. */
 #qfoot { overflow-wrap: anywhere; }
 
+/* The weekly outline and monthly course index share the planner's course colors. */
+.week thead th, .month thead th {
+  background: var(--glass-2);
+  border-bottom: 2px solid var(--hairline-strong);
+  font-variant-numeric: tabular-nums;
+}
+.week tbody th { box-shadow: inset 3px 0 var(--course, var(--accent)); }
+.week .lcard:not(.d-compact) { gap: 5px; padding: 10px; }
+.week .lcard > b { font-size: 14px; line-height: 1.3; }
+.lcard .ldetail {
+  padding-top: 5px;
+  border-top: 1px solid var(--hairline);
+  white-space: pre-line;
+}
+.lcard .ldetail em {
+  display: block;
+  font-size: 11px;
+  color: var(--course-ink, var(--text));
+}
+.week .lcard.d-semi .lican { -webkit-line-clamp: 3; }
+.plpaste { margin-top: 4px; }
+.month .mday { padding: 8px; gap: 6px; }
+.month .mcls {
+  display: grid;
+  width: 100%;
+  box-sizing: border-box;
+  gap: 3px;
+  padding: 5px 7px;
+  border-left: 3px solid var(--course, var(--accent));
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--course, var(--accent)) 10%, transparent);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+}
+.mcls strong { font-size: 11px; color: var(--course-ink, var(--text)); }
+.pleditor .pfield {
+  padding: 12px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 8px;
+  background: var(--glass-2);
+}
+.pleditor .pfield > label:first-child { font-weight: 650; color: var(--course-ink, var(--text)); }
+.plpop .pop-line { white-space: pre-line; overflow-wrap: anywhere; }
+@media (hover: none) { .week .ladd { opacity: 1; } }
+.plpop .outline-label, .plpop .pop-line > span { display: block; padding-top: 6px; margin-bottom: 3px; border-top: 1px solid var(--hairline); font-size: 12px; font-weight: 650; color: var(--course-ink, var(--text)); }
+
+.calendar-tools {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 16px;
+  padding: clamp(14px, 2vw, 24px);
+  background: linear-gradient(105deg, color-mix(in srgb, var(--accent) 8%, var(--bg)), var(--bg) 65%);
+  border: 1px solid var(--hairline-strong);
+  border-radius: 14px;
+}
+.calendar-year { font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.calendar-period .pltitle {
+  margin: 3px 0 0;
+  min-width: 0;
+  text-align: left;
+  font-size: clamp(23px, 2.6vw, 38px);
+  letter-spacing: -.025em;
+  line-height: 1.1;
+}
+.calendar-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--hairline-strong);
+}
+.calendar-tools .plnav { flex-wrap: wrap; justify-content: flex-end; }
+.week .week-date { display: flex; align-items: baseline; gap: 6px; }
+.week-date span, .month thead th { color: var(--text-muted); letter-spacing: .04em; }
+.week-date b { font-size: 22px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.week thead th, .month thead th { padding: 12px; }
+.week thead th:first-child { width: clamp(90px, 10vw, 145px); }
+.week td.drop { padding: 8px; }
+.week tbody th {
+  padding: 14px 10px;
+  background: linear-gradient(110deg, color-mix(in srgb, var(--course) 13%, transparent), transparent);
+  overflow-wrap: anywhere;
+}
+.week .lcard:not(.d-compact) {
+  background: linear-gradient(145deg, color-mix(in srgb, var(--course) 9%, var(--bg)), var(--glass-2));
+  border-radius: 4px 10px 10px 4px;
+  padding: 12px;
+}
+.week .lcard:not(.d-compact):hover { background: var(--hover); }
+.week .lcard:not(.d-compact) > b { font-size: 15px; line-height: 1.35; }
+.week .ldetail em { margin: 2px 0 4px; }
+.week .ladd:only-child { opacity: .8; height: 34px; }
+.month .mday { min-height: 94px; }
+.month .mnum { font-size: 17px; line-height: 1.2; letter-spacing: -.035em; }
+.month .mcls { border-radius: 2px 7px 7px 2px; padding: 6px 8px; }
+.month .mcls > span { font-size: 13px; line-height: 1.35; }
+@media (max-width: 600px) {
+  .calendar-tools { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .calendar-tools .plnav { justify-content: flex-start; }
+  .calendar-tools .scanbtn { margin-left: 0; }
+}
+
+.week .lcard.d-dynamic { gap: 4px; }
+.dynamic-unit { color: var(--course-ink, var(--text-muted)); font-weight: 600; font-size: 11px; overflow-wrap: anywhere; }
+.dynamic-date { padding: 3px; border: 0; color: inherit; background: transparent; cursor: pointer; text-align: left; }
+.dynamic-date:hover, .dynamic-date:focus-visible { color: var(--accent); }
+.dynamic-preview {
+  position: fixed; inset: auto; margin: 0; box-sizing: border-box;
+  width: min(370px, calc(100vw - 12px)); max-height: min(620px, calc(100dvh - 12px));
+  overflow: auto; overscroll-behavior: contain; padding: 16px;
+  color: var(--text); background: var(--bg-raised, var(--bg));
+  border: 1px solid var(--hairline-strong); border-radius: 12px; box-shadow: 0 10px 36px #0005;
+}
+.dynamic-preview h3 { margin: 0 0 12px; font-size: 20px; }
+.dynamic-preview section { border-left: 3px solid var(--course); padding-left: 12px; margin: 12px 0; }
+.dynamic-preview h4 { color: var(--course-ink); font-size: 13px; margin: 0 0 4px; }
+.dynamic-preview .dlesson { margin: 6px 0 14px; overflow-wrap: anywhere; }
+.dynamic-preview .dlesson dl { display: block; }
+.dynamic-preview dt { margin: 7px 0 2px; font-size: 12px; font-weight: 650; }
+.dynamic-preview p { margin: 0; color: var(--text-muted); }
 /* Planner D3 and D4 (2026-12-11): Talk to plan, Print or send, days off from a calendar file, the lesson template. */
 .pltalk, .plout { margin: 0 0 18px; display: grid; gap: 10px; }
 .pltalk .phead, .plout .phead { display: flex; align-items: center; justify-content: space-between; gap: 10px; }

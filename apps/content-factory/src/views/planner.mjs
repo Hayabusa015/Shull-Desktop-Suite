@@ -5,7 +5,7 @@ import { courseList } from '../core/workwork.mjs';
 import { renderPdf } from '../review/pdfview.mjs';
 import { plannerStore } from '../planner/plannerstore.mjs';
 import { plannerSession } from '../planner/plannersession.mjs';
-import { plannerHtml, todayHtml, readEditor, readScanForm, VIEWS as PLANNER_VIEWS } from '../planner/plannerview.mjs';
+import { plannerHtml, todayHtml, readEditor, readScanForm, DENSITIES, VIEWS as PLANNER_VIEWS } from '../planner/plannerview.mjs';
 import { scanInstructions, guessClass, readScan, moveProposal, proposalLessons, icanRequest, cleanIcan } from '../planner/planscan.mjs';
 import { talkInstructions, readTalk, readTalkForm, talkLessons } from '../planner/plantalk.mjs';
 import { printModel, pdfBytes, scopeRange } from '../planner/planpdf.mjs';
@@ -57,7 +57,7 @@ export function install(app) {
     }
     return plannerHtml(H, {
       unavailable: P.unavailable, year: st?.year ?? null, lessons: st?.lessons ?? [], courses: plCourses(), resources: plResources(),
-      view: P.view, date: P.date ?? todayIso(), editing: P.editing, conflict: P.conflict, editError: P.editError,
+      clipboard: P.clipboard, view: P.view, date: P.date ?? todayIso(), editing: P.editing, conflict: P.conflict, editError: P.editError,
       imp: P.imp, stab: P.stab, settingsOpen: P.settingsOpen, pop: P.pop, drop: P.drop, density: P.density, undo: P.undo, removed: st?.removed ?? [], duplicates: P.session ? P.session.duplicates().length : 0,
       notice: P.notice, yearError: P.yearError, draft: P.draft, scan: P.scan, years: st?.years ?? [], renumber: st?.renumber ?? null,
       panels: st?.year ? plPanels(st) : '', extraTabs: st?.year ? plTabs(st) : [],
@@ -189,6 +189,52 @@ export function install(app) {
   const plRedraw = () => { if (state.tab === 'planner') { const y = $('#main').scrollTop; renderMain(); $('#main').scrollTop = y; placePop(); } };
   $('#main').addEventListener('scroll', () => { if (state.planner.pop) placePop(); }, { passive: true });
   addEventListener('resize', () => { if (state.planner.pop) placePop(); });
+  let previewAnchor = null;
+  let closeTimer;
+  function hidePreview() {
+    clearTimeout(closeTimer);
+    document.querySelector('.dynamic-preview:popover-open')?.hidePopover();
+    previewAnchor?.removeAttribute('aria-describedby');
+    previewAnchor = null;
+  }
+  function showPreview(target) {
+    const anchor = target.closest?.('[data-preview-day]');
+    if (!anchor || state.planner.pop || state.planner.dragId) return;
+    const panel = document.getElementById(`day-preview-${anchor.dataset.previewDay}`);
+    if (!panel) return;
+    clearTimeout(closeTimer);
+    if (previewAnchor === anchor && panel.matches(':popover-open')) return;
+    hidePreview();
+    previewAnchor = anchor;
+    anchor.setAttribute('aria-describedby', panel.id);
+    panel.showPopover();
+    const box = anchor.getBoundingClientRect();
+    const gap = 6;
+    const beside = box.right + gap + panel.offsetWidth <= innerWidth - gap;
+    const left = beside ? box.right + gap : Math.max(gap, box.left - gap - panel.offsetWidth);
+    panel.style.left = `${left}px`;
+    panel.style.top = `${Math.max(gap, Math.min(box.top, innerHeight - panel.offsetHeight - gap))}px`;
+  }
+  document.addEventListener('pointerover', (e) => {
+    if (e.pointerType === 'touch') return;
+    if (e.target.closest?.('.dynamic-preview')) clearTimeout(closeTimer);
+    else showPreview(e.target);
+  });
+  document.addEventListener('pointerout', (e) => {
+    if (e.target.closest?.('[data-preview-day], .dynamic-preview') && !e.relatedTarget?.closest?.('[data-preview-day], .dynamic-preview')) {
+      closeTimer = setTimeout(hidePreview, 220);
+    }
+  });
+  document.addEventListener('focusin', (e) => {
+    if (e.target.matches?.(':focus-visible')) showPreview(e.target);
+  });
+  document.addEventListener('focusout', (e) => { if (e.target === previewAnchor) hidePreview(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hidePreview(); });
+  document.addEventListener('pointerdown', (e) => { if (!e.target.closest?.('.dynamic-preview')) hidePreview(); });
+  document.addEventListener('scroll', (e) => {
+    if (previewAnchor && !e.target.closest?.('.dynamic-preview')) hidePreview();
+  }, true);
+  addEventListener('resize', hidePreview);
   // The import button counts the lessons ticked as they are ticked.
   document.addEventListener('change', (e) => {
     const f = e.target.closest?.('form[data-form="pl-imp-go"]'); if (!f || e.target.name !== 'ids') return;
@@ -284,7 +330,7 @@ export function install(app) {
       void cls;
     } else if (act === 'pl-stab') { P.stab = b.dataset.stab; P.settingsOpen = true; }
     else if (act === 'pl-off-remove') { const r = await S.removeDaysOff(b.dataset.key); P.settingsOpen = true; P.yearError = r.ok ? null : r.message; if (r.ok) P.notice = r.message; }
-    else if (act === 'pl-density') { P.density = ['compact', 'semi', 'full'].includes(b.dataset.density) ? b.dataset.density : 'semi'; keep('plDensity', P.density); P.pop = null; }
+    else if (act === 'pl-density') { P.density = DENSITIES.some(([d]) => d === b.dataset.density) ? b.dataset.density : 'semi'; keep('plDensity', P.density); P.pop = null; }
     else if (act === 'pl-move') {
       // A lesson was dropped on a day: place it, or ask what to do when that day already has a lesson.
       const l = plLesson(b.dataset.id);
@@ -310,6 +356,16 @@ export function install(app) {
       const r = await S.restoreLessons(act === 'pl-undo' ? (P.undo ?? []) : [b.dataset.id]); P.undo = null; report(r);
     } else if (act === 'pl-approve' || act === 'pl-approve-week') {
       const r = await S.approve(act === 'pl-approve' ? [b.dataset.id] : String(b.dataset.ids ?? '').split(',').filter(Boolean)); report(r);
+    } else if (act === 'pl-copy') {
+      const source = plLesson(b.dataset.id);
+      if (source) {
+        P.clipboard = structuredClone(source);
+        P.pop = null;
+        P.notice = 'Lesson copied. Choose Paste lesson on a meeting day for this course.';
+      }
+    } else if (act === 'pl-paste' && P.clipboard) {
+      const r = await S.addLesson({ classId: b.dataset.class, date: b.dataset.date, copy: P.clipboard });
+      P.notice = r.ok ? 'Lesson pasted.' : r.message;
     } else if (act === 'pl-add') {
       const r = await S.addLesson({ classId: b.dataset.class, date: b.dataset.date || null });
       if (r.ok) { P.editing = structuredClone(r.lesson); P.conflict = null; } else toast(r.message);
