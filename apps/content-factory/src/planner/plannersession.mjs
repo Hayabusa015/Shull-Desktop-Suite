@@ -4,7 +4,7 @@
  * overwriting work done on the other computer. Nothing here deletes a lesson.
  *
  * Every action resolves { ok, message?, conflicts? } and leaves the session as it was on failure. */
-import { isDate as isDateStr, updateDaysOff, removeDaysOff, commonDaysOff, relay, placeLesson, setRemoved, duplicateExtras, isDuplicateOf, newYear, newClass, addClass, newLesson, editLesson, bump, cancelDay, addDaysOff, upgrade, useShullTemplate, carryClasses, rollOver, classDays, curriculumSnapshot, unitMoves, renumberLessons } from './planner.mjs';
+import { addField, renameField, moveField, removeField, isDate as isDateStr, updateDaysOff, removeDaysOff, commonDaysOff, relay, placeLesson, setRemoved, duplicateExtras, isDuplicateOf, newYear, newClass, addClass, newLesson, editLesson, bump, cancelDay, addDaysOff, upgrade, useShullTemplate, carryClasses, rollOver, classDays, curriculumSnapshot, unitMoves, sectionMoves, renumberLessons } from './planner.mjs';
 import { nextFreeDay } from './plannerview.mjs';
 
 export function plannerSession(store, { now = () => new Date().toISOString() } = {}) {
@@ -70,8 +70,9 @@ export function plannerSession(store, { now = () => new Date().toISOString() } =
         return { ok: true, recorded: r.saved };
       }
       const moves = unitMoves(s.year.curriculum, courses);
-      const { changed, stuck } = renumberLessons([...s.lessons, ...s.removed], moves, now());
-      if (moves.length && (changed.length || stuck.length)) { s.renumber = { moves, changed, stuck, snap }; return { ok: true }; }
+      const sections = sectionMoves(s.year.curriculum, courses, moves);
+      const { changed, stuck } = renumberLessons([...s.lessons, ...s.removed], moves, now(), sections);
+      if ((moves.length || sections.length) && (changed.length || stuck.length)) { s.renumber = { moves, sections, changed, stuck, snap }; return { ok: true }; }
       if (JSON.stringify(snap) !== JSON.stringify(s.year.curriculum)) await saveYear({ ...s.year, curriculum: snap, updatedAt: now() });
       return { ok: true };
     }),
@@ -88,7 +89,7 @@ export function plannerSession(store, { now = () => new Date().toISOString() } =
       await saveYear({ ...s.year, curriculum: R.snap, updatedAt: now() });
       s.renumber = null;
       const left = R.stuck.length ? ` ${R.stuck.length} lesson${R.stuck.length === 1 ? "'s section has" : "s' sections have"} no place in the new unit and kept the old reference.` : '';
-      return { ok: true, message: `Moved ${saved.length} lesson${saved.length === 1 ? '' : 's'} to the new unit numbers.${left}` };
+      return { ok: true, message: `Moved ${saved.length} lesson${saved.length === 1 ? '' : 's'} to the new numbers.${left}` };
     }),
 
     /** Keep the lessons as they are and stop offering for these titles. */
@@ -406,6 +407,76 @@ export function plannerSession(store, { now = () => new Date().toISOString() } =
       s.years = [...s.years.filter((x) => x.id !== year.id), { id: year.id, label: year.label, start: year.start, end: year.end }].sort((a, b) => a.start.localeCompare(b.start));
       return { ok: n === r.lessons.length, copied: n, overflow: r.overflow.length,
         message: `${year.label} started from ${old}: ${n} lesson${n === 1 ? '' : 's'} copied in unit order${r.overflow.length ? `; ${r.overflow.length} didn't fit before the last day and are unscheduled` : ''}. ${old} is unchanged.` };
+    }),
+
+    /**
+     * Change a lesson template's fields (playbook D2's leftover, done in D4): add, rename, move or
+     * remove one. Lessons keep what they hold in every field, so removing one never loses writing, and
+     * a field that comes back shows it again.
+     * @param change {op: 'add', label, kind} | {op: 'rename', fieldId, label} | {op: 'move', fieldId, to} | {op: 'remove', fieldId}
+     */
+    editTemplate: (templateId, change) => wrap(async () => {
+      const t = s.year?.templates.find((x) => x.id === templateId);
+      if (!t) return { ok: false, message: 'That template isn\'t in this year.' };
+      const next = change.op === 'add' ? addField(t, change.label, change.kind ?? 'text')
+        : change.op === 'rename' ? renameField(t, change.fieldId, change.label)
+        : change.op === 'move' ? moveField(t, change.fieldId, Number(change.to))
+        : change.op === 'remove' ? removeField(t, change.fieldId)
+        : null;
+      if (!next) return { ok: false, message: 'Not a template change.' };
+      const r = await saveYear({ ...s.year, templates: s.year.templates.map((x) => (x.id === templateId ? next : x)), updatedAt: now() });
+      if (!r.saved) return { ok: false, message: 'The year was changed on another computer. Reopen the Planner to see it.' };
+      const f = change.op === 'add' ? next.fields.at(-1) : t.fields.find((x) => x.id === change.fieldId);
+      return { ok: true, message: change.op === 'add' ? `${f.label} added to ${t.name}.` : change.op === 'remove' ? `${f.label} taken off ${t.name}. What lessons wrote in it is kept.` : 'Template saved.' };
+    }),
+
+    /** Which template a class uses. */
+    setClassTemplate: (classId, templateId) => wrap(async () => {
+      if (!s.year.templates.some((t) => t.id === templateId)) return { ok: false, message: 'That template isn\'t in this year.' };
+      const r = await saveYear({ ...s.year, classes: s.year.classes.map((c) => (c.id === classId ? { ...c, templateId } : c)), updatedAt: now() });
+      return r.saved ? { ok: true, message: 'Saved.' } : { ok: false, message: 'The year was changed on another computer. Reopen the Planner to see it.' };
+    }),
+
+    /**
+     * Add days off read from a district calendar file (already checked by readIcsDaysOff). With
+     * `movePlan`, lessons after them move forward as for a snow day.
+     */
+    addDaysOffList: (list, { movePlan = false } = {}) => wrap(async () => {
+      const picked = list.filter((d) => !d.added);
+      if (!picked.length) return { ok: false, message: 'Tick at least one that isn\'t on the calendar yet.' };
+      let y = s.year;
+      for (const d of picked) y = addDaysOff(y, { from: d.from < s.year.start ? s.year.start : d.from, to: d.to > s.year.end ? s.year.end : d.to, label: d.label });
+      y = { ...y, updatedAt: now() };
+      const first = picked.map((d) => d.from).sort()[0];
+      const moved = movePlan ? relay(s.lessons, s.year, y, { from: first < s.year.start ? s.year.start : first, now: now() }) : null;
+      const r = await saveYear(y);
+      if (!r.saved) return { ok: false, message: 'The year was changed on another computer. Reopen the Planner to see it.' };
+      let n = 0, over = 0;
+      if (moved) {
+        const ch = moved.lessons.filter((l) => moved.moved.includes(l.id));
+        const sv = await saveLessons(ch);
+        replace(ch.filter((l) => sv.saved.includes(l.id)));
+        n = sv.saved.length; over = moved.overflow.length;
+      }
+      return { ok: true, added: picked.length, message: `${picked.length} day${picked.length === 1 ? '' : 's'} off added from the calendar file.${moved ? ` ${n} lesson${n === 1 ? '' : 's'} moved forward${over ? `; ${over} went past the last day and are unscheduled` : ''}.` : ''}` };
+    }),
+
+    /** The year's Google Calendar links (null before the first send), remembered for saving. */
+    calendarLinks: () => wrap(async () => {
+      const links = await store.calendarLinks(s.year.id);
+      s.calendarBase = links;
+      return { ok: true, links };
+    }),
+    /** Keep the links after a send. A copy changed on another computer is merged, never lost. */
+    saveCalendarLinks: (links) => wrap(async () => {
+      const doc = { ...links, updatedAt: now() };
+      let r = await store.saveCalendarLinks(s.year.id, doc, s.calendarBase ?? null);
+      if (!r.saved && r.conflict) {
+        const merged = { ...doc, events: { ...(r.conflict.calendarId === doc.calendarId ? r.conflict.events : {}), ...doc.events } };
+        r = await store.saveCalendarLinks(s.year.id, merged, r.conflict);
+        if (r.saved) s.calendarBase = merged;
+      } else if (r.saved) s.calendarBase = doc;
+      return r.saved ? { ok: true } : { ok: false, message: "Which events are which lessons couldn't be saved. Send again to carry on." };
     }),
 
     /** Attach or detach a library resource (File Butler's resource id). */

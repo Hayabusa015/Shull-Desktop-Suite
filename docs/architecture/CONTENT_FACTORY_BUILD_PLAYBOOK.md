@@ -218,6 +218,17 @@ Paste: `Run playbook step E3.`
 
 ### F1. Design · **Opus** → F2 build · **Sonnet** → F3 review · **Opus**
 
+Design (2026-12-11): Create gets a **Whole unit** mode beside Unit, Midterm and Final. It lists every template in the
+list in use, grouped by stage in WorkWork's build order (`workflows/build-deliverable.md`, "Build order within a
+section", with the unit roadmap and reading first per `workflows/unit-textbook.md`), with the usual set ticked
+(from Matt's filed units: Chemistry Units 2 and 6) and what already exists unticked. Each document group becomes an
+ordinary Create job: one per section for a template that makes one per section, one per unit otherwise, so a stopped
+run is retried a section at a time. The jobs run one at a time in that order on the existing queue (pause, resume,
+retry). A **checkpoint** pauses the queue before a stage (before the quiz by default) so Matt can check the earlier
+documents in Review. The Queue shows each run's progress, with "Try the stopped ones again" (back in their place in
+the order) and "Cancel the rest". Each prompt says where the job sits in the run and names the earlier job folders.
+Logic: `src/create/wholeunit.mjs`, `src/run/runner.mjs` (checkpoints and runs); view: `src/views/wholeunit.mjs`.
+
 ---
 
 ## Any time
@@ -252,10 +263,10 @@ Paste: `Run playbook step E3.`
 | C10 Connect wizard, steps 1–4 | Sonnet | ✅ 2026-12-05 Matt's screenshot: all four checks green and "File Butler: connected" on his PC (File Butler 0.7.1, Teaching profile). Steps 5–6 (Opus, File Butler 0.7.2) not started |
 | D1 Planner model | Opus | ✅ 2026-12-05 (ADR-0024 accepted by Matt; `planner.mjs`, `plannerstore.mjs`, 16 tests, CI green) |
 | D2 Week grid | Sonnet | ☐ built 2026-12-05 on Opus, in the repo only: Planner tab (also in a plain browser), day/week/month views, Today card on the Unit map dashboard, lesson card editor on the class template, sections from WorkWork, Bump one lesson or the sequence, cancelled days, resources attached or dragged from the library, Make it. Published 2026-12-05 with `db` and `user` declared (ADR-0024 accepted). Template field editing in the app is left for D4. Tick after use on Matt's PC |
-| D3 Talk to plan | Sonnet | ☐ |
-| D4 Calendar, PDF, roll over | Sonnet | ☐ |
+| D3 Talk to plan | Sonnet | ☐ built 2026-12-11 on Opus, in the repo only (branch `claude/planner-extras-oat5on`, ADR-0024 addendum): mic through `dictation` or Win+H, Claude writes one card per class per day, unclear fields blank and highlighted, transcript beside the cards, nothing saved until Matt adds them. Needs `dictation` declared at publish. Tick after use on Matt's PC |
+| D4 Calendar, PDF, roll over | Sonnet | ☐ part built 2026-12-11 on Opus, in the repo only: PDF of a day, week, month or unit; calendar file (.ics); days off from the district's calendar file; Send to Google Calendar through Matt's connector; lesson template editing (D2's leftover). Roll over was built in D2. Still to build: unit timeline, standards coverage, pacing check, share link. Needs `downloads` and `mcp` (Google Calendar) declared at publish |
 | D5 Review | Opus | ☐ |
-| E1 Apply changes safely | Opus | ☐ |
-| E2 Drag-and-drop board | Sonnet | ☐ |
+| E1 Apply changes safely | Opus | ☐ built 2026-12-11 (`src/curriculum/`): the board read with WorkWork's parser, codes by position (a code that leaves a unit is retired by default, or the gap closed), only the changed unit lines rewritten in the course's own format and refused unless WorkWork reads them back as the board; knock-on report (codes, filed documents, lesson plans, lines left as they are); Apply runs the Secretary under WorkWork's CHANGE_CONTROL §1a (record, then Matt's decision in his words, then implement and verify); Planner and File Butler follow a section moved on its own by exact title (File Butler renames within a unit; a section moved to another unit is listed, not moved). Tick when Matt has applied a real change |
+| E2 Drag-and-drop board | Sonnet | ☐ built 2026-12-11 on Opus: Curriculum tab, a board per course, drag cards and unit headings (Alt+arrows too), rename, add, remove, Undo, Review and the change list; tick after use on Matt's PC |
 | E3 Review | Opus | ☐ |
-| F Whole units | Opus/Sonnet | ☐ |
+| F Whole units | Opus/Sonnet | ☐ F1 design and F2 build done 2026-12-11 on Opus (Create → Whole unit, checkpoints, run retry and cancel; tests in `wholeunit.test.mjs`, `control.test.mjs`, `shell.test.mjs`), draft PR; F3 review and a real unit on Matt's PC to go |

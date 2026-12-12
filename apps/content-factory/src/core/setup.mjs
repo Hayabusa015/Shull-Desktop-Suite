@@ -103,12 +103,43 @@ export async function cloneWorkWork(sys, dir) {
   return findWorkWork(sys, dir);
 }
 
-/** `git pull --ff-only` in the clone: never merges, rebases or discards anything. */
+/** Git's message without its "hint:" lines, which say nothing on their own. */
+const gitMessage = (s) => firstLine(String(s).split(/\r?\n/).filter((l) => !/^\s*hint:/i.test(l)).join('\n'));
+
+/**
+ * Bring the clone up to date with GitHub. A fast-forward when it can be one. When this computer has
+ * commits GitHub doesn't (a Content Factory job commits its build specs in the clone) and GitHub has
+ * moved on too, those local commits are replayed on top of GitHub's (`git rebase --autostash`), the
+ * way `git pull --rebase` would; loose files are set aside and put back. Nothing is discarded or
+ * pushed: if the replay can't finish it is undone (`git rebase --abort`) and the clone stays as it was.
+ */
 export async function pullWorkWork(sys, dir) {
-  const r = await run(sys, 'git pull --ff-only', { cwd: dir, timeout: 120000 });
-  return r.code === 0
-    ? { ok: true, detail: firstLine(r.out) }
-    : { ok: false, problem: `WorkWork couldn't be brought up to date: ${firstLine(r.out)}. The last copy is used.` };
+  const git = (args, timeout) => run(sys, `git ${args}`, { cwd: dir, ...(timeout ? { timeout } : {}) });
+  const stale = (why) => ({ ok: false, problem: `WorkWork couldn't be brought up to date: ${why} The last copy is used.` });
+  const busyGit = async () => {
+    for (const d of ['rebase-merge', 'rebase-apply', 'MERGE_HEAD']) {
+      const r = await git(`rev-parse --git-path ${d}`);
+      if (r.code === 0 && (await sys.exists(sys.join(dir, r.out.trim())))) return true;
+    }
+    return false;
+  };
+  if (await busyGit()) return stale('a git merge or rebase was left unfinished in the WorkWork folder. Finish it or run "git rebase --abort" there.');
+  const fetched = await git('fetch origin', 120000);
+  if (fetched.code !== 0) return stale(`GitHub couldn't be reached (${gitMessage(fetched.out) || 'no message'}).`);
+  const ff = await git('merge --ff-only "@{u}"', 120000);
+  if (ff.code === 0) return { ok: true, detail: gitMessage(ff.out) };
+  const counts = await git('rev-list --left-right --count "HEAD...@{u}"');
+  const [ahead, behind] = counts.code === 0 ? counts.out.trim().split(/\s+/).map(Number) : [NaN, NaN];
+  if (!(ahead > 0 && behind > 0)) return stale(`${gitMessage(ff.out) || 'git gave no reason'}.`);
+  if ((await git('var GIT_COMMITTER_IDENT')).code !== 0) {
+    return stale(`this computer has ${ahead} commit${ahead === 1 ? '' : 's'} GitHub doesn't, and git doesn't know your name to replay ${ahead === 1 ? 'it' : 'them'}. In the WorkWork folder run: git config user.name "Your Name" and git config user.email "you@users.noreply.github.com".`);
+  }
+  const rebased = await git('rebase --autostash "@{u}"', 120000);
+  if (rebased.code === 0) {
+    return { ok: true, detail: `Your ${ahead} local commit${ahead === 1 ? ' was' : 's were'} kept and put on top of GitHub's ${behind} new one${behind === 1 ? '' : 's'}.` };
+  }
+  await git('rebase --abort');
+  return stale(`this computer's ${ahead} commit${ahead === 1 ? '' : 's'} and GitHub's ${behind} new one${behind === 1 ? '' : 's'} change the same lines, so they weren't combined. Nothing was changed.`);
 }
 
 /**

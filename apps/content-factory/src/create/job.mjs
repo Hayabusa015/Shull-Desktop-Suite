@@ -5,14 +5,14 @@
  * packages/generation-schema, checked by check.mjs); notes and options go in the prompt, never the
  * ticket (ticket description, ADR-0022). Plan §5–§7, playbook C4. */
 
-import { templateFor } from '../content/templates.mjs';
+import { templateFor, versionLetters } from '../content/templates.mjs';
 import { ticketHead, ticketOutput } from '../content/ticket.mjs';
 import { promptHead, promptTail, typeWords } from '../content/prompt.mjs';
 
 // The catalog, the shared ticket and prompt parts, and the template helpers, under the names this module
 // has always had (main.mjs, phone mode and the tests import them from here).
 export { TEMPLATES, FORMS, OPTIONS } from '../content/catalog.mjs';
-export { canTicket, optionsFor, formsFor } from '../content/templates.mjs';
+export { canTicket, optionsFor, formsFor, tickForm, versionLetters } from '../content/templates.mjs';
 export { CF_VERSION, newJobId } from '../content/ticket.mjs';
 export { DONE_FILE, promptTail } from '../content/prompt.mjs';
 
@@ -33,7 +33,8 @@ export function planJob({ pack, course, unit, codes, split, familyId, forms = {}
 
   const groups = split === 'combined' && chosen.length > 1 ? [chosen] : chosen.map((s) => [s]);
   const variants = [];
-  const bases = forms.ab ? [{ version: 'A' }, { version: 'B' }] : [{}];
+  const letters = versionLetters(forms);
+  const bases = letters.length ? letters.map((version) => ({ version })) : [{}];
   variants.push(...bases);
   if (forms.modified) variants.push({ differentiation: 'Modified' });
   if (forms.challenge) variants.push({ differentiation: 'Challenge' });
@@ -49,7 +50,7 @@ export function planJob({ pack, course, unit, codes, split, familyId, forms = {}
         o.expectedName = pack.naming.documentName({
           course: course.slug, type: tpl.type, sections: group.map((s) => s.code), unit: unit.number,
           topic: sectionTopic(group[0]), unitTitle: unit.short || unit.title,
-          version: v.version, key: role === 'key', extension: format, descriptor: v.differentiation,
+          version: v.version, key: role === 'key', extension: format, descriptor: [tpl.descriptor, v.differentiation].filter(Boolean).join(' ') || undefined,
         });
       } catch (e) {
         o.error = String(e?.message ?? e);
@@ -81,9 +82,9 @@ export function buildTicket({ plan, pack, course, unit, familyId, jobId, created
 /**
  * The prompt Claude Code is given: the job, pointers into WorkWork (never its rules pasted in), the
  * expected files and what done means. It starts at the Overseer, WorkWork's own rule for every
- * classroom deliverable (plan §7).
+ * classroom deliverable (plan §7). `more` is extra lines before the tail (a whole unit says where the job sits).
  */
-export function buildPrompt({ family, course, unit, plan, notes = {}, options = {}, optionDefs = [], jobFolder }) {
+export function buildPrompt({ family, course, unit, plan, notes = {}, options = {}, optionDefs = [], jobFolder, more = [] }) {
   const tpl = templateFor(family.id);
   const L = [...promptHead()];
   L.push('## Job');
@@ -92,7 +93,7 @@ export function buildPrompt({ family, course, unit, plan, notes = {}, options = 
   const sections = unit.sections.filter((s) => plan.resources.some((r) => r.sections.includes(s.code)));
   L.push(`- Sections: ${sections.map((s) => `${s.code} ${s.title}`).join('; ')}`);
   L.push(`- Template: ${family.name} (\`templates/${family.folder ?? family.id}/\`), built with the \`${tpl.skill}\` skill`);
-  L.push(`- Type: ${typeWords(tpl.type)}`);
+  L.push(`- Type: ${typeWords(tpl.type)}${tpl.descriptor ? ` (${tpl.descriptor})` : ''}`);
   L.push(`- Documents: ${plan.resources.length === 1 ? 'one document' : `${plan.resources.length} documents`}${plan.resources.length > 1 ? ', one per section' : sections.length > 1 ? ' covering all the sections' : ''}`);
   const asked = optionDefs.map((d) => {
     const v = options[d.id];
@@ -107,6 +108,7 @@ export function buildPrompt({ family, course, unit, plan, notes = {}, options = 
     if (overall) L.push(overall);
     for (const [s, n] of per) L.push(`- ${s.code} ${s.title}: ${n}`);
   }
+  L.push(...more);
   L.push(...promptTail({ course, skill: tpl.skill, folder: family.folder ?? family.id, plan, jobFolder }));
   return L.join('\n');
 }

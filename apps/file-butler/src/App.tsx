@@ -21,6 +21,7 @@ import { Activity } from './views/Activity';
 import { Placeholder } from './views/Placeholder';
 import { Revisions } from './views/Revisions';
 import { DuplicatesView } from './views/DuplicatesView';
+import { DriveCheck } from './views/DriveCheck';
 import { Backup } from './views/Backup';
 import { Rules } from './views/Rules';
 import { SetupAssistant } from './views/SetupAssistant';
@@ -210,9 +211,10 @@ export function App() {
             {view === 'settings' && <Page k="settings"><Settings profiles={profiles} onProfiles={reload} theme={theme} setTheme={chooseTheme} notify={notify} /></Page>}
             {view === 'revisions' && <Page k="revisions"><Revisions go={(p) => { setView('files'); go(p); }} /></Page>}
             {view === 'duplicates' && <Page k="duplicates"><DuplicatesView notify={notify} onCount={setDupes} /></Page>}
+            {view === 'drivecheck' && active.kind === 'teaching' && <Page k="drivecheck"><DriveCheck key={active.id} notify={notify} /></Page>}
             {view === 'backup' && <Page k="backup"><Backup notify={notify} onChanged={refreshStatus} /></Page>}
             {view === 'rules' && <Page k="rules"><Rules profile={active} notify={notify} /></Page>}
-            {!['files', 'inbox', 'ready', 'activity', 'settings', 'revisions', 'duplicates', 'backup', 'rules'].includes(view) && <Page k={view}><Placeholder id={view} /></Page>}
+            {!['files', 'inbox', 'ready', 'activity', 'settings', 'revisions', 'duplicates', 'drivecheck', 'backup', 'rules'].includes(view) && <Page k={view}><Placeholder id={view} /></Page>}
             {view !== 'files' && <ExternalDropLayer enabled={false} cwd={cwd} cwdName={cwdName} notify={notify} />}
           </main>
         </div>

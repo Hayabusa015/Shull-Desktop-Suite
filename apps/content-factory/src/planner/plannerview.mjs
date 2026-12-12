@@ -295,6 +295,8 @@ function toolbar(h, view, model, year, density = null, around = null) {
     <div class="calendar-actions"><div class="seg-pill" role="group" aria-label="View">${views}</div>
     ${density ? `<div class="segs" role="group" aria-label="How much of each lesson to show">${DENSITIES.map(([d, t]) => `<button type="button" class="seg-btn" data-act="pl-density" data-density="${d}" aria-pressed="${d === density}">${t}</button>`).join('')}</div>` : ''}
     ${scanButton(h)}
+    <button type="button" class="btn press" data-act="pl-talk-open">${h.icon('pulse')}Talk to plan</button>
+    <button type="button" class="btn press" data-act="pl-out-open">${h.icon('download')}Print or send</button>
     </div>
   </div>`;
 }
@@ -372,7 +374,7 @@ export function yearSetupHtml(h, { draft = {}, error = null }) {
 }
 
 /** Classes and days off: the parts of the year the week grid needs. */
-export function yearEditHtml(h, { year, years = [], courses, error = null, stab = 'classes', imp = null }) {
+export function yearEditHtml(h, { year, years = [], courses, error = null, stab = 'classes', imp = null, extraTabs = [] }) {
   const yopts = (years.length ? years : [year]).map((y) => `<option value="${h.esc(y.id)}" ${y.id === year.id ? 'selected' : ''}>${h.esc(y.label)}</option>`).join('');
   const yearsHtml = `<h3>School years</h3>
     <form data-form="pl-open-year" class="plform"><label>Year <select name="year">${yopts}</select></label><button type="submit" class="btn press">Open</button></form>
@@ -427,10 +429,13 @@ export function yearEditHtml(h, { year, years = [], courses, error = null, stab 
         <button type="submit" class="btn primary press">Add the ticked days off</button>
       </form>`;
   };
-  const tabs = [['classes', 'Classes and days off'], ['common', 'Common days off'], ['import', 'Import lessons'], ['years', 'School years']];
+  // D4's tabs (the lesson template, days off from a calendar file) are built by plannerextras.mjs and
+  // handed in as extraTabs: [{key, label, html}].
+  const tabs = [['classes', 'Classes and days off'], ['common', 'Common days off'], ...extraTabs.map((t) => [t.key, t.label]), ['import', 'Import lessons'], ['years', 'School years']];
   const tab = tabs.some(([k]) => k === stab) ? stab : 'classes';
+  const extra = extraTabs.find((t) => t.key === tab);
   const tabBar = `<div class="navtabs" role="tablist" aria-label="Calendar settings">${tabs.map(([k, t]) => `<button type="button" role="tab" class="navlink" data-act="pl-stab" data-stab="${k}" aria-selected="${k === tab}" aria-pressed="${k === tab}">${t}</button>`).join('')}</div>`;
-  return `<div class="card plyear">${tabBar}${tab === 'common' ? commonHtml() : tab === 'import' ? importHtml(h, { year, years, imp, courses }) : tab === 'years' ? yearsHtml : classesHtml}${error ? `<p class="err" role="alert">${h.esc(error)}</p>` : ''}</div>`;
+  return `<div class="card plyear">${tabBar}${extra ? extra.html : tab === 'common' ? commonHtml() : tab === 'import' ? importHtml(h, { year, years, imp, courses }) : tab === 'years' ? yearsHtml : classesHtml}${error ? `<p class="err" role="alert">${h.esc(error)}</p>` : ''}</div>`;
 }
 
 /* ---------- scan a week ---------- */
@@ -591,16 +596,16 @@ export function plannerHtml(h, ctx) {
   const undo = ctx.undo ? ` <button type="button" class="btn press" data-act="pl-undo">Undo</button>` : '';
   const R = ctx.renumber;
   const cname = (slug) => (ctx.courses ?? []).find((c) => c.slug === slug)?.name ?? slug;
-  const renumberBanner = R ? `<div class="notice" role="status" data-renumber>${h.icon('info')}<span><strong>WorkWork renumbered units.</strong> ${R.moves.map((m) => h.esc(`${cname(m.course)}: ${m.title} moved from Unit ${m.from} to Unit ${m.to}.`)).join(' ')} ${R.changed.length} lesson${R.changed.length === 1 ? '' : 's'} still point${R.changed.length === 1 ? 's' : ''} at the old number${R.stuck.length ? ` (${R.stuck.length} more ha${R.stuck.length === 1 ? 's a section' : 've sections'} with no place in the new unit and will stay as they are)` : ''}. <button type="button" class="btn primary press" data-act="pl-renumber">Move them to the new numbers</button> <button type="button" class="btn press" data-act="pl-renumber-keep">Leave them</button></span></div>` : '';
+  const renumberBanner = R ? `<div class="notice" role="status" data-renumber>${h.icon('info')}<span><strong>WorkWork renumbered ${R.moves.length ? 'units' : 'sections'}.</strong> ${[...R.moves.map((m) => `${cname(m.course)}: ${m.title} moved from Unit ${m.from} to Unit ${m.to}.`), ...(R.sections ?? []).map((m) => `${cname(m.course)}: ${m.title} moved from ${m.from} to ${m.to}.`)].map((t) => h.esc(t)).join(' ')} ${R.changed.length} lesson${R.changed.length === 1 ? '' : 's'} still point${R.changed.length === 1 ? 's' : ''} at the old number${R.stuck.length ? ` (${R.stuck.length} more ha${R.stuck.length === 1 ? 's a section' : 've sections'} with no place in the new unit and will stay as they are)` : ''}. <button type="button" class="btn primary press" data-act="pl-renumber">Move them to the new numbers</button> <button type="button" class="btn press" data-act="pl-renumber-keep">Leave them</button></span></div>` : '';
   const editor = ctx.editing ? editorHtml(h, { ...ctx, lesson: ctx.editing, conflict: ctx.conflict, error: ctx.editError }) : '';
   return `<div class="planner"><h1 class="page-title">Planner</h1>
     ${notice ? `<div class="notice" role="status">${h.icon('info')}<span>${h.esc(notice)}${undo}</span></div>` : ''}
     ${renumberBanner}${dupeBanner}
-    ${scanHtml(h, ctx)}
+    ${scanHtml(h, ctx)}${ctx.panels ?? ''}
     ${year.classes.length ? body : '<p class="lede">Add a class for each course you teach (below), then scan a week or add lessons by hand.</p>'}
     ${editor}${pop}${ctx.drop ? dropHtml(h, { year, drop: ctx.drop, lessons: ctx.lessons, courses: ctx.courses }) : ''}
     ${removedHtml(h, { year, removed: ctx.removed ?? [], courses: ctx.courses })}
-    <details class="plsettings" ${year.classes.length && !ctx.settingsOpen ? '' : 'open'}><summary>Classes and calendar</summary>${yearEditHtml(h, { ...ctx, error: ctx.yearError, stab: ctx.stab, imp: ctx.imp })}</details></div>`;
+    <details class="plsettings" ${year.classes.length && !ctx.settingsOpen ? '' : 'open'}><summary>Classes and calendar</summary>${yearEditHtml(h, { ...ctx, error: ctx.yearError, stab: ctx.stab, imp: ctx.imp, extraTabs: ctx.extraTabs ?? [] })}</details></div>`;
 }
 
 export const _test = { dayInfo, toMs };

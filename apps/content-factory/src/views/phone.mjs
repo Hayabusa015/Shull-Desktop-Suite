@@ -2,7 +2,7 @@
  * Part of the page: main.mjs calls install(app) where this code used to stand, so it runs in the same order as
  * before. `app` holds the page's shared state and helpers, and the functions every part of the page offers. */
 import { pullWorkWork } from '../core/setup.mjs';
-import { templateFor } from '../content/templates.mjs';
+import { templateFor, tickForm } from '../content/templates.mjs';
 import { checkTicket } from '../check.mjs';
 import { planJob, buildTicket, buildPrompt, formsFor, optionsFor, newJobId } from '../create/job.mjs';
 import { submitButton } from '../core/ui.mjs';
@@ -146,7 +146,10 @@ export function install(app) {
       if (t.type === 'checkbox') { const set = new Set(o[t.dataset.phOpt] ?? []); t.checked ? set.add(t.value) : set.delete(t.value); o[t.dataset.phOpt] = [...set]; } else o[t.dataset.phOpt] = t.value;
       state.options = { ...state.options, [fam]: o }; keep('options', state.options); return;
     }
-    if (t.dataset.phForm !== undefined) state.forms = { ...state.forms, [t.dataset.phForm]: t.checked };
+    if (t.dataset.phForm !== undefined) {
+      state.forms = tickForm(state.forms, t.dataset.phForm, t.checked);
+      document.querySelectorAll('input[data-ph-form]').forEach((x) => { x.checked = !!state.forms[x.dataset.phForm]; });
+    }
   }
 
   /** Phone buttons. Returns true when it handled the click. */

@@ -6,6 +6,7 @@
  *   planner                                    {v, kind: 'planner', current}   which year opens first
  *   planner/years/<yearId>                     the year: calendar, classes, templates
  *   planner/years/<yearId>/lessons/<lessonId>  one lesson card
+ *   planner/years/<yearId>/calendar/google     which Google Calendar event is which lesson's (D4)
  *
  * One document per lesson: a save replaces exactly one card (no merge surprises), a move is a date
  * change, and a year's lessons are one modest collection (about 900 a year; the store scans
@@ -27,6 +28,7 @@ export function paths(uid) {
     year: (yearId) => `${root}/years/${yearId}`,
     lessons: (yearId) => `${root}/years/${yearId}/lessons`,
     lesson: (yearId, lessonId) => `${root}/years/${yearId}/lessons/${lessonId}`,
+    calendar: (yearId) => `${root}/years/${yearId}/calendar/google`,
   };
 }
 
@@ -84,6 +86,14 @@ export function plannerStore(db, uid) {
      * changed since, nothing is written and the stored copy comes back as `conflict`.
      */
     async saveYear(year, base = null) { return guardedSet(p.year(year.id), year, base); },
+
+    /**
+     * The year's links to Google Calendar events ({calendarId, events: {lessonId: {eventId, sig}}}), kept
+     * beside the lessons so sending again updates the same events. Saved like the rest: a copy changed
+     * on another computer since `base` is not overwritten.
+     */
+    async calendarLinks(yearId) { return plain(await call(() => db.doc(p.calendar(yearId)).get())); },
+    async saveCalendarLinks(yearId, links, base = null) { return guardedSet(p.calendar(yearId), links, base); },
 
     /** A year's lessons, optionally only those dated from..to (unscheduled ones come with a full read). */
     async lessons(yearId, { from = null, to = null } = {}) {

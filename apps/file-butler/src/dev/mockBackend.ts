@@ -1,6 +1,6 @@
 /* PREVIEW BACKEND, used only outside Tauri (browser development and UI tests). It holds invented
  * sample entries in memory and never touches the filesystem. The UI labels this mode "Preview data". */
-import type { GenerationJob, JobLine, FiledBadge, JobFiling, RuleMatch, Duplicates, FileHistory, RecentRevision, RevisionInfo, ImportPlan, ImportProgress, PlanItem, ActivityEvent, EngineEvent, Entry, EntryKind, FileTarget, InboxItem, ProfileSummary, Route, UserRule, WatchedFolder } from '@shull/shared-types';
+import type { GenerationJob, JobLine, FiledBadge, JobFiling, RuleMatch, Duplicates, DriveCheckGroup, DriveCheckItem, DriveCopyRequest, DriveCopyOutcome, FileHistory, RecentRevision, RevisionInfo, ImportPlan, ImportProgress, PlanItem, ActivityEvent, EngineEvent, Entry, EntryKind, FileTarget, InboxItem, ProfileSummary, Route, UserRule, WatchedFolder } from '@shull/shared-types';
 
 const DAY = 86_400_000;
 const now = Date.now();
@@ -308,6 +308,31 @@ let dupes: Duplicates = {
     { sha256: 'cc33', size: 1_200_000, paths: ['Imported/Downloads/2.1 Lab - Density.docx', 'Chemistry/Unit 02 - Matter/2.1 Lab - Density.docx'] },
   ],
 };
+
+/* ---- PC and Drive check preview state: one of each kind of difference ---- */
+const dcItem = (x: Partial<DriveCheckItem> & Pick<DriveCheckItem, 'name' | 'status'>): DriveCheckItem => ({
+  pcPath: null, drivePath: null, copyTo: null, pcSize: null, driveSize: null, pcModified: null, driveModified: null, onlineOnly: false, ...x,
+});
+const U6 = 'Chemistry/Unit 06 - Nomenclature', U6D = 'Chemistry/Unit 6 - Nomenclature';
+const U7 = 'Chemistry/Unit 07 - The Mole & Chemical Quantities';
+let dcGroups: DriveCheckGroup[] = [
+  { course: 'Chemistry', unit: 6, label: 'Unit 06 - Nomenclature', items: [
+    dcItem({ name: '6.1 Practice Set.docx', status: 'pc-only', pcPath: `${U6}/6.1 Practice Set.docx`, copyTo: `${U6D}/6.1 Practice Set.docx`, pcSize: 48_000, pcModified: now - 12 * DAY }),
+    dcItem({ name: 'Unit 6 Reading - Nomenclature.pdf', status: 'drive-only', drivePath: `${U6D}/Unit 6 Reading - Nomenclature.pdf`, copyTo: `${U6}/Unit 6 Reading - Nomenclature.pdf`, driveSize: 2_400_000, driveModified: now - DAY, onlineOnly: true }),
+    dcItem({ name: 'Unit 6 Roadmap - Nomenclature.pdf', status: 'drive-only', drivePath: `${U6D}/Unit 6 Roadmap - Nomenclature.pdf`, copyTo: `${U6}/Unit 6 Roadmap - Nomenclature.pdf`, driveSize: 820_000, driveModified: now - DAY }),
+  ] },
+  { course: 'Chemistry', unit: 7, label: 'Unit 07 - The Mole & Chemical Quantities', items: [
+    dcItem({ name: '7.2 Practice Set.docx', status: 'differs', pcPath: W72, drivePath: W72, pcSize: 1_100_000, driveSize: 1_060_000, pcModified: now, driveModified: now - 6 * DAY }),
+    dcItem({ name: '7.3 Quiz A.docx', status: 'elsewhere', pcPath: `${U7}/Quiz/7.3 Quiz A.docx`, drivePath: `${U7}/7.3 Quiz A.docx`, pcSize: 48_000, driveSize: 48_000, pcModified: now - 6 * DAY, driveModified: now - 6 * DAY }),
+  ] },
+  { course: 'Chemistry', unit: 8, label: 'Unit 08 - Chemical Reactions', items: [
+    dcItem({ name: 'S8.3 POGIL - Reaction Types.gdoc', status: 'google', drivePath: 'Chemistry/Unit 08 - Chemical Reactions/S8.3 POGIL - Reaction Types.gdoc', driveSize: 180, driveModified: now - 5 * DAY }),
+  ] },
+  { course: 'Physics', unit: 4, label: 'Unit 04 - Work & Energy', items: [
+    dcItem({ name: 'Unit 4 Reading Key - Work & Energy.pdf', status: 'pc-only', pcPath: 'Physics/Unit 04 - Work & Energy/Unit 4 Reading Key - Work & Energy.pdf', copyTo: 'Physics/Unit 04 - Work & Energy/Unit 4 Reading Key - Work & Energy.pdf', pcSize: 48_000, pcModified: now }),
+  ] },
+];
+
 const COPY = /( \(\d+\)|^copy of | - copy| copy)$/i;
 const score = (p: string): [number, number, number] => {
   const parts = p.split('/');
@@ -515,7 +540,7 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
     // No renumbering in the preview library unless a test asks for one (?renumber in the URL).
     case 'renumber_check': {
       if (renumberUndoPending) return {
-        fromCommit: '', toCommit: '7f78ed3', moves: [],
+        fromCommit: '', toCommit: '7f78ed3', moves: [], sections: [],
         rows: renumberUndo.map((i) => ({ ...i, from: i.path.split('/').pop()!, kind: 'folder', status: 'rename', reason: null })),
       };
       if (typeof location === 'undefined' || !location.search.includes('renumber') || renumberDone) return null;
@@ -525,6 +550,7 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
           { course: 'chemistry', courseName: 'Chemistry', from: 7, to: 8, title: 'The Mole & Chemical Quantities', sections: { '7.1': '8.1' } },
           { course: 'chemistry', courseName: 'Chemistry', from: 8, to: 7, title: 'Chemical Reactions', sections: { '8.1': '7.1' } },
         ],
+        sections: [],
         rows: [
           { path: 'Chemistry/Unit 07 - The Mole & Chemical Quantities/C Unit 7 Reading - The Mole.pdf', from: 'C Unit 7 Reading - The Mole.pdf', to: 'C Unit 8 Reading - The Mole.pdf', kind: 'file', status: 'rename', reason: null },
           { path: 'Chemistry/Unit 07 - The Mole & Chemical Quantities', from: 'Unit 07 - The Mole & Chemical Quantities', to: 'Unit 08 - The Mole & Chemical Quantities', kind: 'folder', status: 'rename', reason: null },
@@ -762,6 +788,20 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
     case 'library_sweep': return { adopted: 0, inPlace: 0, moved: 0, missing: 0 };
     case 'stamping_get': return stamping;
     case 'stamping_set': stamping = !!a.on; return null;
+    case 'drive_check': {
+      if (active().kind !== 'teaching') throw new Error("The PC and Drive check compares a teaching library with SHULL Science, so it's only in a teaching profile.");
+      return { shullScience: shullScience ?? SHULL_SCIENCE_FOUND, problem: null, checkedAt: new Date().toISOString(), pcFiles: 16, driveFiles: 15, same: 11, groups: dcGroups, truncated: false };
+    }
+    case 'drive_check_copy': {
+      return (a.requests as DriveCopyRequest[]).map((q): DriveCopyOutcome => {
+        const it = dcGroups.flatMap((g) => g.items).find((i) => i.copyTo === q.to && (q.direction === 'to-drive' ? i.pcPath : i.drivePath) === q.from);
+        if (!it) return { from: q.from, to: q.to, ok: false, message: `${q.to} is already there, so nothing was copied.` };
+        dcGroups = dcGroups.map((g) => ({ ...g, items: g.items.filter((i) => i !== it) })).filter((g) => g.items.length);
+        log(q.direction === 'to-drive' ? 'drive.write' : 'drive.copy-in', q.direction === 'to-drive' ? `Copying ${q.from} from this PC into SHULL Science/${q.to} (PC and Drive check)` : `Copying SHULL Science/${q.from} onto this PC at ${q.to} (PC and Drive check)`);
+        return { from: q.from, to: q.to, ok: true, message: q.direction === 'to-drive' ? `Copied to SHULL Science/${q.to}` : `Copied to ${q.to} on this PC` };
+      });
+    }
+    case 'drive_check_reveal': return null;
     case 'duplicates_list': return dupes;
     case 'duplicate_put_back': {
       const q = dupes.quarantined.find((x) => x.itemId === a.itemId);

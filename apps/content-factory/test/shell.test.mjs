@@ -192,7 +192,7 @@ test('Connect File Butler: each step reads from File Butler\'s own files, and th
   await fs.writeFile(join(settingsDir, 'settings.json'), JSON.stringify({ workwork: ww, setupDone: true, claude: join(here, 'fixtures', 'fake-claude.mjs') }));
   const fbData = join(home, '.local', 'share', 'org.shull.filebutler');
   mkdirSync(fbData, { recursive: true });
-  const fake = { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git pull': { stdout: 'Already up to date.' } };
+  const fake = { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git (fetch|merge --ff-only)': { stdout: 'Already up to date.' } };
   const { page, errors } = await open({ home, fake });
   await page.locator('.cchip').first().waitFor();
   await page.locator('.tab[data-tab="settings"]').click();
@@ -409,7 +409,12 @@ test('notes, options and forms feed a preview of the names, the prompt and the t
   await page.getByRole('button', { name: 'Use the new prompt' }).click();
   assert.doesNotMatch(await prompt(), /My own line\./);
   assert.match(await prompt(), /P1\.2 Practice Set A - Acceleration\.docx/);
-  await page.locator('[data-form=ab]').uncheck();
+  // three versions instead of two: ticking A, B and C unticks A and B, and adds version C
+  await page.locator('[data-form=abc]').check();
+  assert.equal(await page.locator('[data-form=ab]').isChecked(), false);
+  assert.match(await prompt(), /P1\.2 Practice Set C - Acceleration\.docx/);
+  await page.locator('[data-form=abc]').uncheck();
+  assert.doesNotMatch(await prompt(), /Practice Set [ABC] - /);
   // the ticket, as File Butler will read it: no notes, WorkWork's commit, this computer's name
   await page.locator('.ticket summary').click();
   const ticket = await page.locator('.ticket pre').textContent();
@@ -447,7 +452,7 @@ test('Generate: the ticket is written, Claude Code runs in the terminal, Finishe
   mkdirSync(outbox, { recursive: true });
   const fakeClaude = join(here, 'fixtures', 'fake-claude.mjs');
   await fs.writeFile(join(settingsDir, 'settings.json'), JSON.stringify({ workwork: ww, setupDone: true, claude: fakeClaude }));
-  const { page, errors } = await open({ home, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git pull': { stdout: 'Already up to date.' } } });
+  const { page, errors } = await open({ home, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git (fetch|merge --ff-only)': { stdout: 'Already up to date.' } } });
   await page.locator('.cchip').first().waitFor();
   await page.locator('.cchip', { hasText: 'Physics' }).click();
   await page.locator('.ucard', { hasText: 'U1' }).first().click();
@@ -530,7 +535,7 @@ test('Exam mode: from the Unit map, pick units, tick a multiple-choice and a wri
   mkdirSync(outbox, { recursive: true });
   const fakeClaude = join(here, 'fixtures', 'fake-claude.mjs');
   await fs.writeFile(join(settingsDir, 'settings.json'), JSON.stringify({ workwork: ww, setupDone: true, claude: fakeClaude }));
-  const { page, errors } = await open({ home, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git pull': { stdout: 'Already up to date.' } } });
+  const { page, errors } = await open({ home, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git (fetch|merge --ff-only)': { stdout: 'Already up to date.' } } });
   await page.locator('.cchip').first().waitFor();
   // The Unit map opens the exam builder.
   await page.locator('.tab[data-tab="map"]').click();
@@ -608,6 +613,65 @@ test('Exam mode: from the Unit map, pick units, tick a multiple-choice and a wri
   await page.close();
 });
 
+test('Whole unit: every document a unit needs, in build order, queued as one job each, with a checkpoint', { skip: ww ? false : 'no WorkWork checkout' }, async () => {
+  const home = freshHome();
+  const settingsDir = join(home, '.config', 'shull-content-factory');
+  const outbox = join(home, 'Documents', 'Shull', 'Content Factory Outbox');
+  mkdirSync(settingsDir, { recursive: true });
+  mkdirSync(outbox, { recursive: true });
+  const fakeClaude = join(here, 'fixtures', 'fake-claude.mjs');
+  await fs.writeFile(join(settingsDir, 'settings.json'), JSON.stringify({ workwork: ww, setupDone: true, claude: fakeClaude }));
+  const { page, errors } = await open({ home, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git (fetch|merge --ff-only)': { stdout: 'Already up to date.' } } });
+  await page.locator('.cchip').first().waitFor();
+  await page.locator('[data-act=exam-mode][data-v=whole]').click();
+  await page.locator('.cchip', { hasText: 'Physics' }).click();
+  await page.locator('.ucard[data-c="physics"][data-u="1"]').click();
+  await page.locator('.wustage').first().waitFor();
+  assert.equal(await page.locator('.tcard').count(), 0, 'no template gallery for a whole unit');
+  // Stages in WorkWork's build order; the usual ones ticked.
+  const stages = await page.locator('.wustage .sub3').allTextContents();
+  const order = ['Slides', 'Guided notes', 'Practice sets', 'Study guide'].map((s) => stages.findIndex((t) => t.includes(s)));
+  assert.ok(order.every((i) => i >= 0) && order.every((i, n) => n === 0 || i > order[n - 1]), `stages in order: ${stages.join(' | ')}`);
+  const sections = await page.locator('.kcard.on .wusecs').first().locator('.xsec').count();
+  // Untick the last section of the slides, then put it back; tick a checkpoint before the study guide.
+  const slides = page.locator('.kcard.on', { has: page.locator('[data-act=wu-tick][data-fam=slide]') });
+  await slides.locator('.xsec').last().click();
+  assert.equal(await page.locator('.kcard.on', { has: page.locator('[data-act=wu-tick][data-fam=slide]') }).locator('.xsec[aria-pressed=true]').count(), sections - 1);
+  await page.locator('.kcard.on', { has: page.locator('[data-act=wu-tick][data-fam=slide]') }).locator('.xsec').last().click();
+  await page.locator('input[data-wucheck="study"]').check();
+  await page.locator('#wuplan .wuhold').waitFor();
+  await page.locator('[data-wunote]').fill('Use the cart track lab.');
+  const expected = sections * 2 + 2; // a deck and a practice set per section, one set of notes, one study guide
+  assert.match(await page.locator('#wuplan .okline').textContent(), new RegExp(`${expected} jobs`));
+  assert.match(await page.locator('.pickbar').textContent(), /pauses once/);
+  await shot(page, 'cf-whole-unit');
+  await page.locator('.pickbar [data-act=wu-generate]').click();
+  await page.waitForFunction((n) => document.querySelectorAll('.qitem').length >= n, expected, { timeout: 30000 });
+  // The run in the saved queue keeps the order the jobs were made in (two made in the same millisecond can sort either way by id).
+  const q = JSON.parse(readFileSync(join(settingsDir, 'jobs.json'), 'utf8'));
+  const run = Object.values(q.units ?? {});
+  assert.equal(run.length, 1);
+  const ids = run[0].jobs;
+  assert.equal(ids.length, expected);
+  assert.deepEqual([...ids].sort(), (await fs.readdir(outbox)).filter((n) => /^[0-9A-Z]{26}$/.test(n)).sort());
+  const tickets = ids.map((id) => JSON.parse(readFileSync(join(outbox, id, 'job.json'), 'utf8')));
+  const types = tickets.map((t) => t.type);
+  assert.deepEqual(types, [...Array(sections).fill('Slides'), 'Guided_Notes', ...Array(sections).fill('Practice_Set'), 'Study_Guide']);
+  assert.ok(tickets.every((t) => t.course === 'physics' && t.unit === 1));
+  const prompt2 = readFileSync(join(outbox, ids[1], 'prompt.md'), 'utf8');
+  assert.match(prompt2, new RegExp(`This is job 2 of ${expected} for Unit 1`));
+  assert.ok(prompt2.includes(ids[0]), 'it names the job folder of the document made before it');
+  assert.match(prompt2, /Use the cart track lab\./);
+  // The checkpoint is on the study guide, the last job.
+  assert.deepEqual(Object.keys(q.holds), [ids.at(-1)]);
+  await page.locator('#qruns .wurun').waitFor();
+  assert.match(await page.locator('#qruns .wurun').textContent(), /Physics Unit 1 · whole unit/);
+  await shot(page, 'cf-whole-unit-queue');
+  await page.locator('[data-act=pause]').click();
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('Review: pages side by side, the checks, your decision, then File asks File Butler and the receipt drives the badge', { skip: ww ? false : 'no WorkWork checkout' }, async () => {
   const home = freshHome();
   const settingsDir = join(home, '.config', 'shull-content-factory');
@@ -615,7 +679,7 @@ test('Review: pages side by side, the checks, your decision, then File asks File
   mkdirSync(settingsDir, { recursive: true });
   mkdirSync(outbox, { recursive: true });
   await fs.writeFile(join(settingsDir, 'settings.json'), JSON.stringify({ workwork: ww, setupDone: true, claude: join(here, 'fixtures', 'fake-claude.mjs') }));
-  const { page, errors } = await open({ home, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git pull': { stdout: 'Already up to date.' } } });
+  const { page, errors } = await open({ home, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git (fetch|merge --ff-only)': { stdout: 'Already up to date.' } } });
   await page.locator('.cchip').first().waitFor();
   await page.locator('.cchip', { hasText: 'Physics' }).click();
   await page.locator('.ucard', { hasText: 'U1' }).first().click();
@@ -744,15 +808,16 @@ test('Library and Revision mode: pick a filed document, say what to change, and 
   writeFileSync(original, '%PDF-1.4 the filed original');
   await fs.writeFile(join(outbox, 'library-index.json'), JSON.stringify({ schema: 'shull.generation/1', kind: 'library-index', writtenAt: '2026-12-04T12:11:00Z', libraryRoot: libRoot, resources: [
     { resourceId: RID, title: 'P1.2 Practice Set - Acceleration', course: 'physics', scope: 'section', unit: 1, sections: ['1.2'], type: 'Practice_Set', files: [file('student', 'pdf', 'P1.2 Practice Set - Acceleration.pdf')] },
-    { resourceId: '01M8VMHBR0W5BJ7QTCDTF1WCMA', title: 'P1.3 Quiz - Graphs', course: 'physics', scope: 'section', unit: 1, sections: ['1.3'], type: 'Quiz', files: [file('student', 'pdf', 'P1.3 Quiz - Graphs.pdf')] },
+    { resourceId: '01M8VMHBR0W5BJ7QTCDTF1WCMA', title: 'P1.3 Exit Ticket - Graphs', course: 'physics', scope: 'section', unit: 1, sections: ['1.3'], type: 'Exit_Ticket', files: [file('student', 'pdf', 'P1.3 Exit Ticket - Graphs.pdf')] },
   ] }));
-  const { page, errors } = await open({ home, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git pull': { stdout: 'Already up to date.' } } });
+  const { page, errors } = await open({ home, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git (fetch|merge --ff-only)': { stdout: 'Already up to date.' } } });
   await page.locator('.cchip').first().waitFor();
   await page.locator('.tab[data-tab="library"]').click();
   await page.locator('.libitem').first().waitFor();
   assert.equal(await page.locator('.libitem').count(), 2);
-  // A type with no template can't be revised here, and says why.
-  assert.equal(await page.locator('.libitem', { hasText: 'Quiz' }).getByRole('button', { name: 'Revise' }).isDisabled(), true);
+  // A type with no template can't be revised here, and says why. (Exit tickets have none in
+  // WorkWork's templates/content-factory.json; quizzes do now.)
+  assert.equal(await page.locator('.libitem', { hasText: 'Exit Ticket' }).getByRole('button', { name: 'Revise' }).isDisabled(), true);
   await page.locator('#libtext').fill('accel');
   assert.equal(await page.locator('.libitem').count(), 1);
   await shot(page, 'cf-library');
@@ -819,7 +884,7 @@ test('Unit map: squares show real statuses, courses show progress, a click goes 
   await fs.writeFile(join(outbox, 'library-index.json'), JSON.stringify({ schema: 'shull.generation/1', kind: 'library-index', writtenAt: '2026-12-04T12:11:00Z', resources: [
     { resourceId: '01M8VMHBR0W5BJ7QTCDTF1WCM9', title: 'P1.2 Guided Notes - Acceleration', course: 'physics', scope: 'section', unit: 1, sections: ['1.2'], type: 'Guided_Notes', files: [{ role: 'student', version: '', topic: 'acceleration', format: 'pdf', path: 'Physics\\U1\\P1.2 Guided Notes - Acceleration.pdf', revisionId: '01M8VMPVH0WT67G4QRED9CZZGC', sha256: null }] },
   ] }));
-  const { page, errors } = await open({ home, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git pull': { stdout: 'Already up to date.' } } });
+  const { page, errors } = await open({ home, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git (fetch|merge --ff-only)': { stdout: 'Already up to date.' } } });
   await page.locator('.cchip').first().waitFor();
   await page.locator('.tab[data-tab="map"]').click();
   await page.locator('.dcard').first().waitFor();
@@ -1001,6 +1066,122 @@ test('Scan a week: the scan is read, reviewed, and saved as that week\'s lessons
   await page.close();
 });
 
+test('Talk to plan, Print or send, Google Calendar and the lesson template (playbook D3, D4)', async () => {
+  const { page, errors } = await open({ home: freshHome(), installed: false, planner: true });
+  await page.locator('.tab[data-tab="planner"]').click();
+  await page.getByRole('heading', { name: 'Start your school year' }).waitFor();
+  const { start, end } = plannerDates();
+  await page.getByLabel('First day').fill(start);
+  await page.getByLabel('Last day').fill(end);
+  await page.getByRole('button', { name: 'Create the year' }).click();
+  for (const name of ['Chemistry – Period 2', 'Chemistry – Period 6']) {
+    await page.evaluate(() => { document.querySelector('.plsettings').open = true; });
+    await page.locator('form[data-form="pl-class"]').getByLabel('Name').fill(name);
+    await page.getByRole('button', { name: 'Add class' }).click();
+    await page.locator('.plist li b', { hasText: name }).waitFor({ state: 'attached' });
+  }
+  await page.locator('table.week').waitFor();
+  const day = await page.locator('.week td.drop').first().getAttribute('data-date');
+  const p2 = await page.locator('.week tr', { hasText: 'Period 2' }).locator('td.drop').first().getAttribute('data-class');
+  // Claude, the microphone, downloads and Google Calendar, faked. Dictation sends its words when started.
+  await page.evaluate(({ day, p2 }) => {
+    const use = window.claude.use;
+    const answer = { lessons: [
+      { class: p2, course: 'chemistry', date: day, said: 'chemistry period 2, balancing', topic: 'Balancing equations', ican: 'balance equations', parts: [{ kind: 'Notes', text: 'Balancing', minutes: 20 }], assessment: 'Exit ticket', materials: '', homework: '', prep: '', unit: null, section: null, unclear: [] },
+      { class: null, course: 'chemistry', date: day, said: 'and the other chemistry, a lab', topic: 'Reaction lab', parts: [{ kind: 'Lab', text: 'Rates' }], unclear: [] },
+    ] };
+    const sample = async (input) => { window.__talked = input; return { text: JSON.stringify(answer), truncated: false }; };
+    const handlers = {};
+    const dictation = {
+      onPartial: (f) => { handlers.partial = f; }, onFinal: (f) => { handlers.final = f; }, onState: (f) => { handlers.state = f; },
+      start: async () => { handlers.state?.({ state: 'listening' }); handlers.partial?.({ text: 'chemistry per' }); handlers.final?.({ text: 'Chemistry period 2, balancing; and the other chemistry, a lab.' }); },
+      stop: async () => { handlers.state?.({ state: 'idle', reason: 'stopped' }); },
+    };
+    const saves = window.__saves = [];
+    const downloads = { save: async ({ filename, data }) => { const bytes = typeof data === 'string' ? data : new TextDecoder('latin1').decode(data); saves.push({ filename, head: bytes.slice(0, 20), size: bytes.length, text: filename.endsWith('.ics') ? bytes : null }); return { status: 'saved' }; } };
+    const gcalls = window.__gcal = [];
+    const mcp = { callTool: async (server, tool, input) => {
+      gcalls.push({ server, tool, input });
+      if (tool === 'list_calendars') return { payload: { calendars: [{ id: 'me@example.com', summary: 'Matt', primary: true, accessRole: 'owner' }] } };
+      if (tool === 'create_event') return { payload: { id: `ev${gcalls.length}` } };
+      return { payload: {} };
+    } };
+    window.claude = { use: async (n) => (n === 'sample' ? sample : n === 'dictation' ? dictation : n === 'downloads' ? downloads : n === 'mcp' ? mcp : use(n)) };
+  }, { day, p2 });
+
+  // Talk to plan: the mic fills the box, Claude writes it up, and nothing is saved until the cards are checked.
+  await page.getByRole('button', { name: 'Talk to plan' }).click();
+  await page.getByRole('heading', { name: 'Talk to plan' }).waitFor();
+  await page.getByRole('button', { name: 'Start talking' }).click();
+  await page.waitForFunction(() => document.querySelector('#pl-talk-text').value.includes('balancing'));
+  await page.getByRole('button', { name: 'Write it up' }).click();
+  await page.getByRole('heading', { name: 'Check your lessons' }).waitFor();
+  assert.match(await page.evaluate(() => window.__talked), /Chemistry period 2, balancing/);
+  assert.equal(await page.locator('.tcell').count(), 2);
+  assert.equal(await page.evaluate(() => [...window.__db.docs.keys()].filter((k) => k.includes('/lessons/')).length), 0, 'nothing saved yet');
+  // The second card didn't say which chemistry class: it's marked, and adding without one says why.
+  const second = page.locator('.tcell', { hasText: 'Reaction lab' });
+  assert.equal(await second.locator('label.blank', { hasText: 'Class' }).count(), 1);
+  await shot(page, 'planner-talk-review');
+  await page.getByRole('button', { name: 'Add these lessons' }).click();
+  await page.getByText(/1 lesson added\. Left out: No class was chosen for Reaction lab\./).waitFor();
+  await page.locator('.lcard', { hasText: 'Balancing equations' }).waitFor();
+  // Again, this time with the class picked.
+  await page.getByRole('button', { name: 'Talk to plan' }).click();
+  await page.getByRole('button', { name: 'Start talking' }).click();
+  await page.waitForFunction(() => document.querySelector('#pl-talk-text').value.includes('balancing'));
+  await page.getByRole('button', { name: 'Write it up' }).click();
+  await page.getByRole('heading', { name: 'Check your lessons' }).waitFor();
+  await page.locator('.tcell', { hasText: 'Balancing equations' }).locator('input[name="keep"]').uncheck();
+  await page.locator('.tcell', { hasText: 'Reaction lab' }).locator('select[name^="class:"]').selectOption({ label: 'Chemistry – Period 6' });
+  await page.getByRole('button', { name: 'Add these lessons' }).click();
+  await page.getByText(/^1 lesson added\./).waitFor();
+  await page.locator('.lcard', { hasText: 'Reaction lab' }).waitFor();
+
+  // Print or send: a PDF of the week, and a calendar file.
+  await page.getByRole('button', { name: 'Print or send' }).click();
+  await page.getByRole('heading', { name: 'Print or send your plans' }).waitFor();
+  await page.getByRole('button', { name: 'Save as PDF' }).click();
+  await page.waitForFunction(() => window.__saves.length === 1);
+  const pdf = (await page.evaluate(() => window.__saves))[0];
+  assert.match(pdf.filename, /^Plans week of \d{4}-\d{2}-\d{2}\.pdf$/);
+  assert.match(pdf.head, /^%PDF-1\.4/);
+  await page.getByRole('button', { name: 'Download calendar file' }).click();
+  await page.waitForFunction(() => window.__saves.length === 2);
+  const ics = (await page.evaluate(() => window.__saves))[1];
+  assert.match(ics.filename, /\.ics$/);
+  assert.match(ics.text, /SUMMARY:Chemistry – Period 2: Balancing equations/);
+  // Google Calendar: choose the calendar, see what would change, then send.
+  await page.getByRole('button', { name: 'Choose a calendar' }).click();
+  await page.locator('select[name="calendar"]').waitFor();
+  await page.getByRole('button', { name: 'Check what would change' }).click();
+  await page.getByText(/2 new events/).waitFor();
+  await shot(page, 'planner-print-or-send');
+  await page.getByRole('button', { name: 'Send to Google Calendar' }).click();
+  await page.getByText(/Google Calendar is up to date: 2 added\./).waitFor();
+  const made = await page.evaluate(() => window.__gcal.filter((c) => c.tool === 'create_event').map((c) => c.input));
+  assert.equal(made.length, 2);
+  assert.ok(made.every((e) => e.allDay && e.calendarId === 'me@example.com' && e.startTime === `${e.startTime.slice(0, 10)}T00:00:00`));
+  const links = await page.evaluate(() => [...window.__db.docs.entries()].find(([k]) => k.endsWith('/calendar/google'))?.[1]);
+  assert.equal(Object.keys(links.events).length, 2);
+  // Sending again changes nothing.
+  await page.getByRole('button', { name: 'Check what would change' }).click();
+  await page.getByText(/Nothing to change/).waitFor();
+  await page.locator('[data-act="pl-out-close"]').click();
+
+  // The lesson template: add a field, and it shows on the lesson editor.
+  await page.evaluate(() => { document.querySelector('.plsettings').open = true; });
+  await page.getByRole('tab', { name: 'Lesson template' }).click();
+  await page.locator('form[data-form="pl-tpl-add"]').getByLabel('New field').fill('Differentiation');
+  await page.getByRole('button', { name: 'Add field' }).click();
+  await page.getByText('Differentiation added to SHULL lesson.').waitFor();
+  await page.locator('.lcard', { hasText: 'Balancing equations' }).click();
+  await page.locator('.plpop').getByRole('button', { name: 'Edit' }).click();
+  await page.locator('.pleditor').getByLabel('Differentiation').waitFor();
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('Planner without its storage says why, and the other tabs still say install', async () => {
   const { page, errors } = await open({ home: freshHome(), installed: false });
   await page.locator('.tab[data-tab="planner"]').click();
@@ -1017,7 +1198,7 @@ test('Planner on the desktop: sections come from WorkWork, Make it opens Create,
   mkdirSync(settingsDir, { recursive: true });
   mkdirSync(join(home, 'Documents', 'Shull', 'Content Factory Outbox'), { recursive: true });
   await fs.writeFile(join(settingsDir, 'settings.json'), JSON.stringify({ workwork: ww, setupDone: true, claude: join(here, 'fixtures', 'fake-claude.mjs') }));
-  const { page, errors } = await open({ home, planner: true, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git pull': { stdout: 'Already up to date.' } } });
+  const { page, errors } = await open({ home, planner: true, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git (fetch|merge --ff-only)': { stdout: 'Already up to date.' } } });
   await page.locator('#tree .tree-row').first().waitFor({ timeout: 60000 });
   await page.locator('.tab[data-tab="planner"]').click();
   const { start, end } = plannerDates();
@@ -1065,7 +1246,7 @@ test('small windows: every tab fits, with nothing overlapping or poking out', { 
   const sha = crypto.createHash('sha256').update(text).digest('hex');
   await fs.writeFile(join(dir, 'finished.json'), JSON.stringify({ schema: 'shull.generation/1', kind: 'finished', jobId: ticket.jobId, ticketSha256: sha, finishedAt: '2026-12-05T10:00:00Z', outcome: 'cancelled', claudeExitCode: null, attempt: 1 }));
   await fs.writeFile(join(dir, 'receipt.json'), JSON.stringify({ schema: 'shull.generation/1', kind: 'receipt', jobId: ticket.jobId, ticketSha256: sha, writtenAt: '2026-12-05T10:05:00Z', sequence: 2, state: 'mismatch', problems: [], outputs: [], unexpected: [] }));
-  const { page } = await open({ home, planner: true, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git pull': { stdout: 'Already up to date.' } } });
+  const { page } = await open({ home, planner: true, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git (fetch|merge --ff-only)': { stdout: 'Already up to date.' } } });
   await page.locator('#tree .tree-row').first().waitFor({ timeout: 60000 });
   /** Elements in #main whose box leaves its nearest card/parent horizontally, outside a scroller. */
   const spill = () => page.evaluate(() => {
@@ -1089,7 +1270,7 @@ test('small windows: every tab fits, with nothing overlapping or poking out', { 
   const problems = [];
   for (const [w, h] of [[1360, 860], [1120, 700], [980, 640], [760, 700]]) {
     await page.setViewportSize({ width: w, height: h });
-    for (const tab of ['create', 'planner', 'map', 'queue', 'review', 'library', 'rules', 'settings']) {
+    for (const tab of ['create', 'planner', 'map', 'curriculum', 'queue', 'review', 'library', 'rules', 'settings']) {
       await page.locator(`.tab[data-tab="${tab}"]`).click();
       await page.waitForTimeout(250);
       if (tab === 'queue') await page.locator('.qitem').first().click().catch(() => {});
@@ -1357,7 +1538,7 @@ test('The PC builds a job sent from the phone, holds one whose section is gone, 
   await fs.writeFile(join(settingsDir, 'settings.json'), JSON.stringify({ workwork: ww, setupDone: true, claude: join(here, 'fixtures', 'fake-claude.mjs') }));
   const req = (id, codes) => ({ v: 1, kind: 'request', id, createdAt: `2026-12-08T09:00:0${id.slice(-1)}.000Z`, updatedAt: '2026-12-08T09:00:00.000Z', state: 'waiting', course: 'physics', unit: 1, codes, familyId: 'worksheet', split: null, forms: {}, options: {}, notes: { overall: 'Sent from the phone.', sections: {} } });
   const seed = { [`${PHONE_ROOT}/requests/R1`]: req('R1', ['1.2']), [`${PHONE_ROOT}/requests/R2`]: req('R2', ['1.99']) };
-  const { page, errors } = await open({ home, planner: true, seed, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git pull': { stdout: 'Already up to date.' } } });
+  const { page, errors } = await open({ home, planner: true, seed, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git (fetch|merge --ff-only)': { stdout: 'Already up to date.' } } });
   await page.waitForFunction((root) => ['queued', 'held'].includes(window.__db.docs.get(`${root}/requests/R1`)?.state) && window.__db.docs.get(`${root}/requests/R2`)?.state === 'held', PHONE_ROOT, { timeout: 30000 });
   const docs = await phoneDocs(page);
   const r1 = docs[`${PHONE_ROOT}/requests/R1`], r2 = docs[`${PHONE_ROOT}/requests/R2`];
@@ -1377,6 +1558,91 @@ test('The PC builds a job sent from the phone, holds one whose section is gone, 
   await page.locator('.tab[data-tab="queue"]').click();
   await page.getByRole('button', { name: /Finished – hand to File Butler/ }).click();
   await page.locator('.qdetail .st.big', { hasText: 'waiting for File Butler' }).waitFor();
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('Curriculum board: drag a section to another unit, review the exact change, apply it through a change record, approve it', { skip: ww ? false : 'no WorkWork checkout' }, async () => {
+  const home = freshHome();
+  // A throwaway WorkWork copy: only what Content Factory reads, so the stand-in Secretary can change it.
+  const copy = join(home, 'WorkWork');
+  for (const f of ['app/curriculum.mjs', 'templates/shull_name.cjs', 'standards/NAMING.md', 'templates/content-factory.json', ...['chemistry', 'physics', 'geology'].map((c) => `courses/${c}/DECISIONS.md`)]) {
+    if (!existsSync(join(ww, f))) continue;
+    mkdirSync(dirname(join(copy, f)), { recursive: true });
+    await fs.copyFile(join(ww, f), join(copy, f));
+  }
+  await new Promise((ok) => execCb('git init -q && git add -A && git -c user.name=t -c user.email=t@t commit -qm copy', { cwd: copy }, ok));
+  const settingsDir = join(home, '.config', 'shull-content-factory');
+  mkdirSync(settingsDir, { recursive: true });
+  mkdirSync(join(home, 'Documents', 'Shull', 'Content Factory Outbox'), { recursive: true });
+  await fs.writeFile(join(settingsDir, 'settings.json'), JSON.stringify({ workwork: copy, setupDone: true, claude: join(here, 'fixtures', 'fake-secretary.mjs') }));
+  const { page, errors } = await open({ home, fake: { "fake-secretary\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git status --porcelain': { stdout: '' } } });
+  await page.locator('.tree-row.course').first().waitFor();
+  await page.locator('.tab[data-tab="curriculum"]').click();
+  await page.locator('.uchip[data-c="physics"]').click();
+  const cur = await import(new URL(`file://${join(ww, 'app/curriculum.mjs')}`).href);
+  const phys = cur.curriculum(readFileSync(join(ww, 'courses/physics/DECISIONS.md'), 'utf8'), 'physics');
+  assert.equal(await page.locator('.bcol[data-unit]').count(), phys.units.length);
+  assert.deepEqual(await page.locator('.bcol[data-unit="u3"] .bcode').allTextContents(), phys.units.find((u) => u.unit === 3).sections.map((s) => s.code));
+  await shot(page, 'cf-board');
+  // Drag 3.5 Friction onto U4, before 4.2 (the drag events themselves, so a column off to the side still takes the drop).
+  const drag = (from, to, dy) => page.evaluate(([a, b, y]) => {
+    const src = document.querySelector(a), dst = document.querySelector(b), dt = new DataTransfer(), r = dst.getBoundingClientRect();
+    const at = { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.left + 20, clientY: r.top + y };
+    src.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt }));
+    dst.dispatchEvent(new DragEvent('dragover', at));
+    dst.dispatchEvent(new DragEvent('drop', at));
+    document.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt }));
+  }, [from, to, dy]);
+  await drag('[data-card="s3.5"]', '[data-card="s4.2"]', 4);
+  await page.locator('.bcol[data-unit="u4"] [data-card="s3.5"]').waitFor();
+  assert.match(await page.locator('[data-card="s3.5"]').textContent(), /4\.2\s+Friction\s+was 3\.5/);
+  assert.match(await page.locator('.bcol[data-unit="u3"] .bretired').textContent(), /3\.5\s*Retired, never reused/);
+  assert.match(await page.locator('.btools').textContent(), /1 change on the board/);
+  // Alt+Down moves it one place down; Undo puts it back.
+  await page.locator('[data-card="s3.5"]').focus();
+  await page.keyboard.press('Alt+ArrowDown');
+  await page.waitForFunction(() => /4\.3/.test(document.querySelector('[data-card="s3.5"] .bcode')?.textContent ?? ''));
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await page.waitForFunction(() => /4\.2/.test(document.querySelector('[data-card="s3.5"] .bcode')?.textContent ?? ''));
+  await shot(page, 'cf-board-moved');
+  await page.getByRole('button', { name: 'Review the change' }).click();
+  await page.locator('#breview').waitFor();
+  assert.match(await page.locator('#breview .bdiff').textContent(), /`4\.2` Friction/);
+  assert.match(await page.locator('#breview .bknock').textContent(), /3\.5 → 4\.2\s*Friction/);
+  await shot(page, 'cf-board-review');
+  await page.getByRole('button', { name: 'Apply: write the change record' }).click();
+  await page.locator('#bterm').waitFor();
+  await page.waitForFunction(() => document.querySelector('#bterm')?.textContent.includes('Wrote the change record'), null, { timeout: 15000 });
+  const base = join(settingsDir, 'Curriculum changes');
+  const [id] = (await fs.readdir(base)).filter((n) => /^[0-9A-Z]{26}$/.test(n));
+  const change = JSON.parse(readFileSync(join(base, id, 'change.json'), 'utf8'));
+  assert.equal(change.course, 'physics');
+  assert.equal(change.codes['3.5'], '4.2');
+  assert.ok(change.hunks.some((h) => h.proposed.some((l) => l.includes('`4.2` Friction'))));
+  assert.match(readFileSync(join(base, id, 'record-prompt.md'), 'utf8'), /§1a step 1/);
+  assert.equal(await page.evaluate(() => window.__ptyLast.cwd), copy, 'Claude Code runs in the WorkWork clone');
+  assert.match(readFileSync(join(copy, 'courses/physics/DECISIONS.md'), 'utf8'), /`3\.5` Friction/, 'nothing in DECISIONS.md changes yet');
+  // The draft moved into the change folder: the board is back to what WorkWork says.
+  assert.equal(await page.locator('.bcol[data-unit="u3"] [data-card="s3.5"]').count(), 1);
+  await page.locator('.bterm').getByRole('button', { name: 'Finished' }).click();
+  await page.locator('.bchange', { hasText: 'Waiting for your decision' }).waitFor({ timeout: 10000 });
+  assert.match(await page.locator('.bchange').textContent(), /SHULL-CHG-9001\s*WorkWork says PENDING/);
+  await shot(page, 'cf-board-pending');
+  // Approve needs Matt's own words.
+  await page.getByRole('button', { name: 'Approve and apply' }).click();
+  await page.locator('.toast', { hasText: 'own words' }).waitFor();
+  await page.locator('[data-bwords]').fill('Approve, move Friction into Unit 4.');
+  await page.getByRole('button', { name: 'Approve and apply' }).click();
+  await page.waitForFunction(() => document.querySelector('#bterm')?.textContent.includes('Recorded the decision'), null, { timeout: 15000 });
+  assert.match(readFileSync(join(base, id, 'decision-prompt.md'), 'utf8'), /"Approve, move Friction into Unit 4\."/);
+  await page.locator('.bterm').getByRole('button', { name: 'Finished' }).click();
+  await page.locator('.bchange', { hasText: 'Applied to WorkWork' }).waitFor({ timeout: 10000 });
+  await page.locator('.bchange', { hasText: 'exactly as the board showed' }).waitFor({ timeout: 10000 });
+  assert.match(readFileSync(join(copy, 'courses/physics/DECISIONS.md'), 'utf8'), /`4\.2` Friction/);
+  // The board now reads the new curriculum from WorkWork.
+  assert.match(await page.locator('.bcol[data-unit="u4"]').textContent(), /4\.2\s*Friction/);
+  await shot(page, 'cf-board-applied');
   assert.deepEqual(errors, []);
   await page.close();
 });

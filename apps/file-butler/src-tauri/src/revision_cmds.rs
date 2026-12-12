@@ -130,15 +130,27 @@ pub async fn duplicates_cleanup_plan(app: tauri::AppHandle) -> Cmd<CleanupPlan> 
 
 /// Clean up every group at once (each copy re-checked first; everything to the Recycle Bin).
 #[tauri::command]
-pub async fn duplicates_cleanup(app: tauri::AppHandle, choices: Vec<KeepChoice>) -> Cmd<CleanupResult> {
+pub async fn duplicates_cleanup(
+    app: tauri::AppHandle,
+    choices: Vec<KeepChoice>,
+) -> Cmd<CleanupResult> {
     tauri::async_runtime::spawn_blocking(move || {
         use tauri::{Emitter, Manager};
         let state = app.state::<Mutex<AppState>>();
         let s = state.lock().unwrap_or_else(|p| p.into_inner());
         let p = s.active()?;
-        Ok(duplicates::cleanup_apply(&p.db, &p.library, &choices, &RecycleBin, |done, total| {
-            let _ = app.emit("dup-cleanup", crate::ingest_cmds::ManyProgress { done, total });
-        }))
+        Ok(duplicates::cleanup_apply(
+            &p.db,
+            &p.library,
+            &choices,
+            &RecycleBin,
+            |done, total| {
+                let _ = app.emit(
+                    "dup-cleanup",
+                    crate::ingest_cmds::ManyProgress { done, total },
+                );
+            },
+        ))
     })
     .await
     .map_err(|e| e.to_string())?

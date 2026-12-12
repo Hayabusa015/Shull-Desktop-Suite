@@ -14,7 +14,7 @@ const BY_KEY = new Map(STATUSES.map((s) => [s.key, s]));
 export const statusInfo = (key) => BY_KEY.get(key) ?? BY_KEY.get('not-started');
 
 /** The document types the map has columns for: the ones Content Factory can build (WorkWork's template list when it has one). */
-const currentColumns = () => Object.values(templates()).map((t) => ({ type: t.type, label: typeLabel(t.type) }));
+const currentColumns = () => [...new Set(Object.values(templates()).map((t) => t.type))].map((type) => ({ type, label: typeLabel(type) }));
 export { currentColumns as columns };
 /** The columns with the built-in template list. */
 export const COLUMNS = currentColumns();

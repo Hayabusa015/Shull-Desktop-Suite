@@ -11,12 +11,14 @@ import { loadSettings, saveSettings, saveReviews } from './core/settings.mjs';
 import { claudeCommandLine, shellQuote, FILES } from './run/runner.mjs';
 import { fileState, writeFileRequest, replaceable, decide, canDecide, DECISIONS } from './review/review.mjs';
 import { CF_VERSION } from './create/job.mjs';
-import { readTemplateList, useTemplates } from './content/templates.mjs';
+import { BUILD } from './core/build-info.mjs';
+import { readTemplateList, useTemplates, tickForm } from './content/templates.mjs';
 import { loadGallery } from './create/gallery.mjs';
 import { installRipple } from './core/ui.mjs';
 import { loadLibrary, toggleCode, allCodes } from './create/pick.mjs';
 
 import { install as installCreate } from './views/create.mjs';
+import { install as installWholeUnit } from './views/wholeunit.mjs';
 import { install as installQueue } from './views/queue.mjs';
 import { install as installReview } from './views/review.mjs';
 import { install as installUnitmap } from './views/unitmap.mjs';
@@ -25,6 +27,7 @@ import { install as installGallery } from './views/gallery.mjs';
 import { install as installRules } from './views/rules.mjs';
 import { install as installPhone } from './views/phone.mjs';
 import { install as installPlanner } from './views/planner.mjs';
+import { install as installBoard } from './views/board.mjs';
 {
   const $ = (s) => document.querySelector(s);
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -40,6 +43,7 @@ import { install as installPlanner } from './views/planner.mjs';
     { id: 'create', label: 'Create', icon: 'pulse' },
     { id: 'planner', label: 'Planner', icon: 'calendar' },
     { id: 'map', label: 'Unit map', icon: 'grid' },
+    { id: 'curriculum', label: 'Curriculum', icon: 'kanban' },
     { id: 'queue', label: 'Queue', icon: 'queue' },
     { id: 'review', label: 'Review', icon: 'review' },
     { id: 'library', label: 'Library', icon: 'library' },
@@ -269,6 +273,8 @@ import { install as installPlanner } from './views/planner.mjs';
       parts.push(`<span><i class="dot ${fbs.tone}"></i>${esc(fbs.text)}</span>`);
     }
     if (state.mode !== 'browser' && state.mode !== 'phone') parts.push(`<span><i class="dot ${state.remote.store ? 'ok' : ''}"></i>${state.remote.store ? 'Phone jobs: on' : 'Sync: not set up yet'}</span>`);
+    // The published version (stamped at publish; none in the repository or the tests).
+    if (BUILD) parts.push(`<span title="Content Factory ${esc(BUILD.version)}, published ${esc(new Date(BUILD.publishedAt).toLocaleString())}">Content Factory <span class="mono">${esc(String(BUILD.commit).slice(0, 7))}</span></span>`);
     $('#status').innerHTML = parts.join('');
   }
 
@@ -288,6 +294,7 @@ import { install as installPlanner } from './views/planner.mjs';
     if (state.tab === 'review') { m.innerHTML = reviewView(); loadReviewPdfs(); return; }
     if (state.tab === 'library') { m.innerHTML = libraryView(); return; }
     if (state.tab === 'map') { m.innerHTML = mapView(); return; }
+    if (state.tab === 'curriculum') { m.innerHTML = app.boardView(); app.mountBoard(); return; }
     const [title, what] = LATER[state.tab];
     m.innerHTML = `<h1 class="page-title">${esc(title)}</h1><div class="card placeholder"><p class="lede" style="margin:0">${esc(what)}</p><p class="next-note">Not built yet. It arrives in a later step of the build.</p></div>`;
   }
@@ -405,6 +412,7 @@ import { install as installPlanner } from './views/planner.mjs';
   /* ---------- the page's parts (src/views): each installs its functions on `app` ---------- */
   Object.assign(app, { $, COURSE_ICON, PDFJS, XTERM, currentUnit, esc, icon, keep, readCourses, renderMain, renderStatus, renderTabs, renderTree, state, toast, whyNoPack });
   installCreate(app);
+  installWholeUnit(app);
 
   document.addEventListener('input', (e) => {
     const t = e.target;
@@ -430,7 +438,9 @@ import { install as installPlanner } from './views/planner.mjs';
       else o[t.dataset.opt] = t.value;
       state.options = { ...state.options, [fam]: o }; keep('options', state.options); renderPreview();
     } else if (t.dataset.form !== undefined) {
-      state.forms = { ...state.forms, [t.dataset.form]: t.checked }; renderPreview();
+      state.forms = tickForm(state.forms, t.dataset.form, t.checked);
+      document.querySelectorAll('input[data-form]').forEach((x) => { x.checked = !!state.forms[x.dataset.form]; });
+      renderPreview();
     }
   });
   installQueue(app);
@@ -444,6 +454,8 @@ import { install as installPlanner } from './views/planner.mjs';
   installGallery(app);
 
   installRules(app);
+
+  installBoard(app);
 
   /* ---------- actions ---------- */
   const busy = async (key, fn) => {
