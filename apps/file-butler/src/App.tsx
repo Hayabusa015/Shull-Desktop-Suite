@@ -219,7 +219,7 @@ export function App() {
   if (!active) {
     return (
       <div className="app" style={{ gridTemplateRows: '64px 1fr' }}>
-        <TitleBar view="files" onView={() => {}} inbox={0} backupOn={false} onSearch={() => {}} />
+        <TitleBar view="files" onView={() => {}} inbox={0} backupOn={false} />
         <main className="page" />
         <SetupAssistant active={null} onProfilesChanged={reload} onDone={finishSetup} />
       </div>
@@ -232,7 +232,7 @@ export function App() {
     <DndProvider onDrop={onDrop}>
       <div className="app">
         {!isTauri && <div className="preview-banner" role="note">Preview data: running outside the desktop app</div>}
-        <TitleBar view={view} onView={setView} inbox={inbox} ready={ready} teaching={active.kind === 'teaching'} backupOn={backupSummary(backup).complete} onSearch={() => setPalette(true)} />
+        <TitleBar view={view} onView={setView} inbox={inbox} ready={ready} teaching={active.kind === 'teaching'} backupOn={backupSummary(backup).complete} />
         <div className={`body${collapsed ? ' collapsed' : ''}`}>
           <Sidebar key={active.id} sync={sync} onSync={() => openSettings('storage')} onSearch={() => setPalette(true)} profiles={profiles} active={active} onSwitch={switchProfile} cwd={view === 'files' ? cwd : '\u0000'} go={go} view={view} onView={setView} duplicates={dupes} onImport={() => setImporting(true)} rail={collapsed} onToggleRail={() => setCollapsed((c) => !c)} backup={backup} />
           <main className="main" id="main">

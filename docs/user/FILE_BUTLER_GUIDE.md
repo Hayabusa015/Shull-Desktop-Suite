@@ -8,6 +8,12 @@ File Butler keeps your teaching and personal files organized on your own compute
 
 Choose a folder directly, such as Chemistry or Coaching. **Ctrl+K** searches names across libraries and document text in the current library. Right-click to add a favorite. **Recent** and **Favorites** are shortcuts on this PC. Removing one leaves the original file alone. Use **Settings → Manage libraries** to add a location. Personal is optional.
 
+## Browse a unit
+
+Open a course and a unit. Choose **Unit Overview** to see section cards in the course color. Each card shows how many files carry that section code. Select one to filter **Resources**. Clear the filter to return to all files. Open **Revisions** in the top bar for version history.
+
+![Unit Overview with preview data](unit-overview.png)
+
 ## Home and school
 
 1. Install Google Drive for Desktop on both PCs. Start on the PC with your current files. Choose the library in the sidebar, then **Settings → Storage & sync → Set up first PC**.

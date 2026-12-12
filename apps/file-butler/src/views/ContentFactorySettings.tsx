@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { OutboxInfo, ProfileSummary, ShullScienceInfo } from '@shull/shared-types';
-import { FolderInput, HardDrive, Cloud, RefreshCw } from '../lib/icons';
+import { Check, AlertTriangle, HardDrive, RefreshCw } from '../lib/icons';
 import { api, isTauri, pickFolder } from '../api';
 import { AsyncButton } from '../components/AsyncButton';
 
@@ -46,15 +46,16 @@ export function ContentFactorySettings({ profile, onView }: Props) {
   };
   const destination = drive?.path ?? drive?.detected;
   const problem = driveError || drive?.problem;
+  const checksPass = index && !error && destination && !problem;
   return (
-    <section className="card" aria-labelledby="s-cf">
+    <section className={`card connection${checksPass ? ' connected' : ''}`} aria-labelledby="s-cf">
       <div className="settings-heading">
         <h2 className="section" id="s-cf">Content Factory</h2>
         <button className="btn" onClick={refresh}><RefreshCw size={16} /> Check again</button>
       </div>
-      <p className="route-note">Match this outbox to the one in Content Factory. Keep File Butler open and press File in either app to save a finished job.</p>
+      <p className="route-note">Choose the same outbox in both apps. Keep File Butler open while saving from Content Factory.</p>
       <div className="storage-step">
-        <FolderInput size={21} />
+        <span className={`step-icon${index && !error ? ' ok' : ''}`}>{index && !error ? <Check size={17} /> : error || outbox ? <AlertTriangle size={17} /> : '1'}</span>
         <div>
           <strong>Content Factory outbox</strong>
           {outbox && <div className="mono">{outbox.path ?? 'No folder selected'}</div>}
@@ -70,12 +71,12 @@ export function ContentFactorySettings({ profile, onView }: Props) {
         </div>
       </div>
       <div className="storage-step">
-        <HardDrive size={21} />
+        <span className="step-icon"><HardDrive size={17} /></span>
         <div><strong>{profile.name} library</strong><div className="mono">{profile.rootPath}</div>
           <div className="route-note">File Butler saves the library version here first.</div></div>
       </div>
       <div className="storage-step">
-        <Cloud size={21} />
+        <span className={`step-icon${destination && !problem ? ' ok' : ''}`}>{destination && !problem ? <Check size={17} /> : problem || drive ? <AlertTriangle size={17} /> : '3'}</span>
         <div>
           <strong>SHULL Science copy</strong>
           <div className="mono">{destination ?? (drive || problem ? 'Folder unavailable' : 'Checking folder…')}</div>

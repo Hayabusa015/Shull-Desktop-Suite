@@ -632,7 +632,9 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
       if (um) {
         const u = Number(um[1]);
         const codes = [1, 2, 3, 4, 5].map((i) => `${u}.${i}`);
-        return { ...base, kind: 'unit', unit: u, sections: codes.map((c) => ({ code: c, title: `Section ${c} (title from DECISIONS.md)`, files: files.filter((e) => e.name.startsWith(c + ' ')).length })), unitLevelFiles: files.filter((e) => e.name.startsWith(`Unit ${u} `)).length };
+        return { ...base, kind: 'unit', unit: u, sections: codes.map((c, i) => ({ code: c, title: course === 'chemistry' && u === 7
+          ? ['Mathematical Tools', 'The Mole & Molar Mass', 'Mole Conversions', 'Percent Composition & Empirical Formulas', 'Molecular Formulas'][i]
+          : `Section ${c}`, files: files.filter((e) => e.name.startsWith(c + ' ')).length })), unitLevelFiles: files.filter((e) => e.name.startsWith(`Unit ${u} `)).length };
       }
       return base;
     }

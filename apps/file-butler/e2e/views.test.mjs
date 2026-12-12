@@ -312,3 +312,24 @@ test('linking requires confirmation and can be disconnected', async () => {
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+test('suite navigation fits both themes and opening details leaves the folder in place', async () => {
+  for (const [scheme, width] of [['dark', 1360], ['light', 1100]]) {
+    const { page, errors } = await openApp(scheme);
+    await page.setViewportSize({width, height: 800});
+    await toUnit7(page);
+    const row = page.locator('.trow', {hasText:'Worksheets'});
+    await page.locator(".scroller:not(.fresh) .trow", {hasText:"Worksheets"}).waitFor();
+    await row.hover({trial:true});
+    const before = await row.boundingBox();
+    await row.click();
+    assert.ok(Math.abs((await row.boundingBox()).y - before.y) < 2);
+    await page.getByRole('tab', {name:'Unit Overview'}).click();
+    await page.locator('.seg-pill__tab.is-active', {hasText:'Unit Overview'}).waitFor();
+    for (const selector of ['.topnav', '.main', '.overview', '.statusbar']) {
+      assert.ok(await page.locator(selector).evaluate(el => el.scrollWidth <= el.clientWidth + 1), selector);
+    }
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+});

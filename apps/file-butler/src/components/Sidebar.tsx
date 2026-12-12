@@ -31,7 +31,6 @@ function Node({ entry, cwd, depth, expanded, toggle, go }: {
       <button ref={ref} type="button" className={`tree-row press${isCourse ? ' course' : ''}`} aria-current={cwd === entry.path}
         data-drop={entry.path} data-expand={entry.hasChildren ? '1' : undefined} data-course={entry.course ?? undefined}
         onClick={() => { go(entry.path); if (entry.hasChildren && !open) toggle(entry.path, true); }} onPointerEnter={() => prefetch(entry.path)} data-tip={entry.name}>
-        {cwd === entry.path && <motion.span layoutId="side-glow" className="side-glow" transition={glide} aria-hidden />}
         <span className={`twisty${open ? ' open' : ''}`} onClick={(e) => { e.stopPropagation(); if (entry.hasChildren) toggle(entry.path); }} aria-hidden>
           {entry.hasChildren ? <ChevronRight size={15} /> : null}
         </span>
@@ -86,9 +85,6 @@ export function Sidebar({ profiles, active, onSwitch, cwd, go, view, onView, dup
 
   return (
     <aside className={`sidebar${rail ? ' rail' : ''}`} aria-label="Library">
-      <button className="btn search-libraries" onClick={onSearch} aria-label="Search all files" data-tip="Search all files · Ctrl+K">
-        <FolderSearch size={19} /><span className="lbl">Search all files</span>{!rail && <kbd>Ctrl K</kbd>}
-      </button>
       <div className="side-card side-scroll" ref={scrollRef} data-autoscroll>
         <div>
           <div className="side-title">
@@ -99,6 +95,9 @@ export function Sidebar({ profiles, active, onSwitch, cwd, go, view, onView, dup
               </button>
             )}
           </div>
+          <button className="btn search-libraries" onClick={onSearch} aria-label="Search all files" data-tip="Search all files · Ctrl+K">
+            <FolderSearch size={19} /><span className="lbl">Search all files</span>{!rail && <kbd>Ctrl K</kbd>}
+          </button>
           <button type="button" className="import-cta press" onClick={onImport} data-tip="Find & import files"><FolderSearch size={17} weight="duotone" /> <span className="lbl">Find &amp; import files…</span></button>
           {profiles.map(p => <div className="library-root" key={p.id}>
             <SideLink icon={p.kind === 'teaching' ? GraduationCap : User} label={p.name} on={p.active && cwd === ''}
@@ -122,7 +121,7 @@ export function Sidebar({ profiles, active, onSwitch, cwd, go, view, onView, dup
         </div>
       </div>
 
-      <div className="side-card sync-card">
+      <div className="sync-card">
         <h3 className="lbl">{active.name}</h3>
         <button className="sync-row as-link press" onClick={onSync} data-tip="Home and school sync">
           <Cloud size={17}/><span className="lbl">{sync?.folder ? sync.report ? sync.report.issues.length ? 'Sync needs attention' : 'Drive folder checked' : 'Checking linked PCs…' : 'Connect another PC'}</span>
@@ -133,10 +132,6 @@ export function Sidebar({ profiles, active, onSwitch, cwd, go, view, onView, dup
           <span className="lbl">Google Drive (Backup)</span>
         </button>
         <div className="sync-note lbl">{bk.text}</div>
-        <svg className="dunes" viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden>
-          <path d="M0 40 C 60 18, 110 22, 170 34 S 260 52, 300 30 L300 60 L0 60 Z" />
-          <path d="M0 52 C 70 34, 140 40, 200 50 S 270 58, 300 46 L300 60 L0 60 Z" />
-        </svg>
       </div>
     </aside>
   );
