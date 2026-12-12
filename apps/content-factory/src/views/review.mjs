@@ -185,7 +185,7 @@ export function install(app) {
       <p class="muted pagetip">Click a page to open it full size.</p>
       <div class="docs${state.pageSize === 'large' ? ' large' : ''}">${previews}</div>
       <h2 class="sub">Your review</h2>
-      <div class="card"><div class="decrow">${dbtn('approved', `${icon('check', { size: 16 })}Approve`)}${dbtn('needs-revision', 'Needs revision')}${dbtn('ready-for-class', 'Ready for class')}
+      <div class="card"><div class="decrow">${fs.key === 'ready' && fs.can && canDecide(job,'approved',state.reviews).can && (!dec || dec.state === 'needs-revision') ? `<button class="btn primary press" data-act="approve-save" data-id="${job.ticket.jobId}" data-d="approved">${icon('check', { size:16 })}Approve &amp; Save</button>` : ''}${dbtn('approved', `${icon('check', { size: 16 })}Approve`)}${dbtn('needs-revision', 'Needs revision')}${dbtn('ready-for-class', 'Ready for class')}
         ${dec ? `<span class="muted">${esc(DECISIONS[dec.state])} · ${esc(when(dec.at))}</span>` : ''}</div>
         ${lastWhy && !dec ? `<p class="muted" style="margin:8px 0 0">${esc(lastWhy)}</p>` : ''}
         ${(() => { const rid = job.receipt && !job.receipt.stale ? job.receipt.outputs?.find((o) => o.filed?.resourceId)?.filed.resourceId : null; return rid ? `<div class="decrow" style="margin-top:10px"><button class="btn press" data-act="revise-from-job" data-id="${job.ticket.jobId}">Revise this document</button><span class="muted">Starts a revision of the filed document with the notes below.</span></div>` : ''; })()}

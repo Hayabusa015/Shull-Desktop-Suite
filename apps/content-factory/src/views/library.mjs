@@ -5,7 +5,7 @@ import { courseList } from '../core/workwork.mjs';
 import { CF_VERSION } from '../create/job.mjs';
 import { checkTicket } from '../check.mjs';
 import { OBJECTIVES, examOf, listResources, planRevision, buildRevisionTicket, buildRevisionPrompt } from '../create/revise.mjs';
-import { typeLabel } from '../create/pick.mjs';
+import { typeLabel, loadLibrary, checkLinkedLibrary } from '../create/pick.mjs';
 
 export function install(app) {
   const { $, COURSE_ICON, esc, icon, renderMain, state, whyNoPack } = app;
@@ -107,9 +107,21 @@ export function install(app) {
   const redrawRevise = () => { if (state.tab === 'library' && state.revise) { const el = $('#revpreview'); if (el) el.innerHTML = revisePreview(reviseJob()); else renderMain(); } };
 
   /** Where each of the document's files is on this PC (the index's paths are relative to the library folder). */
-  const startingCopies = (resource) => resource.files.map((f) => ({ from: state.sys.join(state.library.libraryRoot, ...String(f.path).split(/[\\/]/)), name: String(f.path).split(/[\\/]/).pop() }));
+  const startingCopies = (resource) => resource.files.map((f) => {
+    if (String(f.path).split(/[\\/]/).some(part => !part || part === '..' || part === '.' || part.includes(':'))) throw new Error('Invalid library path.');
+    return ({ from: state.sys.join(state.library.libraryRoot, ...String(f.path).split(/[\\/]/)), name: String(f.path).split(/[\\/]/).pop() }); });
 
-  const generateRevision = () => runGenerate(({ pulled, jobId, createdAt }) => {
+  const generateRevision = () => runGenerate(async ({ pulled, jobId, createdAt }) => {
+    const dir = state.checks.outbox.dir;
+    const previous = resourceById(state.revise.resourceId);
+    await checkLinkedLibrary(state.sys, dir);
+    const latest = await loadLibrary(state.sys, dir);
+    if (!latest.ok || !latest.libraryRoot) throw new Error(latest.problem || 'The library is unavailable.');
+    const root = state.library.libraryRoot;
+    state.library = latest;
+    if (!previous || root !== latest.libraryRoot || JSON.stringify(previous) !== JSON.stringify(resourceById(state.revise.resourceId))) {
+      throw new Error('This document changed. Review the refreshed library before starting a revision.');
+    }
     const j = reviseJob();
     if (j.problems.length) throw new Error(j.problems.join(' '));
     return { ticket: j.make({ jobId, createdAt, pulled }), prompt: j.prompt, copies: startingCopies(j.resource) };

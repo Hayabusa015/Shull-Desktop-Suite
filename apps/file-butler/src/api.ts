@@ -32,7 +32,14 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
   return backend<T>(cmd, args);
 }
 
+export type SyncInfo = { folder: string | null; report: { checked: string; sent: number; received: number; issues: string[] } | null };
+export type LibraryMatches = [string, string, SearchHit[]];
 export const api = {
+  libraryLinks: () => call<[string, string[]][]>('library_links'),
+  libraryFind: (query: string) => call<LibraryMatches[]>('library_find', { query }),
+  syncStatus: () => call<SyncInfo>('sync_status'),
+  syncNow: (id: string) => call<void>('sync_now', { id }),
+  syncConnect: (id: string, path: string | null, create: boolean) => call<SyncInfo>('sync_connect', { id, path, create }),
   appInfo: () => call<AppInfo>('app_info'),
   rulesSetClone: (path: string | null) => call<RulePackInfo>('rules_set_clone', { path }),
   rulesReload: () => call<RulePackInfo>('rules_reload'),

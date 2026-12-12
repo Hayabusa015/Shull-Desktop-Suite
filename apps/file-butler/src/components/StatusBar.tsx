@@ -14,7 +14,7 @@ export function StatusBar({ ok, message, profile, files, inbox, backup, rules, o
       <div className="right">
         {update && <span><button type="button" className="update-chip press" onClick={onUpdate}><UpdateIcon size={15} weight="duotone" aria-hidden /> Update {update} available</button></span>}
         {rules && <span className={rulesProblem(rules) ? 'warn' : undefined}><button type="button" className="status-link" onClick={onRules} title={rulesProblem(rules) ?? rules.origin.clonePath ?? 'Rules built into File Butler'}>{rulesLabel(rules)}</button></span>}
-        <span>{profile} Profile</span>
+        <span>{profile} library</span>
         <span>{files == null ? '…' : `${files.toLocaleString()} Files`}</span>
         <span>{inbox} Inbox File{inbox === 1 ? '' : 's'}</span>
         <span className={b.problem ? 'warn' : undefined}>{b.on ? <Cloud size={15} weight={b.complete ? 'duotone' : 'regular'} aria-hidden /> : <CloudOff size={15} aria-hidden />} Google Drive: {b.short}</span>

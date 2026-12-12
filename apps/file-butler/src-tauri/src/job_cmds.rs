@@ -75,6 +75,7 @@ pub fn outbox_set(app: AppHandle, state: S, path: Option<String>) -> Cmd<OutboxI
     }
     if let Some(p) = &path {
         let dir = std::path::Path::new(p);
+        s.outside_links(dir)?;
         if !dir.is_dir() {
             return Err(format!("{p} isn't a folder."));
         }

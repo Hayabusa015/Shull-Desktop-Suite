@@ -87,3 +87,21 @@ export const summary = ({ template, course, unit, codes, split }) => {
   const docs = documentCount(split, n);
   return { sections: n, documents: docs, text: n ? `${template} · ${course} Unit ${unit} · ${codes.join(', ')} → ${docs} document${docs === 1 ? '' : 's'}` : `${template} · ${course} Unit ${unit} · no sections chosen` };
 };
+
+// The outbox is local. Only File Butler has access to the linked Drive folder.
+export async function checkLinkedLibrary(sys, dir, attempts = 60) {
+  const status = sys.join(dir, 'sync-status.json');
+  if (!(await sys.exists(status))) return;
+  const read = async () => JSON.parse(await sys.readText(status));
+  if (!(await read()).enabled) return;
+  const nonce = crypto.randomUUID();
+  await sys.writeText(sys.join(dir, 'sync-request.txt'), nonce);
+  for (let i = 0; i < attempts; i++) {
+    await new Promise(resolve => setTimeout(resolve, 500));
+    const result = await read();
+    if (result.nonce !== nonce) continue;
+    if (result.issues) throw new Error('Check Storage & sync in File Butler before revising. Some files need attention.');
+    return;
+  }
+  throw new Error('Waiting for File Butler. Open it, check Storage & sync, then try again.');
+}

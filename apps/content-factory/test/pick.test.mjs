@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadLibrary, indexLibrary, typeLabel, defaultSplit, splitFor, toggleCode, validCodes, documentCount, summary } from '../src/create/pick.mjs';
+import { checkLinkedLibrary, loadLibrary, indexLibrary, typeLabel, defaultSplit, splitFor, toggleCode, validCodes, documentCount, summary } from '../src/create/pick.mjs';
 import { nodeSys } from './helpers.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -60,4 +60,19 @@ test('one document or one per section: the template\'s default until Matt choose
   assert.equal(summary({ template: 'Worksheet', course: 'Chemistry', unit: 2, codes: ['2.1', '2.3'], split: 'each' }).text, 'Worksheet · Chemistry Unit 2 · 2.1, 2.3 → 2 documents');
   assert.equal(summary({ template: 'Worksheet', course: 'Chemistry', unit: 2, codes: [], split: 'each' }).documents, 0);
   assert.equal(summary({ template: null, course: 'x', unit: 1, codes: [], split: 'each' }), null);
+});
+
+test('revision requires a fresh response from linked File Butler', async () => {
+  let nonce, issues = 0;
+  const sys = {join, exists:async()=>true,
+    writeText:async(_, token)=>{nonce=token;},
+    readText:async()=>JSON.stringify({enabled:true,nonce,issues})};
+  await checkLinkedLibrary(sys,'outbox',1);
+  assert.ok(nonce);
+  issues = 1;
+  await assert.rejects(checkLinkedLibrary(sys,'outbox',1),/attention/);
+  sys.writeText = async()=>{};
+  await assert.rejects(checkLinkedLibrary(sys,'outbox',1),/Waiting/);
+  sys.exists = async()=>false;
+  await checkLinkedLibrary(sys,'outbox',0);
 });

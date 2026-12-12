@@ -2,9 +2,30 @@
 
 File Butler keeps your teaching and personal files organized on your own computer. Your local files are the real copies. The backup goes to File Butler's own Google Drive folder, never into `SHULL Science/`.
 
+## One sidebar for your files
+
+![Teaching and Personal in one sidebar with preview data](unified-library.png)
+
+Choose a folder directly, such as Chemistry or Coaching. **Ctrl+K** searches names across libraries and document text in the current library. Right-click to add a favorite. **Recent** and **Favorites** are shortcuts on this PC. Removing one leaves the original file alone. Use **Settings → Manage libraries** to add a location. Personal is optional.
+
+## Browse a unit
+
+Open a course and a unit. Choose **Unit Overview** to see section cards in the course color. Each card shows how many files carry that section code. Select one to filter **Resources**. Clear the filter to return to all files. Open **Revisions** in the top bar for version history.
+
+![Unit Overview with preview data](unit-overview.png)
+
+## Home and school
+
+1. Install Google Drive for Desktop on both PCs. Start on the PC with your current files. Choose the library in the sidebar, then **Settings → Storage & sync → Set up first PC**.
+2. Choose a new empty private folder in My Drive, such as `Butler Link Teaching`. Keep it outside SHULL Science, your local library, watched folders and backups. Anyone with access can read and add files. Confirm **Start syncing**.
+3. Wait for Drive for Desktop to finish uploading. On the second computer, choose the matching library, ideally an empty one. Select **Connect to existing library** and choose the same Drive folder. Use a separate folder if you also link Personal.
+4. Leave File Butler running on both PCs. Use **Sync now** to check sooner. A folder check only sees what Drive has delivered to this computer. Wait for uploads on one PC and downloads on the other before switching computers.
+
+Open and edit documents in File Butler. The linked folder holds catalogs and document data, including earlier copies that can use additional space. Do not edit those files. New tracked documents and updated versions travel both ways. Deletions and moves stay local. Independently imported files with the same name can conflict. If both PCs edited a document, compare the originals on each PC and save both somewhere safe before reconciling them manually. **Disconnect this PC** stops syncing and leaves the files in place.
+
 ## Documents from Content Factory
 
-Teaching profile only. Content Factory writes finished documents to its outbox; File Butler reads them, checks them, and lists them under **Ready**.
+Teaching only. With the matching Content Factory update, use **Approve & Save** after reviewing a ready job. Wait for the filing receipt. When the library is linked, starting a revision requests a fresh folder check. Resolve connection or file warnings before retrying. Content Factory writes finished documents to its outbox; File Butler reads them, checks them, and lists them under **Ready**.
 
 1. Open **Ready**. Each card is one finished job: the document, course and unit, and its student copies and keys. The number on the tab is how many are waiting.
 2. Press **File**. The document goes into your library and is copied into SHULL Science through Google Drive for Desktop. Both copies are checked.
@@ -20,7 +41,7 @@ Open **Settings → Storage & sync** in the Teaching profile.
 - Compare the outbox path with the one in Content Factory’s setup. **Check again** reads the library index and checks the SHULL Science folder. The date shows when the index changed. It can stay the same for days if your library hasn’t changed.
 - Confirm the library path before filing. Use **Review jobs** for failed or incomplete jobs. **Compare files** opens the PC and Drive comparison.
 - A checked SHULL Science copy means the file reached the folder. Check Google Drive for Desktop to see whether the upload finished.
-- **Library backup** is separate. Open **Backup → Check backups** to check existing copies. On a second PC, use **Check for newer versions** and review the changes before refreshing.
+- **Library backup** is separate. Open **Backup → Check backups** to check existing copies. Use **Home and school** to link computers.
 
 File Butler's filing process preserves the names and locations of existing SHULL Science files. It only replaces copies it filed itself.
 
@@ -49,7 +70,7 @@ Each step can be skipped and changed later.
 
 ## What 0.1 does
 
-- **Profiles.** A *Teaching* profile uses the WorkWork course structure (Chemistry, Physics, Geology) and naming rules. A *Personal* profile has your own categories (Family, Coaching, Software Projects, Gaming, Images, Miscellaneous). Each has its own folder and its own database. Nothing from one shows in the other.
+- **Libraries.** Teaching uses WorkWork rules. Personal uses your own categories. Each keeps its own database, folder and settings. Content Factory only receives the Teaching index.
 - **Library.** Browse your library folder with a folder tree and breadcrumbs, in a list or as thumbnails. Sort, filter by name or kind, select several items (Ctrl-click, Shift-click, Ctrl+A), rename, make folders, and send items to the Recycle Bin. Double-click opens a file in its usual program (Word, PowerPoint, Acrobat). **Show in Explorer** opens the folder with the file selected.
 - **Dashboard.** How many files you have, what changed in the last two weeks, and per-course counts.
 - **Activity.** A log of what File Butler did. It never records what's inside your documents.
@@ -84,7 +105,7 @@ What you'll see:
 - **Back up now** and **Check backups** (re-checks every backed-up copy and re-sends any that are missing or wrong).
 - With no internet, backups wait and continue later. Nothing is reported as backed up until it is.
 
-**Another computer.** Back up both computers to the same place. **Check for newer versions** lists documents edited on the other computer; **Refresh** brings one here, keeping this computer's version in its history. If a file was changed on both, File Butler won't choose for you.
+**Another computer.** Use **Home and school** for automatic transfers. Keep a separate backup destination for each PC.
 
 **Lost records or a new computer.** Set up backup to the same place, then **Rebuild from backup**. Documents, their kept versions and their links (answer keys, versions, PDF exports) come back, and missing files are restored.
 

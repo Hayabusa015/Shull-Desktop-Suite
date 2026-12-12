@@ -38,7 +38,7 @@ const tab = (page, name) => page.locator('.topnav .tab', { hasText: name }).clic
 
 test('author, test, enable, reorder, version and delete a rule without code', async () => {
   const { page, errors } = await openApp();
-  await page.getByLabel('Profile').selectOption({ label: 'Personal' });
+  await page.locator('.library-root').getByRole('button', { name: 'Personal', exact:true }).click();
   await tab(page, 'Rules');
   await page.locator('.empty', { hasText: 'No rules yet' }).waitFor();
   await page.getByRole('button', { name: 'New rule' }).click();

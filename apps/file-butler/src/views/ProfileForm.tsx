@@ -51,7 +51,7 @@ export function ProfileForm({ defaultKind, defaultName, onCreated, submitLabel =
   return (
     <form onSubmit={submit} aria-label="Add a profile">
       <div className="field">
-        <label htmlFor="pf-name">Profile name</label>
+        <label htmlFor="pf-name">Library name</label>
         <input id="pf-name" type="text" value={d.name} onChange={(e) => set({ name: e.target.value, nameTouched: true })} required />
       </div>
       <fieldset className="field" style={{ border: 0, padding: 0, margin: '0 0 12px' }}>

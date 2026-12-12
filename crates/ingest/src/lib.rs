@@ -20,6 +20,7 @@ pub mod resources;
 pub mod rules;
 pub mod search;
 pub mod summary;
+pub mod sync;
 pub mod txn;
 pub mod watched;
 
