@@ -254,6 +254,9 @@ svg.i { flex: 0 0 auto; }
 
 /* ---------- generate and the queue (C5) ---------- */
 .genwrap { display: inline-flex; align-items: center; gap: 12px; }
+.modelpick { display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--text-2, var(--text)); }
+.modelpick select { font: inherit; color: var(--text); background: var(--glass-2); border: 1px solid var(--hairline-strong); border-radius: 8px; height: 36px; padding: 0 10px; }
+.qmodel { margin: 10px 0 0; }
 .qhead { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 .qhead #qbar { display: inline-flex; align-items: center; gap: 12px; }
 .qgrid { display: grid; grid-template-columns: minmax(240px, 300px) 1fr; gap: 18px; align-items: start; }

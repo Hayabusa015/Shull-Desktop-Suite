@@ -163,18 +163,27 @@ export const newSessionId = () => crypto.randomUUID();
  * The line typed into the terminal's shell to run Claude Code for a job: in the WorkWork clone (cwd),
  * with the job folder added so it can read the prompt and save there, then the shell exits with
  * Claude Code's exit code. `--add-dir` takes any number of folders, so the instruction goes after `--`
- * or Claude Code reads it as one more folder and never starts (seen on Matt's PC, 2026-12-05). No model is named: Claude Code uses its own setting.
+ * or Claude Code reads it as one more folder and never starts (seen on Matt's PC, 2026-12-05).
+ * `model`: the job's model (catalog MODELS), passed as `--model`, which sets it for this session only and wins over
+ * Claude Code's own setting. With none, no model is named and Claude Code uses its own setting.
  * `--no-chrome`: a job never needs the browser, and Claude in Chrome would load its tools and ask about them at every start.
  */
-export function claudeCommandLine({ platform, claude, jobDir, promptPath, sessionId, resume = false }) {
+export function claudeCommandLine({ platform, claude, jobDir, promptPath, sessionId, resume = false, model = '' }) {
   const q = (s) => shellQuote(platform, s);
   const ask = resume
     ? `Carry on with the job in ${promptPath}. Check which of its files already exist before making more.`
     : `Read the job prompt at ${promptPath} and do what it says.`;
-  const parts = [q(claude || 'claude'), resume ? '--resume' : '--session-id', sessionId, '--no-chrome', '--add-dir', q(jobDir), '--', q(ask)];
+  const m = cleanModel(model);
+  const parts = [q(claude || 'claude'), resume ? '--resume' : '--session-id', sessionId, ...(m ? ['--model', q(m)] : []), '--no-chrome', '--add-dir', q(jobDir), '--', q(ask)];
   const run = platform === 'win32' ? `& ${parts.join(' ')}` : parts.join(' ');
   return platform === 'win32' ? `${run}; exit $LASTEXITCODE` : `${run}; exit $?`;
 }
+
+/**
+ * A model id as Claude Code's `--model` takes it (an alias such as `opus`, or a full name such as
+ * `claude-opus-5-5[1m]`), or '' for none. Anything else is dropped, so a hand-edited queue file can't add flags.
+ */
+export const cleanModel = (m) => (typeof m === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:@/-]*(\[[A-Za-z0-9]+\])?$/.test(m.trim()) ? m.trim() : '');
 
 /* ---------- the queue: this computer's order of work, kept beside the settings ---------- */
 

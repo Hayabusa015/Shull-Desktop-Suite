@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createJobFolder, writeFinished, setAsideFinished, readJobFolder, listJobs, jobStatus, jobActions, claudeCommandLine, shellQuote, enqueue, dequeue, nextJob, started, emptyQueue, sha256Hex, ticketText } from '../src/run/runner.mjs';
+import { createJobFolder, writeFinished, setAsideFinished, readJobFolder, listJobs, jobStatus, jobActions, claudeCommandLine, cleanModel, shellQuote, enqueue, dequeue, nextJob, started, emptyQueue, sha256Hex, ticketText } from '../src/run/runner.mjs';
 import { loadQueue, saveQueue } from '../src/core/settings.mjs';
 import { newJobId } from '../src/create/job.mjs';
 import { nodeSys } from './helpers.mjs';
@@ -143,4 +143,27 @@ test('the queue: order, pause, one at a time, attempts and sessions; kept beside
 
 test('ticket text is the fingerprinted form', async () => {
   assert.equal(await sha256Hex(ticketText({ a: 1 })), createHash('sha256').update('{\n  "a": 1\n}\n').digest('hex'));
+});
+
+test('the model: passed as --model when a job has one, quoted, and never when it has none', () => {
+  const none = claudeCommandLine({ platform: 'win32', claude: 'claude', jobDir: 'C:\\J', promptPath: 'C:\\J\\prompt.md', sessionId: 'S' });
+  assert.doesNotMatch(none, /--model/, "no model named: Claude Code's own setting");
+  const w = claudeCommandLine({ platform: 'win32', claude: 'claude', jobDir: 'C:\\J', promptPath: 'C:\\J\\prompt.md', sessionId: 'S', model: 'opus' });
+  assert.equal(w, "& 'claude' --session-id S --model 'opus' --no-chrome --add-dir 'C:\\J' -- 'Read the job prompt at C:\\J\\prompt.md and do what it says.'; exit $LASTEXITCODE");
+  const r = claudeCommandLine({ platform: 'linux', claude: 'claude', jobDir: '/j', promptPath: '/j/prompt.md', sessionId: 'S', resume: true, model: 'sonnet[1m]' });
+  assert.match(r, /--resume S --model 'sonnet\[1m\]' --no-chrome/, 'a resume goes on in the chosen model');
+  const bad = claudeCommandLine({ platform: 'linux', claude: 'claude', jobDir: '/j', promptPath: '/j/prompt.md', sessionId: 'S', model: '--dangerously-skip-permissions' });
+  assert.doesNotMatch(bad, /--model|dangerously/, 'a model id that is not one is dropped, never passed as a flag');
+  assert.equal(cleanModel(' haiku '), 'haiku');
+  assert.equal(cleanModel('claude-opus-5-5[1m]'), 'claude-opus-5-5[1m]');
+  for (const x of ['', null, undefined, 'a b', 'opus; rm -rf /', '-x', 7]) assert.equal(cleanModel(x), '');
+});
+
+test('the POSIX line with a model really runs: --model and the model arrive as two whole arguments', () => {
+  const d = outbox();
+  const fake = join(d, 'claude');
+  writeFileSync(fake, '#!/bin/sh\nfor a in "$@"; do printf "[%s]\\n" "$a"; done\n');
+  chmodSync(fake, 0o755);
+  const out = execFileSync('sh', ['-c', claudeCommandLine({ platform: 'linux', claude: fake, jobDir: d, promptPath: join(d, 'prompt.md'), sessionId: 'abc', model: 'opus[1m]' })], { encoding: 'utf8' });
+  assert.deepEqual(out.trim().split('\n').slice(0, 5), ['[--session-id]', '[abc]', '[--model]', '[opus[1m]]', '[--no-chrome]']);
 });

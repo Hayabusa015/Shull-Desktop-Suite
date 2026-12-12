@@ -3,13 +3,15 @@
  * before. `app` holds the page's shared state and helpers, and the functions every part of the page offers. */
 import { ready, pullWorkWork } from '../core/setup.mjs';
 import { courseList } from '../core/workwork.mjs';
-import { loadQueue, saveQueue, loadReviews } from '../core/settings.mjs';
+import { loadQueue, saveQueue, loadReviews, saveSettings } from '../core/settings.mjs';
 import { createControl } from '../run/control.mjs';
+import { cleanModel } from '../run/runner.mjs';
+import { modelEntry } from '../content/catalog.mjs';
 import { checkTicket } from '../check.mjs';
 import { buildTicket, canTicket, newJobId } from '../create/job.mjs';
 import { EXAM_LABEL, buildExamTicket } from '../create/exam.mjs';
 import { estimate, secondsPerFile, filesDone, clock } from '../run/progress.mjs';
-import { submitButton, jobStages, pipeline, segments, indeterminate, dial } from '../core/ui.mjs';
+import { submitButton, jobStages, pipeline, segments, indeterminate, dial, modelSelect } from '../core/ui.mjs';
 import { findSessionDir, readCrew, shortCount, shortTime } from '../run/crew.mjs';
 
 export function install(app) {
@@ -63,12 +65,35 @@ export function install(app) {
     state.desktop?.app?.dock?.setBadge?.(n ? String(n) : '').catch(() => {});
   }
 
-  /** The Generate control: idle, busy while really checking and queuing, or failed with the reason and a retry. */
+  /* ---------- the Claude model each job runs with ---------- */
+  /** The model new jobs run with: the last one picked, kept in this computer's settings. '' is Claude Code's own setting. */
+  const pickedModel = () => cleanModel(state.settings.model);
+  const modelName = (id) => modelEntry(id).label;
+  /** Pick the model for new jobs, from beside any Generate button or from Settings. It stays picked. */
+  async function pickModel(id) {
+    state.settings = { ...state.settings, model: cleanModel(id) };
+    await saveSettings(state.sys, state.settings).catch(fail);
+    // Every other picker on the page shows the same choice.
+    document.querySelectorAll('select[data-model-pick]').forEach((s) => { if (s.value !== pickedModel()) s.value = pickedModel(); s.closest('.modelpick')?.setAttribute('title', modelEntry(pickedModel()).note); });
+  }
+  document.addEventListener('change', (e) => {
+    const s = e.target.closest?.('select[data-model-pick], select[data-model-for]');
+    if (!s) return;
+    s.blur(); // let the page redraw again
+    if (s.matches('[data-model-pick]')) { pickModel(s.value).catch(fail); return; }
+    const id = s.dataset.modelFor;
+    state.ctl?.setModel(id, s.value).then((ok) => { if (ok) toast(`This job will run with ${modelName(cleanModel(s.value))}.`, { tone: 'ok' }); else renderQueueParts(); }).catch(fail);
+  });
+
+  /** A picker inside `el` has the focus (open, or being changed with the keyboard). */
+  const choosing = (el) => !!el && document.activeElement?.tagName === 'SELECT' && el.contains(document.activeElement);
+
+  /** The Generate control: idle, busy while really checking and queuing, or failed with the reason and a retry. The model picker sits beside it. */
   function genButton(act, busyNow) {
     const label = busyNow ? 'Add to the queue' : 'Generate';
     if (state.generating) return submitButton({ phase: 'queued', label: 'Checking and queuing', act });
     if (state.genError?.act === act) return submitButton({ phase: 'failed', label: "Couldn't generate", act, reason: state.genError.message, retryAct: act });
-    return submitButton({ phase: 'idle', label, act, icon: icon('pulse', { size: 16 }) });
+    return `${modelSelect(pickedModel(), { label: 'Claude model for this job' })}${submitButton({ phase: 'idle', label, act, icon: icon('pulse', { size: 16 }) })}`;
   }
 
   /**
@@ -102,11 +127,12 @@ export function install(app) {
       const { ticket, prompt, copies, hold, run } = await make({ pulled, jobId, createdAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z') });
       const bad = checkTicket(ticket);
       if (bad.length) throw new Error(bad.map((p) => p.message).join(' '));
-      await ctl.submit(ticket, prompt.split('<job-id>').join(jobId), { copies, hold, run });
+      const model = pickedModel();
+      await ctl.submit(ticket, prompt.split('<job-id>').join(jobId), { copies, hold, run, model });
       state.promptEdit = null;
       state.viewJob = jobId; keep('viewJob', jobId);
       $('.tab[data-tab="queue"]').click();
-      toast(ctl.running === jobId ? 'Started. Claude Code is working in the terminal.' : 'Added to the queue.', { tone: 'ok' });
+      toast(ctl.running === jobId ? `Started with ${modelName(model)}. Claude Code is working in the terminal.` : `Added to the queue, to run with ${modelName(model)}.`, { tone: 'ok' });
       return true;
     } catch (e) {
       state.genError = { act, message: String(e?.message ?? e).replace(/^E[A-Z]+:\s*/, '') };
@@ -164,7 +190,8 @@ export function install(app) {
   function renderQueueParts() {
     if (state.tab !== 'queue' || state.mode !== 'ready' || !$('#qlist')) {
       const bar = $('.pickbar');
-      if (bar && state.tab === 'create' && state.pack) { const { course, unit } = currentUnit(); bar.outerHTML = isExam() ? examPickBar(course) : state.exam === 'whole' ? app.wholePickBar(course, unit) : pickBar(course, unit); }
+      // Not while a model picker in it is open: the redraw would close it under Matt's mouse.
+      if (bar && state.tab === 'create' && state.pack && !choosing(bar)) { const { course, unit } = currentUnit(); bar.outerHTML = isExam() ? examPickBar(course) : state.exam === 'whole' ? app.wholePickBar(course, unit) : pickBar(course, unit); }
       return;
     }
     const c = state.ctl;
@@ -175,21 +202,29 @@ export function install(app) {
     $('#qbar').innerHTML = `<span class="muted">${c.running ? 'One job running' : 'Nothing running'}${waiting ? ` · ${waiting} waiting` : ''}${c.queue.paused ? (stopAt ? ` · paused before ${esc(jobTitle(stopAt.ticket).title)} at a checkpoint` : ' · paused') : ''}</span>
       <button class="btn press" data-act="${c.queue.paused ? 'unpause' : 'pause'}">${c.queue.paused ? 'Resume the queue' : 'Pause the queue'}</button>`;
     $('#qlist').innerHTML = jobs.length ? jobs.map((j) => {
-      const st = c.statusOf(j), t = jobTitle(j.ticket);
+      const st = c.statusOf(j), t = jobTitle(j.ticket), m = c.modelOf(j.ticket.jobId);
       return `<li><button class="qitem press" data-act="view-job" data-id="${j.ticket.jobId}" aria-current="${state.viewJob === j.ticket.jobId}">
-        <span class="qt">${esc(t.title)}</span><span class="qw">${esc(t.where)}</span>
+        <span class="qt">${esc(t.title)}</span><span class="qw">${esc(t.where)}${m ? ` · ${esc(modelName(m))}` : ''}</span>
         <span class="qs"><span class="st ${st.tone}"><i></i>${esc(st.label.split(' · ')[0])}</span><span class="muted">${esc(when(j.ticket.createdAt))}</span></span></button></li>`;
     }).join('') : '<li class="qempty">No jobs yet. Choose a template and sections on Create, then press Generate.</li>';
     $('#qsum').innerHTML = queueSummary(statusModel());
     if ($('#qruns')) $('#qruns').innerHTML = app.unitRunsHtml?.() ?? '';
     const j = jobs.find((x) => x.ticket.jobId === state.viewJob);
     if (!j) { $('#qjob').innerHTML = ''; $('#qfoot').innerHTML = ''; showTerm(null); return; }
+    if (choosing($('#qjob'))) return;
     const st = c.statusOf(j), a = c.actionsOf(j), t = jobTitle(j.ticket), run = c.queue.runs[j.ticket.jobId];
     const outs = j.ticket.resources.flatMap((r) => r.outputs);
+    const m = c.modelOf(j.ticket.jobId);
+    // The model can change on any job that will still run: waiting in line, or stopped and offered Resume or Start again.
+    const canModel = st.key !== 'generating' && (a.cancel || a.retry || a.resume);
+    const modelLine = canModel
+      ? `<div class="qmodel">${modelSelect(m, { attrs: `data-model-for="${esc(j.ticket.jobId)}"`, label: 'Claude model this job runs with', words: st.key === 'queued' ? 'Runs with' : 'Next run uses' })}</div>`
+      : '';
     const btn = (act, label, cls = '') => `<button class="btn press ${cls}" data-act="${act}" data-id="${j.ticket.jobId}">${label}</button>`;
-    $('#qjob').innerHTML = `<div class="qjtop"><div><h2 class="sub" style="margin:0">${esc(t.title)}</h2><p class="muted" style="margin:2px 0 0">${esc(t.where)} · ${outs.length} file${outs.length === 1 ? '' : 's'} · ${run?.attempt ? `attempt ${run.attempt}` : 'not started'}</p></div>
+    $('#qjob').innerHTML = `<div class="qjtop"><div><h2 class="sub" style="margin:0">${esc(t.title)}</h2><p class="muted" style="margin:2px 0 0">${esc(t.where)} · ${outs.length} file${outs.length === 1 ? '' : 's'} · ${run?.attempt ? `attempt ${run.attempt}` : 'not started'} · ${esc(st.key === 'generating' ? `running with ${modelName(m)}` : modelName(m))}</p></div>
       <span class="st big ${st.tone}"><i></i>${esc(st.label)}</span></div>
       ${pipeline(jobStages(st.key), 'Where this job is')}
+      ${modelLine}
       <div class="qacts">
         ${st.key === 'generating' ? btn('finish-job', `${icon('check', { size: 16 })}Finished – hand to File Butler`, 'primary') : ''}
         ${a.resume ? btn('resume', 'Resume', st.key === 'interrupted' ? 'primary' : '') : ''}
@@ -403,5 +438,5 @@ export function install(app) {
     if (c.running || c.jobs.slice(0, 20).some((j) => !c.statusOf(j).final)) c.refresh().catch(() => {});
   }, 4000);
 
-  Object.assign(app, { courseName, genButton, generate, generateButton, generateExam, jobTitle, mountTerminal, queueSummary, queueView, renderQueueParts, runGenerate, startControl, statusModel, when });
+  Object.assign(app, { courseName, genButton, pickedModel, generate, generateButton, generateExam, jobTitle, mountTerminal, queueSummary, queueView, renderQueueParts, runGenerate, startControl, statusModel, when });
 }

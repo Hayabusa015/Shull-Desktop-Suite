@@ -251,3 +251,48 @@ test('a whole unit: the queue pauses at the checkpoint, Resume starts the held j
   assert.deepEqual(ctl.queue.order, []);
   for (const id of waiting) assert.equal(json(join(outbox, id, 'finished.json')).outcome, 'cancelled');
 });
+
+test('the model: kept with each job, passed to Claude Code when it starts, changeable while it waits, kept for a retry', async () => {
+  const { outbox, workwork, sys, ctl, saved } = setup({ FAKE_CLAUDE_EXIT: '2' });
+  await sys.mkdir(workwork);
+  await ctl.setPaused(true);
+  const a = ticket(Date.UTC(2026, 11, 12, 9)), b = ticket(Date.UTC(2026, 11, 12, 10));
+  await ctl.submit(a, 'p', { model: 'opus' });
+  await ctl.submit(b, 'p');
+  assert.equal(ctl.modelOf(a.jobId), 'opus');
+  assert.equal(ctl.modelOf(b.jobId), '', "no model picked: Claude Code's own setting");
+  assert.equal(saved.at(-1).runs[a.jobId].model, 'opus', 'saved with the queue, so it survives the window closing');
+  assert.equal(await ctl.setModel(b.jobId, 'haiku'), true, 'a waiting job can change model');
+  assert.equal(await ctl.setModel(b.jobId, '--bad flag'), true);
+  assert.equal(ctl.modelOf(b.jobId), '', 'not a model: back to none, never a flag');
+  await ctl.setModel(b.jobId, 'haiku');
+  const args = (id) => readFileSync(join(outbox, id, '.fake-claude-args.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  await ctl.setPaused(false);
+  await until(() => existsSync(join(outbox, b.jobId, 'finished.json')));
+  assert.deepEqual(args(a.jobId)[0].slice(2, 5), ['--model', 'opus', '--no-chrome']);
+  assert.deepEqual(args(b.jobId)[0].slice(2, 5), ['--model', 'haiku', '--no-chrome']);
+  await until(() => ctl.running === null);
+  // A retry keeps the job's model; changed first, the next run uses the new one.
+  await ctl.setModel(a.jobId, 'sonnet');
+  await ctl.retry(a.jobId);
+  await until(() => args(a.jobId).length === 2 && json(join(outbox, a.jobId, 'finished.json')).attempt === 2);
+  assert.deepEqual(args(a.jobId)[1].slice(2, 5), ['--model', 'sonnet', '--no-chrome']);
+  await until(() => ctl.running === null);
+  await ctl.setModel(a.jobId, '');
+  await ctl.retry(a.jobId);
+  await until(() => args(a.jobId).length === 3);
+  assert.equal(args(a.jobId)[2].includes('--model'), false, "back to Claude Code's own setting");
+  await until(() => ctl.running === null);
+});
+
+test('the model of a running job does not change under it', async () => {
+  const { workwork, sys, ctl } = setup();
+  await sys.mkdir(workwork);
+  const a = ticket();
+  await ctl.submit(a, 'p', { model: 'opus' });
+  assert.equal(ctl.running, a.jobId);
+  assert.equal(await ctl.setModel(a.jobId, 'haiku'), false);
+  assert.equal(ctl.modelOf(a.jobId), 'opus');
+  await ctl.cancel(a.jobId);
+  await until(() => ctl.running === null);
+});

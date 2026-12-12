@@ -3,6 +3,8 @@
  * Rule: a percentage is shown only when something real was counted. Work with no measurable progress
  * gets an indeterminate bar, never an invented number. */
 
+import { MODELS, modelEntry } from '../content/catalog.mjs';
+
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 export const PHASES = ['idle', 'queued', 'processing', 'validating', 'completed', 'failed'];
@@ -106,4 +108,15 @@ export function installRipple(root = document) {
     b.append(s);
     s.addEventListener('animationend', () => s.remove(), { once: true });
   });
+}
+
+/**
+ * The Claude model picker (catalog MODELS). `attrs` says which job or setting it changes. A model no longer in the
+ * list still shows, by its own name, so a job made with it doesn't quietly change.
+ */
+export function modelSelect(current, { attrs = 'data-model-pick', label = 'Claude model', words = 'Model' } = {}) {
+  const cur = current ?? '';
+  const list = MODELS.some((m) => m.id === cur) ? MODELS : [...MODELS, modelEntry(cur)];
+  const opts = list.map((m) => `<option value="${esc(m.id)}"${m.id === cur ? ' selected' : ''}>${esc(m.label)}</option>`).join('');
+  return `<label class="modelpick" title="${esc(modelEntry(cur).note)}"><span>${esc(words)}</span><select ${attrs} aria-label="${esc(label)}">${opts}</select></label>`;
 }
