@@ -245,7 +245,7 @@ export function install(app) {
           const ticket = buildTicket({ plan, pack: state.pack, course: res.course, unit: res.unit, familyId: family.id, jobId, createdAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'), pulled, device: state.device });
           const bad = checkTicket(ticket);
           if (bad.length) throw new Error(bad.map((p) => p.message).join(' '));
-          await state.ctl.submit(ticket, prompt.split('<job-id>').join(jobId));
+          await state.ctl.submit(ticket, prompt.split('<job-id>').join(jobId), { model: app.pickedModel?.() ?? '' });
           await store.moveRequest(req.id, 'claimed', { state: 'queued', jobId });
           queued++;
         } catch (e) {

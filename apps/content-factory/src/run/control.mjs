@@ -9,7 +9,7 @@
  * Finishing by itself: the prompt's last step writes .done.json in the job folder. Once that file is
  * there and the terminal has been quiet for a few seconds (the final report is written), the run is
  * closed with /exit, as if Matt had pressed Finished. Off in Settings, Matt presses Finished himself. */
-import { createJobFolder, writeFinished, setAsideFinished, readJobFolder, listJobs, jobStatus, jobActions, claudeCommandLine, newSessionId, enqueue, dequeue, nextJob, started, holdBefore, isHeld, stopAtCheckpoint, addToRun, requeueInRun, RETRY_IN_RUN, FILES } from './runner.mjs';
+import { createJobFolder, writeFinished, setAsideFinished, readJobFolder, listJobs, jobStatus, jobActions, claudeCommandLine, cleanModel, newSessionId, enqueue, dequeue, nextJob, started, holdBefore, isHeld, stopAtCheckpoint, addToRun, requeueInRun, RETRY_IN_RUN, FILES } from './runner.mjs';
 import { DONE_FILE } from '../create/job.mjs';
 
 /**
@@ -44,11 +44,14 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
   /**
    * Write the job folder (ticket before anything runs), queue it, and start it if nothing is running.
    * `hold`: the queue pauses before this job (a whole unit's checkpoint). `run`: the whole-unit run it belongs to.
+   * `model`: the Claude model it runs with (catalog MODELS); kept with its run record, so a retry or resume uses it too.
    */
   async function submit(ticket, prompt, opts = {}) {
     const { outbox } = where();
     const { dir } = await createJobFolder(sys, outbox, ticket, prompt, { copies: opts.copies ?? [] });
     q = enqueue(q, ticket.jobId);
+    const model = cleanModel(opts.model);
+    if (model) q.runs[ticket.jobId] = { ...q.runs[ticket.jobId], model };
     if (opts.hold) q = holdBefore(q, ticket.jobId);
     if (opts.run) q = addToRun(q, opts.run, ticket.jobId, now());
     await persist();
@@ -85,7 +88,8 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     q.runs[jobId] = { ...q.runs[jobId], resume: false };
     await persist();
     const attempt = q.runs[jobId].attempt;
-    const line = claudeCommandLine({ platform: sys.platform, claude, jobDir: dir, promptPath: sys.join(dir, FILES.prompt), sessionId, resume });
+    const model = cleanModel(q.runs[jobId].model);
+    const line = claudeCommandLine({ platform: sys.platform, claude, jobDir: dir, promptPath: sys.join(dir, FILES.prompt), sessionId, resume, model });
     // A job that waited in a paused queue can run on a newer WorkWork than its ticket records: say so.
     const made = job.ticket.workwork?.commit;
     const head = made && sys.exec ? await sys.exec('git rev-parse HEAD', { cwd: workwork, timeout: 15000 }).then((r) => (r.code === 0 ? r.stdout.trim() : null), () => null) : null;
@@ -205,6 +209,22 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     return n;
   }
 
+  /**
+   * Change the model a job runs with next: any job not running now (waiting, interrupted, stopped). A resume
+   * keeps its conversation and goes on in the new model. '' goes back to Claude Code's own setting.
+   */
+  async function setModel(jobId, model) {
+    if (run?.jobId === jobId) return false;
+    const m = cleanModel(model);
+    const { model: _old, ...rest } = q.runs[jobId] ?? { attempt: 0 };
+    q = { ...q, runs: { ...q.runs, [jobId]: m ? { ...rest, model: m } : rest } };
+    await persist();
+    changed('model');
+    return true;
+  }
+  /** The model a job runs with, '' for Claude Code's own setting. */
+  const modelOf = (jobId) => cleanModel(q.runs[jobId]?.model);
+
   /** Cancel the jobs of a whole unit still waiting in line. The one running, if any, carries on. */
   async function cancelRun(runId) {
     const r = q.units?.[runId];
@@ -215,7 +235,7 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
   }
 
   return {
-    refresh, submit, kick, finish, cancel, retry, resume, stop, done, setPaused, retryRun, cancelRun,
+    refresh, submit, kick, finish, cancel, retry, resume, stop, done, setPaused, retryRun, cancelRun, setModel, modelOf,
     write: (d) => run?.proc.write(d),
     resize: (cols, rows) => run?.proc.resize(cols, rows),
     get queue() { return q; },

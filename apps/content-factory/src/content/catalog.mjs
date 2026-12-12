@@ -149,3 +149,23 @@ export const UNIT_SPLIT = { 'study-guide': 'combined' };
 
 /** The stages the queue stops before, so Matt can check what came earlier: the quiz and test draw only on what the teaching documents covered. */
 export const UNIT_CHECKPOINTS = ['quiz'];
+
+/* ---------- the model a job runs with ---------- */
+
+/**
+ * The Claude models a job can run with, in the order the picker shows them. `id` is what Content Factory passes
+ * to Claude Code as `--model`: an alias from Claude Code's model docs (code.claude.com/docs/en/model-config,
+ * "Model aliases"), so each always means the latest model of that kind and nothing here goes out of date when a
+ * new version ships. An empty id names no model, so Claude Code starts in its own setting (what /model or
+ * settings.json say, else the default for the account). To offer another model, add a line: any alias or full
+ * model name that `claude --model` takes works, such as 'fable' or 'opus[1m]'.
+ */
+export const MODELS = [
+  { id: '', label: "Claude Code's setting", note: 'No model named: Claude Code starts in whatever it is set to.' },
+  { id: 'opus', label: 'Opus', note: 'The latest Opus, for the hardest builds.' },
+  { id: 'sonnet', label: 'Sonnet', note: 'The latest Sonnet, for everyday builds.' },
+  { id: 'haiku', label: 'Haiku', note: 'The latest Haiku: fast and light, for small jobs.' },
+];
+
+/** The picker's entry for a model id. A model no longer listed still shows, by its own name, so a queued job keeps it. */
+export const modelEntry = (id) => MODELS.find((m) => m.id === (id ?? '')) ?? { id, label: String(id), note: 'Not in the list; passed to Claude Code as it is.' };
