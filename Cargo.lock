@@ -1565,7 +1565,7 @@ dependencies = [
 
 [[package]]
 name = "file-butler"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "classify",
  "drive-api",
