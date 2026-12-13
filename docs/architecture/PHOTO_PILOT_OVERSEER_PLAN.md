@@ -42,6 +42,26 @@ Matt answered the photo question on December 13: he likes the slide breakdown Wo
 - **Mark them as he does:** each slide with a generated picture gets "Generated imagery is illustrative." in its speaker notes.
 - **Unchanged:** anything a student reads as science (numbers, labels, formulas, the electron-transfer figure) is built. An unlabeled illustration, like his orbital clouds, is allowed by the rule text, but this sample sticks to photographs.
 
+## Matt's recent decks · revision 3, December 13, 2026
+
+Matt sent three of his current decks as PDFs: Chemistry Units 04-05 Bonding and Molecular Structure (32 slides), Physics Unit 03 Forces and Motion "Action Backgrounds" (47) and Geology Earth's History Terra Teal Cenozoic (58). They show his real picture habit better than the October U2 prompts, which revision 2 leaned on. Every slide was looked at.
+
+| What | What his decks do |
+| --- | --- |
+| Title and section slides | One large cinematic picture fills the right side of the slide and fades into dark; the title and subtitle sit in white on the dark left side. Chemistry uses glossy 3D renders of molecules on a dark blue haze with orange glow (title, VSEPR, Polar Molecules, Intermolecular Forces). Physics uses action photos as metaphors (rocket launch, climber, sports car, mountain biker). Geology uses dramatic scenes (volcanic coast, Cambrian sea, mammoth). |
+| Content slides | Built diagrams carry the science (Bohr models, Lewis structures, free-body diagrams, maps). Pictures support them: one framed picture in a right-hand panel, sometimes two stacked (Geology on nearly every content slide; Chemistry rarely, for example the water droplet on Intermolecular Forces). Physics instead puts a heavily darkened action picture behind every content slide. |
+| Style | Dark, cinematic, high contrast, one warm and one cool accent (Chemistry orange and blue; Physics purple and gold; Geology teal and orange). No words, labels or numbers inside the pictures. |
+| How often | Chemistry: a picture on about one slide in five, mostly openers. Geology: nearly every slide. Physics: every slide, through the backdrop. |
+| His 4.2 slide | "Ionic Bonding" (Chemistry PDF, slide 4) has no picture: a built Na and Cl electron-transfer figure with a step counter, plus "Who bonds? / What happens? / Properties" text. |
+
+**What changes for the sample deck**
+
+- **The pictures follow his newer look**, not the October style line ("museum-catalog" studio photos) that `image_prompts.py` prints. Step 2 keeps the script's subjects and replaces its style line with the one in the prompts below. Changing the script's style line for good would be a WorkWork change; not part of this sample.
+- **Five pictures on six slides** is more than his Chemistry decks use (about one slide in five). It is kept so the test has enough pictures to judge; Matt can drop any.
+- **The opener becomes a big picture with the title on the left**, like his section slides. WorkWork's 04 Divider is the closest layout: its picture fills the right three quarters of the slide, full height.
+- **Chemistry-style renders where they help:** the crystal slide uses a glossy 3D render of the salt lattice, like his VSEPR and water-molecule pictures, with no labels. Because it shows structure, the Auditor checks it (alternating ions, the larger ion as chlorine) and swaps in the halite-crystal photo if it is wrong.
+- **Two habits the WorkWork template can't copy yet:** a true edge-to-edge background behind the title, and the darkened backdrop behind every content slide (Physics). Both need a new template option in WorkWork, which needs Matt's approved change record. Not part of this sample; listed as a follow-up.
+
 ## The plan (Overseer table)
 
 | Section | Document type | Filename | Status | Dependency |
@@ -63,24 +83,36 @@ Routing, in order. Each step's check passes before the next starts.
 
 Draft wording. The build enforces line caps (`tokens.json` `slideGeometry.lineCaps`); over a cap, the wording is shortened, never the type.
 
-| # | Layout | Headline and content | Must-write bar | Image well |
+| # | Layout | Headline and content | Must-write bar | Picture |
 | --- | --- | --- | --- | --- |
-| 1 | 02 Section Title | **4.2 Ionic Bonding.** Subhead: "Why a soft metal and a toxic gas end up as table salt." | None | **Picture 1** `section`: a freshly cut piece of sodium metal shining silver beside its dull grey crust, on a dark bench |
-| 2 | 06 Concept + Image | **Hook: "A Metal and a Poison Gas Make Salt."** Sodium is a soft metal that reacts violently with water. Chlorine is a toxic yellow-green gas. Together they make table salt. Key question: "What happens to their electrons?" | None (06 has no bar) | **Picture 2** `concept`: a heap of coarse white salt crystals on a dark slate surface |
-| 3 | 08 Diagram + Annotation | **"One Electron Moves."** Built figure: Na (2, 8, 1) and Cl (2, 8, 7); successive clicks show sodium losing one electron and chlorine gaining it, leaving Na⁺ (2, 8) and Cl⁻ (2, 8, 8). Annotations: SODIUM loses its 1 valence electron and becomes Na⁺. CHLORINE gains 1 electron and becomes Cl⁻. THE CHECK: one electron lost, one gained, total charge zero. | None (08 has no bar) | `diagram`: **built, never generated** (BUILT_ONLY in `image_prompts.py`). Use the Na and Cl figures in `scripts/build_diagram_u02_s02.4_stability_valence_ions.py` as references. Use two bands in `add_click_builds.py` for the ion steps. Do not stack static figures over the animated arrows. |
-| 4 | 03 Grouped Concept | **"Opposite Charges Hold the Crystal Together."** Idea 1, OPPOSITES ATTRACT: each Na⁺ pulls on the Cl⁻ around it, in every direction. Idea 2, A CRYSTAL, NOT A MOLECULE: each Na⁺ sits among six Cl⁻, and each Cl⁻ among six Na⁺. | "An ionic bond is the attraction between oppositely charged ions." Notes tab: the slide's headline | **Picture 3** `concept`: a single clear cubic halite crystal on dark stone |
-| 5 | 09 Example Problem | **"Your Turn: Magnesium and Oxygen."** Problem: magnesium burns in oxygen. Which ions form, and how many electrons move from each magnesium atom? Givens: Mg (2, 8, 2), O (2, 6). Work area empty, filled live on the board. | "The metal loses its valence electrons; the nonmetal gains electrons until its outer level holds 8." Notes tab: the slide's headline | **Picture 4** `aside`: a strip of magnesium ribbon burning with a brilliant white flame |
-| 6 | 10 Worked Solution | **"Solution: Mg²⁺ and O²⁻."** Mg (2, 8, 2) loses 2 electrons → Mg²⁺ (2, 8). O (2, 6) gains 2 → O²⁻ (2, 8). Two electrons move per magnesium atom; charges +2 and −2 cancel. | "Electrons lost by the metal equal electrons gained by the nonmetal." With `"notes": false`: CHECK ONLY, nothing new to write | **Picture 5** `data`: a small heap of white powder left after burning magnesium, in a ceramic dish |
+| 1 | 04 Divider | **4.2 Ionic Bonding.** Subtitle: "Why a soft metal and a toxic gas end up as table salt." Text on the dark left side. | None | **Picture 1** `divider` (right three quarters, full height): hero salt crystal |
+| 2 | 06 Concept + Image | **Hook: "A Metal and a Poison Gas Make Salt."** Sodium is a soft metal that reacts violently with water. Chlorine is a toxic yellow-green gas. Together they make table salt. Key question: "What happens to their electrons?" | None (06 has no bar) | **Picture 2** `concept`: sodium and chlorine |
+| 3 | 08 Diagram + Annotation | **"One Electron Moves."** Built figure: Na (2, 8, 1) and Cl (2, 8, 7); successive clicks show sodium losing one electron and chlorine gaining it, leaving Na⁺ (2, 8) and Cl⁻ (2, 8, 8). Annotations: SODIUM loses its 1 valence electron and becomes Na⁺. CHLORINE gains 1 electron and becomes Cl⁻. THE CHECK: one electron lost, one gained, total charge zero. Same content as his real 4.2 slide. | None (08 has no bar) | `diagram`: **built, never generated**. Use the Na and Cl figures in `scripts/build_diagram_u02_s02.4_stability_valence_ions.py` as references. Use two bands in `add_click_builds.py` for the ion steps. Do not stack static figures over the animated arrows. |
+| 4 | 03 Grouped Concept | **"Opposite Charges Hold the Crystal Together."** Idea 1, OPPOSITES ATTRACT: each Na⁺ pulls on the Cl⁻ around it, in every direction. Idea 2, A CRYSTAL, NOT A MOLECULE: each Na⁺ sits among six Cl⁻, and each Cl⁻ among six Na⁺. | "An ionic bond is the attraction between oppositely charged ions." Notes tab: the slide's headline | **Picture 3** `concept`: lattice render (fallback: halite crystal photo) |
+| 5 | 09 Example Problem | **"Your Turn: Magnesium and Oxygen."** Problem: magnesium burns in oxygen. Which ions form, and how many electrons move from each magnesium atom? Givens: Mg (2, 8, 2), O (2, 6). Work area empty, filled live on the board. | "The metal loses its valence electrons; the nonmetal gains electrons until its outer level holds 8." Notes tab: the slide's headline | **Picture 4** `aside`: burning magnesium |
+| 6 | 10 Worked Solution | **"Solution: Mg²⁺ and O²⁻."** Mg (2, 8, 2) loses 2 electrons → Mg²⁺ (2, 8). O (2, 6) gains 2 → O²⁻ (2, 8). Two electrons move per magnesium atom; charges +2 and −2 cancel. | "Electrons lost by the metal equal electrons gained by the nonmetal." With `"notes": false`: CHECK ONLY, nothing new to write | **Picture 5** `data`: magnesium oxide ash |
 
-Why these six: the section title carries a picture, as all five of his U2 section decks do; the 09/10 pair satisfies "every worked example is followed by its solution slide" and gives the practice reveal; slide 3's click builds give the electron-transfer reveal. Valence counts appear inside slide 3 because S2.4 already teaches them. The existing 4.2 animation (`chem_u04_s4.2_ionic_bonding_dark.mp4`) is left out so the sample stays a plain spec-built deck.
+Every slide with a picture gets "Generated imagery is illustrative." in its speaker notes, as in his decks. The existing 4.2 animation (`chem_u04_s4.2_ionic_bonding_dark.mp4`) is left out so the sample stays a plain spec-built deck.
 
-Picture rules: the house style line from `image_prompts.py` (photoreal, matte near-black background, warm key light, 16:9, no text, labels, numbers, formulas, logos or people). Every slide with a picture gets "Generated imagery is illustrative." in its speaker notes, as in his Unit 2 deck.
+### The five prompts for ChatGPT
+
+Every prompt ends with the same style line, taken from his Chemistry decks:
+
+> Cinematic digital image, dark navy-to-black background with a soft deep-blue haze, warm orange rim light, glossy high-contrast surfaces, shallow depth of field. No text, labels, numbers, symbols, logos, watermarks or people. Wide 16:9 landscape.
+
+| # | Slide | Prompt (before the style line) | Check after |
+| --- | --- | --- | --- |
+| 1 | Opener | A single glowing cube-shaped salt crystal on the right side of the frame, catching orange rim light, with the left third of the frame dark and empty for a title. | Left third dark enough for white text |
+| 2 | Hook | A freshly cut piece of sodium metal with a bright silver cut face and a dull grey crust, beside a sealed glass flask of pale yellow-green chlorine gas, on a dark lab bench. | Chlorine pale yellow-green, not bright green; sodium silver |
+| 3 | Crystal | A glossy 3D model of a sodium chloride crystal lattice: a cube of spheres in straight rows that alternate in every direction, larger blue spheres and smaller orange spheres, each sphere touching only spheres of the other color, seen slightly from above. | Strict alternation; blue (chloride) larger than orange (sodium). If wrong after two tries, use: "A single clear cubic halite crystal on dark stone." |
+| 4 | Practice | A strip of magnesium ribbon held in metal tongs, burning with a brilliant white flame, sparks and white smoke against darkness. | No hands or people |
+| 5 | Solution | A small heap of white powder in a ceramic crucible, the ash left after burning magnesium, faint wisps of smoke. | Powder white, not grey |
 
 ## What Matt needs to answer or do
 
 1. **Yes or no on this plan:** one six-slide deck, five pictures. Nothing is built until then.
-2. **Make the five pictures** in ChatGPT, his usual way, once Claude sends the five prompts. That uses his own ChatGPT allowance. Note roughly how long each took, including retries, and send the files back in this task.
-3. **Optional:** screenshots or a PDF under 10 MB of two or three slides from his Unit 2 deck, so the pictures can be matched to his real look. The 12.6 MB deck is too big for the Drive connector to download.
+2. **Make the five pictures** in ChatGPT, his usual way, from the five prompts above (Claude resends them once the deck is built). That uses his own ChatGPT allowance. Note roughly how long each took, including retries, and send the files back in this task.
+3. **Optional:** say if the opener should use a Physics-style action metaphor instead of a Chemistry-style render.
 4. **Separately, the Windows plan test** in the handoff, section 2, on his own PC, whenever he likes. It is what an automated version would need; this sample does not.
 
 ## After the build
