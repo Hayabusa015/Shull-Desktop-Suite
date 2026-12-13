@@ -83,6 +83,13 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     if (!job) { q = dequeue(q, jobId); await persist(); changed('missing'); return; }
     const prev = q.runs[jobId] ?? { attempt: 0 };
     const resume = !!prev.resume && !!prev.sessionId;
+    // File approves only the previous run. Archive even an unreadable request before
+    // changing any markers, and leave the run intact if the move fails.
+    const request = sys.join(dir, 'file-request.json');
+    if (await sys.exists(request)) {
+      const archive = `.file-request-${crypto.randomUUID()}-attempt-${prev.attempt || 1}.json`;
+      await sys.rename(request, sys.join(dir, archive));
+    }
     if (job.finished) await setAsideFinished(sys, dir, job.finished.attempt ?? prev.attempt ?? 1);
     // A done marker from an earlier attempt would close this one at once: keep it aside, as with finished.json.
     const donePath = sys.join(dir, DONE_FILE);

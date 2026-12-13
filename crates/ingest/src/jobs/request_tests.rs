@@ -21,8 +21,12 @@ fn sha(dir: &Path) -> String {
 
 /// Content Factory pressing File: file-request.json, as its schema says.
 fn ask(dir: &Path, job_id: &str, ticket_sha: &str, request_id: &str) {
+    ask_at(dir, job_id, ticket_sha, request_id, "2026-12-04T15:00:00Z");
+}
+
+fn ask_at(dir: &Path, job_id: &str, ticket_sha: &str, request_id: &str, time: &str) {
     let r = json!({"schema": "shull.generation/1", "kind": "file-request", "jobId": job_id,
-        "ticketSha256": ticket_sha, "requestId": request_id, "requestedAt": "2026-12-04T15:00:00Z",
+        "ticketSha256": ticket_sha, "requestId": request_id, "requestedAt": time,
         "requestedBy": {"app": "content-factory", "version": "0.4.0"}});
     fs::write(
         dir.join(FILE_REQUEST),
@@ -370,4 +374,183 @@ fn a_request_left_while_file_butler_was_closed_is_acted_on_when_it_starts() {
         .any(|e| e.starts_with("job: ") && e.contains("is filed")));
     assert_eq!(count(&e, "SELECT COUNT(*) FROM revisions"), 8);
     nothing_lost(&before, &scan(&d));
+}
+
+/// Review of b02fdfb: an older File Butler could leave a stopped generation part-way through filing.
+/// Try again must still finish it, from start to filed, without filing anything twice.
+#[test]
+fn a_legacy_stopped_job_partly_filed_can_try_again_to_filed() {
+    let e = env();
+    let t = ticket();
+    let dir = job(&e, &t, &names(&t), true);
+    assert_eq!(e.intake(&dir).state, "ready");
+    let gone = e.d.path().join("G").join(filing::SHULL_SCIENCE);
+    ask(&dir, &id(&t), &sha(&dir), A);
+    let a = act_on(&e, &dir, &gone).unwrap();
+    assert!(
+        matches!(a, Answer::Filed { ref state, .. } if state == "partly-filed"),
+        "{a:?}"
+    );
+    // What an older File Butler left: the generation recorded as failed, filing under way.
+    let path = dir.join("finished.json");
+    let mut marker: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    marker["outcome"] = json!("failed");
+    marker["claudeExitCode"] = json!(1);
+    fs::write(&path, serde_json::to_vec(&marker).unwrap()).unwrap();
+    e.db.conn
+        .execute(
+            "UPDATE generation_jobs SET outcome='failed' WHERE job_id=?1",
+            [id(&t)],
+        )
+        .unwrap();
+    // Intake leaves a job the File command owns alone.
+    assert_eq!(intake(&e.ctx(true), &dir).unwrap(), None);
+    let d = drive(&e);
+    let before = scan(&d);
+    ask(&dir, &id(&t), &sha(&dir), B);
+    let a = act_on(&e, &dir, &d).unwrap();
+    assert!(
+        matches!(a, Answer::Filed { ref state, .. } if state == "filed"),
+        "{a:?}"
+    );
+    assert_eq!(
+        count(&e, "SELECT COUNT(*) FROM revisions"),
+        8,
+        "nothing filed on the PC twice"
+    );
+    assert_eq!(act_on(&e, &dir, &d), None, "request B is not replayed");
+    nothing_lost(&before, &scan(&d));
+}
+
+/// Review of b02fdfb: an older File Butler's Ready record for a run that then failed. A request
+/// acted on before intake has rewritten the record still files nothing.
+#[test]
+fn a_request_on_a_stale_ready_record_for_a_failed_run_files_nothing() {
+    for outcome in ["failed", "cancelled"] {
+        let e = env();
+        let d = drive(&e);
+        let before = scan(&d);
+        let t = ticket();
+        let dir = job(&e, &t, &names(&t), true);
+        assert_eq!(e.intake(&dir).state, "ready");
+        let path = dir.join("finished.json");
+        let mut marker: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        marker["outcome"] = json!(outcome);
+        marker["claudeExitCode"] = Value::Null;
+        fs::write(&path, serde_json::to_vec(&marker).unwrap()).unwrap();
+        ask(&dir, &id(&t), &sha(&dir), A);
+        // No intake in between: the database still says ready.
+        assert!(matches!(act_on(&e, &dir, &d), Some(Answer::Refused { .. })));
+        assert_eq!(count(&e, "SELECT COUNT(*) FROM resource_files"), 0);
+        assert_eq!(receipt(&dir)["state"], "mismatch");
+        assert_eq!(scan(&d), before);
+    }
+}
+
+/// Codex's finding (Dec 13): a File request left unanswered while File Butler was closed, then
+/// Retry in Content Factory. The run is made again, and File Butler files the new documents on
+/// the old press. A request made before the run it would file finished can't be an approval of
+/// that run.
+#[test]
+fn an_unanswered_request_from_before_a_retry_does_not_file_the_new_run() {
+    for refresh in [true, false] {
+        let e = env();
+        let d = drive(&e);
+        let before = scan(&d);
+        let t = ticket();
+        let dir = job(&e, &t, &names(&t), true);
+        assert_eq!(e.intake(&dir).state, "ready");
+        // Matt presses File; File Butler is closed, so nothing answers it.
+        ask(&dir, &id(&t), &sha(&dir), A);
+        // Retry: Content Factory sets finished.json aside and leaves file-request.json where it is.
+        fs::rename(dir.join(FINISHED), dir.join(".finished-attempt-1.json")).unwrap();
+        let mut marker: Value =
+            serde_json::from_slice(&fs::read(dir.join(".finished-attempt-1.json")).unwrap())
+                .unwrap();
+        // The new run finishes after the press.
+        marker["attempt"] = json!(2);
+        marker["finishedAt"] = json!("2026-12-05T10:00:00Z");
+        fs::write(dir.join(FINISHED), serde_json::to_vec(&marker).unwrap()).unwrap();
+        // On startup intake runs first. A watcher may still see the previous Ready row.
+        if refresh {
+            assert_eq!(e.intake(&dir).state, "ready");
+        }
+        let a = act_on(&e, &dir, &d);
+        assert!(
+            !matches!(a, Some(Answer::Filed { .. })),
+            "the old press filed the regenerated documents: {a:?}"
+        );
+        assert_eq!(count(&e, "SELECT COUNT(*) FROM resource_files"), 0);
+        assert_eq!(scan(&d), before);
+        assert_eq!(receipt(&dir)["fileRequestId"], A);
+        assert!(request_problem(&receipt(&dir))
+            .unwrap()
+            .contains("Press File again"));
+        assert_eq!(act_on(&e, &dir, &d), None);
+        ask_at(&dir, &id(&t), &sha(&dir), B, "2026-12-05T10:00:01Z");
+        assert_eq!(
+            act_on(&e, &dir, &d),
+            Some(Answer::Filed {
+                request_id: B.into(),
+                state: "filed".into()
+            })
+        );
+        assert_eq!(act_on(&e, &dir, &d), None);
+        assert_eq!(count(&e, "SELECT COUNT(*) FROM revisions"), 8);
+    }
+}
+
+#[test]
+fn request_time_compares_instants_and_answers_invalid_times_once() {
+    for (time, allowed) in [
+        ("2026-12-03T15:21:40Z", true),
+        ("2026-12-03T10:21:40-05:00", true),
+        ("2026-12-03T16:21:39.999+01:00", false),
+        ("invalid", false),
+    ] {
+        let e = env();
+        let d = drive(&e);
+        let t = ticket();
+        let dir = job(&e, &t, &names(&t), true);
+        assert_eq!(e.intake(&dir).state, "ready");
+        ask_at(&dir, &id(&t), &sha(&dir), A, time);
+        let answer = act_on(&e, &dir, &d).unwrap();
+        assert_eq!(
+            matches!(answer, Answer::Filed { .. }),
+            allowed,
+            "{time}: {answer:?}"
+        );
+        assert_eq!(receipt(&dir)["fileRequestId"], A);
+        assert_eq!(act_on(&e, &dir, &d), None);
+        assert_eq!(
+            count(&e, "SELECT COUNT(*) FROM resource_files"),
+            if allowed { 8 } else { 0 }
+        );
+    }
+}
+
+#[test]
+fn legacy_filing_retries_do_not_require_a_finish_timestamp() {
+    for state in ["failed", "partly-filed"] {
+        let e = env();
+        let d = drive(&e);
+        let t = ticket();
+        let dir = job(&e, &t, &names(&t), true);
+        e.intake(&dir);
+        e.db.conn
+            .execute(
+                "UPDATE generation_jobs SET state=?1, finished_at=NULL WHERE job_id=?2",
+                params![state, id(&t)],
+            )
+            .unwrap();
+        ask(&dir, &id(&t), &sha(&dir), A);
+        assert_eq!(
+            act_on(&e, &dir, &d),
+            Some(Answer::Filed {
+                request_id: A.into(),
+                state: "filed".into()
+            })
+        );
+        assert_eq!(count(&e, "SELECT COUNT(*) FROM revisions"), 8);
+    }
 }
