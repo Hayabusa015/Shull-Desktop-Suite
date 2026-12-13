@@ -32,9 +32,22 @@ Open and edit documents in File Butler. The linked folder holds catalogs and doc
 Teaching only. With the matching Content Factory update, use **Approve & Save** after reviewing a ready job. Wait for the filing receipt. When the library is linked, starting a revision requests a fresh folder check. Resolve connection or file warnings before retrying. Content Factory writes finished documents to its outbox; File Butler reads them, checks them, and lists them under **Ready**.
 
 1. Open **Ready**. Each card is one finished job: the document, course and unit, and its student copies and keys. The number on the tab is how many are waiting.
-2. Press **File**. The document goes into your library and is copied into SHULL Science through Google Drive for Desktop. Both copies are checked.
+2. Press **File**. The document goes into your library and is copied into SHULL Science through Google Drive for Desktop. The two bars count verified copies in each folder. Check Drive for Desktop for cloud upload status.
 3. If something fails (usually Drive for Desktop isn't running), the card moves to **Needs attention** with the reason. Check which copies succeeded. Press **Try again** when it's fixed.
 4. Select the document later and the details panel shows the **Filed** badge: On PC, SHULL Science, when, and that Drive for Desktop uploads it.
+
+<details>
+<summary>See a sample job in both apps</summary>
+
+Content Factory counts the files it sees. A complete count can still be waiting for checks and review.
+
+![Content Factory showing two files written](generate-progress.png)
+
+File Butler counts verified copies. This example uses the preview library with the steps slowed down.
+
+![A four-file practice set filing on the PC and in SHULL Science](filing-progress.gif)
+
+</details>
 
 ### Check storage and sync
 

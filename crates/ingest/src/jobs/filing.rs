@@ -485,6 +485,7 @@ impl Drop for Claim {
 }
 
 struct Job<'a> {
+    progress: &'a dyn Fn([usize; 3]),
     ctx: &'a Ctx<'a>,
     pack: &'a RulePack,
     job_id: String,
@@ -510,6 +511,17 @@ pub fn file_job_replacing(
     shull_science: Option<&Path>,
     job_id: &str,
     replace: Vec<Replace>,
+) -> Result<Filing, String> {
+    file_job_observed(ctx, shull_science, job_id, replace, &|_| {})
+}
+
+/// Notify the caller only after a receipt was persisted. Counts are [outputs, PC, Drive folder].
+pub fn file_job_observed(
+    ctx: &Ctx,
+    shull_science: Option<&Path>,
+    job_id: &str,
+    replace: Vec<Replace>,
+    progress: &dyn Fn([usize; 3]),
 ) -> Result<Filing, String> {
     let pack = ctx
         .pack
@@ -573,6 +585,7 @@ pub fn file_job_replacing(
             }),
     };
     let job = Job {
+        progress,
         ctx,
         pack,
         job_id: job_id.to_string(),
@@ -1587,7 +1600,13 @@ impl Job<'_> {
             unexpected,
             file_request_id: None,
         };
-        write_receipt(self.ctx, &self.dir, &self.job_id, receipt).map(|_| ())
+        write_receipt(self.ctx, &self.dir, &self.job_id, receipt)?;
+        (self.progress)([
+            all.iter().filter(|r| to_file(r)).count(),
+            all.iter().filter(|r| r.pc_verified).count(),
+            all.iter().filter(|r| r.drive_verified).count(),
+        ]);
+        Ok(())
     }
 }
 

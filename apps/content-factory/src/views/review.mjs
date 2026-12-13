@@ -69,7 +69,25 @@ export function install(app) {
     rerenderReview();
   }
 
-  const tick = (cls = '') => `<svg class="tickdraw ${cls}" viewBox="0 0 52 52" width="44" height="44" aria-hidden="true"><circle cx="26" cy="26" r="23" fill="none" stroke="currentColor" stroke-width="3"/><path d="M15 27l8 8 15-17" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  function copyRoute(receipt, key) {
+    if (!receipt || ['blocked', 'waiting', 'not-finished'].includes(key)) return '';
+    const outputs = receipt.outputs.filter(o => o.status !== 'missing' || o.filed?.pc?.verified);
+    const total = outputs.length;
+    if (!total) return '';
+    const count = field => outputs.filter(o => o.filed?.[field]?.verified).length;
+    const pc = count('pc'), drive = count('shullScience');
+    const stop = (name, n, active) => {
+      const phase = n === total ? 'done' : key === 'try-again' ? 'issue' : active && key === 'filing' ? 'active' : 'waiting';
+      return `<div class="copy-stop" data-step="${phase}">
+        <div class="copy-caption">${name}<b>${n} / ${total}</b></div>
+        <div class="copy-track" role="progressbar" aria-label="${name} verified copies" aria-valuemin="0" aria-valuenow="${n}" aria-valuemax="${total}"><i style="width:${100*n/total}%"></i></div>
+      </div>`;
+    };
+    const note = { requested: 'Request sent · waiting for File Butler', filing: 'File Butler is checking copies…', 'try-again': 'Verified copies are kept. Retry the remaining files.', filed: pc === total && drive === total ? 'Both folders verified' : 'Some copies are unconfirmed' }[key] || 'Ready for filing';
+    return `<div class="copy-route" role="group" aria-label="Filing progress">
+      ${stop('On PC', pc, pc === drive)}${stop('SHULL Science', drive, pc > drive)}
+      <span class="copy-note" role="status">${note}</span></div>`;
+  }
 
   function reviewView() {
     if (!state.ctl) return `<h1 class="page-title">Review</h1><div class="card placeholder"><p class="lede" style="margin:0">Review opens once Claude Code, WorkWork and the outbox are set up and a job has finished.</p></div>`;
@@ -192,9 +210,9 @@ export function install(app) {
         <label class="opt wide" style="margin-top:12px"><span>Notes for yourself or for the revision</span><textarea data-review-note="${job.ticket.jobId}" rows="2" placeholder="e.g. Question 4 is too hard; the key is missing units">${esc(note)}</textarea></label></div>
       <h2 class="sub">Filing</h2>
       <div class="card filecard ${fs.key}${going ? ' going' : ''}${state.justFiled.has(job.ticket.jobId) ? ' just' : ''}">
-        <div class="fstage" aria-hidden="true"><span class="fdoc">${icon('package', { size: 26, duo: true })}</span><span class="ftrack"></span><span class="ffolder">${icon('folder', { size: 30, duo: true })}</span>${fs.key === 'filed' ? `<span class="fcheck">${tick(state.justFiled.has(job.ticket.jobId) ? 'draw' : '')}</span>` : ''}</div>
+        ${copyRoute(r, fs.key)}
         <div class="fbody">
-          ${fs.key === 'filed' && badge ? `<div class="fbadges"><span class="fb ok">${icon('check', { size: 14 })}On PC</span>${badge.shullScience ? `<span class="fb ok">${icon('check', { size: 14 })}SHULL Science</span>` : '<span class="fb bad">SHULL Science: not confirmed</span>'}${badge.upload ? `<span class="fb ${badge.upload === 'Uploaded' ? 'ok' : 'wait'}">${esc(badge.upload)}</span>` : ''}<span class="muted">${esc(when(badge.at))}${badge.files < badge.of ? ` · ${badge.files} of ${badge.of} files` : ''}</span></div>` : ''}
+          ${fs.key === 'filed' && badge ? `<div class="fbadges">${badge.pc ? `<span class="fb ok">${icon('check', { size: 14 })}On PC</span>` : '<span class="fb bad">PC copy not confirmed</span>'}${badge.shullScience ? `<span class="fb ok">${icon('check', { size: 14 })}SHULL Science</span>` : '<span class="fb bad">SHULL Science: not confirmed</span>'}${badge.upload ? `<span class="fb ${badge.upload === 'Uploaded' ? 'ok' : 'wait'}">${esc(badge.upload)}</span>` : ''}<span class="muted">${esc(when(badge.at))}${badge.files < badge.of ? ` · ${badge.files} of ${badge.of} files` : ''}</span></div>` : ''}
           ${(() => { if (!r) return ''; const outErr = ['partly-filed', 'failed'].includes(r.state) ? r.outputs.filter((o) => o.error) : []; const seen = new Set(outErr.map((o) => o.error.message));
             const probs = ['partly-filed', 'failed', 'mismatch', 'rejected'].includes(r.state) ? r.problems.filter((p) => !seen.has(p.message)) : [];
             const rep = new Map(replaceable(job).map((x) => [x.line, x]));

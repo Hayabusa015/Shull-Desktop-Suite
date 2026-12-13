@@ -11,7 +11,7 @@ import { checkTicket } from '../check.mjs';
 import { buildTicket, canTicket, newJobId } from '../create/job.mjs';
 import { EXAM_LABEL, buildExamTicket } from '../create/exam.mjs';
 import { estimate, secondsPerFile, filesDone, clock } from '../run/progress.mjs';
-import { submitButton, jobStages, pipeline, segments, indeterminate, dial, modelSelect } from '../core/ui.mjs';
+import { submitButton, jobStages, pipeline, segments, dial, modelSelect } from '../core/ui.mjs';
 import { findSessionDir, readCrew, shortCount, shortTime } from '../run/crew.mjs';
 
 export function install(app) {
@@ -91,7 +91,7 @@ export function install(app) {
   /** The Generate control: idle, busy while really checking and queuing, or failed with the reason and a retry. The model picker sits beside it. */
   function genButton(act, busyNow) {
     const label = busyNow ? 'Add to the queue' : 'Generate';
-    if (state.generating) return submitButton({ phase: 'queued', label: 'Checking and queuing', act });
+    if (state.generating) return submitButton({ phase: 'queued', label: state.generateStep || 'Preparing job', act });
     if (state.genError?.act === act) return submitButton({ phase: 'failed', label: "Couldn't generate", act, reason: state.genError.message, retryAct: act });
     return `${modelSelect(pickedModel(), { label: 'Claude model for this job' })}${submitButton({ phase: 'idle', label, act, icon: icon('pulse', { size: 16 }) })}`;
   }
@@ -106,11 +106,18 @@ export function install(app) {
   async function runGenerate(make, redraw, act = 'generate') {
     const ctl = state.ctl;
     if (!ctl) throw new Error('Content Factory isn\'t set up on this computer yet.');
-    state.generating = true; state.genError = null; redraw();
+    if (state.generating) return false;
+    const step = label => {
+      state.generateStep = label;
+      const el = document.querySelector('.submit[aria-busy=true] .submit-label');
+      if (el) el.textContent = label;
+    };
+    state.generating = true; state.genError = null; state.generateStep = 'Preparing job'; redraw();
     try {
       let pulled = false;
       // Only a clone of Hayabusa015/WorkWork is pulled (as Settings' Update button), and never under a running job.
       if (!ctl.running && state.checks?.workwork?.canPull) {
+        step('Checking WorkWork');
         const before = state.pack.commit;
         const r = await pullWorkWork(state.sys, state.checks.workwork.dir);
         pulled = r.ok;
@@ -122,12 +129,14 @@ export function install(app) {
           return;
         }
       }
+      step(act === 'generate-revision' ? 'Checking library' : 'Checking documents');
       const jobId = newJobId();
       // `hold` and `run` come from a whole unit: pause the queue before this job, and the run it belongs to.
       const { ticket, prompt, copies, hold, run } = await make({ pulled, jobId, createdAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z') });
       const bad = checkTicket(ticket);
       if (bad.length) throw new Error(bad.map((p) => p.message).join(' '));
       const model = pickedModel();
+      step('Adding to queue');
       await ctl.submit(ticket, prompt.split('<job-id>').join(jobId), { copies, hold, run, model, helperModels: helperModels(state.settings.stepModels) });
       state.promptEdit = null;
       state.viewJob = jobId; keep('viewJob', jobId);
@@ -298,14 +307,20 @@ export function install(app) {
     if (!id) return;
     const j = c.jobs.find((x) => x.ticket.jobId === id);
     if (!j) return;
-    const n = filesDone(j.ticket, await state.sys.readdir(j.dir).catch(() => []));
+    const listing = await state.sys.readdir(j.dir).catch(() => null);
+    if (c.running !== id || state.ctl !== c) return;
+    if (!listing) {
+      progFiles = { id, n: progFiles.id === id ? progFiles.n : 0, unavailable: true };
+      return;
+    }
+    const n = filesDone(j.ticket, listing);
     const moved = progFiles.id !== id || progFiles.n !== n;
     progFiles = { id, n };
     if (moved) pushStatus();
   }
   function drawProgress() {
     const el = $('#qprog'), c = state.ctl;
-    if (!el || !c?.running || c.running !== state.viewJob) { if (el) el.innerHTML = ''; return; }
+    if (!el || !c?.running || c.running !== state.viewJob) { if (el) { el.innerHTML = ''; delete el.dataset.meter; } return; }
     const j = c.jobs.find((x) => x.ticket.jobId === c.running);
     const run = c.queue.runs[c.running];
     if (!j || !run?.startedAt) return;
@@ -314,13 +329,22 @@ export function install(app) {
     const elapsed = (Date.now() - Date.parse(run.startedAt)) / 1000;
     const e = estimate({ elapsed, files, done: progFiles.id === c.running ? progFiles.n : 0, perFile: secondsPerFile(others, c.jobs) });
     const done = progFiles.id === c.running ? Math.min(progFiles.n, files) : 0;
-    // Only written files are counted; until one exists the bar is indeterminate. The time left stays words, marked an estimate.
-    el.innerHTML = `<div class="prog">
-      <div class="progtop"><b>${esc(e.stage)}</b><span class="muted">${esc(clock(elapsed))} so far${e.note ? ` · ${esc(e.note)}` : ''}</span></div>
-      ${segments(Array.from({ length: files }, (_, i) => (i < done ? 'on' : '')), 'Files written')}
-      <p class="muted progfoot">${done} of ${files} file${files === 1 ? '' : 's'} written.</p>
-      ${done < files ? indeterminate('Claude Code is working') : ''}
-      ${e.basis === 'guess' ? '<p class="muted progfoot">The time is an early guess. After a run or two it learns how long jobs take on this computer.</p>' : ''}</div>`;
+    // Leave the meter mounted between clock ticks so the sweep can finish.
+    const unavailable = progFiles.id === c.running && progFiles.unavailable;
+    const key = [c.running, done, files, !!unavailable].join('/');
+    if (el.dataset.meter !== key) {
+      el.dataset.meter = key;
+      const cells = Array.from({length: files}, (_, i) => i < done ? 'on' : i === done && !unavailable ? 'writing' : '');
+      el.innerHTML = `<div class="prog output-meter">
+        ${dial(done, files, 'Files written')}
+        <div class="output-body">
+          <div class="progtop"><b></b><span class="muted"></span></div>
+          ${segments(cells, 'Files written')}
+          <p class="muted progfoot" role="status">${unavailable ? 'Folder unavailable · last count ' : ''}${done} of ${files} file${files === 1 ? '' : 's'} written.</p>
+        </div></div>`;
+    }
+    el.querySelector('.progtop b').textContent = unavailable ? 'Checking the job folder' : e.stage;
+    el.querySelector('.progtop span').textContent = clock(elapsed) + ' so far' + (e.note && !unavailable ? ' · ' + e.note : '');
   }
   setInterval(() => {
     if (state.tab !== 'queue') return;

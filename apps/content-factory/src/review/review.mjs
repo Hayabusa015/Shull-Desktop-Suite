@@ -157,7 +157,7 @@ export function filedBadge(job) {
   const sci = filed.filter((o) => o.filed.shullScience);
   const sciOk = sci.length === filed.length && sci.every((o) => o.filed.shullScience.verified);
   const ups = new Set(sci.map((o) => o.filed.shullScience.upload));
-  const upload = !sciOk ? null : ups.size === 1 && ups.has('uploaded') ? 'Uploaded' : ups.has('unknown') || ups.has('in-drive-folder') || ups.has('uploading') ? 'Drive is uploading' : null;
+  const upload = !sciOk ? null : ups.size === 1 && ups.has('uploaded') ? 'Uploaded' : ups.size === 1 && ups.has('uploading') ? 'Drive is uploading' : ups.has('unknown') ? 'Upload not confirmed' : 'In Drive folder · upload not confirmed';
   return { at, files: filed.length, of: r.outputs.length, pc, shullScience: sciOk, upload };
 }
 

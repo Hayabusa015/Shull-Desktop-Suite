@@ -1024,3 +1024,28 @@ fn an_exam_ticket_is_checked_against_its_units_and_names() {
     t["exam"]["scope"] = json!("final");
     refused(t, "the ticket's exam is a final");
 }
+
+#[test]
+fn progress_follows_verification_and_resumes_from_the_saved_pc_copies() {
+    use std::cell::RefCell;
+    let e = env();
+    let t = ticket();
+    let dir = job(&e, &t, &names(&t), true);
+    assert_eq!(e.intake(&dir).state, "ready");
+    let steps = RefCell::new(Vec::new());
+    let observe = |counts| steps.borrow_mut().push(counts);
+    let id = job_id(&t);
+    let partial = file_job_observed(&e.ctx(true), None, &id, vec![], &observe).unwrap();
+    assert_eq!(partial.state, "partly-filed");
+    let first = steps.take();
+    assert_eq!(first.first(), Some(&[8, 0, 0]));
+    assert_eq!(first.last(), Some(&[8, 8, 0]));
+    assert!(first.iter().all(|s| s[2] == 0));
+    let d = drive(&e);
+    let retry = file_job_observed(&e.ctx(true), Some(&d), &id, vec![], &observe).unwrap();
+    assert_eq!(retry.state, "filed");
+    let second = steps.take();
+    assert_eq!(second.first(), Some(&[8, 8, 0]));
+    assert!(second.contains(&[8, 8, 1]));
+    assert_eq!(second.last(), Some(&[8, 8, 8]));
+}

@@ -769,12 +769,14 @@ test('Review: pages side by side, the checks, your decision, then File asks File
   // File Butler answers: filing, then filed with both copies confirmed.
   await receipt('filing', { fileRequestId: request.requestId });
   await page.locator('.filecard.filing').waitFor({ timeout: 10000 });
+  assert.equal(await page.locator('.filecard.filing .copy-stop[data-step=active]').count(), 1);
   await receipt('filed', { fileRequestId: request.requestId });
   await page.locator('.filecard.filed .fbadges').waitFor({ timeout: 10000 });
   const badge = await page.locator('.fbadges').textContent();
   assert.match(badge, /On PC/);
   assert.match(badge, /SHULL Science/);
-  assert.match(badge, /Drive is uploading/);
+  assert.match(badge, /upload not confirmed/);
+  assert.equal(await page.locator('.filecard .copy-stop[data-step=done]').count(), 2);
   assert.doesNotMatch(badge, /Uploaded/);
   assert.equal(await page.locator('[data-act=file]').isDisabled(), true);
   await page.waitForTimeout(1600);

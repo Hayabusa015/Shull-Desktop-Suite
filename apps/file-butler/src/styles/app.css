@@ -882,8 +882,7 @@ button.sync-row.as-link:hover { background: var(--hover); }
 .ready-card { list-style: none; border-radius: var(--r-lg); border: 1px solid var(--hairline); border-left: 4px solid var(--accent); background: var(--glass); padding: 16px 18px; display: grid; gap: 12px; position: relative; transition: box-shadow var(--dur-navigation) var(--ease), translate var(--dur-navigation) var(--ease), border-color var(--dur-navigation); }
 .ready-card.attention { border-left-color: var(--danger); }
 .ready-card.filed { border-left-color: var(--ok); padding: 12px 18px; }
-.ready-card.lift { translate: 0 -6px; box-shadow: 0 18px 38px -14px rgba(0,0,0,.55), 0 0 0 1px var(--accent); }
-.ready-card.lift::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--accent) 28%, transparent), transparent 70%); animation: sweep .9s var(--ease) infinite; pointer-events: none; overflow: hidden; }
+.ready-card.lift { translate: 0 -2px; box-shadow: 0 18px 38px -14px rgba(0,0,0,.55), 0 0 0 1px var(--accent); }
 .ready-card[data-state="done"] { border-left-color: var(--ok); }
 .ready-head { display: flex; justify-content: space-between; align-items: center; gap: 14px; }
 .ready-title { font-weight: 650; font-size: 17px; display: flex; align-items: center; gap: 8px; }
@@ -963,3 +962,11 @@ button.sync-row.as-link:hover { background: var(--hover); }
 @media (max-width: 950px) {
   .titlebar .tab .lbl { display: none; }
 }
+@media (prefers-reduced-motion: reduce) { .ready-card.lift { translate: none; } }
+.ready-card .ready-file.btn.primary[aria-busy=true]::after { display:none; }
+.ready-card .ready-file.btn.primary[aria-busy=true] { opacity:1; background:var(--info-fill); color:var(--support-text); border-color:var(--support); }
+.sync-row .link-ok { color:var(--accent-text); }
+.sync-row .link-warn { color:var(--caution-text); }
+.backup-meter { display:grid; gap:5px; font-size:12px; color:var(--text-muted); font-variant-numeric:tabular-nums; }
+.backup-meter > div:first-child { display:flex; justify-content:space-between; gap:6px; }
+.backup-meter b { color:var(--text); }

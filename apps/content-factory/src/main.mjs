@@ -586,11 +586,19 @@ import { install as installBoard } from './views/board.mjs';
     save({ stepModels: { ...(state.settings.stepModels ?? {}), [role]: cleanAlias(s.value) } }).then(() => renderMain()).catch(fail);
   });
 
+  const sending = new Set();
   document.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-act],[data-edit]');
     if (!b) return;
     if (b.dataset.edit) { state.editing = b.dataset.edit; renderMain(); $(`#path-${state.editing}`)?.focus(); return; }
     const act = b.dataset.act;
+    const requestId = ['approve-save', 'file', 'replace-older'].includes(act) && b.dataset.id;
+    if (requestId) {
+      if (b.disabled || sending.has(requestId)) return;
+      sending.add(requestId);
+      b.disabled = true;
+      b.setAttribute('aria-busy', 'true');
+    }
     try {
       if (await plannerAct(act, b)) return;
       if (await phoneAct(act, b)) return;
@@ -658,10 +666,6 @@ import { install as installBoard } from './views/board.mjs';
       } else if (act === 'view-review') {
         state.reviewJob = b.dataset.id; keep('reviewJob', state.reviewJob); renderMain();
       } else if (act === 'decide' || act === 'approve-save') {
-        if (act === 'approve-save') {
-          if (b.disabled) return;
-          b.disabled = true;
-        }
         const job = state.ctl.jobs.find((j) => j.ticket.jobId === b.dataset.id);
         const a = canDecide(job, b.dataset.d, state.reviews);
         if (!a.can) throw new Error(a.why);
@@ -772,6 +776,13 @@ import { install as installBoard } from './views/board.mjs';
         renderTabs(); renderMain();
       }
     } catch (x) { fail(x); }
+    finally {
+      if (requestId) {
+        sending.delete(requestId);
+        b.removeAttribute('aria-busy');
+        b.disabled = false;
+      }
+    }
   });
 
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && state.pages) { state.pages = null; renderModal(); } });

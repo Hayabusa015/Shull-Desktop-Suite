@@ -2,10 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { GenerationJob, JobLine } from '@shull/shared-types';
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import { Check, CircleAlert, Clock, Package } from '../lib/icons';
-import { api, onIngest, subscribe } from '../api';
+import { api, onIngest, subscribe, type FilingCounts } from '../api';
 import { whenIso } from '../lib/format';
 import { glide, soft } from '../lib/motion';
-import { uploadText } from '../components/FiledBadge';
 
 const COURSE: Record<string, string> = { chemistry: 'Chemistry', physics: 'Physics', geology: 'Geology' };
 const needsAttention = (j: GenerationJob) => ['partly-filed', 'failed', 'mismatch', 'rejected'].includes(j.state);
@@ -34,16 +33,45 @@ function Pill({ l }: { l: JobLine }) {
   );
 }
 
-function Card({ job, onFile }: { job: GenerationJob; onFile: (id: string) => Promise<void> }) {
+function CopyRoute({job, counts, busy = false}: {job: GenerationJob; counts?: FilingCounts; busy?: boolean}) {
+  const lines = job.lines.filter(l => l.status !== 'missing' || l.pcVerified);
+  const [total, pc, drive] = counts ?? [lines.length, lines.filter(l => l.pcVerified).length, lines.filter(l => l.shullScienceVerified).length];
+  if (!total) return null;
+  const issue = !busy && needsAttention(job);
+  const stop = (label: string, n: number, active: boolean) => {
+    const step = n === total ? 'done' : issue ? 'issue' : busy && active ? 'active' : 'waiting';
+    return <div className="copy-stop" data-step={step}>
+      <div className="copy-caption">{label}<b>{n} / {total}</b></div>
+      <div className="copy-track" role="progressbar" aria-label={label + ' verified copies'} aria-valuenow={n} aria-valuemin={0} aria-valuemax={total}>
+        <i style={{width: (100 * n / total) + '%'}} />
+      </div>
+    </div>;
+  };
+  return <div className="copy-route" role="group" aria-label="Filing progress">
+    {stop('On PC', pc, pc === drive)}
+    {stop('SHULL Science', drive, pc > drive)}
+    <span className="copy-note" role="status">{busy ? pc === total && drive === total ? 'Finishing receipt…' : 'Filing and checking copies…' :
+      issue ? 'Verified copies are kept. Retry the remaining files.' :
+      pc === total && drive === total ? 'Both folders verified. Check cloud upload in Drive for Desktop.' : 'Last receipt incomplete. Resume if filing stopped.'}</span>
+  </div>;
+}
+
+type FileJob = (id: string, report: (counts: FilingCounts) => void) => Promise<boolean>;
+function Card({ job, onFile }: { job: GenerationJob; onFile: FileJob }) {
+  const [counts, setCounts] = useState<FilingCounts>();
   const [state, setState] = useState<'idle' | 'lifting' | 'done'>('idle');
   const bad = needsAttention(job);
   const err = job.lines.find((l) => l.error)?.error ?? job.problems[0];
   // A mismatched or rejected job can't be filed: Content Factory has to make it again.
   const fileable = job.state === 'ready' || job.state === 'filing' || job.state === 'partly-filed' || job.state === 'failed';
+  // An interrupted filing can be resumed. The engine guards against a second writer.
+  const busy = state === 'lifting';
+  const resume = job.state === 'filing';
   const press = async () => {
-    if (state !== 'idle') return;
+    if (state !== 'idle' || busy) return;
+    setCounts(undefined);
     setState('lifting');
-    try { await onFile(job.jobId); setState('done'); await new Promise((r) => setTimeout(r, 700)); }
+    try { if (!await onFile(job.jobId, setCounts)) return; setState('done'); await new Promise((r) => setTimeout(r, 700)); }
     catch (x) { window.dispatchEvent(new CustomEvent('app-error', { detail: x instanceof Error ? x.message : String(x) })); }
     finally { setState('idle'); }
   };
@@ -55,8 +83,8 @@ function Card({ job, onFile }: { job: GenerationJob; onFile: (id: string) => Pro
           <div className="ready-title">{title(job)}</div>
           <div className="ready-sub">{sub(job)}{job.finishedAt && ` · made ${whenIso(job.finishedAt)}`}</div>
         </div>
-        {fileable && <button type="button" className="btn primary press async ready-file" data-state={state === 'lifting' ? 'busy' : state} disabled={state !== 'idle'} onClick={press} aria-label={`${bad ? 'Try again' : 'File'} ${title(job)}`}>
-          <span className="async-label">{bad ? 'Try again' : 'File'}</span>
+        {fileable && <button type="button" className="btn primary press async ready-file" data-state={busy ? 'busy' : state} aria-busy={busy} disabled={busy || state !== 'idle'} onClick={press} aria-label={`${bad ? 'Try again' : resume ? 'Resume' : 'File'} ${title(job)}`}>
+          <span className="async-label">{bad ? 'Try again' : resume ? 'Resume' : 'File'}</span>
           <span className="async-spin" aria-hidden />
           <svg className="async-check" viewBox="0 0 24 24" aria-hidden><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
         </button>}
@@ -64,7 +92,8 @@ function Card({ job, onFile }: { job: GenerationJob; onFile: (id: string) => Pro
       <div className="ready-groups">
         {groups(job).map((g, i) => <div key={i} className="ready-group">{g.map((l) => <Pill key={l.line} l={l} />)}</div>)}
       </div>
-      {bad && <div className="notice"><CircleAlert size={16} aria-hidden /><span>{err?.message ?? 'Not everything was filed.'}{!fileable && ' Make it again in Content Factory.'}</span></div>}
+      {fileable && (busy || bad || resume || state === 'done') && <CopyRoute job={job} counts={counts} busy={busy} />}
+      {bad && !busy && <div className="notice"><CircleAlert size={16} aria-hidden /><span>{err?.message ?? 'Not everything was filed.'}{!fileable && ' Make it again in Content Factory.'}</span></div>}
     </motion.li>
   );
 }
@@ -75,11 +104,11 @@ export function Ready({ notify, onCount }: { notify: (m: string) => void; onCoun
   useEffect(() => { load(); }, [load]);
   useEffect(() => subscribe(onIngest((e) => { if (e.kind === 'job') load(); })), [load]);
 
-  const file = async (id: string) => {
-    const r = await api.jobsFile(id);
-    await load();
+  const file: FileJob = async (id, report) => {
+    const r = await api.jobsFile(id, report).finally(load);
     if (r.state === 'filed') notify('Filed on this PC and copied into SHULL Science.');
     else notify(r.state === 'partly-filed' ? 'Filed on this PC; some copies need Try again.' : "Couldn't file this one. See the card for why.");
+    return r.state === 'filed';
   };
 
   const { ready, attention, waiting, filed } = useMemo(() => ({
@@ -118,9 +147,10 @@ export function Ready({ notify, onCount }: { notify: (m: string) => void; onCoun
                     <div className="ready-head">
                       <div style={{ minWidth: 0 }}>
                         <div className="ready-title"><Check size={15} strokeWidth={3.2} className="ok-ic" /> {title(j)}</div>
-                        <div className="ready-sub">{sub(j)}{j.lines[0]?.filedAt && ` · filed ${whenIso(j.lines[0].filedAt)}`} · {uploadText('in-drive-folder')}</div>
+                        <div className="ready-sub">{sub(j)}{j.lines[0]?.filedAt && ` · filed ${whenIso(j.lines[0].filedAt)}`}</div>
                       </div>
                     </div>
+                    <CopyRoute job={j} />
                   </motion.li>
                 ))}
               </AnimatePresence>

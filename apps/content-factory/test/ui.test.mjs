@@ -14,8 +14,11 @@ test('job statuses map to the six submission phases, from real states only', () 
 });
 
 test('the job pipeline marks done, current and failed stages in order', () => {
-  assert.deepEqual(jobStages('generating').map((s) => s.state), ['done', 'now', '', '', '']);
-  assert.deepEqual(jobStages('filed').map((s) => s.state), ['done', 'done', 'done', 'done', 'done']);
+  assert.deepEqual(jobStages('generating').map((s) => s.state), ['done', 'now', '', '', '', '']);
+  assert.deepEqual(jobStages('filed').map((s) => s.state), ['done', 'done', 'done', 'done', 'done', 'done']);
+  assert.equal(jobStages('file-requested')[4].label, 'Requested');
+  assert.equal(jobStages('filing')[4].state, 'now');
+  assert.equal(jobStages('partly-filed')[4].state, 'fail');
   assert.equal(jobStages('mismatch')[2].state, 'fail');
 });
 

@@ -267,7 +267,7 @@ export function App() {
       {importing && <ImportWizard profile={active} onClose={() => { setImporting(false); invalidate(); refreshStatus(); }} onView={setView} go={go} />}
       {palette && <CommandPalette key={active.id} jump={switchProfile} onClose={() => setPalette(false)} go={go} onView={setView} teaching={active.kind === 'teaching'} onImport={() => setImporting(true)}
         openFile={(p) => switchProfile(active.id,p,true)} />}
-      <AnimatePresence>
+      <AnimatePresence mode="wait">
         {toast && (
           <motion.div className="toast" role="status" key={toast.id}
             initial={{ opacity: 0, y: 16, scale: 0.96, filter: 'blur(4px)' }} animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}

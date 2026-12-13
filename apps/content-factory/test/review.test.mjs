@@ -93,9 +93,9 @@ test('the File button: each state of the receipt says what it can do and why', (
 
 test('the Filed badge says only what File Butler confirmed', () => {
   const filed = (up, verifiedSci = true) => receipt({ state: 'filed', outputs: [{ line: 'r1.o1', status: 'filed', file: 'a.pdf', sha256: 'b'.repeat(64), filed: { at: '2026-12-02T16:00:00Z', resourceId: '01M8VMA1C0KNM84VN03R9EER30', revisionId: '01M8VMA1C0KNM84VN03R9EER31', pc: { path: 'C:/x', verified: true }, shullScience: { path: 'G:/y', verified: verifiedSci, upload: up } } }] });
-  assert.deepEqual(filedBadge(job({ receipt: filed('in-drive-folder') })), { at: '2026-12-02T16:00:00Z', files: 1, of: 1, pc: true, shullScience: true, upload: 'Drive is uploading' });
+  assert.deepEqual(filedBadge(job({ receipt: filed('in-drive-folder') })), { at: '2026-12-02T16:00:00Z', files: 1, of: 1, pc: true, shullScience: true, upload: 'In Drive folder · upload not confirmed' });
   assert.equal(filedBadge(job({ receipt: filed('uploaded') })).upload, 'Uploaded');
-  assert.equal(filedBadge(job({ receipt: filed('unknown') })).upload, 'Drive is uploading');
+  assert.equal(filedBadge(job({ receipt: filed('unknown') })).upload, 'Upload not confirmed');
   assert.equal(filedBadge(job({ receipt: filed('uploaded', false) })).shullScience, false);
   assert.equal(filedBadge(job({ receipt: receipt() })), null);
 });

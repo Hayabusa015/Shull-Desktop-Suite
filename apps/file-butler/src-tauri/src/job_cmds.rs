@@ -9,7 +9,7 @@ use serde::Serialize;
 use settings::ProfileKind;
 use std::path::PathBuf;
 use std::sync::Mutex;
-use tauri::{AppHandle, State};
+use tauri::{ipc::Channel, AppHandle, Manager, State};
 use ts_rs::TS;
 
 type Cmd<T> = Result<T, String>;
@@ -169,10 +169,28 @@ pub fn shull_science_set(state: S, path: Option<String>) -> Cmd<ShullScienceInfo
 
 /// The File button, and Try again: file a Ready job on this PC and in SHULL Science.
 #[tauri::command]
-pub fn jobs_file(state: S, job_id: String) -> Cmd<Filing> {
-    let s = lock(&state);
-    let (_, drive) = shull_science_in_use(&s)?;
-    crate::ingest_cmds::with_ctx(&s, |ctx| filing::file_job(ctx, drive.as_deref(), &job_id))
+pub async fn jobs_file(
+    app: AppHandle,
+    job_id: String,
+    on_progress: Channel<[usize; 3]>,
+) -> Cmd<Filing> {
+    let profile_id = lock(&app.state()).active()?.id.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state();
+        let s = lock(&state);
+        if s.active()?.id != profile_id {
+            return Err("The library changed. Select the job again.".into());
+        }
+        let (_, drive) = shull_science_in_use(&s)?;
+        crate::ingest_cmds::with_ctx(&s, |ctx| {
+            filing::file_job_observed(ctx, drive.as_deref(), &job_id, Vec::new(), &|counts| {
+                // The view can close while the copies are being verified.
+                let _ = on_progress.send(counts);
+            })
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// The Filed badge for a library file (None when no job filed it).
