@@ -62,3 +62,14 @@ foreach ($file in @((Join-Path $root 'interactive.png'), (Join-Path $second 'aut
 ~~~
 
 Inspect the second image and local events for an actual image tool call. A zero exit code alone is insufficient. Record CLI version, sign-in type, tool evidence, dimensions, visible change in included usage and any billing warning. If a mode fails, mark it failed or inconclusive and keep automation off. Do not upload raw logs. This Windows procedure has not been executed here.
+
+## Claude Code review of this handoff · December 13, 2026
+
+Reviewed at cf79c44. The handoff is sound; four points change or sharpen it. The Overseer plan for section 1 is in [PHOTO_PILOT_OVERSEER_PLAN.md](PHOTO_PILOT_OVERSEER_PLAN.md). Claude Code ran no Codex probe and made no picture: the cloud workspace has no access to Matt's ChatGPT plan, and section 2 is for his own PC.
+
+| # | Point | Evidence | Change |
+| --- | --- | --- | --- |
+| 1 | "Have Matt supply A's usual images" may not match how his decks are made today. | WorkWork 30ea5ea: the Chemistry deck specs note "Image slot empty" with a prompt subject, and the real U4/U5 deck covers its image wells with solid panels (`templates/slide/decks/chem_u04_u05/build.js` lines 46 and 69). | Ask Matt. If his usual is no photo, arm A marks the three wells `unusedImages` and is not stopped for missing photos; the comparison then asks whether ChatGPT photos are worth adding. |
+| 2 | `image_prompts.py` prints a save path under `_Brand/Image Library/Chemistry/`. | `scripts/image_prompts.py`, the "GENERATE these" block. | Pilot photos go only into the scratch folder. The Image Library is not touched. |
+| 3 | "Five slides … a practice reveal" meets WorkWork's rule that every example problem ships with its solution slide. | `templates/slide/README.md`: "09 and 10 are a pair"; `build-presentation`: "Every worked example is followed by its solution slide". Card reveals need `add_named_click_builds.py`, which spec-built decks do not use. | The plan uses a 09/10 pair for the practice reveal and `add_click_builds.py` ion steps for the electron-transfer reveal, still five slides. |
+| 4 | Section 2's Windows check can pass with the wrong billing in two ways. | The environment-variable check sees only this window. A saved API-key login lives in Codex's own sign-in, not in a variable. The cloud CLI seen was an alpha build. | Use the stable Codex release Matt normally runs. Before either image turn, `codex login status` must report ChatGPT sign-in; otherwise stop. Before the second block, confirm `--ignore-user-config` and `--ephemeral` appear in `codex exec --help`; if either is missing, stop rather than edit the command. If `automated.png` is missing, the mode fails even when the exit code is zero. |
