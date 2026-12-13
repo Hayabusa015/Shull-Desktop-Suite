@@ -122,6 +122,12 @@ export function jobStatus(job, { running = false, queued = false, started = fals
     return { key: 'not-started', label: 'Not started', tone: 'wait', final: false };
   }
   const o = job.finished.outcome;
+  // An older Butler can return Ready even after a failed generation.
+  // Preserve real filing states so a filing retry never regenerates documents.
+  if (r && ['ready', 'mismatch'].includes(r.state)) {
+    if (o === 'cancelled') return { key: 'cancelled', label: 'Generation cancelled', tone: 'off', final: false };
+    if (o === 'failed') return { key: 'failed', label: 'Generation failed', tone: 'bad', final: false };
+  }
   if (!r || r.state === 'waiting') {
     if (o === 'cancelled') return { key: 'cancelled', label: 'Cancelled · waiting for File Butler', tone: 'off', final: false };
     if (o === 'failed') return { key: 'failed', label: 'Claude Code stopped with an error · waiting for File Butler', tone: 'bad', final: false };

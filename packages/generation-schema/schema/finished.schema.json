@@ -12,7 +12,7 @@
     "jobId": {"type": "string", "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"},
     "ticketSha256": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "SHA-256 of job.json's bytes. A mismatch means the ticket was changed after the run started: the job is refused."},
     "finishedAt": {"type": "string", "format": "date-time"},
-    "outcome": {"enum": ["completed", "cancelled", "failed"], "description": "cancelled and failed jobs are still read: any finished files are kept and listed, and nothing is filed without the File button."},
+    "outcome": {"enum": ["completed", "cancelled", "failed"], "description": "Only completed generation can become ready. Cancelled or failed generation yields a mismatch on intake even when all outputs exist. Files are kept and listed. An existing filing receipt still governs filing retries."},
     "claudeExitCode": {"type": ["integer", "null"]},
     "attempt": {"type": "integer", "minimum": 1, "default": 1, "description": "Retry and Resume write a new finished.json with a higher attempt; File Butler re-reads the folder."}
   }

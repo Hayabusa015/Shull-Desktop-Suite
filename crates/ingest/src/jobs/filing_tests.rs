@@ -719,6 +719,42 @@ fn a_layout_stop_in_drive_skips_only_the_drive_copy() {
 }
 
 #[test]
+fn unsuccessful_generation_blocks_ready_and_direct_filing_even_with_all_outputs() {
+    for outcome in ["failed", "cancelled"] {
+        let e = env();
+        let d = drive(&e);
+        let before = scan(&d);
+        let t = ticket();
+        let dir = job(&e, &t, &names(&t), true);
+        let path = dir.join("finished.json");
+        let mut marker: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+
+        // A previous Ready entry must be rechecked when the File button is pressed.
+        assert_eq!(e.intake(&dir).state, "ready");
+        marker["outcome"] = json!(outcome);
+        marker["attempt"] = json!(2);
+        marker["claudeExitCode"] = Value::Null;
+        fs::write(&path, serde_json::to_vec(&marker).unwrap()).unwrap();
+        assert!(file(&e, Some(&d), &job_id(&t)).is_err());
+        assert_eq!(e.intake(&dir).state, "mismatch");
+        let r = receipt(&dir);
+        assert!(r["problems"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains(outcome));
+        assert_eq!(count(&e, "SELECT COUNT(*) FROM resource_files"), 0);
+        assert_eq!(scan(&d), before);
+        assert!(names(&t).iter().all(|n| dir.join(n).is_file()));
+
+        marker["outcome"] = json!("completed");
+        marker["attempt"] = json!(3);
+        fs::write(&path, serde_json::to_vec(&marker).unwrap()).unwrap();
+        assert_eq!(e.intake(&dir).state, "ready");
+        assert_eq!(receipt(&dir)["problems"], json!([]));
+    }
+}
+
+#[test]
 fn only_a_teaching_profile_files_and_only_ready_jobs() {
     let e = env();
     let d = drive(&e);

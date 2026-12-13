@@ -167,3 +167,13 @@ test('the POSIX line with a model really runs: --model and the model arrive as t
   const out = execFileSync('sh', ['-c', claudeCommandLine({ platform: 'linux', claude: fake, jobDir: d, promptPath: join(d, 'prompt.md'), sessionId: 'abc', model: 'opus[1m]' })], { encoding: 'utf8' });
   assert.deepEqual(out.trim().split('\n').slice(0, 5), ['[--session-id]', '[abc]', '[--model]', '[opus[1m]]', '[--no-chrome]']);
 });
+
+test('stopped generation stays retryable when a receipt arrives', () => {
+  for (const outcome of ['failed', 'cancelled']) {
+    for (const state of ['ready', 'mismatch']) {
+      const status = jobStatus({ finished: { outcome }, receipt: { state } });
+      assert.equal(status.key, outcome);
+      assert.equal(jobActions(status.key).retry, true);
+    }
+  }
+});

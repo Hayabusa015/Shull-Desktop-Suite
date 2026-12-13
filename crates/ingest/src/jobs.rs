@@ -7,9 +7,9 @@
 //!   say what its line says, a changed ticket);
 //! - **waiting**: no `finished.json` yet. Nothing is matched before it exists, so a half-written
 //!   document is never taken;
-//! - **mismatch**: a required output is missing, or a file matches no line (sent to the Inbox with
+//! - **mismatch**: generation stopped unsuccessfully, a required output is missing, or a file matches no line (sent to the Inbox with
 //!   the reason, never filed on a guess);
-//! - **ready**: every required output is there. Filing waits for the File button: `filing`
+//! - **ready**: generation completed and every required output is there. Filing waits for the File button: `filing`
 //!   (playbook A4) takes the job from there.
 //!
 //! It writes `receipt.json` back into the folder, atomically, and only when what it says changed.
@@ -191,6 +191,10 @@ pub struct Problem {
     pub message: String,
 }
 
+fn generation_stopped_reason(outcome: &str) -> String {
+    format!("Generation {outcome}. Retry in Content Factory before filing.")
+}
+
 fn problem(code: &str, line: Option<&str>, file: Option<&str>, message: String) -> Problem {
     let mut message = message;
     if message.chars().count() > 400 {
@@ -344,6 +348,17 @@ pub fn intake(ctx: &Ctx, dir: &Path) -> Result<Option<Intake>, String> {
             None if problems.is_empty() => "waiting",
             None => "rejected",
             Some(f) => {
+                // Preserve the output inventory for recovery, but never promote an
+                // unsuccessful generation, even when all expected names exist.
+                // "failed" is reserved for filing retries, so use the v1 mismatch state.
+                if f.outcome != "completed" {
+                    problems.push(problem(
+                        "other",
+                        None,
+                        None,
+                        generation_stopped_reason(&f.outcome),
+                    ));
+                }
                 finished = Some(f);
                 match_outputs(
                     ctx,
