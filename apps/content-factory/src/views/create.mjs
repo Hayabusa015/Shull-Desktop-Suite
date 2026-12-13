@@ -6,6 +6,8 @@ import { checkTicket } from '../check.mjs';
 import { planJob, buildTicket, buildPrompt, formsFor, optionsFor, canTicket } from '../create/job.mjs';
 import { EXAM_LABEL, EXAM_KINDS, DIFFICULTY, PHYSICS_WRITTEN_FIT, examOptions, tickedKinds, schoolYear, examFolder, planExam, buildExamTicket, buildExamPrompt } from '../create/exam.mjs';
 import { indexLibrary, splitFor, validCodes, summary } from '../create/pick.mjs';
+import { templateFor } from '../content/templates.mjs';
+import { REF_ACCEPT, REF_LIMITS, checkRef, refKind, sizeWords } from '../create/refs.mjs';
 
 export function install(app) {
   const { $, COURSE_ICON, currentUnit, esc, icon, keep, renderMain, state, whyNoPack } = app;
@@ -126,7 +128,7 @@ export function install(app) {
     return tickedKinds(o).map((kindId) => {
       const plan = planExam({ pack: state.pack, course, scope: state.exam, picks: examPicksFor(course), kindId, opts: o, libreoffice: !!state.checks?.libreoffice?.ok });
       if (plan.problems.length) return { kindId, plan, year, problems: plan.problems, prompt: '', shown: null };
-      const prompt = buildExamPrompt({ course, scope: state.exam, year, kindId, plan, notes: examNotesFor(course), jobFolder });
+      const prompt = buildExamPrompt({ course, scope: state.exam, year, kindId, plan, notes: examNotesFor(course), jobFolder, refs: refsFor(examRefsKey(course)), sep: state.sys?.sep ?? '/' });
       const args = { plan, pack: state.pack, course, scope: state.exam, year, kindId, device: state.device };
       const real = buildExamTicket({ ...args, jobId: '0'.repeat(26), createdAt: new Date().toISOString(), pulled: true });
       const shown = buildExamTicket({ ...args, jobId: '(assigned when you generate)', createdAt: '(set when you generate)', pulled: '(set when you generate)' });
@@ -139,6 +141,9 @@ export function install(app) {
     return `<h2 class="sub">Notes</h2>
       <p class="lede">Anything you write here goes to Claude Code in every prompt for this ${esc(EXAM_LABEL[state.exam].toLowerCase())}.</p>
       <label class="opt wide"><span>Notes for the ${esc(EXAM_LABEL[state.exam].toLowerCase())}</span><textarea data-xnote rows="3" placeholder="e.g. lean on the labs, leave out half-life calculations">${esc(examNotesFor(course))}</textarea></label>
+      ${refsView(examRefsKey(course), examOptsFor(course).study
+        ? `Attach the finished ${EXAM_LABEL[state.exam].toLowerCase()} test, and its key if you like. The study guide is built from it: it covers what the test covers, with new questions, and the key is only used to check it. Every job you generate here gets the files.`
+        : 'Attach any document for Claude Code to build from, such as your notes or last year\'s version. Every job you generate here gets the files.')}
       <h2 class="sub">Preview</h2>
       <div id="preview">${examPreview(course)}</div>`;
   }
@@ -222,6 +227,72 @@ export function install(app) {
         <span class="muted">${state.split ? 'Your choice' : familyName() ? `${esc(familyName())} usually ${split === 'combined' ? 'covers them in one document' : 'makes one per section'}` : 'Choose a template for a sensible default'}</span></div>` : ''}`;
   }
 
+  /* ---------- reference documents: files Matt attaches for a job to build from (create/refs.mjs) ---------- */
+  // Held in this window only (they can be large), one list for a unit's jobs and one for each exam. Cleared once generated.
+  const unitRefsKey = (course, unit) => `unit:${course.slug}:${unit.number}`;
+  const examRefsKey = (course) => `exam:${examKey(course)}`;
+  const refsFor = (key) => state.refs?.[key] ?? [];
+  const templateType = (id) => templateFor(id)?.type ?? null;
+
+  function refsView(key, lede) {
+    const list = refsFor(key);
+    const err = state.refError?.key === key ? state.refError.message : '';
+    const room = list.length < REF_LIMITS.files;
+    return `<div class="refbox" data-refkey="${esc(key)}">
+      <h3 class="sub3">Reference documents</h3>
+      <p class="lede">${esc(lede)}</p>
+      ${list.length ? `<ul class="reflist">${list.map((r, i) => `<li><code>${esc(r.name)}</code><span class="muted">${esc(refKind(r.name))} · ${esc(sizeWords(r.size))}</span><button class="btn" data-act="ref-remove" data-key="${esc(key)}" data-i="${i}" aria-label="Remove ${esc(r.name)}">${icon('x', { size: 14 })}Remove</button></li>`).join('')}</ul>` : ''}
+      <div class="refadd">${room ? `<label class="btn press">${icon('folder', { size: 16 })}Attach a document<input type="file" class="cf-reffile" data-key="${esc(key)}" accept="${REF_ACCEPT}" multiple hidden></label>` : ''}
+        <span class="muted">${room ? 'Or drop files here. ' : ''}Word, PDF, PowerPoint, Excel, text or pictures, up to ${REF_LIMITS.files}. They go in the job folder for Claude Code to read, File Butler never files them, and they're cleared once you generate.</span></div>
+      ${err ? `<p class="xwarn refwarn">${icon('warn', { size: 14 })}${esc(err)}</p>` : ''}
+    </div>`;
+  }
+
+  /** Read picked or dropped files into the list for `key`. Files that can't be attached are named; the rest still go in. */
+  async function addRefs(key, files) {
+    const list = [...refsFor(key)];
+    const problems = [];
+    for (const f of files) {
+      const c = checkRef(list, f);
+      if (!c.ok) { problems.push(c.problem); continue; }
+      try { list.push({ name: c.name, size: f.size, bytes: new Uint8Array(await f.arrayBuffer()) }); }
+      catch { problems.push(`${f.name} couldn't be read.`); }
+    }
+    state.refs = { ...state.refs, [key]: list };
+    state.refError = problems.length ? { key, message: problems.join(' ') } : null;
+    renderMain();
+  }
+
+  /** The files a job writes into its reference/ folder. */
+  const referencesFor = (key) => refsFor(key).map(({ name, bytes }) => ({ name, bytes }));
+  const clearRefs = (key) => { if (state.refs?.[key]) { const { [key]: _gone, ...rest } = state.refs; state.refs = rest; } state.refError = null; };
+
+  document.addEventListener('change', (e) => {
+    if (!e.target.classList?.contains('cf-reffile')) return;
+    const files = [...(e.target.files ?? [])];
+    const key = e.target.dataset.key;
+    e.target.value = '';
+    if (files.length) addRefs(key, files).catch((x) => app.fail(x));
+  });
+  document.addEventListener('dragover', (e) => { if (e.dataTransfer?.types?.includes('Files') && e.target.closest?.('.refbox')) { e.preventDefault(); e.target.closest('.refbox').classList.add('over'); } });
+  document.addEventListener('dragleave', (e) => { const box = e.target.closest?.('.refbox'); if (box && !box.contains(e.relatedTarget)) box.classList.remove('over'); });
+  document.addEventListener('drop', (e) => {
+    const box = e.target.closest?.('.refbox');
+    if (!box) return;
+    e.preventDefault();
+    box.classList.remove('over');
+    const files = [...(e.dataTransfer?.files ?? [])];
+    if (files.length) addRefs(box.dataset.refkey, files).catch((x) => app.fail(x));
+  });
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest?.('[data-act="ref-remove"]');
+    if (!b) return;
+    const key = b.dataset.key;
+    state.refs = { ...state.refs, [key]: refsFor(key).filter((_, i) => i !== Number(b.dataset.i)) };
+    state.refError = null;
+    renderMain();
+  });
+
   /* ---------- notes, options, forms, then the preview (playbook C4) ---------- */
   const notesKey = (course, unit) => `${course.slug}:${unit.number}`;
   const notesFor = (course, unit) => state.notes[notesKey(course, unit)] ?? { overall: '', sections: {} };
@@ -248,6 +319,9 @@ export function install(app) {
       <label class="opt wide"><span>Notes for the whole job</span><textarea data-note="overall" rows="3" placeholder="e.g. keep it to one page, tie it to last week's lab">${esc(n.overall)}</textarea></label>
       <div class="secnotes">${sections.map((s) => `<label class="opt"><span><b>${esc(s.code)}</b> ${esc(s.title)}</span><textarea data-note="${esc(s.code)}" rows="2" placeholder="Notes for this section (optional)">${esc(n.sections?.[s.code] ?? '')}</textarea></label>`).join('')}</div>
       ${optionsFor(family.id).length ? `<div class="optgrid">${optionsFor(family.id).map(control).join('')}</div>` : ''}
+      ${refsView(unitRefsKey(course, unit), templateType(family.id) === 'Study_Guide'
+        ? 'Attach the finished test, and its key if you like. The study guide is built from it: it covers what the test covers, with new questions, and the key is only used to check it.'
+        : 'Attach any document for Claude Code to build from, such as the finished test, your notes or last year\'s version.')}
       <fieldset class="opt forms"><legend>Also make</legend><div class="checks">${formsFor(family.id).map((f) => `<label class="chk"><input type="checkbox" data-form="${f.id}" ${state.forms[f.id] ? 'checked' : ''} /><span>${esc(f.label)}<small>${esc(f.hint)}</small></span></label>`).join('')}</div></fieldset>
       <h2 class="sub">Preview</h2>
       <div id="preview">${previewView(course, unit)}</div>`;
@@ -261,11 +335,12 @@ export function install(app) {
     const plan = planJob({ pack: state.pack, course, unit, codes, split, familyId: family.id, forms: state.forms, libreoffice: !!state.checks?.libreoffice?.ok });
     const outbox = state.checks?.outbox?.dir ?? '';
     const jobFolder = `${outbox}${state.sys?.sep ?? '/'}<job-id>`;
-    const prompt = buildPrompt({ family, course, unit, plan, notes: notesFor(course, unit), options: state.options[family.id] ?? {}, optionDefs: optionsFor(family.id), jobFolder });
+    const refs = refsFor(unitRefsKey(course, unit));
+    const prompt = buildPrompt({ family, course, unit, plan, notes: notesFor(course, unit), options: state.options[family.id] ?? {}, optionDefs: optionsFor(family.id), jobFolder, refs, sep: state.sys?.sep ?? '/' });
     const real = buildTicket({ plan, pack: state.pack, course, unit, familyId: family.id, jobId: '0'.repeat(26), createdAt: new Date().toISOString(), pulled: true, device: state.device });
     const shown = buildTicket({ plan, pack: state.pack, course, unit, familyId: family.id, jobId: '(assigned when you generate)', createdAt: '(set when you generate)', pulled: '(set when you generate)', device: state.device });
     const problems = [...plan.problems, ...(plan.problems.length ? [] : checkTicket(real).map((p) => p.message))];
-    return { family, plan, prompt, shown, problems, split };
+    return { family, plan, prompt, shown, problems, split, refs };
   }
 
   function previewView(course, unit) {
@@ -306,5 +381,5 @@ export function install(app) {
     }${missing.length ? '' : generateButton(course, unit)}</div>`;
   }
 
-  Object.assign(app, { chosenFamily, codesFor, createView, currentExams, currentJob, examKey, examOptsFor, examPickBar, examPicksFor, isExam, notesFor, notesKey, pickBar, renderPreview, setExamOpt });
+  Object.assign(app, { clearRefs, examRefsKey, referencesFor, unitRefsKey, chosenFamily, codesFor, createView, currentExams, currentJob, examKey, examOptsFor, examPickBar, examPicksFor, isExam, notesFor, notesKey, pickBar, renderPreview, setExamOpt });
 }

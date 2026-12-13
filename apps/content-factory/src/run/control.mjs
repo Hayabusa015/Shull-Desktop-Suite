@@ -47,12 +47,13 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
    * `hold`: the queue pauses before this job (a whole unit's checkpoint). `run`: the whole-unit run it belongs to.
    * `model`: the Claude model it runs with (catalog MODELS); kept with its run record, so a retry or resume uses it too.
    * `helperModels`: role -> alias for the helpers it starts (catalog `helperModels`); goes into the prompt.
+   * `references`: files Matt attached ({name, bytes}), written into the job folder's reference/ (create/refs.mjs).
    */
   async function submit(ticket, prompt, opts = {}) {
     const { outbox } = where();
     // `helperModels`: the model to pass each WorkWork helper (catalog HELPER_STEPS), written into the prompt.
     const text = opts.helperModels ? withHelperModels(prompt, opts.helperModels) : prompt;
-    const { dir } = await createJobFolder(sys, outbox, ticket, text, { copies: opts.copies ?? [] });
+    const { dir } = await createJobFolder(sys, outbox, ticket, text, { copies: opts.copies ?? [], references: opts.references ?? [] });
     q = enqueue(q, ticket.jobId);
     const model = cleanModel(opts.model);
     if (model) q.runs[ticket.jobId] = { ...q.runs[ticket.jobId], model };

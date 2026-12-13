@@ -5,6 +5,7 @@
  * receipt.json. Every JSON file is written to a dot-named temporary file (File Butler ignores those)
  * and renamed into place. Nothing here deletes anything. Playbook C5. */
 
+import { REFERENCE, refName } from '../create/refs.mjs';
 
 export const FILES = { ticket: 'job.json', prompt: 'prompt.md', finished: 'finished.json', receipt: 'receipt.json' };
 const ULID = /^[0-9A-HJKMNP-TV-Z]{26}$/;
@@ -27,13 +28,17 @@ export const ticketText = (ticket) => `${JSON.stringify(ticket, null, 2)}\n`;
 /** The sub-folder a revision's starting files are copied into. File Butler ignores sub-folders. */
 export const CURRENT = 'current';
 
+/** The sub-folder Matt's attached reference documents are written into (create/refs.mjs). */
+export { REFERENCE };
+
 /**
- * Make the job folder: job.json, then prompt.md, then any `copies` ({from, name}) into current/.
+ * Make the job folder: job.json, then prompt.md, then any `copies` ({from, name}) into current/ and any
+ * `references` ({name, bytes}, files Matt attached) into reference/.
  * A revision works on those copies, so Claude Code is never pointed at the filed originals.
  * Refuses a folder that already exists, so a ticket is never written twice, and never replaces a file.
  * @returns {{dir, ticketSha256}}
  */
-export async function createJobFolder(sys, outboxDir, ticket, prompt, { copies = [] } = {}) {
+export async function createJobFolder(sys, outboxDir, ticket, prompt, { copies = [], references = [] } = {}) {
   if (!ULID.test(ticket.jobId)) throw new Error(`Not a job id: ${ticket.jobId}`);
   const dir = sys.join(outboxDir, ticket.jobId);
   if (await sys.exists(dir)) throw new Error(`A job folder ${ticket.jobId} already exists.`);
@@ -44,6 +49,14 @@ export async function createJobFolder(sys, outboxDir, ticket, prompt, { copies =
     names.add(c.name.toLowerCase());
     if (!(await sys.exists(c.from))) throw new Error(`${c.name} isn't where File Butler's library index says (${c.from}). Open File Butler so it writes the index again.`);
   }
+  const refNames = new Set();
+  for (const r of references) {
+    if (r.name !== refName(r.name)) throw new Error(`${r.name} isn't a name a reference document can have.`);
+    if (refNames.has(r.name.toLowerCase())) throw new Error(`Two reference documents are both called ${r.name}.`);
+    refNames.add(r.name.toLowerCase());
+    if (!(r.bytes instanceof Uint8Array) || !r.bytes.length) throw new Error(`${r.name} couldn't be read. Attach it again.`);
+  }
+  if (references.length && !sys.writeBytes) throw new Error('This version of Content Factory can\'t save attached files. Update it and try again.');
   await sys.mkdir(dir);
   const text = ticketText(ticket);
   await writeAtomic(sys, dir, FILES.ticket, text);
@@ -52,6 +65,11 @@ export async function createJobFolder(sys, outboxDir, ticket, prompt, { copies =
     const cur = sys.join(dir, CURRENT);
     await sys.mkdir(cur);
     for (const c of copies) await sys.copy(c.from, sys.join(cur, c.name));
+  }
+  if (references.length) {
+    const ref = sys.join(dir, REFERENCE);
+    await sys.mkdir(ref);
+    for (const r of references) await sys.writeBytes(sys.join(ref, r.name), r.bytes);
   }
   return { dir, ticketSha256: await sha256Hex(text) };
 }
