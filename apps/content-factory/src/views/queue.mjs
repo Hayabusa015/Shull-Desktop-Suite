@@ -124,11 +124,11 @@ export function install(app) {
       }
       const jobId = newJobId();
       // `hold` and `run` come from a whole unit: pause the queue before this job, and the run it belongs to.
-      const { ticket, prompt, copies, hold, run } = await make({ pulled, jobId, createdAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z') });
+      const { ticket, prompt, copies, references, hold, run } = await make({ pulled, jobId, createdAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z') });
       const bad = checkTicket(ticket);
       if (bad.length) throw new Error(bad.map((p) => p.message).join(' '));
       const model = pickedModel();
-      await ctl.submit(ticket, prompt.split('<job-id>').join(jobId), { copies, hold, run, model, helperModels: helperModels(state.settings.stepModels) });
+      await ctl.submit(ticket, prompt.split('<job-id>').join(jobId), { copies, references, hold, run, model, helperModels: helperModels(state.settings.stepModels) });
       state.promptEdit = null;
       state.viewJob = jobId; keep('viewJob', jobId);
       $('.tab[data-tab="queue"]').click();
@@ -143,15 +143,23 @@ export function install(app) {
     }
   }
 
-  const generate = () => runGenerate(({ pulled, jobId, createdAt }) => {
+  const generate = async () => {
     const { course, unit } = currentUnit();
-    const j = currentJob(course, unit);
-    if (j.problems.length) throw new Error(j.problems.join(' '));
-    return {
-      ticket: buildTicket({ plan: j.plan, pack: state.pack, course, unit, familyId: j.family.id, jobId, createdAt, pulled, device: state.device }),
-      prompt: state.promptEdit ? state.promptEdit.text : j.prompt,
-    };
-  }, () => { if (state.tab === 'create') renderMain(); });
+    const key = app.unitRefsKey(course, unit);
+    const done = await runGenerate(({ pulled, jobId, createdAt }) => {
+      const j = currentJob(course, unit);
+      if (j.problems.length) throw new Error(j.problems.join(' '));
+      const prompt = state.promptEdit ? state.promptEdit.text : j.prompt;
+      if (j.refs.length && !prompt.includes('\n## Reference documents\n')) throw new Error('Your edited prompt doesn\'t name the attached documents. Press "Use the new prompt", or remove the attachments.');
+      return {
+        ticket: buildTicket({ plan: j.plan, pack: state.pack, course, unit, familyId: j.family.id, jobId, createdAt, pulled, device: state.device }),
+        prompt, references: app.referencesFor(key),
+      };
+    }, () => { if (state.tab === 'create') renderMain(); });
+    // The attached files are in the job folder now, so the next job for this unit starts without them.
+    if (done) app.clearRefs(key);
+    return done;
+  };
 
   /** Every ticked exam document goes to the queue as its own job, in order. */
   async function generateExam() {
@@ -163,10 +171,12 @@ export function install(app) {
     for (const j of jobs) {
       const done = await runGenerate(({ pulled, jobId, createdAt }) => ({
         ticket: buildExamTicket({ plan: j.plan, pack: state.pack, course, scope: state.exam, year: j.year, kindId: j.kindId, jobId, createdAt, pulled, device: state.device }),
-        prompt: j.prompt,
+        prompt: j.prompt, references: app.referencesFor(app.examRefsKey(course)),
       }), () => { if (state.tab === 'create') renderMain(); }, 'generate-exam');
       if (!done) return;
     }
+    // Every job got its own copy of the attached files, so the next exam starts without them.
+    app.clearRefs(app.examRefsKey(course));
     if (jobs.length > 1) toast(`${jobs.length} jobs added to the queue.`, { tone: 'ok' });
   }
 

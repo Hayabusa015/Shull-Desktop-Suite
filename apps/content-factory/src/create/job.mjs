@@ -8,6 +8,7 @@
 import { templateFor, versionLetters } from '../content/templates.mjs';
 import { ticketHead, ticketOutput } from '../content/ticket.mjs';
 import { promptHead, promptTail, typeWords } from '../content/prompt.mjs';
+import { referenceLines } from './refs.mjs';
 
 // The catalog, the shared ticket and prompt parts, and the template helpers, under the names this module
 // has always had (main.mjs, phone mode and the tests import them from here).
@@ -83,8 +84,9 @@ export function buildTicket({ plan, pack, course, unit, familyId, jobId, created
  * The prompt Claude Code is given: the job, pointers into WorkWork (never its rules pasted in), the
  * expected files and what done means. It starts at the Overseer, WorkWork's own rule for every
  * classroom deliverable (plan §7). `more` is extra lines before the tail (a whole unit says where the job sits).
+ * `refs` are the reference documents Matt attached ({name}); a study guide is built from the test it prepares for.
  */
-export function buildPrompt({ family, course, unit, plan, notes = {}, options = {}, optionDefs = [], jobFolder, more = [] }) {
+export function buildPrompt({ family, course, unit, plan, notes = {}, options = {}, optionDefs = [], jobFolder, more = [], refs = [], sep = '/' }) {
   const tpl = templateFor(family.id);
   const L = [...promptHead()];
   L.push('## Job');
@@ -108,6 +110,7 @@ export function buildPrompt({ family, course, unit, plan, notes = {}, options = 
     if (overall) L.push(overall);
     for (const [s, n] of per) L.push(`- ${s.code} ${s.title}: ${n}`);
   }
+  L.push(...referenceLines({ refs, use: tpl.type === 'Study_Guide' ? 'study-guide' : 'other', jobFolder, sep }));
   L.push(...more);
   L.push(...promptTail({ course, skill: tpl.skill, folder: family.folder ?? family.id, plan, jobFolder }));
   return L.join('\n');
