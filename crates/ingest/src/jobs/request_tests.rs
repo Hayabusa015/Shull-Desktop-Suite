@@ -371,3 +371,74 @@ fn a_request_left_while_file_butler_was_closed_is_acted_on_when_it_starts() {
     assert_eq!(count(&e, "SELECT COUNT(*) FROM revisions"), 8);
     nothing_lost(&before, &scan(&d));
 }
+
+/// Review of b02fdfb: an older File Butler could leave a stopped generation part-way through filing.
+/// Try again must still finish it, from start to filed, without filing anything twice.
+#[test]
+fn a_legacy_stopped_job_partly_filed_can_try_again_to_filed() {
+    let e = env();
+    let t = ticket();
+    let dir = job(&e, &t, &names(&t), true);
+    assert_eq!(e.intake(&dir).state, "ready");
+    let gone = e.d.path().join("G").join(filing::SHULL_SCIENCE);
+    ask(&dir, &id(&t), &sha(&dir), A);
+    let a = act_on(&e, &dir, &gone).unwrap();
+    assert!(
+        matches!(a, Answer::Filed { ref state, .. } if state == "partly-filed"),
+        "{a:?}"
+    );
+    // What an older File Butler left: the generation recorded as failed, filing under way.
+    let path = dir.join("finished.json");
+    let mut marker: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    marker["outcome"] = json!("failed");
+    marker["claudeExitCode"] = json!(1);
+    fs::write(&path, serde_json::to_vec(&marker).unwrap()).unwrap();
+    e.db.conn
+        .execute(
+            "UPDATE generation_jobs SET outcome='failed' WHERE job_id=?1",
+            [id(&t)],
+        )
+        .unwrap();
+    // Intake leaves a job the File command owns alone.
+    assert_eq!(intake(&e.ctx(true), &dir).unwrap(), None);
+    let d = drive(&e);
+    let before = scan(&d);
+    ask(&dir, &id(&t), &sha(&dir), B);
+    let a = act_on(&e, &dir, &d).unwrap();
+    assert!(
+        matches!(a, Answer::Filed { ref state, .. } if state == "filed"),
+        "{a:?}"
+    );
+    assert_eq!(
+        count(&e, "SELECT COUNT(*) FROM revisions"),
+        8,
+        "nothing filed on the PC twice"
+    );
+    assert_eq!(act_on(&e, &dir, &d), None, "request B is not replayed");
+    nothing_lost(&before, &scan(&d));
+}
+
+/// Review of b02fdfb: an older File Butler's Ready record for a run that then failed. A request
+/// acted on before intake has rewritten the record still files nothing.
+#[test]
+fn a_request_on_a_stale_ready_record_for_a_failed_run_files_nothing() {
+    for outcome in ["failed", "cancelled"] {
+        let e = env();
+        let d = drive(&e);
+        let before = scan(&d);
+        let t = ticket();
+        let dir = job(&e, &t, &names(&t), true);
+        assert_eq!(e.intake(&dir).state, "ready");
+        let path = dir.join("finished.json");
+        let mut marker: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        marker["outcome"] = json!(outcome);
+        marker["claudeExitCode"] = Value::Null;
+        fs::write(&path, serde_json::to_vec(&marker).unwrap()).unwrap();
+        ask(&dir, &id(&t), &sha(&dir), A);
+        // No intake in between: the database still says ready.
+        assert!(matches!(act_on(&e, &dir, &d), Some(Answer::Refused { .. })));
+        assert_eq!(count(&e, "SELECT COUNT(*) FROM resource_files"), 0);
+        assert_eq!(receipt(&dir)["state"], "mismatch");
+        assert_eq!(scan(&d), before);
+    }
+}
