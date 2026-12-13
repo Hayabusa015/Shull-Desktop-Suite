@@ -1,5 +1,6 @@
-// Review of e4567a8: what the queue does when start() can't set the older File request aside.
-// The `todo` test states the behaviour the review suggests; it reports without failing the run.
+// What the queue does when start() can't set the last run's markers aside (a file held open by
+// another program on Windows): the job leaves the line with the reason, its last run stays as it
+// was, and the jobs behind it still run.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, existsSync, writeFileSync } from 'node:fs';
@@ -31,7 +32,7 @@ function shPty() {
   };
 }
 
-test('a File request that cannot be set aside does not hold up the jobs behind it', { todo: 'start() throws before dequeuing, so the job stays first in line and every kick fails on it again' }, async () => {
+test('a File request that cannot be set aside does not hold up the jobs behind it', async () => {
   const root = mkdtempSync(join(tmpdir(), 'cf-req-lock-'));
   const outbox = join(root, 'outbox'), workwork = join(root, 'ww');
   const base = nodeSys({ home: root });
@@ -55,6 +56,36 @@ test('a File request that cannot be set aside does not hold up the jobs behind i
   await new Promise((r) => setTimeout(r, 300));
   assert.ok(existsSync(join(da, 'finished.json')), 'job A was left as it was: the old run intact');
   assert.ok(existsSync(join(da, 'file-request.json')));
-  // Today: A is still first in line and B never starts.
-  assert.notDeepEqual(ctl.queue.order, [a.jobId, b.jobId], 'the queue is stuck behind job A');
+  const db = join(outbox, b.jobId);
+  await until(() => existsSync(join(db, 'finished.json')) && ctl.running === null);
+  assert.equal(json(join(db, 'finished.json')).outcome, 'completed', 'job B ran');
+  assert.deepEqual(ctl.queue.order, []);
+  assert.match(ctl.queue.runs[a.jobId].startError.message, /File request is in use/);
+  assert.equal(json(join(da, 'finished.json')).attempt, fin.attempt, 'job A still shows its last run');
+  assert.equal(ctl.statusOf(ctl.jobs.find((j) => j.ticket.jobId === a.jobId)).key, 'failed');
+  // Once the file is free, Start again works and the reason goes.
+  locked = false;
+  await ctl.retry(a.jobId);
+  await until(() => json(join(da, 'finished.json')).attempt === fin.attempt + 1 && ctl.running === null);
+  assert.equal(ctl.queue.runs[a.jobId].startError, undefined);
+  assert.equal(existsSync(join(da, 'file-request.json')), false);
+});
+
+test('a done marker that cannot be set aside leaves finished.json where it was', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'cf-done-lock-'));
+  const outbox = join(root, 'outbox'), workwork = join(root, 'ww');
+  const base = nodeSys({ home: root });
+  const sys = { ...base, rename: async (a, b) => { if (a.endsWith('.done.json')) throw new Error('EBUSY: .done.json is in use'); return base.rename(a, b); } };
+  await sys.mkdir(workwork);
+  const ctl = createControl({ sys, pty: shPty(), queue: emptyQueue(), where: () => ({ outbox, workwork, claude: FAKE }), saveQueue: async () => {}, onChange: () => {} });
+  const a = { ...structuredClone(example), jobId: newJobId(Date.UTC(2026, 11, 4, 11)) };
+  await ctl.submit(a, 'p');
+  const da = join(outbox, a.jobId);
+  await until(() => existsSync(join(da, 'finished.json')) && ctl.running === null);
+  writeFileSync(join(da, '.done.json'), '{"done": true}\n');
+  await ctl.retry(a.jobId).catch(() => {});
+  await new Promise((r) => setTimeout(r, 200));
+  assert.ok(existsSync(join(da, 'finished.json')), 'finished.json is set aside last, so it is still there');
+  assert.equal(ctl.statusOf(ctl.jobs.find((j) => j.ticket.jobId === a.jobId)).key, 'failed');
+  assert.match(ctl.queue.runs[a.jobId].startError.message, /done marker is in use/);
 });

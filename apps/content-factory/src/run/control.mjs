@@ -23,6 +23,13 @@ import { withHelperModels } from '../content/prompt.mjs';
  * @param {(why: string) => void} o.onChange   redraw
  * @param {(jobId: string, data: string) => void} o.onData   terminal output
  */
+/** Why a job couldn't start, in words for the queue: the file the move was refused for, and what to do. */
+export function setAsideMessage(e) {
+  const m = String(e?.message ?? e);
+  const file = /file-request\.json/.test(m) ? 'its File request' : /\.done\.json/.test(m) ? 'its done marker' : /finished\.json/.test(m) ? 'its finished marker' : 'a file in its folder';
+  return `Couldn't start: ${file} is in use by another program. Close it, then press Start again. Nothing was lost.`;
+}
+
 export function createControl({ sys, pty, where, saveQueue, queue, onChange = () => {}, onData = () => {}, size = () => ({ cols: 120, rows: 32 }), now = () => new Date(), autoFinish = () => true, quietMs = 8000, pollMs = 3000 }) {
   let q = queue;
   let jobs = [];
@@ -74,7 +81,10 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     // A checkpoint: pause here, so Matt checks what came before. Resume starts this job.
     if (isHeld(q, id)) { q = stopAtCheckpoint(q, id); await persist(); changed('checkpoint'); return; }
     starting = start(id);
-    try { await starting; } finally { starting = null; }
+    let outcome;
+    try { outcome = await starting; } finally { starting = null; }
+    // A job that couldn't be set up left the line with its reason: the next one goes now.
+    if (outcome === 'skipped') return kick();
   }
 
   async function start(jobId) {
@@ -84,20 +94,33 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     if (!job) { q = dequeue(q, jobId); await persist(); changed('missing'); return; }
     const prev = q.runs[jobId] ?? { attempt: 0 };
     const resume = !!prev.resume && !!prev.sessionId;
-    // File approves only the previous run. Archive even an unreadable request before
-    // changing any markers, and leave the run intact if the move fails.
-    const request = sys.join(dir, 'file-request.json');
-    if (await sys.exists(request)) {
-      const archive = `.file-request-${crypto.randomUUID()}-attempt-${prev.attempt || 1}.json`;
-      await sys.rename(request, sys.join(dir, archive));
+    // Set the last run's markers aside before this one starts. If a file can't be moved (on
+    // Windows, another program has it open), the job leaves the line with the reason, the last run
+    // stays as it was, and the jobs behind it still run. finished.json goes last: a failure before
+    // it leaves the job showing exactly what it showed before.
+    try {
+      // File approves only the previous run. Archive even an unreadable request.
+      const request = sys.join(dir, 'file-request.json');
+      if (await sys.exists(request)) {
+        const archive = `.file-request-${crypto.randomUUID()}-attempt-${prev.attempt || 1}.json`;
+        await sys.rename(request, sys.join(dir, archive));
+      }
+      // A done marker from an earlier attempt would close this one at once: keep it aside, as with finished.json.
+      const donePath = sys.join(dir, DONE_FILE);
+      if (await sys.exists(donePath)) await sys.rename(donePath, sys.join(dir, `.done-attempt-${prev.attempt || 1}-${Date.now()}.json`));
+      if (job.finished) await setAsideFinished(sys, dir, job.finished.attempt ?? prev.attempt ?? 1);
+    } catch (e) {
+      q = dequeue(q, jobId);
+      q.runs[jobId] = { ...q.runs[jobId], resume: false, startError: { at: now().toISOString(), message: setAsideMessage(e) } };
+      await persist();
+      await refresh();
+      changed('start-failed');
+      return 'skipped';
     }
-    if (job.finished) await setAsideFinished(sys, dir, job.finished.attempt ?? prev.attempt ?? 1);
-    // A done marker from an earlier attempt would close this one at once: keep it aside, as with finished.json.
-    const donePath = sys.join(dir, DONE_FILE);
-    if (await sys.exists(donePath)) await sys.rename(donePath, sys.join(dir, `.done-attempt-${prev.attempt || 1}-${Date.now()}.json`));
     const sessionId = resume ? prev.sessionId : newSessionId();
     q = started(q, jobId, sessionId, now());
-    q.runs[jobId] = { ...q.runs[jobId], resume: false };
+    const { startError: _cleared, ...runNow } = q.runs[jobId];
+    q.runs[jobId] = { ...runNow, resume: false };
     await persist();
     const attempt = q.runs[jobId].attempt;
     const model = cleanModel(q.runs[jobId].model);
