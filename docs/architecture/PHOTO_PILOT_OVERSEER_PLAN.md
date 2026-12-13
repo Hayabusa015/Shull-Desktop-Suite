@@ -19,7 +19,7 @@ Content boundaries kept from earlier sections: valence-electron counts and main-
 
 - **Where:** a scratch clone of WorkWork at 30ea5ea in a temporary folder on Claude Code's cloud computer, with pushing disabled (`git remote set-url --push origin DISABLED-no-push`). Already created; nothing built in it. Not on Matt's PCs, not in his WorkWork folder, not in Google Drive, the Content Factory outbox or any File Butler watched folder.
 - **Outputs:** `pilot/` inside the scratch clone. Never committed, never pushed.
-- **Names:** deliberately outside the SHULL grammar so no tool can mistake them for real deliverables: `photo-pilot_A_chem-4.2.pptx` and `photo-pilot_C_chem-4.2.pptx`. A real deck would be named `C4.2 Slides - Ionic Bonding.pptx` (`standards/NAMING.md` §2); the pilot never uses that name.
+- **Names:** deliberately outside the SHULL grammar so no tool can mistake them for real deliverables: `photo-pilot_A_chem-4.2.pptx` and `photo-pilot_C_chem-4.2.pptx`. The default name would be `C4.2 Slides.pptx` because the Short titles table has no 4.2 row. Pass the pilot filenames explicitly and audit against those names.
 - **Photos:** `image_prompts.py` prints a save path under `_Brand/Image Library/Chemistry/`. For the pilot, photos are saved only into the scratch folder (`pilot/photos-A/`, `pilot/photos-C/`), never into the Image Library.
 - **Handing Matt the decks:** the two finished decks and the audit summary go in this Content Factory channel's files for Matt to download and open in PowerPoint. Nothing is filed.
 
@@ -35,9 +35,9 @@ Routing, in order. One document at a time; each step's check passes before the n
 | Step | Agent | Skill or tool | Inputs | Check before the next step |
 | --- | --- | --- | --- | --- |
 | 1 | Designer | `build-presentation` (`templates/slide/build_deck.js`, then `scripts/add_click_builds.py`) | This plan's slide table; masters from `templates/slide/build.js` | Deck builds; spec frozen and its hash recorded |
-| 2 | Designer | `scripts/image_prompts.py` on the frozen spec | Frozen spec | Exactly three photo prompts printed and saved, before any well is filled |
+| 2 | Designer | `scripts/image_prompts.py` on the frozen spec | Frozen spec | Save exactly the three declared photo prompts before filling or suppressing any well. Count the GENERATE entries only. The script can also list text slots such as `notestab` as undeclared. Never generate for those. |
 | 3 | Matt | His own tools | The three saved prompts | Three photos for arm C, plus arm A's photos if his usual process makes them |
-| 4 | Designer | `build-presentation` | Frozen spec plus each arm's photos | Two decks differing only in the three photos |
+| 4 | Designer | `build-presentation` | Frozen base spec and per-arm image choices | Identical content, geometry and builds. Only image paths or intentional `unusedImages` entries differ. Apply the click builds to both final files. |
 | 5 | Auditor, separate session from the Designer | `audit-deliverable` (including `audit_slide_geometry.py`), every slide rendered and viewed | Both decks | Both pass, or the failure is fixed and re-audited |
 | 6 | Matt | PowerPoint | Both decks | Click builds play correctly on slide 2 |
 
@@ -48,14 +48,14 @@ Draft wording. The build enforces line caps (`tokens.json` `slideGeometry.lineCa
 | # | Layout | Headline and content | Must-write bar | Image well |
 | --- | --- | --- | --- | --- |
 | 1 | 06 Concept + Image | **Hook: "A Metal and a Poison Gas Make Salt."** Sodium is a soft metal that reacts violently with water. Chlorine is a toxic yellow-green gas. Together they make table salt. Key question: "What happens to their electrons?" | None (06 has no bar) | **Photo 1** `concept`: a heap of coarse white salt crystals on a dark slate surface |
-| 2 | 08 Diagram + Annotation | **"One Electron Moves."** Built figure: Na (2, 8, 1) and Cl (2, 8, 7); one click moves sodium's valence electron to chlorine, leaving Na⁺ (2, 8) and Cl⁻ (2, 8, 8). Annotations: SODIUM loses its 1 valence electron and becomes Na⁺. CHLORINE gains 1 electron and becomes Cl⁻. THE CHECK: one electron lost, one gained, total charge zero. | None (08 has no bar) | `diagram`: **built, never generated** (BUILT_ONLY in `image_prompts.py`). Reuse the Na and Cl figures from `scripts/build_diagram_u02_s02.4_stability_valence_ions.py`; the ion steps come from `add_click_builds.py` ("one arrow per click leaves or arrives") |
+| 2 | 08 Diagram + Annotation | **"One Electron Moves."** Built figure: Na (2, 8, 1) and Cl (2, 8, 7); successive clicks show sodium losing one electron and chlorine gaining it, leaving Na⁺ (2, 8) and Cl⁻ (2, 8, 8). Annotations: SODIUM loses its 1 valence electron and becomes Na⁺. CHLORINE gains 1 electron and becomes Cl⁻. THE CHECK: one electron lost, one gained, total charge zero. | None (08 has no bar) | `diagram`: **built, never generated** (BUILT_ONLY in `image_prompts.py`). Use the Na and Cl figures in `scripts/build_diagram_u02_s02.4_stability_valence_ions.py` as references. Use two bands in `add_click_builds.py` for the ion steps. Do not stack static figures over the animated arrows. |
 | 3 | 03 Grouped Concept | **"Opposite Charges Hold the Crystal Together."** Idea 1, OPPOSITES ATTRACT: each Na⁺ pulls on the Cl⁻ around it, in every direction. Idea 2, A CRYSTAL, NOT A MOLECULE: each Na⁺ sits among six Cl⁻, and each Cl⁻ among six Na⁺. | "An ionic bond is the attraction between oppositely charged ions." Notes tab: the slide's headline | **Photo 2** `concept`: a single clear cubic halite crystal on dark stone |
 | 4 | 09 Example Problem | **"Your Turn: Magnesium and Oxygen."** Problem: magnesium burns in oxygen. Which ions form, and how many electrons move from each magnesium atom? Givens: Mg (2, 8, 2), O (2, 6). Work area empty, filled live on the board. | "The metal loses its valence electrons; the nonmetal gains electrons until its outer level holds 8." Notes tab: the slide's headline | **Photo 3** `aside`: a strip of magnesium ribbon burning with a brilliant white flame |
 | 5 | 10 Worked Solution | **"Solution: Mg²⁺ and O²⁻."** Mg (2, 8, 2) loses 2 electrons → Mg²⁺ (2, 8). O (2, 6) gains 2 → O²⁻ (2, 8). Two electrons move per magnesium atom; charges +2 and −2 cancel. | "Electrons lost by the metal equal electrons gained by the nonmetal." With `"notes": false`: CHECK ONLY, nothing new to write | `data`: listed in `unusedImages` (no photo) |
 
 Why these five: the 09/10 pair satisfies "every worked example is followed by its solution slide" and gives the practice reveal; slide 2's click builds give the electron-transfer reveal. Valence counts appear inside slide 2 rather than on their own slide, because S2.4 already teaches them. No section title slide, because this is a five-slide sample, not a classroom section deck. The existing 4.2 animation (`chem_u04_s4.2_ionic_bonding_dark.mp4`) is left out of both arms so the decks differ only in photos.
 
-Photo rules for both arms: no text, labels, numbers, formulas, logos or people (the style line in `image_prompts.py` says the same). Anything a student reads as science stays on slide 2, built.
+Photo rules for both arms: no text, labels, numbers, formulas, logos or people (the style line in `image_prompts.py` says the same). Build all scientific diagrams, numbers, labels and formulas directly on the relevant slides, including the practice pair.
 
 ## What Matt needs to answer or do
 
