@@ -108,6 +108,33 @@ Every prompt ends with the same style line, taken from his Chemistry decks:
 | 4 | Practice | A strip of magnesium ribbon held in metal tongs, burning with a brilliant white flame, sparks and white smoke against darkness. | No hands or people |
 | 5 | Solution | A small heap of white powder in a ceramic crucible, the ash left after burning magnesium, faint wisps of smoke. | Powder white, not grey |
 
+## Revision 4 · built sample, December 13, 2026
+
+**Matt's target look.** Matt chose his Chemistry Units 04-05 Bonding and Molecular Structure deck as the template ("the look of the bonding and molecular structure is my favorite, i would just replicate that"), with two changes: short noun-phrase titles instead of questions ("Bond Dipoles", not "Do the bond dipoles cancel?") and a slide number on every slide.
+
+**Matt's full vision** (his words, 4:45 PM): "Claude getting the information and the setup and putting the information in, and then ChatGPT Codex generating the assets, the visuals, and the look of the slide ... changing the template based on what the topic is." So the split is:
+
+| Layer | Who | Notes |
+| --- | --- | --- |
+| Content, structure, layout, science diagrams, tables, labels, click builds | Claude (WorkWork helpers) | Fixed structure from the Bonding deck. Science figures stay built, never generated (WorkWork `image_prompts.py` BUILT_ONLY). |
+| Topic pictures and per-slide backgrounds | ChatGPT or Codex | Each slide's background and picture reflect that slide's topic, in one shared style. Today Matt makes them by hand; automation is Gate 2b. |
+
+**What the WorkWork template can't do yet.** The Bonding deck was not made by the WorkWork template: `decks/chem_u04_u05/build.js` renders the same content on the light parchment masters. So the sample was built by a scratch pptxgenjs builder that uses WorkWork's tokens (`photo-pilot/source/build_c42.js` and `finish_c42.py` in the channel files), in the scratch WorkWork clone with pushing disabled. Nothing went to Drive, Content Factory, File Butler or the Image Library, and no Codex or OpenAI call was made.
+
+**Proposed WorkWork template changes** (for Matt's approval; none applied to the real template):
+
+1. A dark-ground deck variant of the slide masters (charcoal 14161B, smoky orange and blue background).
+2. A background picture per slide, chosen by file name (`bg-<n>.png`, else a shared `bg.png`, else the plain ground). Slides with a ground-colored cover in a click build keep the plain ground.
+3. A periodic-table thumbnail at top right that jumps to a hidden reference slide with a Back button (jump to last viewed).
+4. Brown-header tables, an orange-ruled takeaway bar and a breadcrumb with the unit name.
+5. Short noun-phrase titles, no questions (a rule for the build-presentation skill).
+6. A visible slide-number chip on every slide.
+7. `image_prompts.py`: the style line changed to the Bonding look, and background prompts added alongside topic prompts.
+
+**Built and audited.** Six slides plus the hidden reference slide. A separate reviewer (not the builder) viewed every slide and checked the science, text sizes, contrast, titles, numbers, links and click builds. It found one defect (the reference slide was not hidden; pptxgenjs ignores `addSlide({ hidden: true })`), fixed by setting `slide.hidden`. Also taken from its suggestions: a Back button on the reference slide, notes written as separate lines, Chlorine colored cyan from slide 2 on, slide 3's right-hand notes moved into the second click so they don't give the answer early, slide 3 kept on the plain ground, and one breadcrumb ("04 / CHEMICAL BONDING") throughout. Still to check on Matt's PC: the click builds and the Back button in desktop PowerPoint, and the Trade Gothic Next text fit.
+
+**Pictures now nine:** five topic pictures (unchanged subjects, restyled to the Bonding look) and four slide backgrounds (slides 2, 4, 5 and 6), each with a topic motif kept to the right edge so the text stays readable. The prompts are in the channel file `photo-pilot/chem-4.2_chatgpt-prompts.md`.
+
 ## What Matt needs to answer or do
 
 1. **Yes or no on this plan:** one six-slide deck, five pictures. Nothing is built until then.
@@ -119,9 +146,9 @@ Every prompt ends with the same style line, taken from his Chemistry decks:
 
 | Record for Matt | Result |
 | --- | --- |
-| Minutes spent making the five pictures, including retries | Pending |
+| Minutes spent making the nine pictures, including retries | Pending |
 | Pictures clear, relevant and well cropped | Pending |
-| Independent audit, every slide viewed | Pending |
+| Independent audit, every slide viewed | Done (revision 4): one defect, fixed |
 | Click builds checked in PowerPoint | Pending |
 | Would Matt teach from it, and what would he change | Pending |
 
