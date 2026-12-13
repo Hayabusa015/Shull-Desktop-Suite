@@ -26,7 +26,7 @@
     },
     "state": {
       "enum": ["waiting", "rejected", "mismatch", "ready", "filing", "filed", "partly-filed", "failed"],
-      "description": "waiting: ticket read, no finished.json yet. rejected: the ticket itself is bad (schema, unknown section code, hash). mismatch: outputs don't match the ticket; the reasons are in problems and the files are in the Inbox. ready: every required output matched; waiting for the File button. filing / filed / partly-filed / failed: after File was pressed."
+      "description": "waiting: ticket read, no finished.json yet. rejected: the ticket itself is bad (schema, unknown section code, hash). mismatch: generation failed or was cancelled, or outputs do not match the ticket. See problems for the reason. ready: generation completed and every required output matched; waiting for the File button. filing / filed / partly-filed / failed: after File was pressed."
     },
     "problems": {
       "type": "array",

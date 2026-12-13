@@ -47,17 +47,18 @@ pub fn act(
         return Ok(None);
     };
     // Only a job File Butler has read (intake runs first).
-    let Some((state, ticket_sha, answered)) = ctx
+    let Some((state, ticket_sha, answered, outcome)) = ctx
         .db
         .conn
         .query_row(
-            "SELECT state, ticket_sha256, file_request_id FROM generation_jobs WHERE job_id=?1",
+            "SELECT state, ticket_sha256, file_request_id, outcome FROM generation_jobs WHERE job_id=?1",
             [&job_id],
             |r| {
                 Ok((
                     r.get::<_, String>(0)?,
                     r.get::<_, Option<String>>(1)?,
                     r.get::<_, Option<String>>(2)?,
+                    r.get::<_, Option<String>>(3)?,
                 ))
             },
         )
@@ -111,6 +112,11 @@ pub fn act(
             id,
             "The File request was made for a different copy of the job's ticket, so nothing was filed.",
         );
+    }
+    if let ("mismatch", Some(stopped @ ("failed" | "cancelled"))) =
+        (state.as_str(), outcome.as_deref())
+    {
+        return refuse(ctx, dir, &job_id, id, &generation_stopped_reason(stopped));
     }
     match state.as_str() {
         "ready" | "failed" | "partly-filed" => {}

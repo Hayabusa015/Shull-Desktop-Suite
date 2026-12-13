@@ -122,6 +122,9 @@ export function runChecks(job, pdf = {}) {
 }
 
 const stopped = (job) => ['failed', 'cancelled'].includes(job.finished?.outcome);
+// An older File Butler could start filing before it checked the generation outcome.
+// A current receipt owns that filing lifecycle, including retries of failed copies.
+const filingRetry = (state) => state === 'partly-filed' || state === 'failed';
 const retryGeneration = 'Generation did not complete. Retry in the queue before filing.';
 
 /** What the File button does and says, from the receipt and any request already written. */
@@ -131,12 +134,12 @@ export function fileState(job) {
   const pending = !!req && req.requestId !== r?.fileRequestId;
   const supported = versionAtLeast(r?.fileButler?.version, FILE_REQUEST_FROM);
   if (!job.finished) return { key: 'not-finished', can: false, label: 'File', why: 'The job has to finish first.' };
-  if (stopped(job) && r?.state !== 'filed' && r?.state !== 'filing') return { key: 'blocked', can: false, label: 'File', why: retryGeneration };
+  if (['ready', 'mismatch'].includes(r?.state) && stopped(job)) return { key: 'blocked', can: false, label: 'File', why: retryGeneration };
   if (!r || r.state === 'waiting') return { key: 'waiting', can: false, label: 'File', why: 'File Butler needs to be open. It checks the files first, then File works.' };
   if (r.state === 'rejected' || r.state === 'mismatch') return { key: 'blocked', can: false, label: 'File', why: "File Butler found a problem with the files (see the checks). Nothing is filed until that's fixed." };
   if (r.state === 'filed') return { key: 'filed', can: false, label: 'Filed', why: '' };
   if (r.state === 'filing') return { key: 'filing', can: false, label: 'Filing…', why: '' };
-  const again = r.state === 'partly-filed' || r.state === 'failed';
+  const again = filingRetry(r.state);
   if (pending) return { key: 'requested', can: false, label: 'Asked File Butler…', why: 'File Butler needs to be open to file this. Nothing is lost if it is closed: it files when it next starts.' };
   if (!supported) return { key: 'old-file-butler', can: false, label: 'File', why: `This File Butler (${r.fileButler?.version ?? 'unknown'}) can't be asked from here yet. Press File in File Butler, or update it to ${FILE_REQUEST_FROM}.` };
   return { key: again ? 'try-again' : 'ready', can: true, label: again ? 'Try again' : 'File', why: '' };
@@ -167,7 +170,7 @@ export function filedBadge(job) {
 
 /** Write the File request: a new request id each press, the old one kept as a dot-file (never deleted). */
 export async function writeFileRequest(sys, job, { version, now = new Date(), id = newRequestId(now.getTime()), replace = [] } = {}) {
-  if (stopped(job)) throw new Error(retryGeneration);
+  if (stopped(job) && (job.receipt?.stale || !filingRetry(job.receipt?.state))) throw new Error(retryGeneration);
   const dir = job.dir, p = sys.join(dir, FILE_REQUEST);
   if (await sys.exists(p)) await sys.rename(p, sys.join(dir, `.file-request-${job.fileRequest?.requestId ?? Date.now().toString(36)}.json`));
   const req = { schema: 'shull.generation/1', kind: 'file-request', jobId: job.ticket.jobId, ticketSha256: job.ticketSha256, requestId: id, requestedAt: now.toISOString().replace(/\.\d{3}Z$/, 'Z'), requestedBy: { app: 'content-factory', version } };
@@ -187,14 +190,15 @@ export function decide(reviews, jobId, state, note = '', now = new Date()) {
 /** Approve and Ready for class need the job ready to file or filed: only you approve, and only what exists. */
 export function canDecide(job, state, reviews) {
   const r = job.receipt && !job.receipt.stale ? job.receipt : null;
-  const there = !!r && ['ready', 'filing', 'filed', 'partly-filed', 'failed'].includes(r.state);
+  const filingStarted = ['filing', 'filed'].includes(r?.state) || filingRetry(r?.state);
   if (state === 'needs-revision') return { can: !!job.finished, why: job.finished ? '' : 'The job has to finish first.' };
-  if (stopped(job)) return { can: false, why: retryGeneration };
-  if (!there) return { can: false, why: 'File Butler has to mark the files ready first.' };
+  if (!filingStarted && stopped(job)) return { can: false, why: retryGeneration };
+  if (!filingStarted && r?.state !== 'ready') return { can: false, why: 'File Butler has to mark the files ready first.' };
   if (state === 'ready-for-class' && reviews[job.ticket.jobId]?.state !== 'approved' && reviews[job.ticket.jobId]?.state !== 'ready-for-class') return { can: false, why: 'Approve it first.' };
   return { can: true, why: '' };
 }
 
 /** Jobs to look at: finished ones. Newest first. */
 export const reviewable = (jobs) => jobs.filter((j) => j.finished);
-export const needsReview = (jobs, reviews) => reviewable(jobs).filter((j) => !stopped(j) && !reviews[j.ticket.jobId] && j.receipt && !j.receipt.stale && ['ready', 'partly-filed', 'failed'].includes(j.receipt.state));
+export const needsReview = (jobs, reviews) => reviewable(jobs).filter((j) => !reviews[j.ticket.jobId] && j.receipt && !j.receipt.stale &&
+  (filingRetry(j.receipt.state) || (j.receipt.state === 'ready' && !stopped(j))));

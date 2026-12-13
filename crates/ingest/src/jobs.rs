@@ -191,6 +191,10 @@ pub struct Problem {
     pub message: String,
 }
 
+fn generation_stopped_reason(outcome: &str) -> String {
+    format!("Generation {outcome}. Retry in Content Factory before filing.")
+}
+
 fn problem(code: &str, line: Option<&str>, file: Option<&str>, message: String) -> Problem {
     let mut message = message;
     if message.chars().count() > 400 {
@@ -352,10 +356,7 @@ pub fn intake(ctx: &Ctx, dir: &Path) -> Result<Option<Intake>, String> {
                         "other",
                         None,
                         None,
-                        format!(
-                            "Generation {}. Retry in Content Factory before filing.",
-                            f.outcome
-                        ),
+                        generation_stopped_reason(&f.outcome),
                     ));
                 }
                 finished = Some(f);
