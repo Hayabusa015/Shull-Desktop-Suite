@@ -135,6 +135,14 @@ Every prompt ends with the same style line, taken from his Chemistry decks:
 
 **Pictures now nine:** five topic pictures (unchanged subjects, restyled to the Bonding look) and four slide backgrounds (slides 2, 4, 5 and 6), each with a topic motif kept to the right edge so the text stays readable. The prompts are in the channel file `photo-pilot/chem-4.2_chatgpt-prompts.md`.
 
+## Revision 5 · finished deck, December 13, 2026
+
+Matt approved the seven template changes ("Yes do it"); they were merged into WorkWork as the
+Studio look, SHULL-CHG-0186 (WorkWork #41, "Yes, merge it"). He made all nine pictures in ChatGPT
+from the prompts in **4 min 32 s**, and the finished deck, built on the merged Studio look with his
+pictures, is in the channel files (`photo-pilot/studio/`). The deck is complete without pictures
+too: a missing picture leaves no frame and the plain dark ground.
+
 ## What Matt needs to answer or do
 
 1. **Yes or no on this plan:** one six-slide deck, five pictures. Nothing is built until then.
@@ -146,10 +154,10 @@ Every prompt ends with the same style line, taken from his Chemistry decks:
 
 | Record for Matt | Result |
 | --- | --- |
-| Minutes spent making the nine pictures, including retries | Pending |
-| Pictures clear, relevant and well cropped | Pending |
-| Independent audit, every slide viewed | Done (revision 4): one defect, fixed |
+| Minutes spent making the nine pictures, including retries | **4 min 32 s** for all nine, made by hand in ChatGPT (Matt, 2026-12-13). This is the hand-made baseline for Gate 2b. |
+| Pictures clear, relevant and well cropped | Yes. A separate Auditor found no text, labels or people, each fits its topic, and the salt lattice alternates on every line with chloride larger. |
+| Independent audit, every slide viewed | Done. Revision 4 sample: one defect, fixed. Final deck with Matt's pictures: science correct; the footer was faint over the glow on three slides, fixed in the deck and proposed for the template as WorkWork SHULL-CHG-0187. |
 | Click builds checked in PowerPoint | Pending |
-| Would Matt teach from it, and what would he change | Pending |
+| Would Matt teach from it, and what would he change | "Yep that's pretty" (Matt, 2026-12-13); he asked for the footer fix. |
 
 This deck is the baseline for automated pictures (Gate 2b): the same five saved prompts, run by Codex, judged against Matt's own pictures and his minutes. Nothing here authorizes automated pictures, a Codex build, filing, publishing or any change to WorkWork.
