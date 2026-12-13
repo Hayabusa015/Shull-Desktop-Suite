@@ -2,6 +2,8 @@
  * classroom deliverable, and points at WorkWork's rules instead of pasting them in (plan §7). New jobs,
  * exams and revisions each write their own "Job" section between the opening and the tail. */
 
+import { HELPER_STEPS } from './catalog.mjs';
+
 /** The marker the run writes when it is finished, so the session can close on its own. A dot-file, so File Butler ignores it. */
 export const DONE_FILE = '.done.json';
 
@@ -22,7 +24,8 @@ export const typeWords = (type) => String(type).replace(/_/g, ' ');
 export function promptTail({ course, skill, folder, plan, jobFolder, extra = [] }) {
   const L = [];
   L.push(''); L.push('## Where things are');
-  L.push('Paths are in the WorkWork clone, the folder this session started in. Open these directly; there is no need to search for them.');
+  L.push('Paths are in the WorkWork clone, the folder this session started in. They are what the helpers you hand work to need: each opens the ones its own step names, so there is no need to search for them.');
+  L.push('This session does not need to read them all first. The course, unit, sections, template and file names above were read from WorkWork when the job was made. To confirm a unit or section code, search the course decisions file for it rather than reading the whole file, and leave the standards to the helper whose step uses them.');
   L.push(`- Course decisions (units, sections, pacing): \`courses/${course.slug}/DECISIONS.md\``);
   L.push(`- Build skill: \`.claude/skills/${skill}/SKILL.md\``);
   L.push(`- Template: \`templates/${folder}/\``);
@@ -49,3 +52,26 @@ export function promptTail({ course, skill, folder, plan, jobFolder, extra = [] 
 /** "Done when" lines every prompt has, revisions included. */
 export const QA_DONE = "- WorkWork's own QA gate has passed (`audit-deliverable`), and any problem it found is fixed or stated.";
 export const PROVISIONAL_DONE = '- Anything you could not confirm from the course decisions is labeled PROVISIONAL in the teacher notes, never on a student page.';
+
+/**
+ * The prompt section that says which model to pass when starting each helper (catalog HELPER_STEPS). Helpers
+ * set to WorkWork's choice are left out. Empty when none is named.
+ * @param {Record<string, string>} picks role -> alias ('' for WorkWork's choice), from catalog `helperModels`
+ */
+export function helperModelLines(picks = {}) {
+  const named = HELPER_STEPS.filter((s) => picks[s.role]);
+  if (!named.length) return [];
+  const L = ['', '## Helper models'];
+  L.push("When you start one of these helpers with the Agent tool, pass this `model`. It is Matt's choice in Content Factory, and it wins over the helper's own `model:` line. A helper not listed runs on its own setting.");
+  for (const s of named) L.push(`- \`${s.role}\`: \`${picks[s.role]}\``);
+  L.push('If you do the Overseer\'s step yourself in this session rather than starting it as a helper, that is fine: this session already runs on the model Matt picked for the job.');
+  return L;
+}
+
+/** Put the helper models into a finished prompt, before "## Done when" (or at the end if it has none). */
+export function withHelperModels(prompt, picks = {}) {
+  const add = helperModelLines(picks);
+  if (!add.length || prompt.includes('\n## Helper models\n')) return prompt;
+  const at = prompt.indexOf('\n\n## Done when');
+  return at < 0 ? `${prompt}\n${add.join('\n')}` : `${prompt.slice(0, at)}\n${add.join('\n')}${prompt.slice(at)}`;
+}

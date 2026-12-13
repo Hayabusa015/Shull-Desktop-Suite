@@ -6,7 +6,7 @@ import { courseList } from '../core/workwork.mjs';
 import { loadQueue, saveQueue, loadReviews, saveSettings } from '../core/settings.mjs';
 import { createControl } from '../run/control.mjs';
 import { cleanModel } from '../run/runner.mjs';
-import { modelEntry } from '../content/catalog.mjs';
+import { modelEntry, helperModels } from '../content/catalog.mjs';
 import { checkTicket } from '../check.mjs';
 import { buildTicket, canTicket, newJobId } from '../create/job.mjs';
 import { EXAM_LABEL, buildExamTicket } from '../create/exam.mjs';
@@ -128,7 +128,7 @@ export function install(app) {
       const bad = checkTicket(ticket);
       if (bad.length) throw new Error(bad.map((p) => p.message).join(' '));
       const model = pickedModel();
-      await ctl.submit(ticket, prompt.split('<job-id>').join(jobId), { copies, hold, run, model });
+      await ctl.submit(ticket, prompt.split('<job-id>').join(jobId), { copies, hold, run, model, helperModels: helperModels(state.settings.stepModels) });
       state.promptEdit = null;
       state.viewJob = jobId; keep('viewJob', jobId);
       $('.tab[data-tab="queue"]').click();

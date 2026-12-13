@@ -11,6 +11,7 @@
  * closed with /exit, as if Matt had pressed Finished. Off in Settings, Matt presses Finished himself. */
 import { createJobFolder, writeFinished, setAsideFinished, readJobFolder, listJobs, jobStatus, jobActions, claudeCommandLine, cleanModel, newSessionId, enqueue, dequeue, nextJob, started, holdBefore, isHeld, stopAtCheckpoint, addToRun, requeueInRun, RETRY_IN_RUN, FILES } from './runner.mjs';
 import { DONE_FILE } from '../create/job.mjs';
+import { withHelperModels } from '../content/prompt.mjs';
 
 /**
  * @param {object} o
@@ -45,10 +46,13 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
    * Write the job folder (ticket before anything runs), queue it, and start it if nothing is running.
    * `hold`: the queue pauses before this job (a whole unit's checkpoint). `run`: the whole-unit run it belongs to.
    * `model`: the Claude model it runs with (catalog MODELS); kept with its run record, so a retry or resume uses it too.
+   * `helperModels`: role -> alias for the helpers it starts (catalog `helperModels`); goes into the prompt.
    */
   async function submit(ticket, prompt, opts = {}) {
     const { outbox } = where();
-    const { dir } = await createJobFolder(sys, outbox, ticket, prompt, { copies: opts.copies ?? [] });
+    // `helperModels`: the model to pass each WorkWork helper (catalog HELPER_STEPS), written into the prompt.
+    const text = opts.helperModels ? withHelperModels(prompt, opts.helperModels) : prompt;
+    const { dir } = await createJobFolder(sys, outbox, ticket, text, { copies: opts.copies ?? [] });
     q = enqueue(q, ticket.jobId);
     const model = cleanModel(opts.model);
     if (model) q.runs[ticket.jobId] = { ...q.runs[ticket.jobId], model };
