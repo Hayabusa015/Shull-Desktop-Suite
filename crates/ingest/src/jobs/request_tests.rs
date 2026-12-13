@@ -442,3 +442,37 @@ fn a_request_on_a_stale_ready_record_for_a_failed_run_files_nothing() {
         assert_eq!(scan(&d), before);
     }
 }
+
+/// Codex's finding (Dec 13): a File request left unanswered while File Butler was closed, then
+/// Retry in Content Factory. The run is made again, and File Butler files the new documents on
+/// the old press. A request made before the run it would file finished can't be an approval of
+/// that run. Ignored until fixed: `cargo test -p ingest -- --ignored` shows the defect.
+#[test]
+#[ignore = "defect: an unanswered request from before a Retry files the regenerated outputs"]
+fn an_unanswered_request_from_before_a_retry_does_not_file_the_new_run() {
+    let e = env();
+    let d = drive(&e);
+    let before = scan(&d);
+    let t = ticket();
+    let dir = job(&e, &t, &names(&t), true);
+    assert_eq!(e.intake(&dir).state, "ready");
+    // Matt presses File; File Butler is closed, so nothing answers it.
+    ask(&dir, &id(&t), &sha(&dir), A);
+    // Retry: Content Factory sets finished.json aside and leaves file-request.json where it is.
+    fs::rename(dir.join(FINISHED), dir.join(".finished-attempt-1.json")).unwrap();
+    let mut marker: Value =
+        serde_json::from_slice(&fs::read(dir.join(".finished-attempt-1.json")).unwrap()).unwrap();
+    // The new run finishes after the press.
+    marker["attempt"] = json!(2);
+    marker["finishedAt"] = json!("2026-12-05T10:00:00Z");
+    fs::write(dir.join(FINISHED), serde_json::to_vec(&marker).unwrap()).unwrap();
+    // File Butler opens.
+    assert_eq!(e.intake(&dir).state, "ready");
+    let a = act_on(&e, &dir, &d);
+    assert!(
+        !matches!(a, Some(Answer::Filed { .. })),
+        "the old press filed the regenerated documents: {a:?}"
+    );
+    assert_eq!(count(&e, "SELECT COUNT(*) FROM resource_files"), 0);
+    assert_eq!(scan(&d), before);
+}
