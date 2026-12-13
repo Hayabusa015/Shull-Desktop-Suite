@@ -2,6 +2,8 @@
 
 **Prepared by Claude Code acting as the WorkWork Overseer (main session) · December 13, 2026 · Plan only, for Matt's yes before any build**
 
+**Goal (Matt, December 13, 2026):** Claude builds the documents; OpenAI (Codex or ChatGPT) makes only the pictures. See "Matt's goal" in [CONTENT_FACTORY_AI_PLAN.md](CONTENT_FACTORY_AI_PLAN.md). This pilot tests exactly that on one sample deck.
+
 Matt approved the manual comparison (arm A against manual arm C) and the subscription feasibility test on December 13, 2026. This is the plan WorkWork `CLAUDE.md` §6 requires before a build: "Show the plan, get a yes, then build." Nothing below has been built. Handoff: [PHOTO_PILOT_HANDOFF.md](PHOTO_PILOT_HANDOFF.md). Rules and gates: [CONTENT_FACTORY_AI_PLAN.md](CONTENT_FACTORY_AI_PLAN.md), Gate 2a and "What WorkWork permits during isolated synthetic testing".
 
 ## Before anything else (Overseer steps 1 to 4)

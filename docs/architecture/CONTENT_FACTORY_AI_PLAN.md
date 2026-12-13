@@ -4,6 +4,20 @@
 
 Matt wants better classroom visuals while preserving a working Claude workflow. The first decision is whether a signed-in Codex session makes a better SHULL deck, or better pictures for one, than the current Claude path. Test that outside the app before changing the app.
 
+## Matt's goal · December 13, 2026
+
+Matt, in his own words (20:56 UTC): "I want the pictures made in documents to be made by OpenAI, not the font. So like when we make slides and when we make guides and stuff and need to have image support, I like those made, just the images made with Codex or ChatGPT."
+
+What this settles, as Claude Code reads it:
+
+- **Claude keeps building every document** (slides, guides and the rest), through the Overseer, as today.
+- **OpenAI makes only the pictures** in them, through Codex or ChatGPT. This is arm C. It is now the target, not one option among three.
+- **Arm B (Codex builds the deck) and the "Generate with" builder choice are off the roadmap** unless Matt reopens them. Their sections stay below as the record.
+- **Unchanged:** anything a student reads as science (diagrams, numbers, labels, formulas) is still built, never generated (WorkWork `templates/slide/README.md`, "Images"). Video files stay out of scope.
+- **Still open:** whether pictures come from Matt by hand (manual C, allowed today) or from Codex automatically (needs Gate 1, then Matt's permission per Gate 3); and which templates besides slides have picture spots. Only slides were checked so far.
+
+This statement sets the direction. It does not by itself approve building the sample decks, running the Codex picture test, or any change to WorkWork or Content Factory.
+
 **Release hold.** This branch contains a proposal only. Do not merge, enable auto-merge, publish an artifact, run a release script, tag a version, change an updater or connect to real libraries. Passing checks do not lift this hold. Matt decides when to start implementation and, separately, whether to ship a specific tested revision.
 
 ## Facts checked on December 13, 2026
