@@ -86,3 +86,16 @@ Compared `cf79c44..e32e353` against [WorkWork 30ea5ea](https://github.com/Hayabu
 | 4 · Windows checks | **Accept as safeguards.** | Use stable CLI and verify ChatGPT with [login status](https://developers.openai.com/codex/auth/) before each turn. Stop if either flag is absent from local help. [Exec documentation](https://developers.openai.com/codex/noninteractive/) describes configuration and session persistence. Neither flag guarantees billing. Keep the allowance and override checks. Missing or unreadable output fails even after a zero exit. |
 | Section and naming | **Accept 4.2 and pilot aliases. Correct the default.** | `courses/chemistry/DECISIONS.md:42–44,509–513` confirms the section and no topic without a short-title row. `standards/NAMING.md:44` and `templates/slide/build_deck.js:78–81` give `C4.2 Slides.pptx` and allow explicit output names. |
 | Isolation and routing | **Accept the proposed boundary and roles.** | `.claude/agents/overseer.md:13–20,54–58` supports Designer then independent Auditor. Freeze the common spec before both asset variants, apply and verify both final click sequences, and keep all files outside watched locations. No filing step. Matt still decides the baseline and approves the lesson plan. |
+
+## Windows picture test, ready to run · December 13, 2026
+
+Matt said "Set up the test" after the Studio look was merged and his hand-made baseline was set at 4 min 32 s for nine pictures. Section 2 is now one pasteable script, [photo-pilot-windows-test.ps1](photo-pilot-windows-test.ps1), for him to run on his own PC when he is at it. Nothing has run yet.
+
+| Step | What it does |
+| --- | --- |
+| Billing gates | Stops if an API key or provider override is set, if `codex login status` does not say ChatGPT, or if `codex exec` lacks `--ephemeral`, `--sandbox` or `--json`. Then asks Matt to confirm included usage in `/status` before anything is made. |
+| Pictures | At most three, from the 4.2 Studio prompts (opener cube, salt lattice, burning magnesium), each by one `codex exec --ephemeral --sandbox workspace-write --json` call, the way Content Factory would call it. No retries; it stops at the first picture that is not saved. |
+| Evidence | Per picture: seconds, exit code, saved size, and whether the events show an image tool call. A total time against the 4 min 32 s baseline, and `results.txt`. Raw event logs stay on his PC. |
+| Isolation | A fresh folder in the Windows temp folder. Nothing touches Content Factory, File Butler, WorkWork, Drive or the Image Library. |
+
+Changed from section 2: the interactive probe is dropped (Matt already makes pictures in ChatGPT; the question is the non-interactive path), and `--ignore-user-config` is left off, because it skips `config.toml` and could switch off a feature setting the image tool needs, which would make a working plan look like a failure. The billing gates replace what that flag guarded against.
