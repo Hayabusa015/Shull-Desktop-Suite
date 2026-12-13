@@ -15,6 +15,7 @@ import { BUILD } from './core/build-info.mjs';
 import { readTemplateList, useTemplates, tickForm } from './content/templates.mjs';
 import { loadGallery } from './create/gallery.mjs';
 import { installRipple, modelSelect } from './core/ui.mjs';
+import { HELPER_STEPS, HELPER_MODELS, helperModels, cleanAlias } from './content/catalog.mjs';
 import { loadLibrary, toggleCode, allCodes } from './create/pick.mjs';
 
 import { install as installCreate } from './views/create.mjs';
@@ -351,8 +352,30 @@ import { install as installBoard } from './views/board.mjs';
       <div class="jobrow"><div><div class="name">Claude model for new jobs</div>
         <div class="det">Every Generate button has this picker beside it, and the last model you pick stays picked. A job keeps the model it was made with; change a waiting one on the Queue. With Claude Code's setting, no model is named and Claude Code starts in whatever it is set to.</div></div>
         ${modelSelect(cleanModel(state.settings.model), { label: 'Claude model for new jobs' })}</div>
+      ${helperModelsView()}
       <p class="det">Claude Code asks you to trust each new job folder unless you trust the outbox once. In a terminal, run <span class="mono">claude</span> in ${outbox ? `<span class="mono">${esc(outbox)}</span>` : 'the outbox folder'}, answer Yes when it asks whether you trust the folder, then type <span class="mono">/exit</span>. Every job folder inside it is covered from then on.</p>
     </section>`;
+  }
+
+  /**
+   * The model each WorkWork helper runs with (catalog HELPER_STEPS). Each shows Content Factory's recommendation;
+   * "Use recommended" puts them all back. Models are named by alias, so a new Opus or Sonnet is used without a change.
+   */
+  function helperModelsView() {
+    const picks = helperModels(state.settings.stepModels);
+    const changed = HELPER_STEPS.some((st) => picks[st.role] !== st.recommended);
+    const label = (id) => (HELPER_MODELS.find((m) => m.id === id) ?? { label: id }).label;
+    const rows = HELPER_STEPS.map((st) => {
+      const cur = picks[st.role];
+      const list = HELPER_MODELS.some((m) => m.id === cur) ? HELPER_MODELS : [...HELPER_MODELS, { id: cur, label: cur }];
+      const opts = list.map((m) => `<option value="${esc(m.id)}"${m.id === cur ? ' selected' : ''}>${esc(m.label)}${m.id === st.recommended ? ' (recommended)' : ''}</option>`).join('');
+      return `<div class="jobrow"><div><div class="name">${esc(st.label)}</div><div class="det">${esc(st.does)}. Recommended: ${esc(label(st.recommended))}.</div></div>
+        <label class="modelpick"><span>Model</span><select data-step-model="${esc(st.role)}" aria-label="${esc(`Claude model for the ${st.label}`)}">${opts}</select></label></div>`;
+    }).join('');
+    return `<div class="jobrow"><div><div class="name">Claude model for each helper</div>
+        <div class="det">The model above runs the job. These are the models it passes to the helpers it starts. Each is named by kind (Opus, Sonnet, Haiku), so a newer version is used as soon as Claude Code has it, with nothing to change here. A job keeps the helper models it was made with.</div></div>
+        <button type="button" class="btn press" data-act="step-models-reset" ${changed ? '' : 'disabled'}>Use recommended</button></div>
+      ${rows}`;
   }
 
   function setupView(first) {
@@ -554,6 +577,15 @@ import { install as installBoard } from './views/board.mjs';
     await saveSettings(state.sys, state.settings).catch(fail);
   }
 
+  // A helper's model, from Settings: kept in stepModels, role -> alias ('' is WorkWork's choice).
+  document.addEventListener('change', (e) => {
+    const s = e.target.closest?.('select[data-step-model]');
+    if (!s) return;
+    s.blur();
+    const role = s.dataset.stepModel;
+    save({ stepModels: { ...(state.settings.stepModels ?? {}), [role]: cleanAlias(s.value) } }).then(() => renderMain()).catch(fail);
+  });
+
   document.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-act],[data-edit]');
     if (!b) return;
@@ -564,6 +596,7 @@ import { install as installBoard } from './views/board.mjs';
       if (await phoneAct(act, b)) return;
       if (act?.startsWith('zoom-') && zoomAct(act, b)) return;
       if (act === 'auto-finish') { await save({ autoFinish: b.dataset.v === 'on' }); renderMain(); return; }
+      if (act === 'step-models-reset') { const { stepModels: _gone, ...rest } = state.settings; state.settings = rest; await saveSettings(state.sys, state.settings).catch(fail); renderMain(); toast('Every helper is back on its recommended model.', { tone: 'ok' }); return; }
       if (act === 'pages-size') { state.pageSize = b.dataset.v; keep('pageSize', state.pageSize); rerenderReview(true); return; }
       if (act === 'install') {
         const r = await state.desktop.install.request();

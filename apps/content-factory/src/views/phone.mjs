@@ -8,6 +8,7 @@ import { planJob, buildTicket, buildPrompt, formsFor, optionsFor, newJobId } fro
 import { submitButton } from '../core/ui.mjs';
 import { paths as remotePaths, catalogFrom, makeRequest, resolveRequest, requestLine, remoteStore } from '../phone/remote.mjs';
 import { splitFor, toggleCode, allCodes, validCodes } from '../create/pick.mjs';
+import { helperModels } from '../content/catalog.mjs';
 
 export function install(app) {
   const { $, COURSE_ICON, esc, icon, keep, readCourses, renderMain, renderStatus, state, toast } = app;
@@ -245,7 +246,7 @@ export function install(app) {
           const ticket = buildTicket({ plan, pack: state.pack, course: res.course, unit: res.unit, familyId: family.id, jobId, createdAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'), pulled, device: state.device });
           const bad = checkTicket(ticket);
           if (bad.length) throw new Error(bad.map((p) => p.message).join(' '));
-          await state.ctl.submit(ticket, prompt.split('<job-id>').join(jobId), { model: app.pickedModel?.() ?? '' });
+          await state.ctl.submit(ticket, prompt.split('<job-id>').join(jobId), { model: app.pickedModel?.() ?? '', helperModels: helperModels(state.settings.stepModels) });
           await store.moveRequest(req.id, 'claimed', { state: 'queued', jobId });
           queued++;
         } catch (e) {

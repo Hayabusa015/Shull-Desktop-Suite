@@ -169,3 +169,46 @@ export const MODELS = [
 
 /** The picker's entry for a model id. A model no longer listed still shows, by its own name, so a queued job keeps it. */
 export const modelEntry = (id) => MODELS.find((m) => m.id === (id ?? '')) ?? { id, label: String(id), note: 'Not in the list; passed to Claude Code as it is.' };
+
+/* ---------- the model each helper runs with ---------- */
+
+/**
+ * WorkWork's helpers a job hands work to, with the model Content Factory recommends for each. A job's prompt
+ * tells the session to pass the picked model when it starts that helper. Claude Code's Agent tool takes it as
+ * the per-invocation `model`, which wins over the `model:` line in the helper's own WorkWork file
+ * (code.claude.com/docs/en/sub-agents, "Choose a model"). That parameter takes an alias only, so these are
+ * aliases (opus, sonnet, haiku): each means the latest model of that kind, so nothing here goes out of date
+ * when a new version ships. '' passes none, and the helper runs on the model its WorkWork file names.
+ * `recommended` is the pick when Matt hasn't changed it, and what "Use recommended" puts back. The Overseer is
+ * the one change from WorkWork's own files (Opus there): a Content Factory job arrives already scoped (course,
+ * unit, sections, template and file names worked out), so the Overseer only checks and routes.
+ */
+export const HELPER_STEPS = [
+  { role: 'overseer', label: 'Overseer', does: 'Checks the job and hands the work out', recommended: 'sonnet' },
+  { role: 'researcher', label: 'Researcher', does: 'Checks the science where a document needs it', recommended: 'opus' },
+  { role: 'designer', label: 'Designer', does: 'Builds the document', recommended: 'sonnet' },
+  { role: 'textbook-page-designer', label: 'Textbook designer', does: 'Writes and lays out unit readings', recommended: 'sonnet' },
+  { role: 'auditor', label: 'Auditor', does: 'Checks the finished document on its own', recommended: 'sonnet' },
+];
+
+/** The models a helper can be given: WorkWork's own choice, or an alias. */
+export const HELPER_MODELS = [
+  { id: '', label: "WorkWork's choice", note: "No model passed: the helper runs on the model its WorkWork file names." },
+  ...MODELS.filter((m) => m.id),
+];
+
+/** An alias a helper's model can be: letters only (Claude Code's Agent tool takes an alias, not a full name). */
+export const cleanAlias = (m) => (typeof m === 'string' && /^[a-z]+$/.test(m.trim()) ? m.trim() : '');
+
+/**
+ * The model each helper runs with, from this computer's settings (`stepModels`, role -> alias or ''). A role
+ * Matt hasn't changed gets its recommended model. Returns role -> alias, '' for WorkWork's choice.
+ */
+export function helperModels(stepModels = {}) {
+  const out = {};
+  for (const s of HELPER_STEPS) {
+    const has = stepModels && Object.prototype.hasOwnProperty.call(stepModels, s.role);
+    out[s.role] = has ? cleanAlias(stepModels[s.role]) : s.recommended;
+  }
+  return out;
+}
