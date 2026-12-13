@@ -148,13 +148,28 @@ test('drag an inbox card onto a sidebar folder to file it there', async () => {
   await page.locator('.topnav .tab', { hasText: 'Inbox' }).click();
   await page.locator('.inbox-item').first().waitFor();
   const card = await page.locator('.inbox-item', { hasText: 'scan0001' }).locator('.inbox-name').boundingBox();
-  await page.locator('.tree-row', { hasText: 'Unit 02' }).hover({trial:true});
-  const folder = await page.locator('.tree-row', { hasText: 'Unit 02' }).boundingBox();
+  const row = page.locator('.tree-row', { hasText: 'Unit 02' });
+  await row.hover({ trial: true });
+  const first = await row.boundingBox();
   await page.mouse.move(card.x + 10, card.y + 8);
   await page.mouse.down();
   await page.mouse.move(card.x + 30, card.y + 20, { steps: 3 });
-  await page.mouse.move(folder.x + 60, folder.y + 14, { steps: 12 });
-  assert.match(await page.locator('.drag-ghost').textContent(), /File into Unit 02/);
+  // The sidebar can still be settling when the drag starts (the Geology row just opened, and its
+  // scroller is smooth), and Unit 02 is the last row before Physics, so a box read before the drag
+  // can be a row out by the time the pointer gets there. Aim at where the row is now, and let the
+  // ghost confirm the target before dropping. (CI failed here on main at dda546d and d03fd54 with
+  // "File into Physics".)
+  const ghost = page.locator('.drag-ghost');
+  let folder = first, said = '';
+  for (let i = 0; i < 10; i++) {
+    folder = await row.boundingBox();
+    await page.mouse.move(folder.x + 60, folder.y + folder.height / 2, { steps: i ? 2 : 12 });
+    said = (await ghost.textContent()) ?? '';
+    if (/File into Unit 02/.test(said)) break;
+    await page.waitForTimeout(150);
+  }
+  if (folder.y !== first.y) console.log(`# Unit 02 row moved during the drag: y ${first.y} -> ${folder.y}`);
+  assert.match(said, /File into Unit 02/);
   await page.mouse.up();
   await expectNames(page, ['2.3 Lab.pdf', 'SHULL_GEO_U02_S2.3_Activity.docx']);
   await page.getByRole('status').filter({ hasText: 'Filed scan0001.pdf' }).waitFor();
