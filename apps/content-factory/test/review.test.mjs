@@ -154,3 +154,15 @@ test('Replace the older copy: only for name-taken with the taken file, and the r
   assert.deepEqual(r.replace, [{ line: 'r1.o1', ...taken }]);
   assert.equal((await writeFileRequest(sys, j, { version: '0.1.0' })).replace, undefined);
 });
+
+test('unsuccessful generations cannot be approved or filed even with an old Ready receipt', async () => {
+  for (const outcome of ['failed', 'cancelled']) {
+    for (const state of ['ready', 'mismatch']) {
+      const j = job({ finished: { outcome }, receipt: receipt({ state }) });
+      assert.equal(fileState(j).can, false);
+      assert.equal(canDecide(j, 'approved', {}).can, false);
+      assert.deepEqual(needsReview([j], {}), []);
+      await assert.rejects(writeFileRequest({}, j, { version: 'test' }), /Generation did not complete/);
+    }
+  }
+});

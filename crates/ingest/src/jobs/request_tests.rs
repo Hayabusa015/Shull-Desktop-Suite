@@ -50,6 +50,32 @@ fn request_problem(rc: &Value) -> Option<String> {
 }
 
 #[test]
+fn a_request_for_unsuccessful_generation_cannot_file_or_replay_on_retry() {
+    for outcome in ["failed", "cancelled"] {
+        let e = env();
+        let d = drive(&e);
+        let before = scan(&d);
+        let t = ticket();
+        let dir = job(&e, &t, &names(&t), true);
+        let path = dir.join("finished.json");
+        let mut marker: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        marker["outcome"] = json!(outcome);
+        marker["claudeExitCode"] = Value::Null;
+        fs::write(&path, serde_json::to_vec(&marker).unwrap()).unwrap();
+        ask(&dir, &id(&t), &sha(&dir), A);
+        assert_eq!(e.intake(&dir).state, "mismatch");
+        assert!(matches!(act_on(&e, &dir, &d), Some(Answer::Refused { .. })));
+        marker["outcome"] = json!("completed");
+        marker["attempt"] = json!(2);
+        fs::write(&path, serde_json::to_vec(&marker).unwrap()).unwrap();
+        assert_eq!(e.intake(&dir).state, "ready");
+        assert_eq!(act_on(&e, &dir, &d), None);
+        assert_eq!(count(&e, "SELECT COUNT(*) FROM resource_files"), 0);
+        assert_eq!(scan(&d), before);
+    }
+}
+
+#[test]
 fn a_request_files_a_ready_job_once() {
     let e = env();
     let d = drive(&e);
