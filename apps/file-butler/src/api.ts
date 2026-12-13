@@ -11,7 +11,7 @@ import type {
   RenameMode, RenameRow, RenameItem, RenameResult, RenumberPlan, RenumberItem, RenumberResult, Preview, Preferences, RuleSuggestion,
   UpdateStatus, AvailableUpdate, UpdateProgress, GroupBy, InboxGroup, ManyTarget, ManyResult, ManyProgress,
   CleanupPlan, CleanupResult, KeepChoice,
-  DriveCheck, DriveCopyRequest, DriveCopyOutcome,
+  DriveCheck, DriveCopyRequest, DriveCopyOutcome, SetupHealth, LinkFolder,
 } from '@shull/shared-types';
 
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -45,6 +45,11 @@ export const api = {
   syncFollow: (id: string, moves: SyncMove[]) => call<FollowResult>('sync_follow', { id, moves }),
   syncKeep: (id: string, moves: SyncMove[]) => call<number>('sync_keep', { id, moves }),
   syncConnect: (id: string, path: string | null, create: boolean) => call<SyncInfo>('sync_connect', { id, path, create }),
+  // Set up sync: one check across both apps and every library, and the Home and school folder helpers.
+  setupHealth: () => call<SetupHealth>('setup_health'),
+  syncFindFolders: () => call<LinkFolder[]>('sync_find_folders'),
+  syncSuggestFolder: () => call<string | null>('sync_suggest_folder'),
+  syncMakeFolder: (path: string) => call<string>('sync_make_folder', { path }),
   appInfo: () => call<AppInfo>('app_info'),
   rulesSetClone: (path: string | null) => call<RulePackInfo>('rules_set_clone', { path }),
   rulesReload: () => call<RulePackInfo>('rules_reload'),

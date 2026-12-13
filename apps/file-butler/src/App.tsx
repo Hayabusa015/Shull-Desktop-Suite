@@ -27,6 +27,7 @@ import { Backup } from './views/Backup';
 import { Rules } from './views/Rules';
 import { SetupAssistant } from './views/SetupAssistant';
 import { ImportWizard } from './views/ImportWizard';
+import { SyncWizard } from './views/SyncWizard';
 import { RenumberOffer } from './components/RenumberOffer';
 
 type Theme = 'dark' | 'light';
@@ -89,6 +90,8 @@ export function App() {
   const [files, setFiles] = useState<number | null>(null);
   const [palette, setPalette] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [syncWizard, setSyncWizard] = useState(false);
+  const [setupStamp, setSetupStamp] = useState(0);
   const [dupes, setDupes] = useState(0);
   const [backup, setBackup] = useState<BackupStatus | null>(null);
   const [prefs, setPrefs] = useState<Preferences | null>(null);
@@ -234,7 +237,7 @@ export function App() {
         {!isTauri && <div className="preview-banner" role="note">Preview data: running outside the desktop app</div>}
         <TitleBar view={view} onView={setView} inbox={inbox} ready={ready} teaching={active.kind === 'teaching'} backupOn={backupSummary(backup).complete} />
         <div className={`body${collapsed ? ' collapsed' : ''}`}>
-          <Sidebar key={active.id} sync={sync} onSync={() => openSettings('storage')} onSearch={() => setPalette(true)} profiles={profiles} active={active} onSwitch={switchProfile} cwd={view === 'files' ? cwd : '\u0000'} go={go} view={view} onView={setView} duplicates={dupes} onImport={() => setImporting(true)} rail={collapsed} onToggleRail={() => setCollapsed((c) => !c)} backup={backup} />
+          <Sidebar key={active.id} sync={sync} onSync={() => { if (!sync?.folder) setSyncWizard(true); else openSettings('storage'); }} onSearch={() => setPalette(true)} profiles={profiles} active={active} onSwitch={switchProfile} cwd={view === 'files' ? cwd : '\u0000'} go={go} view={view} onView={setView} duplicates={dupes} onImport={() => setImporting(true)} rail={collapsed} onToggleRail={() => setCollapsed((c) => !c)} backup={backup} />
           <main className="main" id="main">
             {active.kind === 'teaching' && <RenumberOffer profileId={active.id} rulesCommit={rules?.commit} notify={notify} onChanged={() => { invalidate(); refreshStatus(); }} />}
             {(sync?.report?.moves?.length ?? 0) > 0 && !(view === 'settings' && settingsPage === 'storage') && (
@@ -247,7 +250,7 @@ export function App() {
             {view === 'inbox' && <Page k="inbox"><Inbox key={active.id} profile={active} notify={notify} onView={setView} onCount={setInbox} /></Page>}
             {(view === 'favorites' || view === 'recent') && <Page k={view}><QuickFiles kind={view} profiles={profiles} jump={switchProfile}/></Page>}
             {view === 'activity' && <Page k="activity"><Activity profile={active} /></Page>}
-            {view === 'settings' && <Page k="settings"><Settings sync={sync} onSync={setSync} key={active.id} page={settingsPage} select={setSettingsPage} onView={setView} profiles={profiles} onProfiles={reload} theme={theme} setTheme={chooseTheme} notify={notify} /></Page>}
+            {view === 'settings' && <Page k="settings"><Settings sync={sync} onSync={setSync} onSyncWizard={() => setSyncWizard(true)} setupStamp={setupStamp} key={active.id} page={settingsPage} select={setSettingsPage} onView={setView} profiles={profiles} onProfiles={reload} theme={theme} setTheme={chooseTheme} notify={notify} /></Page>}
             {view === 'revisions' && <Page k="revisions"><Revisions go={(p) => { setView('files'); go(p); }} /></Page>}
             {view === 'duplicates' && <Page k="duplicates"><DuplicatesView notify={notify} onCount={setDupes} /></Page>}
             {view === 'drivecheck' && active.kind === 'teaching' && <Page k="drivecheck"><DriveCheck key={active.id} notify={notify} /></Page>}
@@ -260,6 +263,7 @@ export function App() {
         <StatusBar ok={health.ok} message={health.msg} profile={active.name} files={files} inbox={inbox} backup={backup} rules={rules} onRules={() => openSettings('rules')} update={updateVersion} onUpdate={() => openSettings('support')} />
       </div>
       {prefs && !prefs.setupDone && !importing && <SetupAssistant active={active} onProfilesChanged={reload} onDone={finishSetup} />}
+      {syncWizard && <SyncWizard profiles={profiles} onProfiles={reload} notify={notify} onClose={() => { setSyncWizard(false); setSetupStamp((n) => n + 1); api.syncStatus().then(setSync).catch(() => {}); refreshStatus(); }} />}
       {importing && <ImportWizard profile={active} onClose={() => { setImporting(false); invalidate(); refreshStatus(); }} onView={setView} go={go} />}
       {palette && <CommandPalette key={active.id} jump={switchProfile} onClose={() => setPalette(false)} go={go} onView={setView} teaching={active.kind === 'teaching'} onImport={() => setImporting(true)}
         openFile={(p) => switchProfile(active.id,p,true)} />}

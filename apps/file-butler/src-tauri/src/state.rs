@@ -16,6 +16,8 @@ pub struct AppState {
     links: HashMap<String, PathBuf>,
     destinations: HashMap<String, PathBuf>,
     watches: HashMap<String, Vec<PathBuf>>,
+    /// Each teaching profile's Content Factory outbox (also in `watches`), for the setup check.
+    outboxes: HashMap<String, PathBuf>,
     pub store: AppStore,
     /// The rules in use: live from the WorkWork clone, or built in (`pack.origin` says which).
     pub pack: RulePack,
@@ -46,6 +48,7 @@ impl AppState {
             links: HashMap::new(),
             destinations: HashMap::new(),
             watches: HashMap::new(),
+            outboxes: HashMap::new(),
             engines: HashMap::new(),
             backups: HashMap::new(),
             notify,
@@ -122,8 +125,11 @@ impl AppState {
             return;
         };
         let mut folders = ingest::watched::list(&p.db).unwrap_or_default();
+        self.outboxes.remove(profile_id);
         if p.kind == ProfileKind::Teaching {
             if let Some(outbox) = self.outbox_folder(profile_id, &p) {
+                self.outboxes
+                    .insert(profile_id.into(), PathBuf::from(&outbox.path));
                 folders.push(outbox);
             }
         }
@@ -221,6 +227,16 @@ impl AppState {
             return Err("Choose a folder separate from the Home and school sync folder.".into());
         }
         Ok(())
+    }
+
+    /// The folders a profile has reserved (Home and school folder, Drive for Desktop backup folder,
+    /// Content Factory outbox), as the background workers last read them. Paths only: no profile data.
+    pub fn reserved(&self, profile_id: &str) -> crate::setup_health::Reserved {
+        crate::setup_health::Reserved {
+            link: self.links.get(profile_id).cloned(),
+            backup: self.destinations.get(profile_id).cloned(),
+            outbox: self.outboxes.get(profile_id).cloned(),
+        }
     }
 
     pub fn check_link_folder(&self, dir: &std::path::Path) -> Result<(), String> {

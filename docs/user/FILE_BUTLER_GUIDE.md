@@ -16,6 +16,10 @@ Open a course and a unit. Choose **Unit Overview** to see section cards in the c
 
 ## Home and school
 
+**Set up sync** (Settings → Storage & sync, or **Connect another PC** in the sidebar) does all of this in one guided pass. It first checks both apps and every library: which library is open, whether a library is the SHULL Science folder itself, whether File Butler and Content Factory name the same outbox, SHULL Science, Google Drive for Desktop, Home and school, backup, Downloads and the version. Then it walks through each step, shows exactly what will change, and changes nothing until you press the button. It never moves, renames or deletes a file; the only thing it makes is one new empty folder in My Drive on your first PC. Choose **My second PC** on the other computer: it finds the folder your first PC made (such as `Butler Link Teaching`) and connects to it. On the second PC, don't copy files in from SHULL Science: Home and school brings your library over. Open it again any time to check that everything still agrees.
+
+To do it by hand:
+
 1. Install Google Drive for Desktop on both PCs. Start on the PC with your current files. Choose the library in the sidebar, then **Settings → Storage & sync → Set up first PC**.
 2. Choose a new empty private folder in My Drive, such as `Butler Link Teaching`. Keep it outside SHULL Science, your local library, watched folders and backups. Anyone with access can read and add files. Confirm **Start syncing**.
 3. Wait for Drive for Desktop to finish uploading. On the second computer, choose the matching library, ideally an empty one. Select **Connect to existing library** and choose the same Drive folder. Use a separate folder if you also link Personal.

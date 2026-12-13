@@ -140,6 +140,11 @@ fn read_marker(folder: &Path) -> Result<Marker> {
     }
     Ok(m)
 }
+/// The Home and school folder at `folder`, if it is one: `Some(true)` for a teaching library's
+/// folder, `Some(false)` for a personal one. Reads only its marker file.
+pub fn marker_kind(folder: &Path) -> Option<bool> {
+    read_marker(folder).ok().map(|m| m.teaching)
+}
 fn save(db: &ProfileDb, key: &str, value: &impl Serialize) -> Result<()> {
     resources::set_setting(db, key, &serde_json::to_string(value).map_err(err)?).map_err(err)
 }
