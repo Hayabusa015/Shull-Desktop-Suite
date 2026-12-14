@@ -9,7 +9,7 @@
  * Finishing by itself: the prompt's last step writes .done.json in the job folder. Once that file is
  * there and the terminal has been quiet for a few seconds (the final report is written), the run is
  * closed with /exit, as if Matt had pressed Finished. Off in Settings, Matt presses Finished himself. */
-import { createJobFolder, writeFinished, setAsideFinished, readJobFolder, listJobs, jobStatus, jobActions, claudeCommandLine, cleanModel, newSessionId, enqueue, dequeue, nextJob, started, holdBefore, isHeld, stopAtCheckpoint, addToRun, requeueInRun, RETRY_IN_RUN, FILES } from './runner.mjs';
+import { createJobFolder, writeFinished, setAsideFinished, readJobFolder, listJobs, jobStatus, jobActions, claudeCommandLine, cleanModel, newSessionId, trustCovers, trustKey, claudeConfigPath, enqueue, dequeue, nextJob, started, holdBefore, isHeld, stopAtCheckpoint, addToRun, requeueInRun, RETRY_IN_RUN, FILES } from './runner.mjs';
 import { DONE_FILE } from '../create/job.mjs';
 import { withHelperModels } from '../content/prompt.mjs';
 
@@ -41,6 +41,11 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
   const out = new Map(); // jobId -> terminal text this window has seen (capped)
 
   const persist = async () => { await saveQueue(q); };
+  /** Whether Claude Code's saved trust already covers `dir`. Read only; anything unreadable counts as no. */
+  const claudeTrusts = async (dir) => {
+    const config = await sys.readText(claudeConfigPath(sys)).then((t) => JSON.parse(t.replace(/^\uFEFF/, '')), () => null);
+    return trustCovers(config, dir, sys.platform);
+  };
   /** A start that failed is history once the job starts, stops or is cancelled. */
   const clearStartError = (jobId) => {
     if (!q.runs[jobId]?.startError) return;
@@ -142,7 +147,13 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     await persist();
     const attempt = q.runs[jobId].attempt;
     const model = cleanModel(q.runs[jobId].model);
-    const line = claudeCommandLine({ platform: sys.platform, claude, jobDir: dir, promptPath: sys.join(dir, FILES.prompt), sessionId, resume, model });
+    // Claude Code asks about every new folder a run adds, and each job has a new one. Once the outbox itself is
+    // trusted, the folders inside it are covered, so the first run asks Claude Code's own trust question about
+    // the outbox, once. The queue remembers it was asked, so a "No" never adds a second question to every job.
+    const tk = trustKey(outbox, sys.platform);
+    const askTrust = !q.trustAsked?.[tk] && !(await claudeTrusts(outbox));
+    if (askTrust) { q = { ...q, trustAsked: { ...(q.trustAsked ?? {}), [tk]: now().toISOString() } }; await persist(); }
+    const line = claudeCommandLine({ platform: sys.platform, claude, jobDir: dir, promptPath: sys.join(dir, FILES.prompt), sessionId, resume, model, trustDir: askTrust ? outbox : '' });
     // A job that waited in a paused queue can run on a newer WorkWork than its ticket records: say so.
     const made = job.ticket.workwork?.commit;
     const head = made && sys.exec ? await sys.exec('git rev-parse HEAD', { cwd: workwork, timeout: 15000 }).then((r) => (r.code === 0 ? r.stdout.trim() : null), () => null) : null;
@@ -154,6 +165,7 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     out.set(jobId, '');
     if (job.ticket.workwork?.commit && job.ticket.workwork.pulled === false) keepOut(jobId, '\x1b[33mWorkWork wasn\'t brought up to date for this job; it runs on the copy on this computer.\x1b[0m\r\n');
     if (moved) keepOut(jobId, moved);
+    if (askTrust) keepOut(jobId, `\x1b[33mOne time only: Claude Code will ask whether you trust the Content Factory outbox folder. Choose "Yes, I trust this folder" and later jobs won't ask about their folders.\x1b[0m\r\n`);
     proc.onData((d) => keepOut(jobId, d));
     proc.onError((e) => { keepOut(jobId, `\r\n\x1b[31m${String(e?.message ?? e)}\x1b[0m\r\n`); ended(jobId, null); });
     proc.onExit(({ exitCode }) => ended(jobId, exitCode));

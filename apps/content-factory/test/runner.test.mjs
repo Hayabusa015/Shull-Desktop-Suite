@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createJobFolder, writeFinished, setAsideFinished, readJobFolder, listJobs, jobStatus, jobActions, claudeCommandLine, cleanModel, shellQuote, enqueue, dequeue, nextJob, started, emptyQueue, sha256Hex, ticketText } from '../src/run/runner.mjs';
+import { createJobFolder, writeFinished, setAsideFinished, readJobFolder, listJobs, jobStatus, jobActions, claudeCommandLine, cleanModel, shellQuote, trustCovers, trustKey, enqueue, dequeue, nextJob, started, emptyQueue, sha256Hex, ticketText } from '../src/run/runner.mjs';
 import { loadQueue, saveQueue } from '../src/core/settings.mjs';
 import { newJobId } from '../src/create/job.mjs';
 import { nodeSys } from './helpers.mjs';
@@ -123,6 +123,43 @@ test('the POSIX line really runs: the arguments arrive whole and the exit code c
   assert.deepEqual(out.trim().split('\n'), ['[--session-id]', '[abc]', '[--no-chrome]', '[--add-dir]', `[${join(d, "job's folder")}]`, '[--]', `[Read the job prompt at ${join(d, "job's folder", 'prompt.md')} and do what it says.]`]);
 });
 
+test('the outbox trust step: Claude Code asks about the outbox once, then the job runs as before', () => {
+  const w = claudeCommandLine({ platform: 'win32', claude: 'C:\\c\\claude.exe', jobDir: 'C:\\Out\\J1', promptPath: 'C:\\Out\\J1\\prompt.md', sessionId: 'S', trustDir: 'C:\\Out' });
+  assert.equal(w, "Push-Location -LiteralPath 'C:\\Out'; & 'C:\\c\\claude.exe' --no-chrome '/exit'; Pop-Location; & 'C:\\c\\claude.exe' --session-id S --no-chrome --add-dir 'C:\\Out\\J1' -- 'Read the job prompt at C:\\Out\\J1\\prompt.md and do what it says.'; exit $LASTEXITCODE");
+  const plain = claudeCommandLine({ platform: 'win32', claude: 'claude', jobDir: 'C:\\Out\\J1', promptPath: 'C:\\Out\\J1\\prompt.md', sessionId: 'S' });
+  assert.doesNotMatch(plain, /Push-Location|\/exit/, 'no step once the outbox is trusted');
+  for (const l of [w, plain]) assert.doesNotMatch(l, /dangerously|skip-permissions|permission-mode/, 'the trust question is never skipped by a flag');
+  // POSIX, really run: the step runs in the outbox and its exit code is ignored; the job's code comes back.
+  const d = outbox();
+  const fake = join(d, 'fake claude');
+  writeFileSync(fake, '#!/bin/sh\nprintf "%s|" "$(pwd)"; for a in "$@"; do printf "[%s]" "$a"; done; echo\n[ "$2" = "/exit" ] && exit 9\nexit 3\n');
+  chmodSync(fake, 0o755);
+  const ob = join(d, "the outbox's folder");
+  execFileSync('mkdir', ['-p', join(ob, 'J1')]);
+  const line = claudeCommandLine({ platform: 'linux', claude: fake, jobDir: join(ob, 'J1'), promptPath: join(ob, 'J1', 'prompt.md'), sessionId: 'abc', trustDir: ob });
+  let out = '', code = 0;
+  try { out = execFileSync('sh', ['-c', line], { encoding: 'utf8', cwd: d }); } catch (e) { out = e.stdout; code = e.status; }
+  assert.equal(code, 3, "the job's exit code, not the trust step's");
+  const [first, second] = out.trim().split('\n');
+  assert.equal(first, `${ob}|[--no-chrome][/exit]`, 'the step starts in the outbox with just /exit');
+  assert.ok(second.startsWith(`${d}|[--session-id][abc]`), 'the job still starts where the line started (the WorkWork clone)');
+});
+
+test('trustCovers: saved trust on the outbox or a folder above it covers the job folders; anything else asks', () => {
+  const win = (projects) => ({ projects });
+  const ob = 'C:\\Users\\Shull\\Documents\\Shull\\Content Factory Outbox';
+  assert.equal(trustCovers(win({ 'C:/Users/Shull/Documents/Shull/Content Factory Outbox': { hasTrustDialogAccepted: true } }), ob, 'win32'), true, 'Claude Code writes Windows keys with forward slashes');
+  assert.equal(trustCovers(win({ 'c:\\users\\shull\\documents\\shull\\content factory outbox\\': { hasTrustDialogAccepted: true } }), ob, 'win32'), true, 'case and slashes do not matter on Windows');
+  assert.equal(trustCovers(win({ 'C:/Users/Shull/Documents/Shull': { hasTrustDialogAccepted: true } }), ob, 'win32'), true, 'a trusted folder above covers it');
+  assert.equal(trustCovers(win({ 'C:/Users/Shull/Documents/Shull/WorkWork': { hasTrustDialogAccepted: true } }), ob, 'win32'), false, 'the WorkWork clone beside it does not');
+  assert.equal(trustCovers(win({ 'C:/Users/Shull/Documents/Shull/Content Factory Out': { hasTrustDialogAccepted: true } }), ob, 'win32'), false, 'a name that only starts the same does not');
+  assert.equal(trustCovers(win({ 'C:/Users/Shull/Documents/Shull/Content Factory Outbox': { hasTrustDialogAccepted: false } }), ob, 'win32'), false);
+  assert.equal(trustCovers(win({ 'C:/Users/Shull/Documents/Shull/Content Factory Outbox/01J': { hasTrustDialogAccepted: true } }), ob, 'win32'), false, 'one job folder does not cover the outbox');
+  assert.equal(trustCovers({ projects: { '/home/m/Outbox': { hasTrustDialogAccepted: true } } }, '/home/m/outbox', 'linux'), false, 'case matters off Windows');
+  for (const bad of [null, {}, { projects: null }, { projects: [] }, 'x']) assert.equal(trustCovers(bad, ob, 'win32'), false);
+  assert.equal(trustKey('C:\\A\\B\\', 'win32'), 'c:/a/b');
+});
+
 test('the queue: order, pause, one at a time, attempts and sessions; kept beside the settings', async () => {
   let q = enqueue(enqueue(emptyQueue(), 'A'), 'B');
   assert.deepEqual(enqueue(q, 'A').order, ['A', 'B']);
@@ -139,6 +176,9 @@ test('the queue: order, pause, one at a time, attempts and sessions; kept beside
   assert.deepEqual(await loadQueue(sys), emptyQueue());
   await saveQueue(sys, q);
   assert.deepEqual(await loadQueue(sys), q);
+  const asked = { ...q, trustAsked: { 'c:/out': '2026-12-14T16:00:00.000Z' } };
+  await saveQueue(sys, asked);
+  assert.deepEqual(await loadQueue(sys), asked, 'the one-time trust question is remembered across restarts');
 });
 
 test('ticket text is the fingerprinted form', async () => {

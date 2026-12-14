@@ -97,6 +97,49 @@ test('a job runs end to end: ticket first, files made, /exit, finished.json, the
   await until(() => ctl.running === null);
 });
 
+test('the outbox trust question: asked once, in the outbox, before the first job; never again after', async () => {
+  const { root, outbox, workwork, sys, ctl, saved } = setup();
+  await sys.mkdir(workwork);
+  const a = ticket(Date.UTC(2026, 11, 14, 9)), b = ticket(Date.UTC(2026, 11, 14, 10));
+  await ctl.submit(a, 'Prompt A');
+  await ctl.submit(b, 'Prompt B');
+  const log = join(outbox, '.fake-claude-trust.log');
+  await until(() => existsSync(log));
+  const steps = readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepEqual(steps, [{ cwd: outbox, args: ['--no-chrome', '/exit'] }], 'Claude Code started once in the outbox, with only /exit');
+  assert.match(ctl.output(a.jobId), /One time only: Claude Code will ask whether you trust the Content Factory outbox folder/);
+  assert.ok(Object.keys(saved.at(-1).trustAsked ?? {}).includes(outbox), 'the queue remembers it asked');
+  // The job itself still ran as before, with its folder added.
+  await until(() => ctl.output(a.jobId).includes('Saved'));
+  assert.deepEqual(JSON.parse(readFileSync(join(outbox, a.jobId, '.fake-claude-args.log'), 'utf8')).slice(2, 5), ['--no-chrome', '--add-dir', join(outbox, a.jobId)]);
+  await ctl.finish();
+  await until(() => existsSync(join(outbox, a.jobId, 'finished.json')));
+  assert.equal(json(join(outbox, a.jobId, 'finished.json')).outcome, 'completed');
+  await until(() => ctl.running === b.jobId && ctl.output(b.jobId).includes('Saved'));
+  await ctl.finish();
+  await until(() => existsSync(join(outbox, b.jobId, 'finished.json')));
+  assert.equal(readFileSync(log, 'utf8').trim().split('\n').length, 1, 'the second job does not ask again, even if the answer was No');
+  assert.doesNotMatch(ctl.output(b.jobId), /One time only/);
+  assert.equal(existsSync(join(root, '.claude.json')), false, "Content Factory never writes Claude Code's trust record itself");
+  await until(() => ctl.running === null);
+});
+
+test('the outbox trust question: not asked when Claude Code already trusts the outbox or a folder above it', async () => {
+  const { root, outbox, workwork, sys, ctl, saved } = setup();
+  await sys.mkdir(workwork);
+  const config = JSON.stringify({ projects: { [root]: { hasTrustDialogAccepted: true } } });
+  writeFileSync(join(root, '.claude.json'), config);
+  const a = ticket(Date.UTC(2026, 11, 14, 11));
+  await ctl.submit(a, 'Prompt A');
+  await until(() => ctl.output(a.jobId).includes('Saved'));
+  await ctl.finish();
+  await until(() => existsSync(join(outbox, a.jobId, 'finished.json')));
+  assert.equal(existsSync(join(outbox, '.fake-claude-trust.log')), false);
+  assert.ok(saved.every((q) => !q.trustAsked));
+  assert.equal(readFileSync(join(root, '.claude.json'), 'utf8'), config, "Claude Code's record is only read, never changed");
+  await until(() => ctl.running === null);
+});
+
 test('a failed run, then Retry: the old marker is kept as a dot-file and attempt 2 gets a new session', async () => {
   const { outbox, workwork, sys, ctl } = setup({ FAKE_CLAUDE_EXIT: '2' });
   await sys.mkdir(workwork);
