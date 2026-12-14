@@ -192,11 +192,12 @@ export const newSessionId = () => crypto.randomUUID();
  * Claude Code's own setting. With none, no model is named and Claude Code uses its own setting.
  * `--no-chrome`: a job never needs the browser, and Claude in Chrome would load its tools and ask about them at every start.
  */
-export function claudeCommandLine({ platform, claude, jobDir, promptPath, sessionId, resume = false, model = '' }) {
+export function claudeCommandLine({ platform, claude, jobDir, promptPath, sessionId, resume = false, model = '', ask: said = '' }) {
   const q = (s) => shellQuote(platform, s);
-  const ask = resume
+  // `said`: a stage's own instruction (the place stage of a deck with Codex pictures, run/pictures.mjs).
+  const ask = said || (resume
     ? `Carry on with the job in ${promptPath}. Check which of its files already exist before making more.`
-    : `Read the job prompt at ${promptPath} and do what it says.`;
+    : `Read the job prompt at ${promptPath} and do what it says.`);
   const m = cleanModel(model);
   const parts = [q(claude || 'claude'), resume ? '--resume' : '--session-id', sessionId, ...(m ? ['--model', q(m)] : []), '--no-chrome', '--add-dir', q(jobDir), '--', q(ask)];
   const run = platform === 'win32' ? `& ${parts.join(' ')}` : parts.join(' ');

@@ -99,3 +99,25 @@ Matt said "Set up the test" after the Studio look was merged and his hand-made b
 | Isolation | A fresh folder in the Windows temp folder. Nothing touches Content Factory, File Butler, WorkWork, Drive or the Image Library. |
 
 A separate reviewer checked the script against the Codex source (login status strings, exec flags, the Windows sandbox fallback, the image save folder); its fixes are in. No PowerShell was available to run it here. Changed from section 2: the interactive probe and the Git folder are dropped (Matt already makes pictures in ChatGPT; the question is the non-interactive path), and `--ignore-user-config` is left off, because it skips `config.toml` and could switch off a feature setting the image tool needs, which would make a working plan look like a failure. The billing gates replace what that flag guarded against.
+
+## Windows picture test results · December 14, 2026
+
+Matt ran the test on his work PC after installing Codex CLI 0.177.4 and signing in with ChatGPT.
+
+| What | Result |
+| --- | --- |
+| Sign-in | ChatGPT plan, no API key |
+| Pictures | ionic-opener (square), salt-lattice (16:9) and burning-magnesium (16:9), all three made between 10:56 and 10:58 AM, about 2 minutes in all. Pictures came back at 1254 by 1254 and 1672 by 941. |
+| Plan use (from `/status`) | 5-hour limit 78% to 76%, weekly limit 60% to 59%, no paid credits |
+| Warnings that did not stop it | exec mode rejects approval prompts; a Context7 add-on was not signed in |
+| Science look | Magnesium right. The salt crystal is a cube, a little blocky. In the lattice the visible faces alternate and the chloride spheres are the larger ones. |
+| Against the baseline | Matt's own time for nine pictures by hand: 4 min 32 s. At about 40 s each, nine by Codex take about 6 minutes, but none of it is his time. |
+
+`results.txt` (exact seconds per picture) was not sent; the coordinator asked for it.
+
+## The automatic picture step · December 14, 2026
+
+Matt: "Start building it". Built as drafts, nothing merged or published:
+
+- **WorkWork SHULL-CHG-0188 (proposed, needs Matt's approval):** the rule that lets Content Factory have Codex make a Studio deck's pictures when Matt picks it, `image_prompts.py --json`, and `"pictures": ["codex"]` on `slide` in `templates/content-factory.json`.
+- **Content Factory (`apps/content-factory/src/run/pictures.mjs`):** "Pictures: Codex makes them" on a slide deck, offered only when WorkWork's list allows it. The job runs in three stages in one terminal: Claude Code builds the deck with no pictures and writes the list; Content Factory's own PowerShell script runs `codex exec` for at most the per-deck limit (Settings, Jobs; default 9, at most 12), once each, stopping before the first picture unless Codex is signed in with ChatGPT; then the same Claude Code session has the Auditor check the pictures and places the ones that pass. A slide whose picture is not made or is rejected keeps the plain dark ground. Windows only.

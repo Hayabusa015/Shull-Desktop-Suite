@@ -13,6 +13,7 @@ import { EXAM_LABEL, buildExamTicket } from '../create/exam.mjs';
 import { estimate, secondsPerFile, filesDone, clock } from '../run/progress.mjs';
 import { submitButton, jobStages, pipeline, segments, indeterminate, dial, modelSelect } from '../core/ui.mjs';
 import { endedState, findSessionDir, readCrew, settleCrew, shortCount, shortTime } from '../run/crew.mjs';
+import { pictureStatus } from '../run/pictures.mjs';
 
 export function install(app) {
   const { $, XTERM, currentUnit, esc, icon, keep, readCourses, renderMain, state, toast } = app;
@@ -124,11 +125,13 @@ export function install(app) {
       }
       const jobId = newJobId();
       // `hold` and `run` come from a whole unit: pause the queue before this job, and the run it belongs to.
-      const { ticket, prompt, copies, references, hold, run } = await make({ pulled, jobId, createdAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z') });
+      const { ticket, prompt, copies, references, hold, run, pictures } = await make({ pulled, jobId, createdAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z') });
       const bad = checkTicket(ticket);
       if (bad.length) throw new Error(bad.map((p) => p.message).join(' '));
       const model = pickedModel();
-      await ctl.submit(ticket, prompt.split('<job-id>').join(jobId), { copies, references, hold, run, model, helperModels: helperModels(state.settings.stepModels) });
+      // A deck with Codex pictures (run/pictures.mjs) needs the picture section in the prompt it runs with.
+      const usePictures = pictures && prompt.includes('\n## Pictures: Codex makes them') ? pictures : null;
+      await ctl.submit(ticket, prompt.split('<job-id>').join(jobId), { copies, references, hold, run, model, helperModels: helperModels(state.settings.stepModels), pictures: usePictures });
       state.promptEdit = null;
       state.viewJob = jobId; keep('viewJob', jobId);
       $('.tab[data-tab="queue"]').click();
@@ -153,7 +156,7 @@ export function install(app) {
       if (j.refs.length && !prompt.includes('\n## Reference documents\n')) throw new Error('Your edited prompt doesn\'t name the attached documents. Press "Use the new prompt", or remove the attachments.');
       return {
         ticket: buildTicket({ plan: j.plan, pack: state.pack, course, unit, familyId: j.family.id, jobId, createdAt, pulled, device: state.device }),
-        prompt, references: app.referencesFor(key),
+        prompt, references: app.referencesFor(key), pictures: j.pictures,
       };
     }, () => { if (state.tab === 'create') renderMain(); });
     // The attached files are in the job folder now, so the next job for this unit starts without them.
@@ -234,9 +237,10 @@ export function install(app) {
     $('#qjob').innerHTML = `<div class="qjtop"><div><h2 class="sub" style="margin:0">${esc(t.title)}</h2><p class="muted" style="margin:2px 0 0">${esc(t.where)} · ${outs.length} file${outs.length === 1 ? '' : 's'} · ${run?.attempt ? `attempt ${run.attempt}` : 'not started'} · ${esc(st.key === 'generating' ? `running with ${modelName(m)}` : modelName(m))}</p></div>
       <span class="st big ${st.tone}"><i></i>${esc(st.label)}</span></div>
       ${pipeline(jobStages(st.key), 'Where this job is')}
+      ${pictureStatus(c.picturesOf?.(j.ticket.jobId)) ? `<p class="muted qpics">${esc(pictureStatus(c.picturesOf(j.ticket.jobId)))}</p>` : ''}
       ${modelLine}
       <div class="qacts">
-        ${st.key === 'generating' ? btn('finish-job', `${icon('check', { size: 16 })}Finished – hand to File Butler`, 'primary') : ''}
+        ${st.key === 'generating' && c.stage !== 'pictures' ? btn('finish-job', `${icon('check', { size: 16 })}Finished – hand to File Butler`, 'primary') : ''}
         ${a.resume ? btn('resume', 'Resume', st.key === 'interrupted' ? 'primary' : '') : ''}
         ${a.retry ? btn('retry', a.resume ? 'Start again' : 'Start') : ''}
         ${a.stop ? btn('stop', 'Stop') : ''}

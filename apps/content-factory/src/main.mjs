@@ -16,6 +16,8 @@ import { readTemplateList, useTemplates, tickForm } from './content/templates.mj
 import { loadGallery } from './create/gallery.mjs';
 import { installRipple, modelSelect } from './core/ui.mjs';
 import { HELPER_STEPS, HELPER_MODELS, helperModels, cleanAlias } from './content/catalog.mjs';
+import { PICTURE_CAP, cleanCap, usageEstimate } from './run/pictures.mjs';
+import { codexPictures } from './content/templates.mjs';
 import { loadLibrary, toggleCode, allCodes } from './create/pick.mjs';
 
 import { install as installCreate } from './views/create.mjs';
@@ -353,8 +355,20 @@ import { install as installBoard } from './views/board.mjs';
         <div class="det">Every Generate button has this picker beside it, and the last model you pick stays picked. A job keeps the model it was made with; change a waiting one on the Queue. With Claude Code's setting, no model is named and Claude Code starts in whatever it is set to.</div></div>
         ${modelSelect(cleanModel(state.settings.model), { label: 'Claude model for new jobs' })}</div>
       ${helperModelsView()}
+      ${picturesSettingsView()}
       <p class="det">Claude Code asks you to trust each new job folder unless you trust the outbox once. In a terminal, run <span class="mono">claude</span> in ${outbox ? `<span class="mono">${esc(outbox)}</span>` : 'the outbox folder'}, answer Yes when it asks whether you trust the folder, then type <span class="mono">/exit</span>. Every job folder inside it is covered from then on.</p>
     </section>`;
+  }
+
+  /** Pictures by Codex (SHULL-CHG-0188): the most pictures one deck may ask Codex for. Shown once WorkWork allows it. */
+  function picturesSettingsView() {
+    if (!codexPictures('slide')) return '';
+    const cap = cleanCap(state.settings.pictureCap);
+    const use = usageEstimate(cap);
+    const opts = Array.from({ length: PICTURE_CAP.max - PICTURE_CAP.min + 1 }, (_, i) => i + PICTURE_CAP.min).map((n) => `<option value="${n}"${n === cap ? ' selected' : ''}>${n}</option>`).join('');
+    return `<div class="jobrow"><div><div class="name">Pictures by Codex, at most per deck</div>
+        <div class="det">When you pick "Codex makes them" for a deck, Codex makes at most this many pictures on your ChatGPT plan, once each, with no retries. ${cap} is about ${use.fiveHour}% of your 5-hour limit and ${use.weekly}% of your weekly limit (estimated from the December 14 test). Windows only.</div></div>
+        <label class="opt"><span class="sr-only">Pictures per deck</span><select data-picture-cap aria-label="Pictures by Codex, at most per deck">${opts}</select></label></div>`;
   }
 
   /**
@@ -576,6 +590,14 @@ import { install as installBoard } from './views/board.mjs';
     state.settings = { ...state.settings, ...patch };
     await saveSettings(state.sys, state.settings).catch(fail);
   }
+
+  // The most pictures Codex makes for one deck (Settings, run/pictures.mjs).
+  document.addEventListener('change', (e) => {
+    const s = e.target.closest?.('select[data-picture-cap]');
+    if (!s) return;
+    s.blur();
+    save({ pictureCap: cleanCap(s.value) }).then(() => renderMain()).catch(fail);
+  });
 
   // A helper's model, from Settings: kept in stepModels, role -> alias ('' is WorkWork's choice).
   document.addEventListener('change', (e) => {

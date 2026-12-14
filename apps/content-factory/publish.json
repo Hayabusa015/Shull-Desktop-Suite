@@ -148,6 +148,10 @@
       "path": "apps/content-factory/src/run/control.mjs"
     },
     {
+      "as": "src/run/pictures.mjs",
+      "path": "apps/content-factory/src/run/pictures.mjs"
+    },
+    {
       "as": "src/review/review.mjs",
       "path": "apps/content-factory/src/review/review.mjs"
     },
