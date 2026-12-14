@@ -3,7 +3,7 @@
  * before. `app` holds the page's shared state and helpers, and the functions every part of the page offers. */
 import { courseList } from '../core/workwork.mjs';
 import { checkTicket } from '../check.mjs';
-import { planJob, buildTicket, buildPrompt, formsFor, optionsFor, canTicket } from '../create/job.mjs';
+import { planJob, buildTicket, buildPrompt, formsFor, optionsFor, canTicket, jobPictureStyle } from '../create/job.mjs';
 import { EXAM_LABEL, EXAM_KINDS, DIFFICULTY, PHYSICS_WRITTEN_FIT, examOptions, tickedKinds, schoolYear, examFolder, planExam, buildExamTicket, buildExamPrompt } from '../create/exam.mjs';
 import { indexLibrary, splitFor, validCodes, summary } from '../create/pick.mjs';
 import { templateFor } from '../content/templates.mjs';
@@ -340,8 +340,12 @@ export function install(app) {
     const options = state.options[family.id] ?? {};
     const optionDefs = optionsFor(family.id);
     const pictureCap = cleanCap(state.settings?.pictureCap);
-    // Pictures by Codex: only when WorkWork's list allows it for this template and Matt picked it.
-    const pictures = wantsPictures(options) && optionDefs.some((d) => d.id === 'pictures') ? { cap: pictureCap } : null;
+    // Pictures by Codex: only when WorkWork's list allows it for this template and Matt picked it. A deck's are
+    // in the Studio look; any other document's in the picture style he picked (its words go to Codex).
+    const deck = templateFor(family.id)?.type === 'Slides';
+    const style = deck ? null : jobPictureStyle(family.id, options);
+    const pictures = wantsPictures(options) && optionDefs.some((d) => d.id === 'pictures') && (deck || style)
+      ? { cap: pictureCap, ...(style ? { doc: true, style: style.id, styleName: style.name, styleText: style.text } : {}) } : null;
     const prompt = buildPrompt({ family, course, unit, plan, notes: notesFor(course, unit), options, optionDefs, jobFolder, refs, sep: state.sys?.sep ?? '/', pictureCap });
     const real = buildTicket({ plan, pack: state.pack, course, unit, familyId: family.id, jobId: '0'.repeat(26), createdAt: new Date().toISOString(), pulled: true, device: state.device });
     const shown = buildTicket({ plan, pack: state.pack, course, unit, familyId: family.id, jobId: '(assigned when you generate)', createdAt: '(set when you generate)', pulled: '(set when you generate)', device: state.device });
@@ -357,7 +361,7 @@ export function install(app) {
     const files = j.plan.resources.map((r) => `<li><span class="rline">${r.sections.length === 1 ? `Section ${esc(r.sections[0])}` : `Sections ${esc(r.sections.join(', '))}`}</span><ul>${r.outputs.map((o) => `<li class="${o.error ? 'bad' : ''}"><code>${esc(o.expectedName ?? o.error)}</code>${o.required === false ? '<span class="opt-tag">optional</span>' : ''}<span class="role">${esc([o.role, o.version && `version ${o.version}`, o.differentiation].filter(Boolean).join(' · '))}</span></li>`).join('')}</ul></li>`).join('');
     const dirty = state.pack.origin?.localChanges;
     return `${j.problems.length ? `<div class="notice">${icon('warn')}<span><strong>This can't be generated yet.</strong> ${j.problems.map(esc).join(' ')}</span></div>` : `<div class="okline">${icon('check', { size: 16 })}Ready to generate. ${j.plan.resources.length} document${j.plan.resources.length === 1 ? '' : 's'}, ${j.plan.resources.reduce((n, r) => n + r.outputs.length, 0)} file${j.plan.resources.reduce((n, r) => n + r.outputs.length, 0) === 1 ? '' : 's'} expected.</div>`}
-      ${j.pictures ? picturesNotice(j.pictures.cap) : ''}
+      ${j.pictures ? picturesNotice(j.pictures) : ''}
       <h3 class="sub3">Files Claude Code will be asked for</h3>
       <p class="muted">Names are made by WorkWork's own naming rules.</p>
       <ul class="files">${files}</ul>
@@ -370,11 +374,13 @@ export function install(app) {
       <details class="ticket"><summary>The job ticket File Butler will read</summary><pre>${esc(JSON.stringify(j.shown, null, 2))}</pre></details>`;
   }
 
-  /** What a deck with Codex pictures will use, said before Generate (SHULL-CHG-0188). */
-  function picturesNotice(cap) {
+  /** What a job with Codex pictures will use, said before Generate (SHULL-CHG-0188, 0190). */
+  function picturesNotice({ cap, doc, styleName }) {
     const use = usageEstimate(cap);
     const win = state.sys?.platform === 'win32';
-    return `<div class="notice">${icon('info', { size: 16 })}<span><strong>Codex makes up to ${cap} pictures for this deck</strong> on your ChatGPT plan, after Claude Code builds it: about ${use.fiveHour}% of your 5-hour limit and ${use.weekly}% of your weekly limit (estimated from the December 14 test). Each picture is made once, with no retries, and it stops before the first one unless Codex is signed in with ChatGPT. The Auditor checks the pictures before they are placed; a slide whose picture isn't made or doesn't pass keeps the plain dark ground. The deck is built in the Studio look. Picking this is for this deck only. If your ChatGPT account has bought Codex credits, Codex may use them once the plan's limit is reached; Content Factory can't see that, so check <code>/status</code> in Codex if you're unsure. Change the limit in Settings, Jobs.${win ? '' : ' <strong>This computer isn\'t Windows, so no pictures will be made here.</strong>'}</span></div>`;
+    const what = doc ? 'document' : 'deck';
+    const left = doc ? `The document is built complete first, so a picture that isn't made or doesn't pass is simply left out. Pictures are ${esc(String(styleName).toLowerCase())}s, with no words or numbers in them.` : "A slide whose picture isn't made or doesn't pass keeps the plain dark ground. The deck is built in the Studio look.";
+    return `<div class="notice">${icon('info', { size: 16 })}<span><strong>Codex makes up to ${cap} pictures for this ${what}</strong> on your ChatGPT plan, after Claude Code builds it: about ${use.fiveHour}% of your 5-hour limit and ${use.weekly}% of your weekly limit at most (estimated from the December 14 test; Claude Code may ask for fewer). Each picture is made once, with no retries, and it stops before the first one unless Codex is signed in with ChatGPT. The Auditor checks the pictures before they are placed. ${left} Picking this is for this ${what} only. If your ChatGPT account has bought Codex credits, Codex may use them once the plan's limit is reached; Content Factory can't see that, so check <code>/status</code> in Codex if you're unsure. Change the limit in Settings, Jobs.${win ? '' : ' <strong>This computer isn\'t Windows, so no pictures will be made here.</strong>'}</span></div>`;
   }
 
   function renderPreview() {

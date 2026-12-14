@@ -9,8 +9,14 @@ import { templateFor, versionLetters } from '../content/templates.mjs';
 import { ticketHead, ticketOutput } from '../content/ticket.mjs';
 import { promptHead, promptTail, typeWords } from '../content/prompt.mjs';
 import { referenceLines } from './refs.mjs';
-import { wantsPictures, pictureJobLines, studioJobLines, deckLook } from '../run/pictures.mjs';
-import { defaultLook } from '../content/templates.mjs';
+import { wantsPictures, pictureJobLines, docPictureJobLines, studioJobLines, deckLook, pickedStyle } from '../run/pictures.mjs';
+import { defaultLook, startStyle, pictureStyles } from '../content/templates.mjs';
+
+/**
+ * The picture style a job's Codex pictures are made in (SHULL-CHG-0190): {id, name, hint, text} for a document
+ * that isn't a deck, when WorkWork offers pictures for its template; null for a deck or a template without them.
+ */
+export const jobPictureStyle = (familyId, options = {}) => (startStyle(familyId) ? pickedStyle(options, startStyle(familyId), pictureStyles()) : null);
 
 // The catalog, the shared ticket and prompt parts, and the template helpers, under the names this module
 // has always had (main.mjs, phone mode and the tests import them from here).
@@ -94,7 +100,10 @@ export function buildPrompt({ family, course, unit, plan, notes = {}, options = 
   // WorkWork's list, not from optionDefs, so a whole unit's deck (which passes no options) gets it too.
   const codexOffered = optionDefs.some((d) => d.id === 'pictures');
   const codex = codexOffered && wantsPictures(options);
-  const studio = deckLook(options, defaultLook(family.id), { codexOffered }) === 'studio';
+  const deck = tpl.type === 'Slides';
+  // Any other document's pictures are in the picture style Matt picked (SHULL-CHG-0190), never the Studio look.
+  const docStyle = codex && !deck ? jobPictureStyle(family.id, options) : null;
+  const studio = deck && deckLook(options, defaultLook(family.id), { codexOffered }) === 'studio';
   const folder = `${family.folder ?? family.id}${studio ? '/studio' : ''}`;
   const L = [...promptHead()];
   L.push('## Job');
@@ -108,6 +117,8 @@ export function buildPrompt({ family, course, unit, plan, notes = {}, options = 
   const asked = optionDefs.map((d) => {
     // The look is said in the Template line; Codex pictures always use Studio, so a Classic pick isn't repeated.
     if (d.id === 'look' && (codex || !d.choices.includes(options.look))) return null;
+    // The picture style is said in the pictures section, and means nothing without Codex pictures.
+    if (d.id === 'pictureStyle') return null;
     const v = options[d.id];
     const text = Array.isArray(v) ? v.join(', ') : (v ?? '').toString().trim();
     return text ? `- ${d.label}: ${text}` : null;
@@ -122,7 +133,8 @@ export function buildPrompt({ family, course, unit, plan, notes = {}, options = 
   }
   L.push(...referenceLines({ refs, use: tpl.type === 'Study_Guide' ? 'study-guide' : 'other', jobFolder, sep }));
   // Pictures by Codex (SHULL-CHG-0188): only when WorkWork's list allows it for this template and Matt picked it.
-  if (codex) L.push(...pictureJobLines({ jobFolder, sep, cap: pictureCap }));
+  if (codex && deck) L.push(...pictureJobLines({ jobFolder, sep, cap: pictureCap }));
+  else if (docStyle) L.push(...docPictureJobLines({ jobFolder, sep, cap: pictureCap, style: docStyle }));
   else if (studio) L.push(...studioJobLines({ jobFolder, sep }));
   L.push(...more);
   L.push(...promptTail({ course, skill: tpl.skill, folder, plan, jobFolder }));

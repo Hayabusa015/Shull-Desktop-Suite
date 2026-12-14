@@ -20,12 +20,16 @@
  * `type` must be a Type in standards/NAMING.md (checked against the course tree, as canTicket does).
  * `descriptor` (optional) tells apart templates of the same type, such as "Multiple Choice", "Written" and
  * "Edulastic" tests: it goes into every planned file name, through WorkWork's documentName().
- * `pictures` (optional, Slides only): `["codex"]` means WorkWork allows Codex to make the deck's pictures
- * when Matt picks it (SHULL-CHG-0188). Only then does Create offer "Pictures: Codex makes them".
+ * `pictures` (optional): `["codex"]` means WorkWork allows Codex to make the document's pictures when Matt
+ * picks it. Only then does Create offer "Pictures: Codex makes them". A slide deck's pictures are in the
+ * Studio look (SHULL-CHG-0188). Any other template also needs `pictureStyle`, the style Create starts on,
+ * one of the styles in WorkWork's `templates/picture-styles.json` (SHULL-CHG-0190); Create then offers a
+ * Picture style choice. Without the styles file, or with a style it doesn't have, that template is still
+ * offered, without pictures, and Rules says why.
  * `look` (optional, Slides only): "studio" or "classic", the look a deck starts in (SHULL-CHG-0189). With it,
  * Create offers a Look choice; without it, decks are built as before, in the classic twelve layouts. */
 import { TEMPLATES, OPTIONS, DEFAULT_OPTIONS, FORMS } from './catalog.mjs';
-import { PICTURES_OPTION, LOOK_CHOICES, lookOption } from '../run/pictures.mjs';
+import { PICTURES_OPTION, LOOK_CHOICES, lookOption, STYLE_LIST, checkStyles, pictureStyleOption } from '../run/pictures.mjs';
 
 export const TEMPLATE_LIST = 'templates/content-factory.json';
 export const TEMPLATE_SCHEMA = 'shull.templates/1';
@@ -66,12 +70,25 @@ export function familyForResource(resource) {
 export const canTicket = (familyId, pack) => !!templateFor(familyId) && !!pack?.types?.includes(templateFor(familyId).type);
 
 const baseOptions = (familyId) => OPTIONS[familyId] ?? (templateFor(familyId) ? DEFAULT_OPTIONS : []);
-/** Does WorkWork's list let Codex make this template's pictures (SHULL-CHG-0188)? Never from the built-in table. */
+/** Does WorkWork's list let Codex make this template's pictures (SHULL-CHG-0188, 0190)? Never from the built-in table. */
 export const codexPictures = (familyId) => !!templateFor(familyId)?.pictures?.includes('codex');
+/** Does any template in use let Codex make its pictures? (Settings shows the picture limit then.) */
+export const anyCodexPictures = () => Object.keys(templates()).some(codexPictures);
+/** WorkWork's picture styles in use ({id: {name, hint, text}}), or null. */
+export const pictureStyles = () => active?.styles ?? null;
+/** The picture style this template starts on, for a template that isn't a slide deck; null otherwise. */
+export const startStyle = (familyId) => {
+  const t = templateFor(familyId);
+  return t?.type !== 'Slides' && codexPictures(familyId) && pictureStyles()?.[t.pictureStyle] ? t.pictureStyle : null;
+};
 /** The look WorkWork's list starts this template's decks in ('studio' or 'classic'), or null when it names none. */
 export const defaultLook = (familyId) => (LOOK_CHOICES[templateFor(familyId)?.look] ? templateFor(familyId).look : null);
 export function optionsFor(familyId) {
-  const extra = [...(defaultLook(familyId) ? [lookOption(defaultLook(familyId))] : []), ...(codexPictures(familyId) ? [PICTURES_OPTION] : [])];
+  const extra = [
+    ...(defaultLook(familyId) ? [lookOption(defaultLook(familyId))] : []),
+    ...(codexPictures(familyId) ? [PICTURES_OPTION] : []),
+    ...(startStyle(familyId) ? [pictureStyleOption(startStyle(familyId), pictureStyles())] : []),
+  ];
   return extra.length ? [...baseOptions(familyId), ...extra] : baseOptions(familyId);
 }
 export const formsFor = (familyId) => FORMS.filter((f) => !(f.id === 'key' && templateFor(familyId)?.noKey));
@@ -99,7 +116,7 @@ const FAMILY = /^[a-z0-9][a-z0-9-]*$/;
  * Check WorkWork's list. Entries that can't be used are left out and said why; the rest are kept.
  * @returns {{table: object|null, problems: string[]}} table is null when nothing in it can be used.
  */
-export function checkTemplateList(json, { types = null } = {}) {
+export function checkTemplateList(json, { types = null, styles = null } = {}) {
   const problems = [];
   if (!json || typeof json !== 'object' || json.schema !== TEMPLATE_SCHEMA || !json.templates || typeof json.templates !== 'object' || Array.isArray(json.templates)) {
     return { table: null, problems: [`${TEMPLATE_LIST} isn't a ${TEMPLATE_SCHEMA} template list.`] };
@@ -115,11 +132,21 @@ export function checkTemplateList(json, { types = null } = {}) {
       : t.split != null && !['each', 'combined'].includes(t.split) ? 'split must be "each" or "combined"'
       : t.noKey != null && typeof t.noKey !== 'boolean' ? 'noKey must be true or false'
       : t.descriptor != null && (typeof t.descriptor !== 'string' || !DESCRIPTOR.test(t.descriptor) || t.descriptor.length > 30) ? 'descriptor must be one to a few capitalised words, like "Multiple Choice"'
-      : t.pictures != null && (!Array.isArray(t.pictures) || t.pictures.some((x) => x !== 'codex') || t.type !== 'Slides') ? 'pictures must be ["codex"], and only on a Slides template'
       : t.look != null && (!['studio', 'classic'].includes(t.look) || t.type !== 'Slides') ? 'look must be "studio" or "classic", and only on a Slides template'
       : null;
     if (why) { problems.push(`${TEMPLATE_LIST}: "${id}" is left out because ${why}.`); continue; }
-    table[id] = { type: t.type, skill: t.skill, formats: [...new Set(t.formats)], ...(t.split === 'combined' ? { split: 'combined' } : {}), ...(t.noKey ? { noKey: true } : {}), ...(t.descriptor ? { descriptor: t.descriptor } : {}), ...(t.pictures?.length ? { pictures: ['codex'] } : {}), ...(t.look ? { look: t.look } : {}) };
+    // Pictures: a problem here only takes Codex pictures off the template, never the template itself.
+    let pictures = false;
+    if (t.pictures != null) {
+      const no = !Array.isArray(t.pictures) || t.pictures.some((x) => x !== 'codex') ? 'pictures must be ["codex"]'
+        : t.type === 'Slides' ? (t.pictureStyle != null && t.pictureStyle !== 'studio' ? 'a slide deck\'s pictures are in the studio style' : null)
+        : !styles ? `${STYLE_LIST} couldn't be used`
+        : typeof t.pictureStyle !== 'string' || t.pictureStyle === 'studio' || !styles[t.pictureStyle] ? `its pictureStyle isn't one of the styles in ${STYLE_LIST}`
+        : null;
+      if (no) problems.push(`${TEMPLATE_LIST}: "${id}" is offered without Codex pictures because ${no}.`);
+      else pictures = true;
+    }
+    table[id] = { type: t.type, skill: t.skill, formats: [...new Set(t.formats)], ...(t.split === 'combined' ? { split: 'combined' } : {}), ...(t.noKey ? { noKey: true } : {}), ...(t.descriptor ? { descriptor: t.descriptor } : {}), ...(pictures ? { pictures: ['codex'], ...(t.type !== 'Slides' ? { pictureStyle: t.pictureStyle } : {}) } : {}), ...(t.look ? { look: t.look } : {}) };
   }
   if (!Object.keys(table).length) return { table: null, problems: [...problems, `${TEMPLATE_LIST} lists no template Content Factory can use, so the built-in list is used.`] };
   return { table, problems };
@@ -136,6 +163,17 @@ export async function readTemplateList(sys, dir, { types = null } = {}) {
   try { json = JSON.parse(await sys.readText(file)); } catch {
     return { source: 'built-in', table: null, problems: [`${TEMPLATE_LIST} couldn't be read, so the built-in list is used.`] };
   }
-  const { table, problems } = checkTemplateList(json, { types });
-  return table ? { source: 'workwork', table, problems } : { source: 'built-in', table: null, problems };
+  // The picture styles (SHULL-CHG-0190), only when the list gives a template that isn't a deck its pictures.
+  const wantsStyles = Object.values(json?.templates ?? {}).some((t) => t?.pictures != null && t?.type !== 'Slides');
+  let styles = null;
+  const styleProblems = [];
+  if (wantsStyles) {
+    const sf = sys.join(dir, ...STYLE_LIST.split('/'));
+    let sj = null;
+    try { if (await sys.exists(sf)) sj = JSON.parse((await sys.readText(sf)).replace(/^\uFEFF/, '')); } catch { /* unreadable */ }
+    const c = sj ? checkStyles(sj) : { styles: null, problems: [`${STYLE_LIST} couldn't be read, so Codex pictures are offered on slides only.`] };
+    styles = c.styles; styleProblems.push(...c.problems);
+  }
+  const { table, problems } = checkTemplateList(json, { types, styles });
+  return table ? { source: 'workwork', table, styles, problems: [...styleProblems, ...problems] } : { source: 'built-in', table: null, problems };
 }
