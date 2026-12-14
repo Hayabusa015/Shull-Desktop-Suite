@@ -211,12 +211,17 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
       if (exitCode !== 0) return null;
       const stop = async (why) => { say(r, `${why} The deck keeps its plain dark grounds.`); await setPictures(r.jobId, { stage: 'skipped', why }); return null; };
       if (sys.platform !== 'win32') return stop('Codex pictures run on Windows only for now, so none were made.');
+      // Past the build already (a plan exists): Codex never runs a second time for the same attempt.
+      if (await sys.exists(sys.join(pdir, PIC.plan))) return stop('The pictures for this attempt were already asked for once, so Codex was not run again.');
       let json = null;
       try { json = JSON.parse((await sys.readText(sys.join(pdir, PIC.request))).replace(/^\uFEFF/, '')); } catch { /* none */ }
       if (!json) return stop("Claude Code didn't leave the picture list, so no pictures were made.");
       const { take, over, problems, style } = checkRequest(json, pic.cap);
       for (const p of problems) say(r, p);
       if (!take.length) return stop('The picture list has nothing Codex can make, so no pictures were made.');
+      // made/ must hold only what Codex makes: anything already there is kept aside, never counted as Codex's.
+      const madeDir = sys.join(pdir, 'made');
+      if (await sys.exists(madeDir)) await sys.rename(madeDir, sys.join(pdir, `.made-before-codex-${Date.now()}`));
       await writeJson(pdir, PIC.plan, planFile({ jobId: r.jobId, style, take, cap: pic.cap }));
       await sys.writeText(sys.join(pdir, PIC.script), pictureScript());
       await doneAside(r);
@@ -261,7 +266,7 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
   }
 
   let ending = null;
-  async function ended(jobId, exitCode, proc = null) {
+  async function ended(jobId, exitCode, proc = null) { // exitCode may be cleared below if the next stage can't start
     if (!run || run.jobId !== jobId || ending) return;
     const r = run;
     if (proc && r.proc && proc !== r.proc) return; // an earlier stage's terminal
@@ -269,10 +274,16 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     ending = (async () => {
       let next = null;
       try { next = await nextStage(r, exitCode); } catch (e) { say(r, `The picture step stopped: ${String(e?.message ?? e).slice(0, 200)}. The deck keeps its plain dark grounds.`); await setPictures(r.jobId, { stage: 'skipped', why: 'error' }).catch(() => {}); }
-      if (next) { await launch(r, next); changed('stage'); return; }
+      if (next && r.how !== 'cancel') {
+        try { await launch(r, next); changed('stage'); return; } catch (e) {
+          say(r, `The next step couldn't start: ${String(e?.message ?? e).slice(0, 200)}. Press Resume to try it again.`, 31);
+          exitCode = null; r.launchFailed = true;
+        }
+      }
       // The picture stage never fails the job: the deck was built before it, so the run completed.
-      const outcome = r.how === 'cancel' ? 'cancelled' : r.stage === 'pictures' || exitCode === 0 ? 'completed' : 'failed';
-      if (q.runs[jobId]?.pictures && r.stage === 'place') {
+      const outcome = r.how === 'cancel' ? 'cancelled' : r.launchFailed ? 'failed' : r.stage === 'pictures' || exitCode === 0 ? 'completed' : 'failed';
+      // A place stage that was cancelled or stopped keeps its stage, so Resume carries on placing and never runs Codex again.
+      if (q.runs[jobId]?.pictures && r.stage === 'place' && outcome === 'completed') {
         let review = null;
         try { review = JSON.parse((await sys.readText(sys.join(r.dir, PIC_DIR, PIC.review))).replace(/^\uFEFF/, '')); } catch { /* not written */ }
         const list = (v) => (Array.isArray(v) ? v : []);

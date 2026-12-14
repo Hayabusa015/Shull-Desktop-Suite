@@ -43,12 +43,13 @@ export const wantsPictures = (options = {}) => options.pictures === CODEX_CHOICE
 const FILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.png$/;
 /**
  * Text that can sit inside one PowerShell argument to codex.exe: Windows PowerShell 5.1 passes
- * embedded double quotes and backslashes to native programs badly, so they are changed or dropped,
- * with control characters and runs of spaces.
+ * embedded double quotes and backslashes to native programs badly, and an npm install of Codex is a
+ * .cmd file, where cmd.exe expands %NAME%; so quotes, backslashes, backticks, $ and % are changed or
+ * dropped, with control characters and runs of spaces.
  */
 export const cleanPromptText = (s) => String(s ?? '')
   .replace(/["“”„]/g, "'")
-  .replace(/[\\`$]/g, ' ')
+  .replace(/[\\`$%]/g, ' ')
   .replace(/[\u0000-\u001f\u007f]/g, ' ')
   .replace(/\s+/g, ' ')
   .trim();
@@ -123,16 +124,16 @@ function Save-Results {
 function Stop-Here($why) { $state.stopped = $why; Write-Host ''; Write-Host "Pictures stopped: $why" -ForegroundColor Yellow; Save-Results; exit 2 }
 foreach ($v in 'OPENAI_API_KEY', 'CODEX_API_KEY', 'OPENAI_BASE_URL') { if (Test-Path "Env:$v") { Remove-Item "Env:$v"; Write-Host "$v is set on this PC; it is left out for Codex, which uses your ChatGPT plan only." } }
 $codex = (Get-Command codex -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
-if (-not $codex) { Stop-Here 'Codex was not found on this PC. Install it (npm install -g @openai/codex), sign in with ChatGPT, then press Resume.' }
+if (-not $codex) { Stop-Here 'Codex was not found on this PC. Install it (npm install -g @openai/codex) and sign in with ChatGPT before your next deck. Nothing was made.' }
 $state.codex = ((& $codex --version 2>&1 | ForEach-Object { "$_" }) -join ' ').Trim()
 $codexHome = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HOME '.codex' }
 $cfg = Join-Path $codexHome 'config.toml'
 if ((Test-Path -LiteralPath $cfg) -and (Select-String -LiteralPath $cfg -Pattern '^\s*(model_provider|profile)\s*=|^\s*\[(model_providers|profiles)' -Quiet)) { Stop-Here 'Your Codex config.toml names a model provider or profile, so it might not use your ChatGPT plan. Nothing was made.' }
 $login = (& $codex login status 2>&1 | ForEach-Object { "$_" }) -join ' '
 $state.login = $login.Trim()
-if ($LASTEXITCODE -ne 0 -or $login -notmatch 'Logged in using ChatGPT') { Stop-Here 'Codex is not signed in with ChatGPT. Run codex login and choose Sign in with ChatGPT, then press Resume. Nothing was made.' }
+if ($LASTEXITCODE -ne 0 -or $login -notmatch 'Logged in using ChatGPT') { Stop-Here 'Codex is not signed in with ChatGPT. Run codex login and choose Sign in with ChatGPT before your next deck. Nothing was made.' }
 $help = (& $codex exec --help 2>&1 | ForEach-Object { "$_" }) -join ' '
-foreach ($flag in '--ephemeral', '--sandbox', '--json', '--skip-git-repo-check', '--cd') { if ($help -notmatch [regex]::Escape($flag)) { Stop-Here "This Codex ($($state.codex)) has no $flag option. Update Codex, then press Resume." } }
+foreach ($flag in '--ephemeral', '--sandbox', '--json', '--skip-git-repo-check', '--cd') { if ($help -notmatch [regex]::Escape($flag)) { Stop-Here "This Codex ($($state.codex)) has no $flag option. Update Codex before your next deck. Nothing was made." } }
 $plan = Get-Content -Raw -Encoding utf8 -LiteralPath (Join-Path $here 'plan.json') | ConvertFrom-Json
 New-Item -ItemType Directory -Force -Path $made | Out-Null
 $gen = Join-Path $codexHome 'generated_images'
@@ -223,6 +224,7 @@ export async function checkMade(sys, jobDir) {
       if (bytes) {
         info = imageInfo(bytes);
         if (!info) why = 'not a picture file';
+        else if (info.kind !== 'png') why = `a ${info.kind.toUpperCase()} file, not a PNG`;
         else if (bytes.length < MIN_BYTES) why = 'too small to be a real picture';
         else if (info.width != null && (info.width < MIN_SIDE || info.height < MIN_SIDE)) why = `only ${info.width} by ${info.height}`;
       }
@@ -272,7 +274,7 @@ export function pictureJobLines({ jobFolder, sep = '/', cap }) {
     '',
     '## Pictures: Codex makes them (WorkWork SHULL-CHG-0188)',
     `Matt picked "${CODEX_CHOICE}" for this deck. Follow "Pictures by Codex" in \`templates/slide/studio/README.md\`:`,
-    '- Build the deck in the Studio look (`templates/slide/studio/`). Give each slide a picture and a background with a `subject`, and give every picture a student could read as science (a crystal, a lattice, a reaction, apparatus) a `check` line saying what must be true of it.',
+    '- Build the deck in the Studio look (`templates/slide/studio/`). Give each slide a picture and a background with a `subject`, and give every picture that shows a real structure, reaction or piece of apparatus (a crystal, a lattice, a flame) a `check` line saying what must be true of it. Nothing a student reads as science (a label, number, formula or diagram) goes in a picture; it is built, as always.',
     `- Keep the spec as \`${[pics, FILES.spec].join(sep)}\`, and build it now with \`--pictures ${made}\`, before any picture exists: a missing picture leaves the plain dark ground.`,
     `- Then write the list of missing pictures: \`python3 scripts/image_prompts.py ${[pics, FILES.spec].join(sep)} --pictures ${made} --json\`, saved as \`${[pics, FILES.request].join(sep)}\` (use \`python\` where \`python3\` is not found).`,
     `- Do not make, draw or download any picture, and do not run Codex. When this session ends, Content Factory runs Codex for at most ${n} pictures, in the order of the list, then brings this session back to check and place them.`,

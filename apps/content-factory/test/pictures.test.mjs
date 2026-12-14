@@ -377,3 +377,45 @@ test('a job without Codex pictures runs exactly as before', async () => {
   assert.equal(ctl.picturesOf(t.jobId), null);
   assert.equal(ctl.stage, null);
 });
+
+test('review fixes: a cancelled place stage resumes placing and never runs Codex again', async () => {
+  const { outbox, pty, ctl } = setupStages();
+  const t = deckTicket();
+  const dir = join(outbox, t.jobId);
+  await ctl.submit(t, 'Prompt', { pictures: { cap: 9 } });
+  mkdirSync(join(dir, DIR, MADE), { recursive: true });
+  writeFileSync(join(dir, DIR, MADE, 'planted.png'), png(1000, 1000));
+  writeFileSync(join(dir, DIR, FILES.request), JSON.stringify(request(2)));
+  pty.spawned[0].exit(0);
+  await until(() => pty.spawned.length === 2);
+  assert.equal(existsSync(join(dir, DIR, MADE)), false, 'a file the build left in made/ is kept aside');
+  assert.ok(readdirSync(join(dir, DIR)).some((n) => n.startsWith('.made-before-codex-')));
+  mkdirSync(join(dir, DIR, MADE), { recursive: true });
+  writeFileSync(join(dir, DIR, MADE, 'pic-1.png'), png(1254, 1254));
+  pty.spawned[1].exit(0);
+  await until(() => pty.spawned.length === 3);
+  await ctl.cancel(t.jobId);
+  await until(() => existsSync(join(dir, 'finished.json')));
+  assert.equal(ctl.picturesOf(t.jobId).stage, 'place', 'still placing');
+  await ctl.resume(t.jobId);
+  await until(() => pty.spawned.length === 4);
+  assert.match(pty.spawned[3].lines[0], /place\.md/, 'Resume places; it does not build or run Codex');
+  pty.spawned[3].exit(1);
+  await until(() => ctl.running === null && existsSync(join(dir, 'finished.json')));
+});
+
+test('review fixes: a JPEG under a .png name is not placed', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'cf-jpg-'));
+  const sys = nodeSys({ home: root });
+  mkdirSync(join(root, DIR, MADE), { recursive: true });
+  writeFileSync(join(root, DIR, FILES.plan), JSON.stringify(planFile({ jobId: 'J', style: 's.', take: checkRequest(request(1), 9).take, cap: 9 })));
+  const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x03, 0xad, 0x06, 0x88, 0x03]), Buffer.alloc(40000)]);
+  writeFileSync(join(root, DIR, MADE, 'pic-1.png'), jpeg);
+  const r = await checkMade(sys, root);
+  assert.equal(r.checked.length, 0);
+  assert.equal(r.missing[0].why, 'a JPEG file, not a PNG');
+});
+
+test('review fixes: % is taken out of prompts (cmd.exe would expand it)', () => {
+  assert.doesNotMatch(cleanPromptText('100% pure %PATH% salt'), /%/);
+});

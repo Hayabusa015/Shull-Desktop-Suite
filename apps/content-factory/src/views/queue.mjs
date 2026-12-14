@@ -133,6 +133,8 @@ export function install(app) {
       const usePictures = pictures && prompt.includes('\n## Pictures: Codex makes them') ? pictures : null;
       await ctl.submit(ticket, prompt.split('<job-id>').join(jobId), { copies, references, hold, run, model, helperModels: helperModels(state.settings.stepModels), pictures: usePictures });
       state.promptEdit = null;
+      // "Codex makes them" is a yes for this one deck: the next deck starts without it.
+      if (usePictures) for (const [fam, o] of Object.entries(state.options ?? {})) if (o?.pictures) { state.options = { ...state.options, [fam]: { ...o, pictures: '' } }; keep('options', state.options); }
       state.viewJob = jobId; keep('viewJob', jobId);
       $('.tab[data-tab="queue"]').click();
       toast(ctl.running === jobId ? `Started with ${modelName(model)}. Claude Code is working in the terminal.` : `Added to the queue, to run with ${modelName(model)}.`, { tone: 'ok' });
