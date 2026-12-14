@@ -28,7 +28,7 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify, page, 
   sync: SyncInfo | null; onSync: (info: SyncInfo) => void;
   page: SettingsPage; select: (page: SettingsPage) => void;
   onView: (view: 'backup' | 'ready' | 'drivecheck') => void;
-  profiles: ProfileSummary[]; onProfiles: () => void; theme: 'dark' | 'light'; setTheme: (t: 'dark' | 'light') => void; notify: (m: string, undo?: () => void) => void;
+  profiles: ProfileSummary[]; onProfiles: () => Promise<unknown> | void; theme: 'dark' | 'light'; setTheme: (t: 'dark' | 'light') => void; notify: (m: string, undo?: () => void) => void;
 }) {
   const active = profiles.find((p) => p.active);
   useEffect(() => {
@@ -283,9 +283,9 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify, page, 
       </div>
       {removing && (
         <ConfirmDialog title={`Remove ${removing.name} from the list?`} confirm="Remove from list"
-          body={<>File Butler stops using this library. Nothing in <span className="mono">{removing.rootPath}</span> is moved, renamed or deleted, and you can add the folder again later.</>}
+          body={<>File Butler stops using this library. Nothing in <span className="mono">{removing.rootPath}</span> is moved, renamed or deleted, and you can add the folder again later as a new library (its File Butler history starts over).</>}
           onClose={() => setRemoving(null)}
-          onConfirm={async () => { await api.removeProfile(removing.id); notify(`${removing.name} is off the list. Its files are untouched.`); onProfiles(); }} />
+          onConfirm={async () => { await api.removeProfile(removing.id); await onProfiles(); notify(`${removing.name} is off the list. Its files are untouched.`); }} />
       )}
     </div>
   );

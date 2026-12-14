@@ -295,6 +295,7 @@ h2.section { font-family: var(--font-display); text-transform: uppercase; letter
 .profile-row { grid-template-columns: auto minmax(0, 1fr) auto; }
 .profile-row:last-child, .watch-row:last-child { border-bottom: 0; }
 .profile-row .pmeta { min-width: 0; }
+.settings-content .profile-row .pactions { margin-top: 0; justify-content: flex-end; }
 .ppath, .wpath { font-size: 12.5px; color: var(--text-muted); word-break: break-all; }
 .watch-row .wpath strong { color: var(--text); }
 .watch-row .wopts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; font-size: 13px; color: var(--text-muted); }
@@ -424,7 +425,7 @@ label.check { display: flex !important; flex-direction: row !important; align-it
   /* A wizard is at most the window's height, so a step taller than that scrolls instead of being cut off
      (Windows display scaling at 125-150% leaves about 650px). */
   overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
-.wiz-body.center { align-items: center; justify-content: center; text-align: center; }
+.wiz-body.center { align-items: center; justify-content: safe center; text-align: center; scrollbar-gutter: auto; }
 .src-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
 .src { position: relative; display: flex; align-items: center; gap: 14px; padding: 16px; border-radius: 8px; border: 1px solid var(--hairline-strong); background: var(--glass);
   cursor: pointer; text-align: left; min-width: 0; box-shadow: inset 0 1px 0 color-mix(in srgb, var(--sds-porcelain) 6%, transparent); }
@@ -444,14 +445,14 @@ label.check { display: flex !important; flex-direction: row !important; align-it
 /* A footer outside the scrolling body (Set up sync): Back and Next stay in view on every step. */
 .wizard > .wiz-foot { flex: 0 0 auto; margin: 0; padding: 14px 24px 18px; }
 .wizard > .err { flex: 0 0 auto; margin: 0 24px; }
-/* Short windows: a smaller header leaves more room for the step itself. */
+/* Short windows: a smaller Set up sync header leaves more room for the step itself. Its promise line
+   stays, on one line. */
 @media (max-height: 720px) {
-  .wiz-head { padding: 14px 24px 12px; gap: 14px; }
-  .wiz-tile { width: 44px; height: 44px; }
-  .wiz-titles h2 { font-size: 24px; }
-  .wiz-titles p { display: none; }
-  .setup-wizard .wiz-head { row-gap: 8px; }
-  .wiz-steps li { padding: 4px 10px; }
+  .sync-wizard .wiz-head { padding: 14px 24px 12px; gap: 14px; row-gap: 8px; }
+  .sync-wizard .wiz-tile { width: 44px; height: 44px; }
+  .sync-wizard .wiz-titles h2 { font-size: 24px; }
+  .sync-wizard .wiz-titles p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sync-wizard .wiz-steps li { padding: 4px 10px; }
 }
 .switch { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; font-size: 13.5px; user-select: none; }
 .switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }

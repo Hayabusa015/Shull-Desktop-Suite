@@ -204,15 +204,15 @@ test('Manage libraries: Remove takes a library off the list, never the open one,
   await row('Personal').getByRole('button', { name: 'Remove' }).click();
   await page.getByRole('dialog', { name: 'Remove Personal from the list?' }).getByRole('button', { name: 'Remove from list' }).click();
   await page.getByText('Personal is off the list. Its files are untouched.').waitFor();
-  assert.equal(await row('Personal').count(), 0);
+  await row('Personal').waitFor({ state: 'detached' });
   assert.equal(await page.locator('.profile-row').count(), 1);
   assert.equal(await row('Teaching').getByRole('button', { name: 'Remove' }).count(), 0, 'the open library has no Remove');
 
   // Set up sync no longer reports a library in SHULL Science.
   await page.getByRole('button', { name: /Storage & sync/ }).click();
   const card = page.getByTestId('sync-setup-card');
-  await page.waitForFunction(() => !document.querySelector('[data-testid="sync-setup-card"]')?.textContent.includes('SHULL Science folder'));
-  assert.doesNotMatch(await card.textContent(), /SHULL Science folder/);
+  await card.getByRole('status').filter({ hasNotText: 'Checking' }).waitFor();
+  assert.doesNotMatch(await card.getByRole('status').textContent(), /SHULL Science folder/);
   assert.deepEqual(errors, []);
   await page.close();
 });

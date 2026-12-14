@@ -6,7 +6,7 @@
    make are settings (which library is open, the outbox, the SHULL Science folder, backup) and one new
    empty folder in My Drive for Home and school. It never moves, renames, replaces or deletes a file.
    Reopen it any time from Settings › Storage & sync to check that everything is still set up. */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { LibraryHealth, LinkFolder, ProfileSummary, SetupHealth, SetupIssue, UpdateStatus } from '@shull/shared-types';
 import { api, isTauri, pickFolder } from '../api';
 import { AsyncButton } from '../components/AsyncButton';
@@ -102,7 +102,7 @@ export function SyncWizard({ profiles, onProfiles, onClose, notify }: {
   const at = STEPS.findIndex((s) => s.id === step);
   // Each step starts at its top: the body scrolls when a step is taller than the window.
   const bodyRef = useRef<HTMLDivElement>(null);
-  useEffect(() => { bodyRef.current?.scrollTo({ top: 0 }); }, [step]);
+  useLayoutEffect(() => { bodyRef.current?.scrollTo({ top: 0 }); }, [step]);
   const go = (s: Step) => { setErr(null); setStep(s); if (s === 'done' || s === 'check') refresh(); };
   const next = () => go(STEPS[Math.min(at + 1, STEPS.length - 1)].id);
   const back = () => go(STEPS[Math.max(at - 1, 0)].id);
