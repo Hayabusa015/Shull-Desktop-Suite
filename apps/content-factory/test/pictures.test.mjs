@@ -419,3 +419,48 @@ test('review fixes: a JPEG under a .png name is not placed', async () => {
 test('review fixes: % is taken out of prompts (cmd.exe would expand it)', () => {
   assert.doesNotMatch(cleanPromptText('100% pure %PATH% salt'), /%/);
 });
+
+/* ---------- the Studio look as the starting look (WorkWork SHULL-CHG-0189) ---------- */
+
+test('the Look choice appears only when WorkWork names a look, with that look first', () => {
+  try {
+    useTemplates(null);
+    assert.ok(!optionsFor('slide').some((d) => d.id === 'look'), 'not from the built-in table');
+    const list = (look) => ({ schema: 'shull.templates/1', templates: { slide: { type: 'Slides', skill: 'build-presentation', formats: ['pptx'], noKey: true, look } } });
+    const ok = checkTemplateList(list('studio'));
+    assert.equal(ok.table.slide.look, 'studio');
+    useTemplates({ source: 'workwork', ...ok });
+    assert.deepEqual(optionsFor('slide').find((d) => d.id === 'look').choices, ['Studio', 'Classic (twelve layouts)']);
+    useTemplates({ source: 'workwork', ...checkTemplateList(list('classic')) });
+    assert.deepEqual(optionsFor('slide').find((d) => d.id === 'look').choices, ['Classic (twelve layouts)', 'Studio']);
+    assert.ok(checkTemplateList(list('neon')).problems[0].includes('look must be "studio" or "classic"'));
+  } finally { useTemplates(null); }
+});
+
+test('a deck is built in the look WorkWork starts it in, unless Matt picks the other; Codex pictures always use Studio', () => {
+  try {
+    const list = { schema: 'shull.templates/1', templates: { slide: { type: 'Slides', skill: 'build-presentation', formats: ['pptx'], noKey: true, pictures: ['codex'], look: 'studio' } } };
+    useTemplates({ source: 'workwork', ...checkTemplateList(list) });
+    const family = { id: 'slide', name: 'Section slide deck', folder: 'slide' };
+    const course = { slug: 'chemistry', name: 'Chemistry' };
+    const unit = { number: 4, title: 'Chemical Bonding', sections: [{ code: '4.2', title: 'Ionic Bonding' }] };
+    const plan = { resources: [{ line: 'r1', sections: ['4.2'], outputs: [{ expectedName: 'C4.2 Slides - Ionic Bonding.pptx' }] }] };
+    const base = { family, course, unit, plan, optionDefs: optionsFor('slide'), jobFolder: 'J', pictureCap: 3 };
+    const studio = buildPrompt({ ...base, options: {} });
+    assert.match(studio, /Section slide deck, Studio look \(`templates\/slide\/studio\/`\)/);
+    assert.match(studio, /## Look: Studio/);
+    assert.match(studio, /chatgpt-prompts\.txt/);
+    assert.match(studio, /- Template: `templates\/slide\/studio\/`/);
+    assert.doesNotMatch(studio, /## Pictures: Codex/);
+    const classic = buildPrompt({ ...base, options: { look: 'Classic (twelve layouts)' } });
+    assert.match(classic, /Section slide deck \(`templates\/slide\/`\)/);
+    assert.doesNotMatch(classic, /## Look: Studio/);
+    const codex = buildPrompt({ ...base, options: { look: 'Classic (twelve layouts)', pictures: CODEX_CHOICE } });
+    assert.match(codex, /Studio look \(`templates\/slide\/studio\/`\)/, 'Codex pictures need the Studio look');
+    assert.match(codex, /## Pictures: Codex makes them/);
+    assert.doesNotMatch(codex, /## Look: Studio/, 'one section, not two');
+    useTemplates(null);
+    const before = buildPrompt({ ...base, optionDefs: optionsFor('slide'), options: {} });
+    assert.match(before, /Section slide deck \(`templates\/slide\/`\)/, 'without WorkWork\'s look, decks are built as before');
+  } finally { useTemplates(null); }
+});

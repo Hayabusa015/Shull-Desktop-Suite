@@ -21,9 +21,11 @@
  * `descriptor` (optional) tells apart templates of the same type, such as "Multiple Choice", "Written" and
  * "Edulastic" tests: it goes into every planned file name, through WorkWork's documentName().
  * `pictures` (optional, Slides only): `["codex"]` means WorkWork allows Codex to make the deck's pictures
- * when Matt picks it (SHULL-CHG-0188). Only then does Create offer "Pictures: Codex makes them". */
+ * when Matt picks it (SHULL-CHG-0188). Only then does Create offer "Pictures: Codex makes them".
+ * `look` (optional, Slides only): "studio" or "classic", the look a deck starts in (SHULL-CHG-0189). With it,
+ * Create offers a Look choice; without it, decks are built as before, in the classic twelve layouts. */
 import { TEMPLATES, OPTIONS, DEFAULT_OPTIONS, FORMS } from './catalog.mjs';
-import { PICTURES_OPTION } from '../run/pictures.mjs';
+import { PICTURES_OPTION, LOOK_CHOICES, lookOption } from '../run/pictures.mjs';
 
 export const TEMPLATE_LIST = 'templates/content-factory.json';
 export const TEMPLATE_SCHEMA = 'shull.templates/1';
@@ -66,7 +68,12 @@ export const canTicket = (familyId, pack) => !!templateFor(familyId) && !!pack?.
 const baseOptions = (familyId) => OPTIONS[familyId] ?? (templateFor(familyId) ? DEFAULT_OPTIONS : []);
 /** Does WorkWork's list let Codex make this template's pictures (SHULL-CHG-0188)? Never from the built-in table. */
 export const codexPictures = (familyId) => !!templateFor(familyId)?.pictures?.includes('codex');
-export const optionsFor = (familyId) => (codexPictures(familyId) ? [...baseOptions(familyId), PICTURES_OPTION] : baseOptions(familyId));
+/** The look WorkWork's list starts this template's decks in ('studio' or 'classic'), or null when it names none. */
+export const defaultLook = (familyId) => (LOOK_CHOICES[templateFor(familyId)?.look] ? templateFor(familyId).look : null);
+export function optionsFor(familyId) {
+  const extra = [...(defaultLook(familyId) ? [lookOption(defaultLook(familyId))] : []), ...(codexPictures(familyId) ? [PICTURES_OPTION] : [])];
+  return extra.length ? [...baseOptions(familyId), ...extra] : baseOptions(familyId);
+}
 export const formsFor = (familyId) => FORMS.filter((f) => !(f.id === 'key' && templateFor(familyId)?.noKey));
 
 /** Forms that can't both be ticked: two versions or three. Ticking one unticks the other. */
@@ -109,9 +116,10 @@ export function checkTemplateList(json, { types = null } = {}) {
       : t.noKey != null && typeof t.noKey !== 'boolean' ? 'noKey must be true or false'
       : t.descriptor != null && (typeof t.descriptor !== 'string' || !DESCRIPTOR.test(t.descriptor) || t.descriptor.length > 30) ? 'descriptor must be one to a few capitalised words, like "Multiple Choice"'
       : t.pictures != null && (!Array.isArray(t.pictures) || t.pictures.some((x) => x !== 'codex') || t.type !== 'Slides') ? 'pictures must be ["codex"], and only on a Slides template'
+      : t.look != null && (!['studio', 'classic'].includes(t.look) || t.type !== 'Slides') ? 'look must be "studio" or "classic", and only on a Slides template'
       : null;
     if (why) { problems.push(`${TEMPLATE_LIST}: "${id}" is left out because ${why}.`); continue; }
-    table[id] = { type: t.type, skill: t.skill, formats: [...new Set(t.formats)], ...(t.split === 'combined' ? { split: 'combined' } : {}), ...(t.noKey ? { noKey: true } : {}), ...(t.descriptor ? { descriptor: t.descriptor } : {}), ...(t.pictures?.length ? { pictures: ['codex'] } : {}) };
+    table[id] = { type: t.type, skill: t.skill, formats: [...new Set(t.formats)], ...(t.split === 'combined' ? { split: 'combined' } : {}), ...(t.noKey ? { noKey: true } : {}), ...(t.descriptor ? { descriptor: t.descriptor } : {}), ...(t.pictures?.length ? { pictures: ['codex'] } : {}), ...(t.look ? { look: t.look } : {}) };
   }
   if (!Object.keys(table).length) return { table: null, problems: [...problems, `${TEMPLATE_LIST} lists no template Content Factory can use, so the built-in list is used.`] };
   return { table, problems };

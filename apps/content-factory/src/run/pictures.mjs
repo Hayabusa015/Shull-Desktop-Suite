@@ -17,6 +17,21 @@ export const CODEX_CHOICE = 'Codex makes them';
 export const PICTURES_OPTION = { id: 'pictures', label: 'Pictures', kind: 'choice', choices: ['', CODEX_CHOICE] };
 export const PICTURE_CAP = { min: 1, max: 12, def: 9 };
 
+/** The two slide looks (WorkWork SHULL-CHG-0186, 0189), as Create shows them. */
+export const LOOK_CHOICES = { studio: 'Studio', classic: 'Classic (twelve layouts)' };
+/** The Look choice, the template's default first (a select with no saved pick shows the first). */
+export const lookOption = (def) => ({ id: 'look', label: 'Look', kind: 'choice', choices: def === 'classic' ? [LOOK_CHOICES.classic, LOOK_CHOICES.studio] : [LOOK_CHOICES.studio, LOOK_CHOICES.classic] });
+/**
+ * The look a deck is built in: Codex pictures need the Studio look; otherwise Matt's pick, else the
+ * template's default from WorkWork's list, else classic (as before SHULL-CHG-0189).
+ */
+export function deckLook(options = {}, def = null) {
+  if (wantsPictures(options)) return 'studio';
+  if (options.look === LOOK_CHOICES.studio) return 'studio';
+  if (options.look === LOOK_CHOICES.classic) return 'classic';
+  return def === 'studio' ? 'studio' : 'classic';
+}
+
 export const DIR = 'pictures';
 export const MADE = 'made';
 export const FILES = {
@@ -263,6 +278,21 @@ export function placePrompt({ jobFolder, sep = '/', checked, missing, over = [],
   L.push(`5. Write \`${[pics, FILES.review].join(sep)}\`: \`{"placed": ["file.png", ...], "rejected": [{"file": "...", "reason": "..."}], "missing": ["file.png", ...]}\`.`);
   L.push('6. Write `.done.json` in the job folder, containing `{"done": true}`, then give a short final report: how many pictures were placed, and each rejected one with its reason.');
   return L.join('\n') + '\n';
+}
+
+/** The prompt section a Studio deck gets when Matt makes its pictures himself (SHULL-CHG-0189). */
+export function studioJobLines({ jobFolder, sep = '/' }) {
+  const pics = [jobFolder, DIR].join(sep);
+  const made = [pics, MADE].join(sep);
+  return [
+    '',
+    '## Look: Studio (WorkWork SHULL-CHG-0186, 0189)',
+    'Build this deck in the Studio look, following `templates/slide/studio/README.md` (`build_studio.js`), not the twelve classic layouts.',
+    '- Give each slide a picture and a background with a `subject`, and give every picture that shows a real structure, reaction or piece of apparatus (a crystal, a lattice, a flame) a `check` line saying what must be true of it. Nothing a student reads as science (a label, number, formula or diagram) goes in a picture; it is built, as always.',
+    `- Keep the spec as \`${[pics, FILES.spec].join(sep)}\`, and build it with \`--pictures ${made}\`. The pictures don't exist yet, so the deck has the plain dark ground for now.`,
+    `- Then save the ChatGPT prompts for Matt: \`python3 scripts/image_prompts.py ${[pics, FILES.spec].join(sep)} --pictures ${made}\`, saved as \`${[pics, 'chatgpt-prompts.txt'].join(sep)}\` (use \`python\` where \`python3\` is not found). He makes the pictures in ChatGPT, saves them in \`${made}\` and builds again.`,
+    '- Do not make, draw or download any picture yourself.',
+  ];
 }
 
 /** The prompt section a deck job gets when Matt picks Codex pictures (before "## Where things are"). */
