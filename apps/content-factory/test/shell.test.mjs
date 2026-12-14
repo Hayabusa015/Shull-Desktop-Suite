@@ -520,6 +520,12 @@ test('Generate: the ticket is written, Claude Code runs in the terminal, Finishe
   assert.match(await page.locator('#qsum .qsum-legend').textContent(), /Ready for review1/);
   assert.equal(await page.locator('#qsum .qsum-now').count(), 0, 'nothing running: no Now block');
   assert.equal(await page.evaluate(() => window.__badge), '');
+  // The run has ended: no card keeps working (Dec 14, the Overseer stuck on "Writing its report" on a filed job).
+  await page.locator('#qcrew .crewcard.r-overseer.done').waitFor({ timeout: 8000 });
+  assert.match(await page.locator('#qcrew .crewcard.r-overseer .cstate').textContent(), /Done/);
+  assert.equal(await page.locator('#qcrew .crewcard.working, #qcrew .crewcard.waiting, #qcrew .cdoing').count(), 0);
+  assert.match(await page.locator('#qcrew .crewcard.r-designer .cstate').textContent(), /Stopped/);
+  assert.doesNotMatch(await page.locator('#qcrew .crewhead').textContent(), /working now/);
   await page.getByRole('button', { name: 'Open folder' }).click();
   assert.equal(await page.evaluate(() => window.__opened), dir);
   await shot(page, 'cf-queue-ready');
