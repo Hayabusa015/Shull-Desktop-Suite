@@ -249,3 +249,17 @@ test('against the real WorkWork: a whole unit plans with WorkWork’s own names,
     }
   }
 });
+
+test('with WorkWork\'s slide default of one deck a unit (SHULL-CHG-0191), a whole unit makes one slide deck named for the unit', () => {
+  const l = checkTemplateList({ ...LIST, templates: { ...LIST.templates, slide: { ...LIST.templates.slide, split: 'combined' } } }, { types: TYPES });
+  assert.deepEqual(l.problems, []);
+  useTemplates({ source: 'workwork', ...l });
+  assert.equal(unitSplit('slide'), 'combined');
+  const choices = unitDefaults({ pack, course, unit, jobs: [], library: [] });
+  const run = planUnit({ pack, course, unit, choices, libreoffice: true });
+  const slides = run.jobs.filter((j) => j.familyId === 'slide');
+  assert.equal(slides.length, 1);
+  assert.deepEqual(slides[0].codes, ['6.1', '6.2', '6.3', '6.4']);
+  assert.match(slides[0].plan.resources[0].outputs[0].expectedName, /^C Unit 6 Slides/);
+  assert.equal(slides[0].plan.resources[0].scope, 'unit');
+});
