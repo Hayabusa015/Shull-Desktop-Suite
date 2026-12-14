@@ -476,6 +476,13 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
     }
     case 'list_profiles': return profiles;
     case 'switch_profile': profiles = profiles.map((p) => ({ ...p, active: p.id === a.id })); return profiles;
+    case 'remove_profile': {
+      const p = profiles.find((x) => x.id === a.id);
+      if (!p) throw new Error("That library isn't on the list any more.");
+      if (p.active) throw new Error('This is the open library. Switch to another library first, then remove it.');
+      profiles = profiles.filter((x) => x.id !== a.id);
+      return profiles;
+    }
     case 'create_profile': {
       if (profiles.some((p) => p.name.toLowerCase() === String(a.name).toLowerCase())) throw new Error(`a profile named "${a.name}" already exists`);
       const p: ProfileSummary = { id: `p-${Date.now()}`, name: a.name, kind: a.kind, rootPath: a.root, active: !profiles.some((x) => x.active) };

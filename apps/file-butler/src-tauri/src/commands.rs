@@ -86,6 +86,23 @@ pub fn switch_profile(app: AppHandle, state: S, id: String) -> Cmd<Vec<ProfileSu
     s.store.list_profiles().map_err(|e| e.to_string())
 }
 
+/// Take a library off the list (Settings › Manage libraries). Only the entry goes: its folder, its
+/// files and its database file stay exactly as they are. The open library can't be removed. Its
+/// background workers stop first, so nothing reads or writes in that folder afterwards.
+#[tauri::command]
+pub fn remove_profile(app: AppHandle, state: S, id: String) -> Cmd<Vec<ProfileSummary>> {
+    let mut s = lock(&state);
+    if s.active.as_ref().is_some_and(|p| p.id == id) {
+        return Err(
+            "This is the open library. Switch to another library first, then remove it.".into(),
+        );
+    }
+    let removed = s.store.remove_profile(&id).map_err(|e| e.to_string())?;
+    s.forget_profile(&removed.id);
+    crate::tray::refresh(&app, &s);
+    s.store.list_profiles().map_err(|e| e.to_string())
+}
+
 /// Image thumbnails are served through the asset protocol, scoped to the active profile's root only.
 pub fn allow_assets(app: &AppHandle, s: &AppState) {
     if let Some(p) = &s.active {

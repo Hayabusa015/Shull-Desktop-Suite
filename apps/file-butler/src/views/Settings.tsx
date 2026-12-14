@@ -10,6 +10,7 @@ import { ProfileForm } from './ProfileForm';
 import { IntakeSettings } from './IntakeSettings';
 import { ContentFactorySettings } from './ContentFactorySettings';
 import { AsyncButton } from '../components/AsyncButton';
+import { ConfirmDialog } from '../components/Dialogs';
 import { UpdatesCard } from '../components/UpdatesCard';
 import { SyncSetupCard } from './SyncWizard';
 
@@ -35,6 +36,7 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify, page, 
   }, [page]);
   const [backup, setBackup] = useState<BackupStatus | null>(null);
   const [backupError, setBackupError] = useState('');
+  const [removing, setRemoving] = useState<ProfileSummary | null>(null);
   useEffect(() => {
     if (page !== 'storage') return;
     let live = true;
@@ -100,7 +102,7 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify, page, 
         </nav>
         <div className="settings-content">
         {page === 'storage' && active && <>
-          <SyncSetupCard onOpen={onSyncWizard} profileId={active.id} stamp={setupStamp} />
+          <SyncSetupCard onOpen={onSyncWizard} profileId={active.id} stamp={setupStamp} libraries={profiles.map((p) => p.id).join()} />
           <LinkedLibrary active={active} sync={sync} onSync={onSync} notify={notify}/>
           {active.kind === 'teaching' ?
             <ContentFactorySettings key={active.id} profile={active} onView={onView} /> :
@@ -137,7 +139,10 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify, page, 
                 <div>{p.name} <small style={{ color: 'var(--text-muted)' }}>· {p.kind}{p.active ? ' · active' : ''}</small></div>
                 <div className="ppath" title={p.rootPath}>{p.rootPath}</div>
               </div>
-              {!p.active && <AsyncButton onRun={async () => { await api.switchProfile(p.id); onProfiles(); }}>Select</AsyncButton>}
+              {!p.active && <div className="pactions">
+                <AsyncButton onRun={async () => { await api.switchProfile(p.id); onProfiles(); }}>Select</AsyncButton>
+                <button className="btn ghost" onClick={() => setRemoving(p)}>Remove</button>
+              </div>}
             </div>
           ))}
           <h2 className="section">Add a library</h2>
@@ -276,6 +281,12 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify, page, 
         </section>
         </div>
       </div>
+      {removing && (
+        <ConfirmDialog title={`Remove ${removing.name} from the list?`} confirm="Remove from list"
+          body={<>File Butler stops using this library. Nothing in <span className="mono">{removing.rootPath}</span> is moved, renamed or deleted, and you can add the folder again later.</>}
+          onClose={() => setRemoving(null)}
+          onConfirm={async () => { await api.removeProfile(removing.id); notify(`${removing.name} is off the list. Its files are untouched.`); onProfiles(); }} />
+      )}
     </div>
   );
 }

@@ -162,6 +162,7 @@ pub fn run() {
             commands::list_profiles,
             commands::create_profile,
             commands::switch_profile,
+            commands::remove_profile,
             commands::library_list,
             commands::library_tree,
             commands::library_properties,

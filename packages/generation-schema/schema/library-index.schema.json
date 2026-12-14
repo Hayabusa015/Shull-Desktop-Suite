@@ -31,7 +31,7 @@
           "resourceId": {"$ref": "#/$defs/ulid"},
           "title": {"type": "string"},
           "course": {"type": "string"},
-          "scope": {"enum": ["section", "unit", "course"]},
+          "scope": {"enum": ["section", "unit", "course", "midterm", "final"], "description": "As in the ticket: midterm and final are a filed exam (SHULL-CHG-0166), with unit null and no sections. Content Factory reads them to revise an exam."},
           "unit": {"type": ["integer", "null"], "minimum": 0},
           "sections": {"type": "array", "items": {"type": "string", "pattern": "^\\d+\\.\\d+$"}},
           "type": {"type": ["string", "null"]},

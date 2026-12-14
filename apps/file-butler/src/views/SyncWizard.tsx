@@ -6,7 +6,7 @@
    make are settings (which library is open, the outbox, the SHULL Science folder, backup) and one new
    empty folder in My Drive for Home and school. It never moves, renames, replaces or deletes a file.
    Reopen it any time from Settings › Storage & sync to check that everything is still set up. */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { LibraryHealth, LinkFolder, ProfileSummary, SetupHealth, SetupIssue, UpdateStatus } from '@shull/shared-types';
 import { api, isTauri, pickFolder } from '../api';
 import { AsyncButton } from '../components/AsyncButton';
@@ -100,6 +100,9 @@ export function SyncWizard({ profiles, onProfiles, onClose, notify }: {
   }, [step, open?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const at = STEPS.findIndex((s) => s.id === step);
+  // Each step starts at its top: the body scrolls when a step is taller than the window.
+  const bodyRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { bodyRef.current?.scrollTo({ top: 0 }); }, [step]);
   const go = (s: Step) => { setErr(null); setStep(s); if (s === 'done' || s === 'check') refresh(); };
   const next = () => go(STEPS[Math.min(at + 1, STEPS.length - 1)].id);
   const back = () => go(STEPS[Math.max(at - 1, 0)].id);
@@ -154,7 +157,7 @@ export function SyncWizard({ profiles, onProfiles, onClose, notify }: {
           </ol>
         </header>
 
-        <div className="wiz-body setup-body sync-body">
+        <div className="wiz-body setup-body sync-body" ref={bodyRef} data-testid="sw-body">
           {step === 'check' && <>
             <div className="setup-hero"><ShieldCheck size={34} weight="duotone" /><div>
               <h3>How this PC is set up</h3>
@@ -335,29 +338,29 @@ export function SyncWizard({ profiles, onProfiles, onClose, notify }: {
             {chosenRole === 'first' && cfLib?.link && <p className="route-note">On your other PC: open File Butler, then Settings › Storage &amp; sync › Set up sync, and choose My second PC.</p>}
           </>}
 
-          {err && <div className="err" role="alert">{err}</div>}
-          <footer className="wiz-foot">
-            {at > 0 ? <button className="btn ghost press" onClick={back}>Back</button> : <span />}
-            <AsyncButton onRun={async () => { await refresh(); }} disabled={checking}><RefreshCw size={16} /> Check again</AsyncButton>
-            {step === 'done'
-              ? <button className="btn primary press" onClick={onClose}>Close</button>
-              : <button className="btn primary press" onClick={next}>Next <ArrowRight size={16} /></button>}
-          </footer>
         </div>
+        {err && <div className="err" role="alert">{err}</div>}
+        <footer className="wiz-foot">
+          {at > 0 ? <button className="btn ghost press" onClick={back}>Back</button> : <span />}
+          <AsyncButton onRun={async () => { await refresh(); }} disabled={checking}><RefreshCw size={16} /> Check again</AsyncButton>
+          {step === 'done'
+            ? <button className="btn primary press" onClick={onClose}>Close</button>
+            : <button className="btn primary press" onClick={next}>Next <ArrowRight size={16} /></button>}
+        </footer>
       </div>
     </div>
   );
 }
 
 /** Settings › Storage & sync: what the check found, and the way into the wizard. */
-export function SyncSetupCard({ onOpen, profileId, stamp }: { onOpen: () => void; profileId: string; stamp: number }) {
+export function SyncSetupCard({ onOpen, profileId, stamp, libraries = '' }: { onOpen: () => void; profileId: string; stamp: number; libraries?: string }) {
   const [health, setHealth] = useState<SetupHealth | null>(null);
   const [failed, setFailed] = useState('');
   useEffect(() => {
     let live = true;
     api.setupHealth().then((h) => { if (live) setHealth(h); }).catch((x) => { if (live) setFailed(String(x)); });
     return () => { live = false; };
-  }, [profileId, stamp]);
+  }, [profileId, stamp, libraries]); // checked again when a library is added or removed
   const problems = health?.issues.filter((i) => i.severity === 'problem') ?? [];
   const ok = !!health && health.issues.length === 0;
   return (

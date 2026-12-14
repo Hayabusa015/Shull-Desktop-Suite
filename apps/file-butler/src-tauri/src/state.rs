@@ -258,6 +258,17 @@ impl AppState {
         Ok(())
     }
 
+    /// A library came off the list: stop its workers (each joins its thread) and drop what they
+    /// reserved, so nothing reads or writes in its folder any more.
+    pub fn forget_profile(&mut self, profile_id: &str) {
+        self.engines.remove(profile_id);
+        self.backups.remove(profile_id);
+        self.links.remove(profile_id);
+        self.destinations.remove(profile_id);
+        self.watches.remove(profile_id);
+        self.outboxes.remove(profile_id);
+    }
+
     pub fn stop_backup(&mut self, profile_id: &str) {
         self.backups.remove(profile_id);
     }

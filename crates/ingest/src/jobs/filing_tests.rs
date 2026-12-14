@@ -1002,6 +1002,18 @@ fn an_exam_is_filed_in_its_year_folder_under_exams_on_the_pc_and_in_shull_scienc
     }
     assert!(!d.join("Chemistry/Exams").exists() || d.join("Chemistry/exams").exists());
     assert!(nothing_lost(&before, &scan(&d)).is_empty());
+    // The library index lists the exam by its exam scope, which Content Factory reads to revise it,
+    // and passes its own check (File Butler 0.8.3 showed "invalid library index" after an exam).
+    let idx: Value =
+        serde_json::from_slice(&fs::read(e.outbox.join(LIBRARY_INDEX)).unwrap()).unwrap();
+    let errs = schema_errors(library_index_validator(), &idx);
+    assert!(errs.is_empty(), "{errs:?}\n{idx:#}");
+    let exam = &idx["resources"][0];
+    assert_eq!(exam["scope"], "midterm");
+    assert_eq!(exam["unit"], Value::Null);
+    assert_eq!(exam["sections"], json!([]));
+    assert_eq!(exam["course"], "chemistry");
+    assert!(check_library_index(&e.outbox, e.lib.root()).is_ok());
 
     // The written test: its names say Written, and it files beside the multiple-choice one.
     let mut w = t.clone();

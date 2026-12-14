@@ -420,7 +420,10 @@ label.check { display: flex !important; flex-direction: row !important; align-it
 .wiz-steps .dot { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; border: 1.5px solid var(--hairline-strong); }
 .wiz-steps li.on .dot { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .wiz-steps li.past .dot { background: var(--ok); color: var(--on-accent); border-color: var(--ok); }
-.wiz-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 18px 24px; gap: 12px; }
+.wiz-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 18px 24px; gap: 12px;
+  /* A wizard is at most the window's height, so a step taller than that scrolls instead of being cut off
+     (Windows display scaling at 125-150% leaves about 650px). */
+  overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .wiz-body.center { align-items: center; justify-content: center; text-align: center; }
 .src-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
 .src { position: relative; display: flex; align-items: center; gap: 14px; padding: 16px; border-radius: 8px; border: 1px solid var(--hairline-strong); background: var(--glass);
@@ -438,6 +441,18 @@ label.check { display: flex !important; flex-direction: row !important; align-it
 .src-text input { height: 32px; border-radius: 8px; border: 1px solid var(--hairline-strong); background: var(--bg); padding: 0 10px; }
 .wiz-foot { position: relative; display: flex; align-items: center; gap: 14px; justify-content: space-between; margin-top: auto; padding-top: 14px; border-top: 1px solid var(--hairline); }
 .wiz-foot .route-note { flex: 1; text-align: center; }
+/* A footer outside the scrolling body (Set up sync): Back and Next stay in view on every step. */
+.wizard > .wiz-foot { flex: 0 0 auto; margin: 0; padding: 14px 24px 18px; }
+.wizard > .err { flex: 0 0 auto; margin: 0 24px; }
+/* Short windows: a smaller header leaves more room for the step itself. */
+@media (max-height: 720px) {
+  .wiz-head { padding: 14px 24px 12px; gap: 14px; }
+  .wiz-tile { width: 44px; height: 44px; }
+  .wiz-titles h2 { font-size: 24px; }
+  .wiz-titles p { display: none; }
+  .setup-wizard .wiz-head { row-gap: 8px; }
+  .wiz-steps li { padding: 4px 10px; }
+}
 .switch { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; font-size: 13.5px; user-select: none; }
 .switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .switch .track { position: relative; width: 38px; height: 22px; border-radius: 999px; background: var(--hover); border: 1px solid var(--hairline-strong); flex: 0 0 auto; transition: background var(--dur-hover); }
