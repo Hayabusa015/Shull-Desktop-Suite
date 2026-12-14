@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, appendFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readTranscript, findSessionDir, readCrew, actionLine, roleName, shortCount, shortTime, QUIET_MS } from '../src/run/crew.mjs';
+import { readTranscript, findSessionDir, readCrew, settleCrew, endedState, actionLine, roleName, shortCount, shortTime, QUIET_MS } from '../src/run/crew.mjs';
 import { writeSession } from './fixtures/crewlog.mjs';
 import { nodeSys } from './helpers.mjs';
 
@@ -74,4 +74,37 @@ test('words for the cards', () => {
   assert.equal(shortTime(35 * 60000 + 57000), '35m 57s');
   assert.equal(shortTime(73 * 60000), '1h 13m');
   assert.ok(QUIET_MS >= 60000);
+});
+
+test('a run that has ended: nobody is still working, even on a list read while it was going (Dec 14, the stuck Overseer)', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'cf-crew-'));
+  const now = Date.UTC(2026, 11, 14, 12, 38);
+  const start = now - 15 * 60000;
+  writeSession(home, 'S3', { start, agents: [
+    { id: 'a1', type: 'auditor', description: 'Audit the midterm study guide', after: 6 * 60000, last: 8 * 60000, finished: true },
+    { id: 'd1', type: 'designer', description: 'Build the guide', after: 60000, last: 13 * 60000, finished: false } ] });
+  const sys = nodeSys({ home });
+  const dir = await findSessionDir(sys, 'S3');
+  // Read while the run was going, then kept: the Overseer and the Designer show as working.
+  const mid = await readCrew(sys, dir, 'S3', { running: true, now: start + 61000 });
+  assert.equal(mid[0].state, 'working');
+  assert.equal(mid[0].end, null);
+  assert.ok(mid.some((a) => a.role === 'Designer' && a.state === 'working'));
+  // The same list once the run has ended and the job is filed.
+  const after = settleCrew(mid, { running: false, ended: endedState('filed') });
+  assert.equal(after[0].state, 'done', 'the Overseer shows Done, not "Writing its report"');
+  assert.equal(after[0].end, mid[0].last, 'its lane stops at its last log line');
+  assert.equal(after.find((a) => a.role === 'Auditor').state, 'done');
+  assert.equal(after.find((a) => a.role === 'Designer').state, 'stopped', 'a helper that never said it finished');
+  assert.ok(after.every((a) => a.state !== 'working' && a.state !== 'waiting' && a.end != null));
+  assert.equal(mid[0].state, 'working', 'the list it was given is left as it was');
+  // While the run goes on, the list is shown as read.
+  assert.equal(settleCrew(mid, { running: true }), mid);
+  assert.equal(settleCrew(null, { running: false }), null);
+  // A stopped, cancelled, failed or cut-off run shows its Overseer as Stopped; a fresh read agrees with the settled one.
+  for (const key of ['interrupted', 'cancelled', 'failed', 'queued']) assert.equal(endedState(key), 'stopped', key);
+  for (const key of ['filed', 'generated', 'needs-review', 'mismatch', '']) assert.equal(endedState(key), 'done', key);
+  const fresh = await readCrew(sys, dir, 'S3', { running: false, now, ended: endedState('interrupted') });
+  assert.equal(fresh[0].state, 'stopped');
+  assert.deepEqual(settleCrew(mid, { running: false, ended: 'stopped' }).map((a) => a.state), fresh.map((a) => a.state));
 });

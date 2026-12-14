@@ -12,7 +12,7 @@ import { buildTicket, canTicket, newJobId } from '../create/job.mjs';
 import { EXAM_LABEL, buildExamTicket } from '../create/exam.mjs';
 import { estimate, secondsPerFile, filesDone, clock } from '../run/progress.mjs';
 import { submitButton, jobStages, pipeline, segments, indeterminate, dial, modelSelect } from '../core/ui.mjs';
-import { findSessionDir, readCrew, shortCount, shortTime } from '../run/crew.mjs';
+import { endedState, findSessionDir, readCrew, settleCrew, shortCount, shortTime } from '../run/crew.mjs';
 
 export function install(app) {
   const { $, XTERM, currentUnit, esc, icon, keep, readCourses, renderMain, state, toast } = app;
@@ -341,18 +341,33 @@ export function install(app) {
   setInterval(() => { if (state.ctl?.running) countFiles().catch(() => {}); }, 3000);
 
   /* ---------- the crew: who is working on the job, from Claude Code's own log files ---------- */
-  const crewCache = { jobId: null, dir: null, list: null, at: 0, busy: false };
+  // `running` is whether the run was going when the list was read: a list read mid-run is read again once the
+  // run ends, so the cards never keep "Working" after Claude Code has exited (Dec 14: the Overseer stuck on
+  // "Writing its report" on a filed job).
+  const crewCache = { jobId: null, dir: null, list: null, at: 0, busy: false, running: null };
   const CREW_ROLES = new Set(['overseer', 'designer', 'auditor', 'researcher', 'librarian', 'secretary', 'janitor', 'textbook-page-designer']);
+  /** How the Overseer shows once this job's run is over (Done, or Stopped for a stopped or cut-off run). */
+  function crewEnded(jobId) {
+    const c = state.ctl, j = c?.jobs.find((x) => x.ticket.jobId === jobId);
+    return endedState(j ? c.statusOf(j).key : '');
+  }
   async function loadCrew(jobId) {
     const c = state.ctl, run = c?.queue.runs[jobId];
     if (!run?.sessionId || crewCache.busy) return;
     crewCache.busy = true;
+    let running = c.running === jobId;
     try {
-      if (crewCache.jobId !== jobId) Object.assign(crewCache, { jobId, dir: null, list: null, at: 0 });
+      if (crewCache.jobId !== jobId) Object.assign(crewCache, { jobId, dir: null, list: null, at: 0, running: null });
       crewCache.dir ??= await findSessionDir(state.sys, run.sessionId);
-      crewCache.list = crewCache.dir ? await readCrew(state.sys, crewCache.dir, run.sessionId, { running: c.running === jobId }) : null;
+      crewCache.list = crewCache.dir ? await readCrew(state.sys, crewCache.dir, run.sessionId, { running, ended: crewEnded(jobId) }) : null;
+      // The run ended while the logs were being read: read them once more as an ended run.
+      if (running && c.running !== jobId && crewCache.dir) {
+        running = false;
+        crewCache.list = await readCrew(state.sys, crewCache.dir, run.sessionId, { running, ended: crewEnded(jobId) });
+      }
       crewCache.at = Date.now();
-    } catch { crewCache.list = null; } finally { crewCache.busy = false; }
+      crewCache.running = running;
+    } catch { crewCache.list = null; crewCache.running = null; } finally { crewCache.busy = false; }
   }
   /** The crew panel: a lane per agent on one timeline, then a card each with what it is doing now. */
   function crewHtml(list, running) {
@@ -387,14 +402,16 @@ export function install(app) {
     const el = $('#qcrew'), c = state.ctl, id = state.viewJob;
     if (!el || !c || !id) return;
     const running = c.running === id;
-    if (crewCache.jobId !== id || (running && Date.now() - crewCache.at > 4000)) loadCrew(id).then(() => { if (state.viewJob === id) paintCrew(); });
+    const stale = crewCache.jobId !== id || crewCache.running !== running || (running && Date.now() - crewCache.at > 4000);
+    if (stale) loadCrew(id).then(() => { if (state.viewJob === id) paintCrew(); });
     paintCrew();
   }
   function paintCrew() {
     const el = $('#qcrew'), c = state.ctl, id = state.viewJob;
     if (!el || !c) return;
-    const list = crewCache.jobId === id ? crewCache.list : null;
-    el.innerHTML = list?.[0]?.start ? crewHtml(list, c.running === id) : '';
+    const running = c.running === id;
+    const list = crewCache.jobId === id ? settleCrew(crewCache.list, { running, ended: crewEnded(id) }) : null;
+    el.innerHTML = list?.[0]?.start ? crewHtml(list, running) : '';
   }
   setInterval(() => { if (state.tab === 'queue' && state.ctl?.running && state.ctl.running === state.viewJob) drawCrew(); }, 2000);
 
