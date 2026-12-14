@@ -9,7 +9,8 @@ import { templateFor, versionLetters } from '../content/templates.mjs';
 import { ticketHead, ticketOutput } from '../content/ticket.mjs';
 import { promptHead, promptTail, typeWords } from '../content/prompt.mjs';
 import { referenceLines } from './refs.mjs';
-import { wantsPictures, pictureJobLines } from '../run/pictures.mjs';
+import { wantsPictures, pictureJobLines, studioJobLines, deckLook } from '../run/pictures.mjs';
+import { defaultLook } from '../content/templates.mjs';
 
 // The catalog, the shared ticket and prompt parts, and the template helpers, under the names this module
 // has always had (main.mjs, phone mode and the tests import them from here).
@@ -89,16 +90,24 @@ export function buildTicket({ plan, pack, course, unit, familyId, jobId, created
  */
 export function buildPrompt({ family, course, unit, plan, notes = {}, options = {}, optionDefs = [], jobFolder, more = [], refs = [], sep = '/', pictureCap = null }) {
   const tpl = templateFor(family.id);
+  // A slide deck's look (SHULL-CHG-0189): WorkWork's default look, or Matt's pick when it offers one. Read from
+  // WorkWork's list, not from optionDefs, so a whole unit's deck (which passes no options) gets it too.
+  const codexOffered = optionDefs.some((d) => d.id === 'pictures');
+  const codex = codexOffered && wantsPictures(options);
+  const studio = deckLook(options, defaultLook(family.id), { codexOffered }) === 'studio';
+  const folder = `${family.folder ?? family.id}${studio ? '/studio' : ''}`;
   const L = [...promptHead()];
   L.push('## Job');
   L.push(`- Course: ${course.name}`);
   L.push(`- Unit ${unit.number}: ${unit.title}`);
   const sections = unit.sections.filter((s) => plan.resources.some((r) => r.sections.includes(s.code)));
   L.push(`- Sections: ${sections.map((s) => `${s.code} ${s.title}`).join('; ')}`);
-  L.push(`- Template: ${family.name} (\`templates/${family.folder ?? family.id}/\`), built with the \`${tpl.skill}\` skill`);
+  L.push(`- Template: ${family.name}${studio ? ', Studio look' : ''} (\`templates/${folder}/\`), built with the \`${tpl.skill}\` skill`);
   L.push(`- Type: ${typeWords(tpl.type)}${tpl.descriptor ? ` (${tpl.descriptor})` : ''}`);
   L.push(`- Documents: ${plan.resources.length === 1 ? 'one document' : `${plan.resources.length} documents`}${plan.resources.length > 1 ? ', one per section' : sections.length > 1 ? ' covering all the sections' : ''}`);
   const asked = optionDefs.map((d) => {
+    // The look is said in the Template line; Codex pictures always use Studio, so a Classic pick isn't repeated.
+    if (d.id === 'look' && (codex || !d.choices.includes(options.look))) return null;
     const v = options[d.id];
     const text = Array.isArray(v) ? v.join(', ') : (v ?? '').toString().trim();
     return text ? `- ${d.label}: ${text}` : null;
@@ -113,8 +122,9 @@ export function buildPrompt({ family, course, unit, plan, notes = {}, options = 
   }
   L.push(...referenceLines({ refs, use: tpl.type === 'Study_Guide' ? 'study-guide' : 'other', jobFolder, sep }));
   // Pictures by Codex (SHULL-CHG-0188): only when WorkWork's list allows it for this template and Matt picked it.
-  if (wantsPictures(options) && optionDefs.some((d) => d.id === 'pictures')) L.push(...pictureJobLines({ jobFolder, sep, cap: pictureCap }));
+  if (codex) L.push(...pictureJobLines({ jobFolder, sep, cap: pictureCap }));
+  else if (studio) L.push(...studioJobLines({ jobFolder, sep }));
   L.push(...more);
-  L.push(...promptTail({ course, skill: tpl.skill, folder: family.folder ?? family.id, plan, jobFolder }));
+  L.push(...promptTail({ course, skill: tpl.skill, folder, plan, jobFolder }));
   return L.join('\n');
 }
