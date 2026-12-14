@@ -89,3 +89,14 @@ test('a done marker that cannot be set aside leaves finished.json where it was',
   assert.equal(ctl.statusOf(ctl.jobs.find((j) => j.ticket.jobId === a.jobId)).key, 'failed');
   assert.match(ctl.queue.runs[a.jobId].startError.message, /done marker is in use/);
 });
+
+test('the reason names the file from the step that failed, even when the error text names none', async () => {
+  const { setAsideMessage } = await import('../src/run/control.mjs');
+  // Windows reports a locked file as os error 32 and doesn't always name the path.
+  assert.match(setAsideMessage('its finished marker', new Error('The process cannot access the file because it is being used by another process. (os error 32)')), /its finished marker is in use by another program/);
+  assert.match(setAsideMessage('its File request', new Error('EPERM: operation not permitted')), /its File request is in use/);
+  // Anything else is reported as it is, not as "in use".
+  const other = setAsideMessage('its done marker', new Error('ENOSPC: no space left on device'));
+  assert.match(other, /its done marker couldn't be moved aside \(ENOSPC/);
+  assert.doesNotMatch(other, /in use/);
+});
