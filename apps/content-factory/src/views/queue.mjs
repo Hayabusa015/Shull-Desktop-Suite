@@ -348,8 +348,7 @@ export function install(app) {
   const CREW_ROLES = new Set(['overseer', 'designer', 'auditor', 'researcher', 'librarian', 'secretary', 'janitor', 'textbook-page-designer']);
   /** How the Overseer shows once this job's run is over (Done, or Stopped for a stopped or cut-off run). */
   function crewEnded(jobId) {
-    const c = state.ctl, j = c?.jobs.find((x) => x.ticket.jobId === jobId);
-    return endedState(j ? c.statusOf(j).key : '');
+    return endedState(state.ctl?.jobs.find((x) => x.ticket.jobId === jobId));
   }
   async function loadCrew(jobId) {
     const c = state.ctl, run = c?.queue.runs[jobId];

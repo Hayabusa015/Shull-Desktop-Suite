@@ -74,21 +74,25 @@ export async function findSessionDir(sys, sessionId, home = sys.home) {
 }
 
 /**
- * How the Overseer's card ends once a run is over, from the job's status key (runner.mjs jobStatus): a run that
- * was stopped, cancelled, failed, cut off by a closed window or put back in line shows Stopped; any other ended run shows Done.
+ * How the Overseer's card ends once a run is over, from the job (runner.mjs's job folder reading): a run that
+ * Claude Code finished shows Done; one that was cancelled or failed, or that has no finished marker (cut off by
+ * a closed window, or put back in line) shows Stopped. Read from the run's own outcome, not the filing status,
+ * so a cancelled run stays Stopped after File Butler files what it made.
  */
-export const endedState = (statusKey) => (['interrupted', 'cancelled', 'failed', 'queued'].includes(statusKey) ? 'stopped' : 'done');
+export const endedState = (job) => (job?.finished && !['cancelled', 'failed'].includes(job.finished.outcome) ? 'done' : 'stopped');
 
 /**
  * The crew as it should show now. While the run goes on, as read. Once it has ended, nobody is still working:
- * a card read while the run was going (and kept since) is closed off, the Overseer as `ended`, a helper that
- * never said it finished as Stopped, each with its last log time as its end. Pure, so a stale read never shows.
+ * a card read while the run was going (and kept since) is closed off: the Overseer always as `ended` (so it
+ * follows the job if that changes later), a helper that never said it finished as Stopped, each with its last log time as its end. Pure, so a stale read never shows.
  */
 export function settleCrew(list, { running, ended = 'done' } = {}) {
   if (running || !Array.isArray(list)) return list;
   return list.map((a) => {
-    if (a.state !== 'working' && a.state !== 'waiting') return a.end == null && a.last != null ? { ...a, end: a.last } : a;
-    return { ...a, state: a.id === 'main' ? ended : 'stopped', end: a.end ?? a.last ?? null };
+    const end = a.end ?? a.last ?? null;
+    if (a.id === 'main') return { ...a, state: ended, end };
+    if (a.state !== 'working' && a.state !== 'waiting') return end === a.end ? a : { ...a, end };
+    return { ...a, state: 'stopped', end };
   });
 }
 

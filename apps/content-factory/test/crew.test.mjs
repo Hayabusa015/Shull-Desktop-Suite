@@ -91,7 +91,7 @@ test('a run that has ended: nobody is still working, even on a list read while i
   assert.equal(mid[0].end, null);
   assert.ok(mid.some((a) => a.role === 'Designer' && a.state === 'working'));
   // The same list once the run has ended and the job is filed.
-  const after = settleCrew(mid, { running: false, ended: endedState('filed') });
+  const after = settleCrew(mid, { running: false, ended: endedState({ finished: { outcome: 'completed' } }) });
   assert.equal(after[0].state, 'done', 'the Overseer shows Done, not "Writing its report"');
   assert.equal(after[0].end, mid[0].last, 'its lane stops at its last log line');
   assert.equal(after.find((a) => a.role === 'Auditor').state, 'done');
@@ -102,9 +102,17 @@ test('a run that has ended: nobody is still working, even on a list read while i
   assert.equal(settleCrew(mid, { running: true }), mid);
   assert.equal(settleCrew(null, { running: false }), null);
   // A stopped, cancelled, failed or cut-off run shows its Overseer as Stopped; a fresh read agrees with the settled one.
-  for (const key of ['interrupted', 'cancelled', 'failed', 'queued']) assert.equal(endedState(key), 'stopped', key);
-  for (const key of ['filed', 'generated', 'needs-review', 'mismatch', '']) assert.equal(endedState(key), 'done', key);
-  const fresh = await readCrew(sys, dir, 'S3', { running: false, now, ended: endedState('interrupted') });
+  // From the run's own outcome: a cancelled run stays Stopped even once File Butler has filed what it made.
+  assert.equal(endedState({ finished: { outcome: 'cancelled' }, receipt: { state: 'filed' } }), 'stopped');
+  assert.equal(endedState({ finished: { outcome: 'failed' } }), 'stopped');
+  assert.equal(endedState({}), 'stopped', 'no finished marker: cut off by a closed window, or back in line');
+  assert.equal(endedState(undefined), 'stopped');
+  assert.equal(endedState({ finished: { outcome: 'completed' }, receipt: { state: 'filed' } }), 'done');
+  // The Overseer follows the job: read as Stopped, then the job is handed on by hand and the run counts as done.
+  const handed = settleCrew(settleCrew(mid, { running: false, ended: 'stopped' }), { running: false, ended: 'done' });
+  assert.equal(handed[0].state, 'done');
+  assert.equal(handed.find((a) => a.role === 'Designer').state, 'stopped');
+  const fresh = await readCrew(sys, dir, 'S3', { running: false, now, ended: endedState({}) });
   assert.equal(fresh[0].state, 'stopped');
   assert.deepEqual(settleCrew(mid, { running: false, ended: 'stopped' }).map((a) => a.state), fresh.map((a) => a.state));
 });
