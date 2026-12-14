@@ -86,6 +86,36 @@ pub fn switch_profile(app: AppHandle, state: S, id: String) -> Cmd<Vec<ProfileSu
     s.store.list_profiles().map_err(|e| e.to_string())
 }
 
+/// Take a library off the list (Settings › Manage libraries). Only the entry goes: its folder, its
+/// files and its database file stay exactly as they are. The open library can't be removed, nor the
+/// only one that watches Content Factory's outbox. Its background workers are stopped off the main
+/// thread, and the Google sign-in its backup kept (which no screen could reach any more) is
+/// forgotten.
+#[tauri::command]
+pub fn remove_profile(app: AppHandle, state: S, id: String) -> Cmd<Vec<ProfileSummary>> {
+    let (workers, list) = {
+        let mut s = lock(&state);
+        if s.active.as_ref().is_some_and(|p| p.id == id) {
+            return Err(
+                "This is the open library. Switch to another library first, then remove it.".into(),
+            );
+        }
+        if s.sole_outbox(&id).is_some() {
+            return Err("This library watches Content Factory's outbox. Open the library Content Factory should use, set the outbox there in Set up sync, then remove this one.".into());
+        }
+        let removed = s.store.remove_profile(&id).map_err(|e| e.to_string())?;
+        let workers = s.forget_profile(&removed.id);
+        crate::tray::refresh(&app, &s);
+        (workers, s.store.list_profiles().map_err(|e| e.to_string())?)
+    };
+    {
+        use drive_api::TokenStore;
+        let _ = drive_api::CredentialStore::for_profile(&id).clear();
+    }
+    std::thread::spawn(move || drop(workers));
+    Ok(list)
+}
+
 /// Image thumbnails are served through the asset protocol, scoped to the active profile's root only.
 pub fn allow_assets(app: &AppHandle, s: &AppState) {
     if let Some(p) = &s.active {

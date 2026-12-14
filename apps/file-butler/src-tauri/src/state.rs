@@ -258,6 +258,31 @@ impl AppState {
         Ok(())
     }
 
+    /// A library came off the list: drop what its workers reserved and hand the workers back, so the
+    /// caller can stop them after letting go of the state lock (stopping one waits for its thread,
+    /// which may itself be waiting on the main thread). Once stopped, nothing reads or writes in its
+    /// folder any more.
+    pub fn forget_profile(&mut self, profile_id: &str) -> impl Send + 'static {
+        self.links.remove(profile_id);
+        self.destinations.remove(profile_id);
+        self.watches.remove(profile_id);
+        self.outboxes.remove(profile_id);
+        (
+            self.engines.remove(profile_id),
+            self.backups.remove(profile_id),
+        )
+    }
+
+    /// The Content Factory outbox this profile watches, when no other library watches it too.
+    pub fn sole_outbox(&self, profile_id: &str) -> Option<PathBuf> {
+        let o = self.outboxes.get(profile_id)?;
+        let shared = self
+            .outboxes
+            .iter()
+            .any(|(id, other)| id != profile_id && file_registry::paths::overlaps(o, other));
+        (!shared).then(|| o.clone())
+    }
+
     pub fn stop_backup(&mut self, profile_id: &str) {
         self.backups.remove(profile_id);
     }
