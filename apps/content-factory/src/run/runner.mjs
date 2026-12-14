@@ -177,8 +177,9 @@ export function jobActions(statusKey) {
   };
 }
 
-/** Quote for the login shell the terminal runs: PowerShell on Windows, a POSIX shell elsewhere. */
-export const shellQuote = (platform, s) => (platform === 'win32' ? `'${String(s).replace(/'/g, "''")}'` : `'${String(s).replace(/'/g, `'\\''`)}'`);
+/** Quote for the login shell the terminal runs: PowerShell on Windows, a POSIX shell elsewhere.
+ * PowerShell also ends a single-quoted string at the curly quotes ‘ ’ ‚ ‛ (a folder like "Matt’s Outbox"), so each is doubled too. */
+export const shellQuote = (platform, s) => (platform === 'win32' ? `'${String(s).replace(/['\u2018\u2019\u201A\u201B]/g, (c) => c + c)}'` : `'${String(s).replace(/'/g, `'\\''`)}'`);
 
 /** A random UUID (Claude Code's --session-id wants one), so the run can be resumed exactly. */
 export const newSessionId = () => crypto.randomUUID();
@@ -191,8 +192,12 @@ export const newSessionId = () => crypto.randomUUID();
  * `model`: the job's model (catalog MODELS), passed as `--model`, which sets it for this session only and wins over
  * Claude Code's own setting. With none, no model is named and Claude Code uses its own setting.
  * `--no-chrome`: a job never needs the browser, and Claude in Chrome would load its tools and ask about them at every start.
+ * `trustDir`: the outbox, when Claude Code has no saved trust for it yet (see `trustCovers`). The line then starts
+ * Claude Code there first with just `/exit`: Claude Code shows its own folder-trust question once, saves Matt's
+ * answer, and exits by itself. Every job folder inside a trusted outbox is covered, so later jobs don't ask about
+ * their folders. Nothing is trusted without Matt's answer: a "No" there leaves things as they were.
  */
-export function claudeCommandLine({ platform, claude, jobDir, promptPath, sessionId, resume = false, model = '' }) {
+export function claudeCommandLine({ platform, claude, jobDir, promptPath, sessionId, resume = false, model = '', trustDir = '' }) {
   const q = (s) => shellQuote(platform, s);
   const ask = resume
     ? `Carry on with the job in ${promptPath}. Check which of its files already exist before making more.`
@@ -200,7 +205,36 @@ export function claudeCommandLine({ platform, claude, jobDir, promptPath, sessio
   const m = cleanModel(model);
   const parts = [q(claude || 'claude'), resume ? '--resume' : '--session-id', sessionId, ...(m ? ['--model', q(m)] : []), '--no-chrome', '--add-dir', q(jobDir), '--', q(ask)];
   const run = platform === 'win32' ? `& ${parts.join(' ')}` : parts.join(' ');
-  return platform === 'win32' ? `${run}; exit $LASTEXITCODE` : `${run}; exit $?`;
+  // The trust step's own exit code is not the job's: only the job's run decides how the line exits.
+  const trust = !trustDir ? ''
+    : platform === 'win32' ? `Push-Location -LiteralPath ${q(trustDir)}; & ${q(claude || 'claude')} --no-chrome '/exit'; Pop-Location; `
+      : `(cd ${q(trustDir)} && ${q(claude || 'claude')} --no-chrome '/exit'); `;
+  return platform === 'win32' ? `${trust}${run}; exit $LASTEXITCODE` : `${trust}${run}; exit $?`;
+}
+
+/** The key the queue remembers the one-time trust question under, so it is asked once per outbox. */
+export const trustKey = (dir, platform) => { const s = String(dir).replace(/\\/g, '/').replace(/\/+$/, ''); return platform === 'win32' ? s.toLowerCase() : s; };
+
+/** Claude Code's own record of the folders Matt trusted (read only, never written by Content Factory). */
+export const claudeConfigPath = (sys) => sys.join(sys.home, '.claude.json');
+
+/**
+ * Does Claude Code already have saved trust that covers `dir`? Claude Code keeps it in ~/.claude.json as
+ * `projects[<folder>].hasTrustDialogAccepted`, and outside a git repository a trusted folder covers every
+ * folder inside it; inside one, the trust sits on the repository's root, which is also a folder above.
+ * So `dir` is covered when it or a folder above it has that mark. Windows paths are matched without regard
+ * to case or slash direction. Anything unreadable counts as not covered: the worst case is one question.
+ */
+export function trustCovers(config, dir, platform) {
+  const projects = config && typeof config === 'object' && config.projects && typeof config.projects === 'object' ? config.projects : null;
+  if (!projects || typeof dir !== 'string' || !dir) return false;
+  const norm = (p) => trustKey(p, platform);
+  const target = norm(dir);
+  return Object.entries(projects).some(([k, v]) => {
+    if (!v || v.hasTrustDialogAccepted !== true) return false;
+    const key = norm(k);
+    return !!key && (target === key || target.startsWith(`${key}/`));
+  });
 }
 
 /**

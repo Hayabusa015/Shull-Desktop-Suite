@@ -7,6 +7,12 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { makePdf } from './pdf.mjs';
 const a = process.argv.slice(2);
+// The one-time outbox trust step (`claude --no-chrome /exit`, started in the outbox): the real one asks its
+// trust question and exits. This one notes where it ran, then exits.
+if (a.length === 2 && a[0] === '--no-chrome' && a[1] === '/exit') {
+  appendFileSync(join(process.cwd(), '.fake-claude-trust.log'), `${JSON.stringify({ cwd: process.cwd(), args: a })}\n`);
+  process.exit(0);
+}
 const dir = a[a.indexOf('--add-dir') + 1];
 // Like the real one: --add-dir takes every argument up to the next flag, so a prompt not after `--` is a folder.
 const at = a.indexOf('--add-dir');

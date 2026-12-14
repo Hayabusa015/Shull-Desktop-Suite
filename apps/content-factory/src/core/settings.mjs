@@ -25,7 +25,7 @@ export async function saveSettings(sys, settings) {
   await sys.rename(tmp, p);
 }
 
-/** The job queue on this computer (order, paused, attempts and sessions, checkpoints, whole-unit runs), beside the settings. */
+/** The job queue on this computer (order, paused, attempts and sessions, checkpoints, whole-unit runs, the outbox trust question asked), beside the settings. */
 export const queuePath = (sys) => sys.join(sys.dirname(settingsPath(sys)), 'jobs.json');
 
 export async function loadQueue(sys) {
@@ -35,7 +35,7 @@ export async function loadQueue(sys) {
       const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
       // Checkpoints and whole-unit runs (playbook F) are kept when they are there and well formed.
       const units = obj(q.units) ? Object.fromEntries(Object.entries(q.units).filter(([, r]) => obj(r) && Array.isArray(r.jobs))) : null;
-      return { order: q.order, paused: !!q.paused, runs: q.runs, ...(obj(q.holds) ? { holds: q.holds } : {}), ...(units ? { units } : {}), ...(typeof q.checkpoint === 'string' ? { checkpoint: q.checkpoint } : {}) };
+      return { order: q.order, paused: !!q.paused, runs: q.runs, ...(obj(q.holds) ? { holds: q.holds } : {}), ...(units ? { units } : {}), ...(typeof q.checkpoint === 'string' ? { checkpoint: q.checkpoint } : {}), ...(obj(q.trustAsked) ? { trustAsked: q.trustAsked } : {}) };
     }
   } catch { /* none yet */ }
   return { order: [], paused: false, runs: {} };
