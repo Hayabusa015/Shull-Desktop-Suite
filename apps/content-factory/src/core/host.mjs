@@ -14,6 +14,7 @@ export function makeSys(desktop, { platform, home }) {
     readText: (p) => fs.readFile(p, 'utf8'),
     readBase64: (p) => fs.readFile(p, 'base64'),
     writeText: (p, text) => fs.writeFile(p, text, 'utf8'),
+    writeBytes: (p, bytes) => fs.writeFile(p, bytes),
     rename: (a, b) => fs.rename(a, b),
     copy: (a, b) => fs.copyFile(a, b),
     readdir: async (p) => (await fs.readdir(p)).map((e) => e.name),

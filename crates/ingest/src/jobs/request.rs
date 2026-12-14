@@ -7,7 +7,7 @@
 //!
 //! The request is read where the job folder is read: when it changes, and when File Butler starts
 //! (the outbox is read in full then), so a request left while File Butler was closed is acted on at
-//! the next start. The request file itself is never moved, renamed or deleted.
+//! the next start. File Butler leaves the request in place. Content Factory archives it before regeneration.
 
 use super::*;
 
@@ -29,8 +29,31 @@ struct Request {
     job_id: String,
     ticket_sha256: String,
     request_id: String,
+    requested_at: String,
     #[serde(default)]
     replace: Vec<filing::Replace>,
+}
+
+/// The ticket survives regeneration. Only a press at or after the current finish can approve it.
+/// Compare instants, allowing equality because Content Factory writes whole seconds.
+pub(super) fn check_time(ctx: &Ctx, job_id: &str, requested_at: &str) -> Result<(), String> {
+    let finished_at: Option<String> = ctx
+        .db
+        .conn
+        .query_row(
+            "SELECT finished_at FROM generation_jobs WHERE job_id=?1",
+            [job_id],
+            |r| r.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    let parse = |s: &str| chrono::DateTime::parse_from_rfc3339(s).ok();
+    match (parse(requested_at), finished_at.as_deref().and_then(parse)) {
+        (Some(press), Some(finish)) if press >= finish => Ok(()),
+        (Some(_), Some(_)) => {
+            Err("This File request predates the latest run. Press File again.".into())
+        }
+        _ => Err("The File request or finish time couldn't be verified. Press File again.".into()),
+    }
 }
 
 /// Act on the job folder's File request, if it has one File Butler hasn't answered yet.
@@ -47,17 +70,18 @@ pub fn act(
         return Ok(None);
     };
     // Only a job File Butler has read (intake runs first).
-    let Some((state, ticket_sha, answered)) = ctx
+    let Some((state, ticket_sha, answered, outcome)) = ctx
         .db
         .conn
         .query_row(
-            "SELECT state, ticket_sha256, file_request_id FROM generation_jobs WHERE job_id=?1",
+            "SELECT state, ticket_sha256, file_request_id, outcome FROM generation_jobs WHERE job_id=?1",
             [&job_id],
             |r| {
                 Ok((
                     r.get::<_, String>(0)?,
                     r.get::<_, Option<String>>(1)?,
                     r.get::<_, Option<String>>(2)?,
+                    r.get::<_, Option<String>>(3)?,
                 ))
             },
         )
@@ -73,6 +97,27 @@ pub fn act(
     let valid = value
         .as_ref()
         .is_some_and(|v| file_request_validator().is_valid(v));
+    // A malformed timestamp must still answer an otherwise valid request, or
+    // Content Factory will keep waiting and File Butler will retry the refusal.
+    if let Some(v) = value.as_ref().filter(|_| !valid) {
+        if file_request_validator()
+            .iter_errors(v)
+            .all(|e| e.instance_path().to_string() == "/requestedAt")
+        {
+            if let Some(id) = v["requestId"].as_str() {
+                if answered.as_deref() == Some(id) {
+                    return Ok(None);
+                }
+                return refuse(
+                    ctx,
+                    dir,
+                    &job_id,
+                    Some(id),
+                    "The File request time is invalid. Nothing was filed. Press File again.",
+                );
+            }
+        }
+    }
     let Some(req) = value
         .filter(|_| valid)
         .and_then(|v| serde_json::from_value::<Request>(v).ok())
@@ -112,6 +157,16 @@ pub fn act(
             "The File request was made for a different copy of the job's ticket, so nothing was filed.",
         );
     }
+    if matches!(state.as_str(), "ready" | "mismatch") {
+        if let Err(reason) = check_time(ctx, &job_id, &req.requested_at) {
+            return refuse(ctx, dir, &job_id, id, &reason);
+        }
+    }
+    if let ("mismatch", Some(stopped @ ("failed" | "cancelled"))) =
+        (state.as_str(), outcome.as_deref())
+    {
+        return refuse(ctx, dir, &job_id, id, &generation_stopped_reason(stopped));
+    }
     match state.as_str() {
         "ready" | "failed" | "partly-filed" => {}
         // Being filed right now (File pressed in File Butler): the request waits.
@@ -142,7 +197,13 @@ pub fn act(
         Some(&job_id),
     );
     let replace = req.replace.clone();
-    match filing::file_job_replacing(ctx, shull_science().as_deref(), &job_id, replace) {
+    match filing::file_with_request(
+        ctx,
+        shull_science().as_deref(),
+        &job_id,
+        replace,
+        Some(&req.requested_at),
+    ) {
         Ok(f) => Ok(Some(Answer::Filed {
             request_id: req.request_id,
             state: f.state,

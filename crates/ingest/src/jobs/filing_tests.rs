@@ -719,6 +719,42 @@ fn a_layout_stop_in_drive_skips_only_the_drive_copy() {
 }
 
 #[test]
+fn unsuccessful_generation_blocks_ready_and_direct_filing_even_with_all_outputs() {
+    for outcome in ["failed", "cancelled"] {
+        let e = env();
+        let d = drive(&e);
+        let before = scan(&d);
+        let t = ticket();
+        let dir = job(&e, &t, &names(&t), true);
+        let path = dir.join("finished.json");
+        let mut marker: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+
+        // A previous Ready entry must be rechecked when the File button is pressed.
+        assert_eq!(e.intake(&dir).state, "ready");
+        marker["outcome"] = json!(outcome);
+        marker["attempt"] = json!(2);
+        marker["claudeExitCode"] = Value::Null;
+        fs::write(&path, serde_json::to_vec(&marker).unwrap()).unwrap();
+        assert!(file(&e, Some(&d), &job_id(&t)).is_err());
+        assert_eq!(e.intake(&dir).state, "mismatch");
+        let r = receipt(&dir);
+        assert!(r["problems"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains(outcome));
+        assert_eq!(count(&e, "SELECT COUNT(*) FROM resource_files"), 0);
+        assert_eq!(scan(&d), before);
+        assert!(names(&t).iter().all(|n| dir.join(n).is_file()));
+
+        marker["outcome"] = json!("completed");
+        marker["attempt"] = json!(3);
+        fs::write(&path, serde_json::to_vec(&marker).unwrap()).unwrap();
+        assert_eq!(e.intake(&dir).state, "ready");
+        assert_eq!(receipt(&dir)["problems"], json!([]));
+    }
+}
+
+#[test]
 fn only_a_teaching_profile_files_and_only_ready_jobs() {
     let e = env();
     let d = drive(&e);
@@ -966,6 +1002,18 @@ fn an_exam_is_filed_in_its_year_folder_under_exams_on_the_pc_and_in_shull_scienc
     }
     assert!(!d.join("Chemistry/Exams").exists() || d.join("Chemistry/exams").exists());
     assert!(nothing_lost(&before, &scan(&d)).is_empty());
+    // The library index lists the exam by its exam scope, which Content Factory reads to revise it,
+    // and passes its own check (File Butler 0.8.3 showed "invalid library index" after an exam).
+    let idx: Value =
+        serde_json::from_slice(&fs::read(e.outbox.join(LIBRARY_INDEX)).unwrap()).unwrap();
+    let errs = schema_errors(library_index_validator(), &idx);
+    assert!(errs.is_empty(), "{errs:?}\n{idx:#}");
+    let exam = &idx["resources"][0];
+    assert_eq!(exam["scope"], "midterm");
+    assert_eq!(exam["unit"], Value::Null);
+    assert_eq!(exam["sections"], json!([]));
+    assert_eq!(exam["course"], "chemistry");
+    assert!(check_library_index(&e.outbox, e.lib.root()).is_ok());
 
     // The written test: its names say Written, and it files beside the multiple-choice one.
     let mut w = t.clone();

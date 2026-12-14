@@ -126,3 +126,93 @@ test('a Home and school folder inside SHULL Science is refused, and nothing is c
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+/** The element is on screen and nothing covers its middle: a person could click it without scrolling. */
+const clickableNow = (loc) => loc.evaluate((el) => {
+  const r = el.getBoundingClientRect();
+  const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+  return r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth && !!hit && (hit === el || el.contains(hit));
+});
+
+test('a short window at 150% display scaling: every step scrolls, and Back and Next stay in view', async () => {
+  // File Butler 0.8.3 on Matt's work PC: the Check step was cut off below "My second PC" with no way
+  // to scroll to it or to Next. 1100x620 is about what a 1080p screen at 150% leaves for the window.
+  const page = await browser.newPage({ viewport: { width: 1100, height: 620 }, deviceScaleFactor: 1.5, colorScheme: 'dark' });
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await page.goto(URL_ + '?matt');
+  await page.waitForSelector('.trow');
+  await page.locator('.topnav .tab', { hasText: 'Settings' }).click();
+  await page.getByTestId('sync-setup-card').getByRole('button', { name: 'Set up sync' }).click();
+  const w = page.getByRole('dialog', { name: 'Set up sync' });
+  await w.getByTestId('sw-summary').filter({ hasText: '1 thing to fix and 2 suggestions.' }).waitFor();
+  const body = w.getByTestId('sw-body');
+  const next = w.locator('.wiz-foot').getByRole('button', { name: 'Next' });
+
+  // The Check step is taller than the window, so its body scrolls with the wheel; Next never moves.
+  assert.equal(await body.evaluate((el) => getComputedStyle(el).overflowY), 'auto');
+  assert.ok(await body.evaluate((el) => el.scrollHeight > el.clientHeight + 40), 'the Check step should need scrolling at this size');
+  assert.equal(await clickableNow(next), true, 'Next is in view before any scrolling');
+  const second = w.locator('label.dup-opt', { hasText: 'My second PC' });
+  await body.hover();
+  for (let i = 0; i < 10 && !(await clickableNow(second)); i++) {
+    await page.mouse.wheel(0, 400);
+    await page.waitForTimeout(120);
+  }
+  assert.equal(await clickableNow(second), true, 'the wheel scrolls the step down to "My second PC"');
+  await second.click();
+  assert.equal(await w.getByRole('radio', { name: /My second PC/ }).isChecked(), true);
+  assert.equal(await clickableNow(next), true, 'Next is still in view after scrolling');
+
+  // Every step: it opens at its top, and its footer buttons can be pressed without scrolling.
+  for (const label of ['Library', 'Content Factory', 'SHULL Science', 'Home and school', 'Backup']) {
+    await next.click();
+    await w.locator('.wiz-steps li.on', { hasText: label }).waitFor();
+    assert.equal(await body.evaluate((el) => el.scrollTop), 0, `${label} opens at its top`);
+    assert.equal(await clickableNow(next), true, `Next is in view on ${label}`);
+    assert.equal(await clickableNow(w.locator('.wiz-foot').getByRole('button', { name: 'Back' })), true, `Back is in view on ${label}`);
+  }
+  await next.click();
+  await w.locator('.wiz-steps li.on', { hasText: 'Done' }).waitFor();
+  const close = w.locator('.wiz-foot').getByRole('button', { name: 'Close' });
+  assert.equal(await clickableNow(close), true, 'Close is in view on Done');
+  await close.click();
+  assert.equal(await w.count(), 0);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('Manage libraries: Remove takes a library off the list, never the open one, and says its files stay', async () => {
+  const { page, errors } = await openApp('?matt');
+  await page.locator('.topnav .tab', { hasText: 'Settings' }).click();
+  await page.getByTestId('sync-setup-card').getByText(/1 thing to fix: The Personal library is the SHULL Science folder/).waitFor();
+  await page.getByRole('button', { name: 'Libraries' }).click();
+  const row = (name) => page.locator('.profile-row', { has: page.locator('.pmeta > div:first-child', { hasText: new RegExp(`^${name} `) }) });
+  // Personal (the SHULL Science folder) is open, so only Teaching offers Remove.
+  assert.equal(await row('Personal').getByRole('button', { name: 'Remove' }).count(), 0);
+  assert.equal(await row('Teaching').getByRole('button', { name: 'Remove' }).count(), 1);
+
+  await row('Teaching').getByRole('button', { name: 'Select' }).click();
+  await row('Teaching').filter({ hasText: 'active' }).waitFor();
+  await row('Personal').getByRole('button', { name: 'Remove' }).click();
+  const d = page.getByRole('dialog', { name: 'Remove Personal from the list?' });
+  assert.match(await d.textContent(), /Nothing in G:\\My Drive\\SHULL Science is moved, renamed or deleted/);
+  await d.getByRole('button', { name: 'Cancel' }).click();
+  assert.equal(await row('Personal').count(), 1, 'Cancel keeps it');
+
+  await row('Personal').getByRole('button', { name: 'Remove' }).click();
+  await page.getByRole('dialog', { name: 'Remove Personal from the list?' }).getByRole('button', { name: 'Remove from list' }).click();
+  await page.getByText('Personal is off the list. Its files are untouched.').waitFor();
+  await row('Personal').waitFor({ state: 'detached' });
+  assert.equal(await page.locator('.profile-row').count(), 1);
+  assert.equal(await row('Teaching').getByRole('button', { name: 'Remove' }).count(), 0, 'the open library has no Remove');
+
+  // Set up sync no longer reports a library in SHULL Science.
+  await page.getByRole('button', { name: /Storage & sync/ }).click();
+  const card = page.getByTestId('sync-setup-card');
+  await card.getByRole('status').filter({ hasNotText: 'Checking' }).waitFor();
+  assert.doesNotMatch(await card.getByRole('status').textContent(), /SHULL Science folder/);
+  assert.deepEqual(errors, []);
+  await page.close();
+});

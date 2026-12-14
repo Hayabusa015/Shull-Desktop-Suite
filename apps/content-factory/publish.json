@@ -120,6 +120,10 @@
       "path": "apps/content-factory/src/create/job.mjs"
     },
     {
+      "as": "src/create/refs.mjs",
+      "path": "apps/content-factory/src/create/refs.mjs"
+    },
+    {
       "as": "src/create/exam.mjs",
       "path": "apps/content-factory/src/create/exam.mjs"
     },

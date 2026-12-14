@@ -62,7 +62,7 @@ import { install as installBoard } from './views/board.mjs';
     desktop: null, sys: null, settings: {}, checks: null, pack: null, packError: null,
     permission: null, tab: pref('tab', 'create'), sel: pref('sel', null), open: pref('open', {}),
     busy: {}, editing: null, installState: null,
-    notes: pref('notes', {}), options: pref('options', {}), forms: {}, promptEdit: null, device: 'this-computer',
+    notes: pref('notes', {}), options: pref('options', {}), forms: {}, refs: {}, refError: null, promptEdit: null, device: 'this-computer',
     hiddenTypes: pref('hiddenTypes', []), revise: null, libFilter: { course: '', text: '' },
     library: null, codes: pref('codes', {}), split: pref('split', null),
     exam: pref('exam', 'unit'), examPicks: pref('examPicks', {}), examOpts: pref('examOpts', {}), examNotes: pref('examNotes', {}),

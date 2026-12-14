@@ -355,6 +355,31 @@ impl AppStore {
         Ok(())
     }
 
+    /// Take a library off File Butler's list. Only the entry goes: the library folder, every file in
+    /// it and the profile's own database file are left exactly where they are, so nothing on disk
+    /// changes. The open library can't be removed (switch to another one first). Its watched-folder
+    /// claims go with it, so another library may watch those folders.
+    pub fn remove_profile(&self, id: &str) -> Result<ProfileSummary, SettingsError> {
+        let p = self
+            .list_profiles()?
+            .into_iter()
+            .find(|p| p.id == id)
+            .ok_or_else(|| {
+                SettingsError::Invalid("That library isn't on the list any more.".into())
+            })?;
+        if p.active {
+            return Err(SettingsError::Invalid(format!(
+                "{} is the open library. Switch to another library first, then remove it.",
+                p.name
+            )));
+        }
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute("DELETE FROM watch_claims WHERE profile_id=?1", [id])?;
+        tx.execute("DELETE FROM profiles WHERE id=?1", [id])?;
+        tx.commit()?;
+        Ok(p)
+    }
+
     pub fn profile_ids(&self) -> Result<Vec<String>, SettingsError> {
         Ok(self.list_profiles()?.into_iter().map(|p| p.id).collect())
     }
@@ -371,6 +396,79 @@ pub struct OpenProfile {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn removing_a_library_drops_only_its_entry_and_never_the_open_one() {
+        let (d, s, pack) = setup();
+        let t = s
+            .create_profile(
+                "Teaching",
+                ProfileKind::Teaching,
+                &d.path().join("Teaching"),
+                Some(&pack),
+            )
+            .unwrap();
+        let g = s
+            .create_profile(
+                "SHULL Science (Google Drive)",
+                ProfileKind::Teaching,
+                &d.path().join("SHULL Science"),
+                Some(&pack),
+            )
+            .unwrap();
+        std::fs::write(
+            d.path()
+                .join("SHULL Science/C4.2 Slides - Ionic Bonding.pptx"),
+            b"slides",
+        )
+        .unwrap();
+        let downloads = d.path().join("Downloads");
+        std::fs::create_dir_all(&downloads).unwrap();
+        s.claim_watch(&downloads, &g.id).unwrap();
+        let db_file: String = s
+            .conn
+            .query_row("SELECT db_path FROM profiles WHERE id=?1", [&g.id], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        let listing = |p: &Path| {
+            let mut v: Vec<_> = std::fs::read_dir(p)
+                .unwrap()
+                .map(|e| e.unwrap().file_name())
+                .collect();
+            v.sort();
+            v
+        };
+        let before = listing(&d.path().join("SHULL Science"));
+
+        // The open library stays.
+        let e = s.remove_profile(&t.id).unwrap_err().to_string();
+        assert!(e.contains("open library"), "{e}");
+        assert_eq!(s.profile_ids().unwrap().len(), 2);
+
+        let gone = s.remove_profile(&g.id).unwrap();
+        assert_eq!(gone.name, "SHULL Science (Google Drive)");
+        assert_eq!(s.profile_ids().unwrap(), vec![t.id.clone()]);
+        assert!(s.active_profile_id().unwrap().as_deref() == Some(t.id.as_str()));
+        // Nothing on disk changed: the folder, its files and the profile database are all still there.
+        assert_eq!(listing(&d.path().join("SHULL Science")), before);
+        assert_eq!(
+            std::fs::read(
+                d.path()
+                    .join("SHULL Science/C4.2 Slides - Ionic Bonding.pptx")
+            )
+            .unwrap(),
+            b"slides"
+        );
+        assert!(Path::new(&db_file).is_file());
+        // Its watched folder is free for another library, and removing it twice says so plainly.
+        s.claim_watch(&downloads, &t.id).unwrap();
+        assert!(s
+            .remove_profile(&g.id)
+            .unwrap_err()
+            .to_string()
+            .contains("isn't on the list"));
+    }
 
     fn setup() -> (tempfile::TempDir, AppStore, RulePack) {
         let d = tempfile::tempdir().unwrap();

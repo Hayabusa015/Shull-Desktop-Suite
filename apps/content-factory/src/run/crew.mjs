@@ -74,13 +74,37 @@ export async function findSessionDir(sys, sessionId, home = sys.home) {
 }
 
 /**
- * The crew of a run: the main session (it starts at the Overseer) and every helper agent it started, each with
- * its role, task, times, tokens and state. `running` says whether the run is still going; `now` is the clock.
+ * How the Overseer's card ends once a run is over, from the job (runner.mjs's job folder reading): a run that
+ * Claude Code finished shows Done; one that was cancelled or failed, or that has no finished marker (cut off by
+ * a closed window, or put back in line) shows Stopped. Read from the run's own outcome, not the filing status,
+ * so a cancelled run stays Stopped after File Butler files what it made.
  */
-export async function readCrew(sys, dir, sessionId, { running = true, now = Date.now() } = {}) {
+export const endedState = (job) => (job?.finished && !['cancelled', 'failed'].includes(job.finished.outcome) ? 'done' : 'stopped');
+
+/**
+ * The crew as it should show now. While the run goes on, as read. Once it has ended, nobody is still working:
+ * a card read while the run was going (and kept since) is closed off: the Overseer always as `ended` (so it
+ * follows the job if that changes later), a helper that never said it finished as Stopped, each with its last log time as its end. Pure, so a stale read never shows.
+ */
+export function settleCrew(list, { running, ended = 'done' } = {}) {
+  if (running || !Array.isArray(list)) return list;
+  return list.map((a) => {
+    const end = a.end ?? a.last ?? null;
+    if (a.id === 'main') return { ...a, state: ended, end };
+    if (a.state !== 'working' && a.state !== 'waiting') return end === a.end ? a : { ...a, end };
+    return { ...a, state: 'stopped', end };
+  });
+}
+
+/**
+ * The crew of a run: the main session (it starts at the Overseer) and every helper agent it started, each with
+ * its role, task, times, tokens and state. `running` says whether the run is still going; `now` is the clock;
+ * `ended` is how the Overseer shows once the run is over (endedState).
+ */
+export async function readCrew(sys, dir, sessionId, { running = true, now = Date.now(), ended = 'done' } = {}) {
   const state = (finished, last) => (finished ? 'done' : !running ? 'stopped' : last && now - last > QUIET_MS ? 'waiting' : 'working');
   const main = readTranscript(await sys.readText(sys.join(dir, `${sessionId}.jsonl`)).catch(() => ''));
-  const crew = [{ id: 'main', role: 'Overseer', type: 'overseer', task: 'Runs the job and hands work out', ...main, end: running ? null : main.last, state: running ? state(false, main.last) : 'done' }];
+  const crew = [{ id: 'main', role: 'Overseer', type: 'overseer', task: 'Runs the job and hands work out', ...main, end: running ? null : main.last, state: running ? state(false, main.last) : ended }];
   const sub = sys.join(dir, sessionId, 'subagents');
   let names = [];
   try { names = await sys.readdir(sub); } catch { names = []; }

@@ -6,6 +6,7 @@
  * and the study guide is built from templates/study-guide/ (SHULL-CHG-0165).
  * The prompt points at those rules and does not copy them. */
 
+import { referenceLines } from './refs.mjs';
 import { EXAM_KINDS, EXAM_LABEL, EXAM_SCOPES, DIFFICULTY, PHYSICS_WRITTEN_FIT } from '../content/catalog.mjs';
 import { ticketHead, ticketOutput } from '../content/ticket.mjs';
 import { promptHead, promptTail, typeWords } from '../content/prompt.mjs';
@@ -113,8 +114,11 @@ export function buildExamTicket({ plan, pack, course, scope, year, kindId, jobId
   };
 }
 
-/** The prompt for an exam job. Like a unit job's, it starts at the Overseer and points at WorkWork's rules. */
-export function buildExamPrompt({ course, scope, year, kindId, plan, notes = '', jobFolder }) {
+/**
+ * The prompt for an exam job. Like a unit job's, it starts at the Overseer and points at WorkWork's rules.
+ * `refs` are the reference documents Matt attached ({name}): the study guide is built from the test.
+ */
+export function buildExamPrompt({ course, scope, year, kindId, plan, notes = '', jobFolder, refs = [], sep = '/' }) {
   const kind = EXAM_KINDS[kindId];
   const L = [...promptHead()];
   L.push('## Job');
@@ -144,6 +148,7 @@ export function buildExamPrompt({ course, scope, year, kindId, plan, notes = '',
   }
   const note = notes.trim();
   if (note) { L.push(''); L.push('## Teacher notes'); L.push(note); }
+  L.push(...referenceLines({ refs, use: kindId === 'study-guide' ? 'study-guide' : 'other', jobFolder, sep }));
   L.push(...promptTail({
     course, skill: kind.skill, folder: kind.folder, plan, jobFolder,
     extra: [`- Exam names and folder: \`standards/NAMING.md\` §2 (exam-level) and \`standards/DRIVE_ARCHITECTURE.md\` §1 (\`Exams/\`). File Butler files this in \`${examFolder(scope, year)}/\`.`],

@@ -70,6 +70,7 @@ export const api = {
   listProfiles: () => call<ProfileSummary[]>('list_profiles'),
   createProfile: (name: string, kind: ProfileKind, root: string) => call<ProfileSummary>('create_profile', { name, kind, root }),
   switchProfile: (id: string) => call<ProfileSummary[]>('switch_profile', { id }),
+  removeProfile: (id: string) => call<ProfileSummary[]>('remove_profile', { id }),
   defaultLibraryRoot: (kind: ProfileKind) => call<string>('default_library_root', { kind }),
   list: (path: string) => call<Entry[]>('library_list', { path }),
   tree: (path: string) => call<Entry[]>('library_tree', { path }),
