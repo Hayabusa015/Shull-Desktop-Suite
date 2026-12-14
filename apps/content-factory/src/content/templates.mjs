@@ -19,8 +19,11 @@
  * Keys are the template families in WorkWork's preview catalog (app/public/previews/catalog.json).
  * `type` must be a Type in standards/NAMING.md (checked against the course tree, as canTicket does).
  * `descriptor` (optional) tells apart templates of the same type, such as "Multiple Choice", "Written" and
- * "Edulastic" tests: it goes into every planned file name, through WorkWork's documentName(). */
+ * "Edulastic" tests: it goes into every planned file name, through WorkWork's documentName().
+ * `pictures` (optional, Slides only): `["codex"]` means WorkWork allows Codex to make the deck's pictures
+ * when Matt picks it (SHULL-CHG-0188). Only then does Create offer "Pictures: Codex makes them". */
 import { TEMPLATES, OPTIONS, DEFAULT_OPTIONS, FORMS } from './catalog.mjs';
+import { PICTURES_OPTION } from '../run/pictures.mjs';
 
 export const TEMPLATE_LIST = 'templates/content-factory.json';
 export const TEMPLATE_SCHEMA = 'shull.templates/1';
@@ -60,7 +63,10 @@ export function familyForResource(resource) {
 /** Is this template one a ticket can be made for? */
 export const canTicket = (familyId, pack) => !!templateFor(familyId) && !!pack?.types?.includes(templateFor(familyId).type);
 
-export const optionsFor = (familyId) => OPTIONS[familyId] ?? (templateFor(familyId) ? DEFAULT_OPTIONS : []);
+const baseOptions = (familyId) => OPTIONS[familyId] ?? (templateFor(familyId) ? DEFAULT_OPTIONS : []);
+/** Does WorkWork's list let Codex make this template's pictures (SHULL-CHG-0188)? Never from the built-in table. */
+export const codexPictures = (familyId) => !!templateFor(familyId)?.pictures?.includes('codex');
+export const optionsFor = (familyId) => (codexPictures(familyId) ? [...baseOptions(familyId), PICTURES_OPTION] : baseOptions(familyId));
 export const formsFor = (familyId) => FORMS.filter((f) => !(f.id === 'key' && templateFor(familyId)?.noKey));
 
 /** Forms that can't both be ticked: two versions or three. Ticking one unticks the other. */
@@ -102,9 +108,10 @@ export function checkTemplateList(json, { types = null } = {}) {
       : t.split != null && !['each', 'combined'].includes(t.split) ? 'split must be "each" or "combined"'
       : t.noKey != null && typeof t.noKey !== 'boolean' ? 'noKey must be true or false'
       : t.descriptor != null && (typeof t.descriptor !== 'string' || !DESCRIPTOR.test(t.descriptor) || t.descriptor.length > 30) ? 'descriptor must be one to a few capitalised words, like "Multiple Choice"'
+      : t.pictures != null && (!Array.isArray(t.pictures) || t.pictures.some((x) => x !== 'codex') || t.type !== 'Slides') ? 'pictures must be ["codex"], and only on a Slides template'
       : null;
     if (why) { problems.push(`${TEMPLATE_LIST}: "${id}" is left out because ${why}.`); continue; }
-    table[id] = { type: t.type, skill: t.skill, formats: [...new Set(t.formats)], ...(t.split === 'combined' ? { split: 'combined' } : {}), ...(t.noKey ? { noKey: true } : {}), ...(t.descriptor ? { descriptor: t.descriptor } : {}) };
+    table[id] = { type: t.type, skill: t.skill, formats: [...new Set(t.formats)], ...(t.split === 'combined' ? { split: 'combined' } : {}), ...(t.noKey ? { noKey: true } : {}), ...(t.descriptor ? { descriptor: t.descriptor } : {}), ...(t.pictures?.length ? { pictures: ['codex'] } : {}) };
   }
   if (!Object.keys(table).length) return { table: null, problems: [...problems, `${TEMPLATE_LIST} lists no template Content Factory can use, so the built-in list is used.`] };
   return { table, problems };

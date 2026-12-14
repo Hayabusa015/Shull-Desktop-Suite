@@ -197,11 +197,12 @@ export const newSessionId = () => crypto.randomUUID();
  * answer, and exits by itself. Every job folder inside a trusted outbox is covered, so later jobs don't ask about
  * their folders. Nothing is trusted without Matt's answer: a "No" there leaves things as they were.
  */
-export function claudeCommandLine({ platform, claude, jobDir, promptPath, sessionId, resume = false, model = '', trustDir = '' }) {
+export function claudeCommandLine({ platform, claude, jobDir, promptPath, sessionId, resume = false, model = '', trustDir = '', ask: said = '' }) {
   const q = (s) => shellQuote(platform, s);
-  const ask = resume
+  // `said`: a stage's own instruction (the place stage of a deck with Codex pictures, run/pictures.mjs).
+  const ask = said || (resume
     ? `Carry on with the job in ${promptPath}. Check which of its files already exist before making more.`
-    : `Read the job prompt at ${promptPath} and do what it says.`;
+    : `Read the job prompt at ${promptPath} and do what it says.`);
   const m = cleanModel(model);
   const parts = [q(claude || 'claude'), resume ? '--resume' : '--session-id', sessionId, ...(m ? ['--model', q(m)] : []), '--no-chrome', '--add-dir', q(jobDir), '--', q(ask)];
   const run = platform === 'win32' ? `& ${parts.join(' ')}` : parts.join(' ');

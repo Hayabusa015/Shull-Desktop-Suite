@@ -242,7 +242,7 @@ export function install(app) {
           if (plan.problems.length) throw new Error(plan.problems.join(' '));
           const jobId = newJobId();
           const jobFolder = `${state.checks.outbox.dir}${state.sys.sep}<job-id>`;
-          const prompt = buildPrompt({ family, course: res.course, unit: res.unit, plan, notes: claimed.notes, options: claimed.options, optionDefs: optionsFor(family.id), jobFolder });
+          const prompt = buildPrompt({ family, course: res.course, unit: res.unit, plan, notes: claimed.notes, options: { ...claimed.options, pictures: '' }, optionDefs: optionsFor(family.id), jobFolder }); // a phone request never runs Codex
           const ticket = buildTicket({ plan, pack: state.pack, course: res.course, unit: res.unit, familyId: family.id, jobId, createdAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'), pulled, device: state.device });
           const bad = checkTicket(ticket);
           if (bad.length) throw new Error(bad.map((p) => p.message).join(' '));
