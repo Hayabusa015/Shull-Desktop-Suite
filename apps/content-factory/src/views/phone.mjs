@@ -101,13 +101,15 @@ export function install(app) {
         ${tpl && codes.length > 1 ? `<div class="seg" role="group" aria-label="One document or one per section">${[['combined', 'One document'], ['each', 'One per section']].map(([v, l]) => `<button data-act="ph-split" data-v="${v}" aria-pressed="${split === v}">${l}</button>`).join('')}</div>` : ''}</section>
       ${tpl ? `<section class="ph-step"><h2 class="sub">Notes and options</h2>
         <label class="opt wide"><span>Notes for the whole job</span><textarea data-ph-note="overall" rows="3" placeholder="e.g. keep it to one page">${esc(n.overall ?? '')}</textarea></label>
-        ${optionsFor(tpl.id).length ? `<div class="optgrid">${optionsFor(tpl.id).map(control).join('')}</div>` : ''}
+        ${phoneOptions(tpl.id).length ? `<div class="optgrid">${phoneOptions(tpl.id).map(control).join('')}</div>` : ''}
         <fieldset class="opt forms"><legend>Also make</legend><div class="checks">${formsFor(tpl.id).map((f) => `<label class="chk"><input type="checkbox" data-ph-form="${f.id}" ${state.forms[f.id] ? 'checked' : ''} /><span>${esc(f.label)}<small>${esc(f.hint)}</small></span></label>`).join('')}</div></fieldset></section>` : ''}
       <div class="pickbar ph-bar${missing.length ? '' : ' ready'}" role="status" aria-live="polite">${missing.length ? `<span>Still to choose: ${missing.join(' and ')}.</span>` : `<span>${icon('check', { size: 16 })}${esc(tpl.name)} · ${esc(course.name)} Unit ${unit.number} · ${codes.length === 1 ? 'Section' : 'Sections'} ${esc(codes.join(', '))}</span>${send}`}</div>
       <p class="muted ph-fine">Your PC checks the sections against WorkWork before it builds anything. File names come from WorkWork there, not from this page.</p>
       ${phoneSentBlock()}`;
   }
 
+  /** A phone request never runs Codex, so its form never offers pictures or a picture style. */
+  const phoneOptions = (id) => optionsFor(id).filter((d) => d.id !== 'pictures' && d.id !== 'pictureStyle');
   const phoneSentBlock = () => `<h2 class="sub">Sent from here</h2><div id="ph-sent">${phoneSent()}</div>`;
   function phoneSent() {
     const reqs = [...R.requests].reverse().slice(0, 15);

@@ -19,7 +19,7 @@ import { withHelperModels } from '../content/prompt.mjs';
 import { DIR as PIC_DIR, FILES as PIC, checkRequest, planFile, pictureScript, pictureCommandLine, checkMade, placePrompt, cleanCap, cleanPromptText } from './pictures.mjs';
 
 /** A document's picture style, kept with the run (SHULL-CHG-0190); nothing for a deck. */
-const pictureKind = (p) => (p?.doc && p.styleText ? { doc: true, style: String(p.style ?? ''), styleName: String(p.styleName ?? '').slice(0, 40), styleText: cleanPromptText(p.styleText).slice(0, 800) } : {});
+const pictureKind = (p) => (p?.doc ? { doc: true, style: String(p.style ?? ''), styleName: String(p.styleName ?? '').slice(0, 40), styleText: cleanPromptText(p.styleText).slice(0, 800) } : {});
 
 /**
  * Why a job couldn't start, in words for the queue. `what` names the file being set aside when it
@@ -236,6 +236,12 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
       let json = null;
       try { json = JSON.parse((await sys.readText(sys.join(pdir, PIC.request))).replace(/^\uFEFF/, '')); } catch { /* none */ }
       if (!json) return stop("Claude Code didn't leave the picture list, so no pictures were made.");
+      // A document may need no picture at all: an empty list is Claude Code's choice, not a failure.
+      if (pic.doc && Array.isArray(json.pictures) && !json.pictures.length && json.schema === 'shull.pictures/1') {
+        say(r, 'Claude Code asked for no pictures, so Codex was not run. The document stands as built.', 36);
+        await setPictures(r.jobId, { stage: 'skipped', none: true, why: 'Claude Code asked for no pictures.' });
+        return null;
+      }
       if (pic.doc && !pic.styleText) return stop('The picture style for this job has no words, so no pictures were made.');
       const { take, over, problems, style } = checkRequest(json, pic.cap, { styleText: pic.doc ? pic.styleText : null });
       for (const p of problems) say(r, p);

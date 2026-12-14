@@ -133,8 +133,8 @@ export function install(app) {
       const usePictures = pictures && prompt.includes('\n## Pictures: Codex makes them') ? pictures : null;
       await ctl.submit(ticket, prompt.split('<job-id>').join(jobId), { copies, references, hold, run, model, helperModels: helperModels(state.settings.stepModels), pictures: usePictures });
       state.promptEdit = null;
-      // "Codex makes them" is a yes for this one job: the next one starts without it.
-      if (usePictures) for (const [fam, o] of Object.entries(state.options ?? {})) if (o?.pictures) { state.options = { ...state.options, [fam]: { ...o, pictures: '' } }; keep('options', state.options); }
+      // "Codex makes them" is a yes for this one job: the next one starts without it, and on the template's own picture style.
+      if (usePictures) for (const [fam, o] of Object.entries(state.options ?? {})) if (o?.pictures) { const { pictureStyle: _s, ...rest } = o; state.options = { ...state.options, [fam]: { ...rest, pictures: '' } }; keep('options', state.options); }
       state.viewJob = jobId; keep('viewJob', jobId);
       $('.tab[data-tab="queue"]').click();
       toast(ctl.running === jobId ? `Started with ${modelName(model)}. Claude Code is working in the terminal.` : `Added to the queue, to run with ${modelName(model)}.`, { tone: 'ok' });

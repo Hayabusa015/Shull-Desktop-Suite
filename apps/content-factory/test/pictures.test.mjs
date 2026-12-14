@@ -692,3 +692,42 @@ test('Start again on a document with pictures keeps its picture style', async ()
   pty.spawned[1].exit(1);
   await until(() => ctl.running === null);
 });
+
+test('review fixes: a document whose list asks for no pictures ends plainly, and Codex never runs', async () => {
+  const { outbox, pty, ctl } = setupStages();
+  const t = deckTicket();
+  const dir = join(outbox, t.jobId);
+  await ctl.submit(t, 'Prompt', { pictures: { cap: 3, doc: true, style: 'line', styleName: 'Simple line drawing', styleText: STYLES.styles.line.text } });
+  mkdirSync(join(dir, DIR), { recursive: true });
+  writeFileSync(join(dir, DIR, FILES.request), JSON.stringify({ schema: 'shull.pictures/1', pictures: [] }));
+  writeFileSync(join(dir, '.done.json'), '{"done": true}');
+  await until(() => pty.spawned[0].lines.includes('/exit\r'));
+  pty.spawned[0].exit(0);
+  await until(() => existsSync(join(dir, 'finished.json')));
+  assert.equal(pty.spawned.length, 1, 'Codex never ran');
+  assert.equal(JSON.parse(readFileSync(join(dir, 'finished.json'), 'utf8')).outcome, 'completed');
+  assert.equal(pictureStatus(ctl.picturesOf(t.jobId)), 'No Codex pictures: Claude Code asked for none for this document.');
+});
+
+test('review fixes: a document job whose style lost its words stops before Codex, and is never run as a deck', async () => {
+  const { outbox, pty, ctl } = setupStages();
+  const t = deckTicket();
+  const dir = join(outbox, t.jobId);
+  await ctl.submit(t, 'Prompt', { pictures: { cap: 3, doc: true, style: 'line', styleName: 'Simple line drawing', styleText: '' } });
+  assert.equal(ctl.picturesOf(t.jobId).doc, true);
+  mkdirSync(join(dir, DIR), { recursive: true });
+  writeFileSync(join(dir, DIR, FILES.request), JSON.stringify({ schema: 'shull.pictures/1', pictures: [{ file: 'a.png', kind: 'picture', shape: '4:3', subject: 'A funnel.', where: 'Step 1' }] }));
+  writeFileSync(join(dir, '.done.json'), '{"done": true}');
+  await until(() => pty.spawned[0].lines.includes('/exit\r'));
+  pty.spawned[0].exit(0);
+  await until(() => existsSync(join(dir, 'finished.json')));
+  assert.equal(pty.spawned.length, 1);
+  assert.match(ctl.picturesOf(t.jobId).why, /picture style for this job has no words/);
+});
+
+test('review fixes: place.md asks for file:/// lab pictures and a check that each placed picture is in the file', () => {
+  const t = placePrompt({ jobFolder: '/o/J', checked: [{ file: 'a.png', shape: '4:3', where: 'Step 3', subject: 'A funnel.' }], missing: [], doc: { name: 'Simple line drawing' } });
+  assert.match(t, /file:\/\/\/` address with forward slashes/);
+  assert.match(t, /confirm every picture you placed is really in it/);
+  assert.match(docPictureJobLines({ jobFolder: '/o/J', cap: 3, style: { name: 'Simple line drawing', hint: 'x' } }).join('\n'), /"pictures": \[\]/);
+});

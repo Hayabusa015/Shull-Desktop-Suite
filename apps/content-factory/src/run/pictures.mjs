@@ -365,7 +365,8 @@ function placeDocPrompt({ jobFolder, sep, checked, missing, over, stopped, doc }
   L.push('## Steps');
   L.push(`1. Have the Auditor (\`.claude/agents/auditor.md\`) check the pictures, as a helper: this session built the document, so it does not judge them. The Auditor opens every picture above. A picture with a Check line passes only if what the Check line asks for is plainly true and nothing in it contradicts the document's science. Every picture fails if it shows text, letters, numbers, chemical symbols, arrows, logos, watermarks or faces, or if it is not in the ${doc.name.toLowerCase()} style.`);
   L.push(`2. Move each picture that fails into \`${[pics, 'rejected'].join(sep)}\`, and write its reason there in \`reasons.md\`. Never edit, crop or redraw a picture, and never make a new one.`);
-  L.push(`3. Add each picture that passed to the spec you kept in \`${[pics, FILES.specs].join(sep)}\` (or the lab's HTML), at the place it was asked for, with its full path, the way "Pictures made by Codex" in \`templates/README.md\` says for this template. Build the document again over the same files in the job folder, with exactly their expected names, the key too where there is one. A picture never pushes a lab past its page count: leave out the least useful one instead.`);
+  L.push(`3. Add each picture that passed to the spec you kept in \`${[pics, FILES.specs].join(sep)}\` (or the lab's HTML), at the place it was asked for, with its full path, in the form "Pictures made by Codex" in \`templates/README.md\` gives for this template (a lab's \`<img>\` takes a \`file:///\` address with forward slashes). Build the document again over the same files in the job folder, with exactly their expected names, and its key where there is one. A picture never pushes a lab past its page count: leave out the least useful one instead.`);
+  L.push('   Then open each rebuilt file and confirm every picture you placed is really in it (a builder can drop a picture it can\'t find with only a warning). A picture that isn\'t in the file is not placed.');
   L.push("4. Run WorkWork's QA gate on the rebuilt document (`audit-deliverable`) and fix or state anything it finds.");
   L.push(`5. Write \`${[pics, FILES.review].join(sep)}\`: \`{"placed": ["file.png", ...], "rejected": [{"file": "...", "reason": "..."}], "missing": ["file.png", ...]}\`.`);
   L.push('6. Write `.done.json` in the job folder, containing `{"done": true}`, then give a short final report: how many pictures were placed, and each rejected one with its reason.');
@@ -416,7 +417,7 @@ export function docPictureJobLines({ jobFolder, sep = '/', cap, style }) {
     '## Pictures: Codex makes them (WorkWork SHULL-CHG-0190)',
     `Matt picked "${CODEX_CHOICE}" for this document, in the picture style **${style.name}** (${style.hint || 'see templates/picture-styles.json'}). Follow "Pictures made by Codex" in \`templates/README.md\`:`,
     '- Build the document complete first, with no pictures, exactly as you would without this section.',
-    `- Then choose up to ${n} places where a picture helps a student: a thing, a place or a step someone does (a ring stand with a funnel, filter paper folded in half, a salt crystal). Never a picture a student reads a value, a label or a formula from: that is built, as always. Fewer is fine; none is fine.`,
+    `- Then choose up to ${n} places where a picture helps a student: a thing, a place or a step someone does (a ring stand with a funnel, filter paper folded in half, a salt crystal). Never a picture a student reads a value, a label or a formula from: that is built, as always. Fewer is fine; if none helps, write the list with \`"pictures": []\`.`,
     `- Keep a copy of every spec you built from (or the lab's HTML) in \`${[pics, FILES.specs].join(sep)}\`, so the document can be built again with the pictures.`,
     `- Write the list as \`${[pics, FILES.request].join(sep)}\`, in plain ASCII: \`{"schema": "${REQUEST_SCHEMA}", "pictures": [{"file": "ring-stand-filtration.png", "kind": "picture", "shape": "4:3", "subject": "...", "check": "...", "where": "..."}]}\`. \`file\` is a short name ending in .png; \`shape\` is 1:1, 4:3, 3:4 or 16:9; \`subject\` says what the picture shows, in a sentence or two, without quotes; \`check\` (optional) says what must be true of it; \`where\` says where it goes (for example "Procedure step 3"). Leave the style out: Content Factory adds it.`,
     `- Do not make, draw or download any picture, and do not run Codex. When this session ends, Content Factory runs Codex for at most ${n} pictures, in the order of the list, then brings this session back to check and place them.`,
@@ -445,7 +446,8 @@ export function pictureStatus(pic) {
       if (missed > 0) parts.push(`${n(missed, 'picture')} not made`);
       return `Codex pictures: ${parts.join(', ')}. ${without}`;
     }
-    case 'skipped': return `No Codex pictures: ${pic.why ?? 'the picture step stopped'} ${pic.doc ? 'The document stands as built.' : 'The deck keeps its plain dark grounds.'}`;
+    case 'skipped': if (pic.none) return 'No Codex pictures: Claude Code asked for none for this document.';
+      return `No Codex pictures: ${pic.why ?? 'the picture step stopped'} ${pic.doc ? 'The document stands as built.' : 'The deck keeps its plain dark grounds.'}`;
     default: return '';
   }
 }
