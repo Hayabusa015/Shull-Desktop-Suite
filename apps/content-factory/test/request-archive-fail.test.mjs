@@ -3,7 +3,7 @@
 // was, and the jobs behind it still run.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, existsSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, existsSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
@@ -83,9 +83,16 @@ test('a done marker that cannot be set aside leaves finished.json where it was',
   const da = join(outbox, a.jobId);
   await until(() => existsSync(join(da, 'finished.json')) && ctl.running === null);
   writeFileSync(join(da, '.done.json'), '{"done": true}\n');
+  const fin = json(join(da, 'finished.json'));
+  const request = JSON.stringify({ schema: 'shull.generation/1', kind: 'file-request', jobId: a.jobId, ticketSha256: fin.ticketSha256, requestId: '01M8VMB000000000000000000B', requestedAt: fin.finishedAt, requestedBy: { app: 'content-factory', version: '0.4.0' } });
+  writeFileSync(join(da, 'file-request.json'), request);
   await ctl.retry(a.jobId).catch(() => {});
   await new Promise((r) => setTimeout(r, 200));
   assert.ok(existsSync(join(da, 'finished.json')), 'finished.json is set aside last, so it is still there');
+  assert.equal(json(join(da, 'finished.json')).attempt, fin.attempt);
+  // The File request was moved first; with the start abandoned, it is put back as it was.
+  assert.equal(readFileSync(join(da, 'file-request.json'), 'utf8'), request);
+  assert.deepEqual(readdirSync(da).filter((n) => n.startsWith('.file-request-')), []);
   assert.equal(ctl.statusOf(ctl.jobs.find((j) => j.ticket.jobId === a.jobId)).key, 'failed');
   assert.match(ctl.queue.runs[a.jobId].startError.message, /done marker is in use/);
 });
@@ -94,7 +101,9 @@ test('the reason names the file from the step that failed, even when the error t
   const { setAsideMessage } = await import('../src/run/control.mjs');
   // Windows reports a locked file as os error 32 and doesn't always name the path.
   assert.match(setAsideMessage('its finished marker', new Error('The process cannot access the file because it is being used by another process. (os error 32)')), /its finished marker is in use by another program/);
-  assert.match(setAsideMessage('its File request', new Error('EPERM: operation not permitted')), /its File request is in use/);
+  // Access denied can be a lock or a folder that doesn't allow changes: say both, not just "in use".
+  const denied = setAsideMessage('its File request', new Error('EPERM: operation not permitted'));
+  assert.match(denied, /its File request couldn't be moved\. Another program may have it open, or the folder may not allow changes/);
   // Anything else is reported as it is, not as "in use".
   const other = setAsideMessage('its done marker', new Error('ENOSPC: no space left on device'));
   assert.match(other, /its done marker couldn't be moved aside \(ENOSPC/);

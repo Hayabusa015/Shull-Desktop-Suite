@@ -14,6 +14,17 @@ import { DONE_FILE } from '../create/job.mjs';
 import { withHelperModels } from '../content/prompt.mjs';
 
 /**
+ * Why a job couldn't start, in words for the queue. `what` names the file being set aside when it
+ * failed (known from the step, not guessed from the error text, which may not name the file).
+ */
+export function setAsideMessage(what, e) {
+  const m = String(e?.message ?? e ?? '');
+  if (/EBUSY|being used by another process|os error 32\b/i.test(m)) return `Couldn't start: ${what} is in use by another program. Close it, then press Start again. Nothing was lost.`;
+  if (/EPERM|EACCES|os error 5\b|access is denied|permission denied/i.test(m)) return `Couldn't start: ${what} couldn't be moved. Another program may have it open, or the folder may not allow changes. Close anything using the job folder, then press Start again. Nothing was lost.`;
+  return `Couldn't start: ${what} couldn't be moved aside (${m.slice(0, 160)}). Press Start again; nothing was lost.`;
+}
+
+/**
  * @param {object} o
  * @param {object} o.sys            files (see host.mjs)
  * @param {{spawn: Function}} o.pty the desktop terminal
@@ -23,18 +34,6 @@ import { withHelperModels } from '../content/prompt.mjs';
  * @param {(why: string) => void} o.onChange   redraw
  * @param {(jobId: string, data: string) => void} o.onData   terminal output
  */
-/**
- * Why a job couldn't start, in words for the queue. `what` names the file being set aside when it
- * failed (known from the step, not guessed from the error text, which may not name the file).
- */
-export function setAsideMessage(what, e) {
-  const m = String(e?.message ?? e ?? '');
-  const busy = /EBUSY|EPERM|EACCES|being used by another process|os error 32|os error 5\b/i.test(m);
-  return busy
-    ? `Couldn't start: ${what} is in use by another program. Close it, then press Start again. Nothing was lost.`
-    : `Couldn't start: ${what} couldn't be moved aside (${m.slice(0, 160)}). Press Start again; nothing was lost.`;
-}
-
 export function createControl({ sys, pty, where, saveQueue, queue, onChange = () => {}, onData = () => {}, size = () => ({ cols: 120, rows: 32 }), now = () => new Date(), autoFinish = () => true, quietMs = 8000, pollMs = 3000 }) {
   let q = queue;
   let jobs = [];
@@ -42,6 +41,12 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
   const out = new Map(); // jobId -> terminal text this window has seen (capped)
 
   const persist = async () => { await saveQueue(q); };
+  /** A start that failed is history once the job starts, stops or is cancelled. */
+  const clearStartError = (jobId) => {
+    if (!q.runs[jobId]?.startError) return;
+    const { startError: _gone, ...rest } = q.runs[jobId];
+    q = { ...q, runs: { ...q.runs, [jobId]: rest } };
+  };
   const changed = (why) => onChange(why);
   const keepOut = (id, d) => { if (run?.jobId === id) run.heard = Date.now(); const t = (out.get(id) ?? '') + d; out.set(id, t.length > 400000 ? t.slice(-300000) : t); onData(id, d); };
 
@@ -104,13 +109,15 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     // stays as it was, and the jobs behind it still run. finished.json goes last: a failure before
     // it leaves the job showing exactly what it showed before.
     let step = 'a file in its folder';
+    const request = sys.join(dir, 'file-request.json');
+    let archived = null;
     try {
       // File approves only the previous run. Archive even an unreadable request.
       step = 'its File request';
-      const request = sys.join(dir, 'file-request.json');
       if (await sys.exists(request)) {
-        const archive = `.file-request-${crypto.randomUUID()}-attempt-${prev.attempt || 1}.json`;
-        await sys.rename(request, sys.join(dir, archive));
+        const archive = sys.join(dir, `.file-request-${crypto.randomUUID()}-attempt-${prev.attempt || 1}.json`);
+        await sys.rename(request, archive);
+        archived = archive;
       }
       // A done marker from an earlier attempt would close this one at once: keep it aside, as with finished.json.
       step = 'its done marker';
@@ -119,6 +126,8 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
       step = 'its finished marker';
       if (job.finished) await setAsideFinished(sys, dir, job.finished.attempt ?? prev.attempt ?? 1);
     } catch (e) {
+      // The last run stays as it was, File request included: put it back if it was already moved.
+      if (archived) await sys.rename(archived, request).catch(() => {});
       q = dequeue(q, jobId);
       q.runs[jobId] = { ...q.runs[jobId], resume: false, startError: { at: now().toISOString(), message: setAsideMessage(step, e) } };
       await persist();
@@ -128,8 +137,8 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     }
     const sessionId = resume ? prev.sessionId : newSessionId();
     q = started(q, jobId, sessionId, now());
-    const { startError: _cleared, ...runNow } = q.runs[jobId];
-    q.runs[jobId] = { ...runNow, resume: false };
+    clearStartError(jobId);
+    q.runs[jobId] = { ...q.runs[jobId], resume: false };
     await persist();
     const attempt = q.runs[jobId].attempt;
     const model = cleanModel(q.runs[jobId].model);
@@ -196,6 +205,7 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     if (run?.jobId === jobId) { run.how = 'cancel'; await run.proc.kill(); return; }
     if (q.order.includes(jobId)) {
       q = dequeue(q, jobId);
+      clearStartError(jobId);
       await persist();
       const job = await readJobFolder(sys, sys.join(where().outbox, jobId));
       // A job that never ran is marked cancelled too, so File Butler isn't left waiting on it.
@@ -218,7 +228,9 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     if (run?.jobId === jobId) return;
     const job = await readJobFolder(sys, sys.join(where().outbox, jobId));
     if (!job || job.finished) return;
-    if (q.order.includes(jobId)) { q = dequeue(q, jobId); await persist(); }
+    if (q.order.includes(jobId)) q = dequeue(q, jobId);
+    clearStartError(jobId);
+    await persist();
     await writeFinished(sys, job.dir, { jobId, ticketSha256: job.ticketSha256, outcome, exitCode: null, attempt: Math.max(1, q.runs[jobId]?.attempt ?? 1), now: now() });
     await refresh();
   }
