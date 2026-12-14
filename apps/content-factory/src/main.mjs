@@ -17,7 +17,7 @@ import { loadGallery } from './create/gallery.mjs';
 import { installRipple, modelSelect } from './core/ui.mjs';
 import { HELPER_STEPS, HELPER_MODELS, helperModels, cleanAlias } from './content/catalog.mjs';
 import { PICTURE_CAP, cleanCap, usageEstimate } from './run/pictures.mjs';
-import { codexPictures } from './content/templates.mjs';
+import { anyCodexPictures } from './content/templates.mjs';
 import { loadLibrary, toggleCode, allCodes } from './create/pick.mjs';
 
 import { install as installCreate } from './views/create.mjs';
@@ -360,15 +360,15 @@ import { install as installBoard } from './views/board.mjs';
     </section>`;
   }
 
-  /** Pictures by Codex (SHULL-CHG-0188): the most pictures one deck may ask Codex for. Shown once WorkWork allows it. */
+  /** Pictures by Codex (SHULL-CHG-0188, 0190): the most pictures one job may ask Codex for. Shown once WorkWork allows it. */
   function picturesSettingsView() {
-    if (!codexPictures('slide')) return '';
+    if (!anyCodexPictures()) return '';
     const cap = cleanCap(state.settings.pictureCap);
     const use = usageEstimate(cap);
     const opts = Array.from({ length: PICTURE_CAP.max - PICTURE_CAP.min + 1 }, (_, i) => i + PICTURE_CAP.min).map((n) => `<option value="${n}"${n === cap ? ' selected' : ''}>${n}</option>`).join('');
-    return `<div class="jobrow"><div><div class="name">Pictures by Codex, at most per deck</div>
-        <div class="det">When you pick "Codex makes them" for a deck, Codex makes at most this many pictures on your ChatGPT plan, once each, with no retries. ${cap} is about ${use.fiveHour}% of your 5-hour limit and ${use.weekly}% of your weekly limit (estimated from the December 14 test). Windows only.</div></div>
-        <label class="opt"><span class="sr-only">Pictures per deck</span><select data-picture-cap aria-label="Pictures by Codex, at most per deck">${opts}</select></label></div>`;
+    return `<div class="jobrow"><div><div class="name">Pictures by Codex, at most per document</div>
+        <div class="det">When you pick "Codex makes them" for a deck or another document, Codex makes at most this many pictures on your ChatGPT plan, once each, with no retries. ${cap} is about ${use.fiveHour}% of your 5-hour limit and ${use.weekly}% of your weekly limit (estimated from the December 14 test). Windows only.</div></div>
+        <label class="opt"><span class="sr-only">Pictures per document</span><select data-picture-cap aria-label="Pictures by Codex, at most per document">${opts}</select></label></div>`;
   }
 
   /**

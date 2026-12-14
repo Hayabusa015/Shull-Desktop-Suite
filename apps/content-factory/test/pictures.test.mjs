@@ -10,8 +10,9 @@ import { deflateSync } from 'node:zlib';
 import {
   CODEX_CHOICE, checkRequest, cleanCap, cleanPromptText, codexPrompt, planFile, pictureScript, pictureCommandLine,
   imageInfo, checkMade, placePrompt, pictureJobLines, pictureStatus, usageEstimate, wantsPictures, FILES, DIR, MADE,
+  checkStyles, pictureStyleOption, pickedStyle, docPictureJobLines,
 } from '../src/run/pictures.mjs';
-import { checkTemplateList, useTemplates, optionsFor, codexPictures } from '../src/content/templates.mjs';
+import { checkTemplateList, useTemplates, optionsFor, codexPictures, readTemplateList, startStyle, anyCodexPictures } from '../src/content/templates.mjs';
 import { buildPrompt } from '../src/create/job.mjs';
 import { createControl } from '../src/run/control.mjs';
 import { emptyQueue, claudeCommandLine } from '../src/run/runner.mjs';
@@ -142,7 +143,7 @@ test('the place prompt hands the check to the Auditor and says which slides keep
   assert.match(t, /\.done\.json/);
 });
 
-test('Create offers Codex pictures only when WorkWork\'s own list allows it, and only on slides', () => {
+test('Create offers Codex pictures only when WorkWork\'s own list allows it', () => {
   try {
     useTemplates(null);
     assert.equal(codexPictures('slide'), false, 'the built-in table never allows it');
@@ -154,7 +155,11 @@ test('Create offers Codex pictures only when WorkWork\'s own list allows it, and
     assert.ok(codexPictures('slide'));
     assert.deepEqual(optionsFor('slide').find((d) => d.id === 'pictures').choices, ['', CODEX_CHOICE]);
     assert.ok(checkTemplateList(list(['dalle'])).problems[0].includes('pictures must be ["codex"]'));
-    assert.ok(checkTemplateList(list(['codex'], 'Practice_Set')).problems[0].includes('only on a Slides template'));
+    // Another document needs a picture style from WorkWork's styles file; without one it is offered without pictures.
+    const noStyles = checkTemplateList(list(['codex'], 'Practice_Set'));
+    assert.ok(noStyles.table.slide, 'the template itself is kept');
+    assert.equal(noStyles.table.slide.pictures, undefined);
+    assert.ok(noStyles.problems[0].includes('offered without Codex pictures'));
   } finally { useTemplates(null); }
 });
 
@@ -485,4 +490,205 @@ test('review fixes: a whole unit\'s deck gets the default look; a saved look is 
     assert.match(saved, /Section slide deck \(`templates\/slide\/`\)/, 'a saved Studio pick does nothing until WorkWork offers the choice');
     assert.doesNotMatch(saved, /## Look: Studio/);
   } finally { useTemplates(null); }
+});
+
+
+/* ---------- SHULL-CHG-0190: pictures in every document that can place one, in a picture style ---------- */
+
+const STYLES = {
+  schema: 'shull.picture-styles/1',
+  styles: {
+    studio: { name: 'Detailed render', hint: 'The Studio slide look.', text: null },
+    line: { name: 'Simple line drawing', hint: 'Black outlines on white.', text: 'A simple black line drawing on white. No text, letters, labels, numbers or logos.' },
+    illustration: { name: 'Clean illustration', hint: 'Flat colour.', text: 'A clean flat illustration on white. No text, letters, labels, numbers or logos.' },
+    photo: { name: 'Realistic photo', hint: 'A real photo.', text: 'A realistic photo on light grey. No text, letters, labels, numbers or logos.' },
+  },
+};
+const DOC_LIST = {
+  schema: 'shull.templates/1',
+  templates: {
+    slide: { type: 'Slides', skill: 'build-presentation', formats: ['pptx'], noKey: true, pictures: ['codex'], pictureStyle: 'studio', look: 'studio' },
+    lab: { type: 'Lab', skill: 'build-lab', formats: ['pdf'], pictures: ['codex'], pictureStyle: 'line' },
+    reading: { type: 'Reading', skill: 'build-document', formats: ['docx', 'pdf'], pictures: ['codex'], pictureStyle: 'photo' },
+    practice: { type: 'Activity', skill: 'build-document', formats: ['docx', 'pdf'] },
+  },
+};
+const useDocList = () => { const st = checkStyles(STYLES); assert.deepEqual(st.problems, []); const l = checkTemplateList(DOC_LIST, { styles: st.styles }); assert.deepEqual(l.problems, []); useTemplates({ source: 'workwork', ...l, styles: st.styles }); };
+
+test('WorkWork\'s picture styles are checked; a style with no words or a strange name is left out', () => {
+  const ok = checkStyles(STYLES);
+  assert.deepEqual(Object.keys(ok.styles), ['studio', 'line', 'illustration', 'photo']);
+  assert.equal(ok.styles.studio.text, null);
+  const bad = checkStyles({ ...STYLES, styles: { ...STYLES.styles, neon: { name: 'Neon', text: '' }, 'Bad Id': { name: 'X', text: 'y' }, quote: { name: 'A "quoted" name', text: 'y' } } });
+  assert.equal(bad.problems.length, 3);
+  assert.ok(!bad.styles.neon && !bad.styles['Bad Id'] && !bad.styles.quote);
+  assert.equal(checkStyles({ schema: 'other' }).styles, null);
+  assert.ok(checkStyles({ schema: 'shull.picture-styles/1', styles: { x: { name: 'X', text: 'say "hi" 100% $HOME' } } }).styles.x.text.match(/^say 'hi' 100 HOME$/), 'words are made safe for PowerShell');
+});
+
+test('a document gets Pictures and a Picture style choice starting on its own style; a deck gets no style choice', () => {
+  try {
+    useDocList();
+    assert.ok(codexPictures('lab') && codexPictures('reading') && codexPictures('slide'));
+    assert.ok(!codexPictures('practice'));
+    assert.ok(anyCodexPictures());
+    assert.equal(startStyle('lab'), 'line');
+    assert.equal(startStyle('slide'), null, 'a deck\'s pictures are always in the Studio look');
+    const style = optionsFor('lab').find((d) => d.id === 'pictureStyle');
+    assert.deepEqual(style.choices, ['Simple line drawing', 'Clean illustration', 'Realistic photo'], 'its own style first, never the studio render');
+    assert.equal(optionsFor('reading').find((d) => d.id === 'pictureStyle').choices[0], 'Realistic photo');
+    assert.ok(!optionsFor('slide').some((d) => d.id === 'pictureStyle'));
+    assert.ok(!optionsFor('practice').some((d) => d.id === 'pictures' || d.id === 'pictureStyle'));
+    // A style the template names that the styles file doesn't have: offered without pictures, and said why.
+    const l = checkTemplateList({ ...DOC_LIST, templates: { lab: { ...DOC_LIST.templates.lab, pictureStyle: 'neon' } } }, { styles: checkStyles(STYLES).styles });
+    assert.equal(l.table.lab.pictures, undefined);
+    assert.match(l.problems[0], /pictureStyle isn't one of the styles/);
+    // A document can't start on the studio render.
+    assert.ok(checkTemplateList({ ...DOC_LIST, templates: { lab: { ...DOC_LIST.templates.lab, pictureStyle: 'studio' } } }, { styles: checkStyles(STYLES).styles }).problems.length);
+  } finally { useTemplates(null); }
+});
+
+test('Matt\'s pick decides the style, his saved pick of a style that is gone falls back to the start', () => {
+  const st = checkStyles(STYLES).styles;
+  assert.equal(pickedStyle({}, 'line', st).id, 'line');
+  assert.equal(pickedStyle({ pictureStyle: 'Realistic photo' }, 'line', st).id, 'photo');
+  assert.equal(pickedStyle({ pictureStyle: 'Detailed render' }, 'line', st).id, 'line', 'the studio render is never a document style');
+  assert.equal(pickedStyle({ pictureStyle: 'Gone' }, 'line', st).id, 'line');
+  assert.equal(pickedStyle({}, 'line', null), null);
+  assert.deepEqual(pictureStyleOption('photo', st).choices, ['Realistic photo', 'Simple line drawing', 'Clean illustration']);
+});
+
+test('readTemplateList reads the styles file only when a document asks for pictures', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'cf-styles-'));
+  mkdirSync(join(root, 'templates'), { recursive: true });
+  writeFileSync(join(root, 'templates', 'content-factory.json'), JSON.stringify(DOC_LIST));
+  const sys = nodeSys({ home: root });
+  const without = await readTemplateList(sys, root);
+  assert.equal(without.source, 'workwork');
+  assert.equal(without.table.lab.pictures, undefined, 'no styles file: the lab is offered without pictures');
+  assert.deepEqual(without.table.slide.pictures, ['codex'], 'a deck still has its pictures');
+  assert.ok(without.problems.some((p) => /picture-styles\.json couldn't be read/.test(p)));
+  writeFileSync(join(root, 'templates', 'picture-styles.json'), '\uFEFF' + JSON.stringify(STYLES));
+  const withStyles = await readTemplateList(sys, root);
+  assert.deepEqual(withStyles.problems, []);
+  assert.deepEqual(withStyles.table.lab, { type: 'Lab', skill: 'build-lab', formats: ['pdf'], pictures: ['codex'], pictureStyle: 'line' });
+  assert.equal(withStyles.styles.line.name, 'Simple line drawing');
+});
+
+test('a document\'s picture list: its own shapes, a place for each picture, and the style Matt picked', () => {
+  const style = STYLES.styles.line.text;
+  const list = {
+    schema: 'shull.pictures/1', style: 'ignored: a cinematic render',
+    pictures: [
+      { file: 'ring-stand.png', kind: 'picture', shape: '4:3', subject: 'A ring stand with a funnel.', where: 'Procedure step 3' },
+      { file: 'fold.png', kind: 'picture', shape: '3:4', subject: 'Filter paper folded in half.', where: 'Procedure step 2', check: 'The paper is a semicircle.' },
+      { file: 'bg.png', kind: 'background', shape: '16:9', subject: 'A dark ground.', where: 'Behind it all' },
+      { file: 'nowhere.png', kind: 'picture', shape: '1:1', subject: 'A beaker.' },
+      { file: 'odd.png', kind: 'picture', shape: '2:1', subject: 'A flask.', where: 'Step 1' },
+    ],
+  };
+  const r = checkRequest(list, 9, { styleText: style });
+  assert.deepEqual(r.take.map((p) => p.file), ['ring-stand.png', 'fold.png']);
+  assert.equal(r.style, style, 'the style is Matt\'s pick, never the list\'s');
+  assert.equal(r.take[0].where, 'Procedure step 3');
+  assert.equal(r.problems.length, 3);
+  assert.match(codexPrompt(r.style, r.take[0]), /landscape 4:3/);
+  assert.match(codexPrompt(r.style, r.take[1]), /portrait 3:4/);
+  assert.match(codexPrompt(r.style, r.take[0]), /simple black line drawing/);
+  // A deck's list is checked as before: 4:3 is not a deck shape.
+  assert.equal(checkRequest({ ...request(1), pictures: [{ ...request(1).pictures[0], shape: '4:3' }] }, 9).take.length, 0);
+  // No words for the style: nothing is taken.
+  assert.equal(checkRequest(list, 9, { styleText: '' }).take.length, 0);
+});
+
+test('a lab prompt asks for the pictures after the document is built, in the picked style; never the Studio look', () => {
+  try {
+    useDocList();
+    const family = { id: 'lab', name: 'Lab' };
+    const course = { slug: 'chemistry', name: 'Chemistry' };
+    const unit = { number: 2, title: 'Matter', sections: [{ code: '2.3', title: 'Separating Mixtures' }] };
+    const plan = { resources: [{ line: 'r1', sections: ['2.3'], outputs: [{ expectedName: 'C2.3 Lab - Separating Mixtures.pdf' }] }] };
+    const optionDefs = optionsFor('lab');
+    const off = buildPrompt({ family, course, unit, plan, options: { pictureStyle: 'Realistic photo' }, optionDefs, jobFolder: '/o/J', pictureCap: 3 });
+    assert.ok(!off.includes('## Pictures'), 'nothing without Codex picked');
+    assert.ok(!off.includes('Picture style'), 'the style means nothing without pictures');
+    const on = buildPrompt({ family, course, unit, plan, options: { pictures: CODEX_CHOICE }, optionDefs, jobFolder: '/o/J', pictureCap: 3 });
+    assert.match(on, /## Pictures: Codex makes them \(WorkWork SHULL-CHG-0190\)/);
+    assert.match(on, /picture style \*\*Simple line drawing\*\*/);
+    assert.match(on, /up to 3 places/);
+    assert.match(on, /Build the document complete first/);
+    assert.match(on, /\/o\/J\/pictures\/specs/);
+    assert.ok(!/studio/i.test(on.split('## Pictures')[0]), 'a lab is never built in the Studio look');
+    assert.ok(!on.includes('Picture style:'), 'the style is said in the pictures section, not as a request');
+    const photo = buildPrompt({ family, course, unit, plan, options: { pictures: CODEX_CHOICE, pictureStyle: 'Realistic photo' }, optionDefs, jobFolder: '/o/J', pictureCap: 3 });
+    assert.match(photo, /\*\*Realistic photo\*\*/);
+  } finally { useTemplates(null); }
+});
+
+test('a document\'s place prompt and Queue line speak of the document, not slides', () => {
+  const t = placePrompt({ jobFolder: '/o/J', checked: [{ file: 'a.png', shape: '4:3', where: 'Step 3', subject: 'A funnel.' }], missing: [{ file: 'b.png', why: 'not made' }], doc: { name: 'Simple line drawing' } });
+  assert.match(t, /for Step 3: A funnel/);
+  assert.match(t, /the document stands without these/);
+  assert.match(t, /\/o\/J\/pictures\/specs/);
+  assert.match(t, /not in the simple line drawing style/);
+  assert.match(t, /never pushes a lab past its page count/);
+  assert.ok(!/plain dark ground/.test(t));
+  assert.match(pictureStatus({ stage: 'build', cap: 3, doc: true, styleName: 'Simple line drawing' }), /\(Simple line drawing\): up to 3 once Claude Code has built the document/);
+  assert.match(pictureStatus({ stage: 'done', doc: true, planned: 2, made: 2, placed: 1, rejected: [{ file: 'b.png', reason: 'text' }] }), /The document stands without/);
+  assert.match(pictureStatus({ stage: 'skipped', doc: true, why: 'No list.' }), /The document stands as built/);
+  assert.ok(docPictureJobLines({ jobFolder: 'C:\\o\\J', sep: '\\', cap: 20, style: { name: 'Clean illustration', hint: 'Flat.' } }).join('\n').includes('up to 12 places'), 'the cap holds');
+});
+
+test('a lab with Codex pictures runs the three stages with the style Matt picked', async () => {
+  const { outbox, pty, ctl } = setupStages();
+  const t = deckTicket();
+  const dir = join(outbox, t.jobId);
+  const styleText = STYLES.styles.line.text;
+  await ctl.submit(t, 'Prompt', { pictures: { cap: 2, doc: true, style: 'line', styleName: 'Simple line drawing', styleText } });
+  assert.deepEqual(ctl.picturesOf(t.jobId), { doc: true, style: 'line', styleName: 'Simple line drawing', styleText, cap: 2, stage: 'build' });
+  const build = pty.spawned[0];
+  mkdirSync(join(dir, DIR), { recursive: true });
+  writeFileSync(join(dir, DIR, FILES.request), JSON.stringify({ schema: 'shull.pictures/1', pictures: [
+    { file: 'ring-stand.png', kind: 'picture', shape: '4:3', subject: 'A ring stand with a funnel.', where: 'Procedure step 3' },
+  ] }));
+  writeFileSync(join(dir, '.done.json'), '{"done": true}');
+  await until(() => build.lines.includes('/exit\r'));
+  build.exit(0);
+  await until(() => pty.spawned.length === 2);
+  const plan = JSON.parse(readFileSync(join(dir, DIR, FILES.plan), 'utf8'));
+  assert.equal(plan.pictures.length, 1);
+  assert.match(plan.pictures[0].prompt, /landscape 4:3\. A ring stand with a funnel\. Match this look: A simple black line drawing on white/);
+  const pics = pty.spawned[1];
+  mkdirSync(join(dir, DIR, MADE), { recursive: true });
+  writeFileSync(join(dir, DIR, MADE, 'ring-stand.png'), png(1254, 940));
+  writeFileSync(join(dir, DIR, FILES.results), JSON.stringify({ stopped: null, pictures: [] }));
+  pics.exit(0);
+  await until(() => pty.spawned.length === 3);
+  const place = pty.spawned[2];
+  assert.match(place.lines[0], /the document''?s pictures/);
+  const md = readFileSync(join(dir, DIR, FILES.place), 'utf8');
+  assert.match(md, /SHULL-CHG-0190/);
+  assert.match(md, /for Procedure step 3/);
+  writeFileSync(join(dir, DIR, FILES.review), JSON.stringify({ placed: ['ring-stand.png'], rejected: [], missing: [] }));
+  writeFileSync(join(dir, '.done.json'), '{"done": true}');
+  await until(() => place.lines.includes('/exit\r'));
+  place.exit(0);
+  await until(() => existsSync(join(dir, 'finished.json')));
+  assert.equal(JSON.parse(readFileSync(join(dir, 'finished.json'), 'utf8')).outcome, 'completed');
+  assert.equal(ctl.picturesOf(t.jobId).placed, 1);
+});
+
+test('Start again on a document with pictures keeps its picture style', async () => {
+  const { outbox, pty, ctl } = setupStages();
+  const t = deckTicket();
+  const styleText = STYLES.styles.photo.text;
+  await ctl.submit(t, 'Prompt', { pictures: { cap: 4, doc: true, style: 'photo', styleName: 'Realistic photo', styleText } });
+  const dir = join(outbox, t.jobId);
+  pty.spawned[0].exit(1);
+  await until(() => existsSync(join(dir, 'finished.json')));
+  await ctl.retry(t.jobId);
+  await until(() => pty.spawned.length === 2);
+  assert.deepEqual(ctl.picturesOf(t.jobId), { doc: true, style: 'photo', styleName: 'Realistic photo', styleText, cap: 4, stage: 'build' });
+  pty.spawned[1].exit(1);
+  await until(() => ctl.running === null);
 });

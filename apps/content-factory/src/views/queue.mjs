@@ -129,11 +129,11 @@ export function install(app) {
       const bad = checkTicket(ticket);
       if (bad.length) throw new Error(bad.map((p) => p.message).join(' '));
       const model = pickedModel();
-      // A deck with Codex pictures (run/pictures.mjs) needs the picture section in the prompt it runs with.
+      // A job with Codex pictures (run/pictures.mjs) needs the picture section in the prompt it runs with.
       const usePictures = pictures && prompt.includes('\n## Pictures: Codex makes them') ? pictures : null;
       await ctl.submit(ticket, prompt.split('<job-id>').join(jobId), { copies, references, hold, run, model, helperModels: helperModels(state.settings.stepModels), pictures: usePictures });
       state.promptEdit = null;
-      // "Codex makes them" is a yes for this one deck: the next deck starts without it.
+      // "Codex makes them" is a yes for this one job: the next one starts without it.
       if (usePictures) for (const [fam, o] of Object.entries(state.options ?? {})) if (o?.pictures) { state.options = { ...state.options, [fam]: { ...o, pictures: '' } }; keep('options', state.options); }
       state.viewJob = jobId; keep('viewJob', jobId);
       $('.tab[data-tab="queue"]').click();

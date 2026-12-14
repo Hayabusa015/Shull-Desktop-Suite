@@ -16,7 +16,10 @@
 import { createJobFolder, writeFinished, setAsideFinished, readJobFolder, listJobs, jobStatus, jobActions, claudeCommandLine, cleanModel, newSessionId, trustCovers, trustKey, claudeConfigPath, enqueue, dequeue, nextJob, started, holdBefore, isHeld, stopAtCheckpoint, addToRun, requeueInRun, RETRY_IN_RUN, FILES } from './runner.mjs';
 import { DONE_FILE } from '../create/job.mjs';
 import { withHelperModels } from '../content/prompt.mjs';
-import { DIR as PIC_DIR, FILES as PIC, checkRequest, planFile, pictureScript, pictureCommandLine, checkMade, placePrompt, cleanCap } from './pictures.mjs';
+import { DIR as PIC_DIR, FILES as PIC, checkRequest, planFile, pictureScript, pictureCommandLine, checkMade, placePrompt, cleanCap, cleanPromptText } from './pictures.mjs';
+
+/** A document's picture style, kept with the run (SHULL-CHG-0190); nothing for a deck. */
+const pictureKind = (p) => (p?.doc && p.styleText ? { doc: true, style: String(p.style ?? ''), styleName: String(p.styleName ?? '').slice(0, 40), styleText: cleanPromptText(p.styleText).slice(0, 800) } : {});
 
 /**
  * Why a job couldn't start, in words for the queue. `what` names the file being set aside when it
@@ -86,8 +89,8 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     q = enqueue(q, ticket.jobId);
     const model = cleanModel(opts.model);
     if (model) q.runs[ticket.jobId] = { ...q.runs[ticket.jobId], model };
-    // Pictures by Codex: Matt picked it for this deck. Kept with the run, outside the ticket.
-    if (opts.pictures) q.runs[ticket.jobId] = { ...q.runs[ticket.jobId], pictures: { cap: cleanCap(opts.pictures.cap), stage: 'build' } };
+    // Pictures by Codex: Matt picked it for this deck or document. Kept with the run, outside the ticket.
+    if (opts.pictures) q.runs[ticket.jobId] = { ...q.runs[ticket.jobId], pictures: { ...pictureKind(opts.pictures), cap: cleanCap(opts.pictures.cap), stage: 'build' } };
     if (opts.hold) q = holdBefore(q, ticket.jobId);
     if (opts.run) q = addToRun(q, opts.run, ticket.jobId, now());
     await persist();
@@ -160,7 +163,7 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     clearStartError(jobId);
     // Which stage this run starts at: a resumed picture or place stage carries on there, anything else builds.
     const stage = prev.pictures && resume && ['pictures', 'place'].includes(prev.pictures.stage) ? prev.pictures.stage : 'build';
-    q.runs[jobId] = { ...q.runs[jobId], resume: false, ...(prev.pictures ? { pictures: stage === 'build' ? { cap: prev.pictures.cap, stage } : prev.pictures } : {}) };
+    q.runs[jobId] = { ...q.runs[jobId], resume: false, ...(prev.pictures ? { pictures: stage === 'build' ? { ...pictureKind(prev.pictures), cap: prev.pictures.cap, stage } : prev.pictures } : {}) };
     await persist();
     const attempt = q.runs[jobId].attempt;
     const model = cleanModel(q.runs[jobId].model);
@@ -200,7 +203,7 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     await proc.write(`${line}\r`);
   }
 
-  const placeAsk = (dir) => `Carry on with this job: Codex has made the deck's pictures. Follow ${sys.join(dir, PIC_DIR, PIC.place)}.`;
+  const placeAsk = (dir, doc) => `Carry on with this job: Codex has made the ${doc ? "document's" : "deck's"} pictures. Follow ${sys.join(dir, PIC_DIR, PIC.place)}.`;
   const say = (r, text, tone = 33) => keepOut(r.jobId, `\r\n\x1b[${tone}m${text}\x1b[0m\r\n`);
   const setPictures = async (jobId, patch) => { q.runs[jobId] = { ...q.runs[jobId], pictures: { ...q.runs[jobId]?.pictures, ...patch } }; await persist(); };
   const writeJson = async (dir, name, obj) => {
@@ -208,6 +211,8 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     await sys.writeText(tmp, `${JSON.stringify(obj, null, 2)}\n`);
     await sys.rename(tmp, sys.join(dir, name));
   };
+  /** What a job keeps when its pictures stop early. */
+  const kept = (pic) => (pic?.doc ? 'The document stands as built.' : 'The deck keeps its plain dark grounds.');
   /** The done marker the build stage wrote would close the place stage at once: keep it aside. */
   const doneAside = async (r) => {
     const p = sys.join(r.dir, DONE_FILE);
@@ -224,14 +229,15 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     const pdir = sys.join(r.dir, PIC_DIR);
     if (r.stage === 'build') {
       if (exitCode !== 0) return null;
-      const stop = async (why) => { say(r, `${why} The deck keeps its plain dark grounds.`); await setPictures(r.jobId, { stage: 'skipped', why }); return null; };
+      const stop = async (why) => { say(r, `${why} ${kept(pic)}`); await setPictures(r.jobId, { stage: 'skipped', why }); return null; };
       if (sys.platform !== 'win32') return stop('Codex pictures run on Windows only for now, so none were made.');
       // Past the build already (a plan exists): Codex never runs a second time for the same attempt.
       if (await sys.exists(sys.join(pdir, PIC.plan))) return stop('The pictures for this attempt were already asked for once, so Codex was not run again.');
       let json = null;
       try { json = JSON.parse((await sys.readText(sys.join(pdir, PIC.request))).replace(/^\uFEFF/, '')); } catch { /* none */ }
       if (!json) return stop("Claude Code didn't leave the picture list, so no pictures were made.");
-      const { take, over, problems, style } = checkRequest(json, pic.cap);
+      if (pic.doc && !pic.styleText) return stop('The picture style for this job has no words, so no pictures were made.');
+      const { take, over, problems, style } = checkRequest(json, pic.cap, { styleText: pic.doc ? pic.styleText : null });
       for (const p of problems) say(r, p);
       if (!take.length) return stop('The picture list has nothing Codex can make, so no pictures were made.');
       // made/ must hold only what Codex makes: anything already there is kept aside, never counted as Codex's.
@@ -242,7 +248,7 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
       await doneAside(r);
       r.stage = 'pictures';
       await setPictures(r.jobId, { stage: 'pictures', planned: take.length, over: over.map((p) => p.file), problems });
-      say(r, `Deck built. Codex now makes ${take.length} picture${take.length === 1 ? '' : 's'} on your ChatGPT plan${over.length ? ` (${over.length} more are over this deck's limit of ${cleanCap(pic.cap)})` : ''}.`, 36);
+      say(r, `${pic.doc ? 'Document' : 'Deck'} built. Codex now makes ${take.length} picture${take.length === 1 ? '' : 's'} on your ChatGPT plan${over.length ? ` (${over.length} more are over this ${pic.doc ? 'document' : 'deck'}'s limit of ${cleanCap(pic.cap)})` : ''}.`, 36);
       return pictureCommandLine(sys.join(pdir, PIC.script));
     }
     if (r.stage === 'pictures') {
@@ -252,16 +258,16 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
       await writeJson(pdir, PIC.checked, { schema: 'shull.picture-check/1', checked, missing, over: pic.over ?? [], stopped });
       if (!checked.length) {
         const why = stopped ?? 'Codex made no usable picture.';
-        say(r, `${why} The deck keeps its plain dark grounds.`);
+        say(r, `${why} ${kept(pic)}`);
         await setPictures(r.jobId, { stage: 'skipped', made: 0, why });
         return null;
       }
-      await sys.writeText(sys.join(pdir, PIC.place), placePrompt({ jobFolder: r.dir, sep: sys.sep, checked, missing, over, stopped }));
+      await sys.writeText(sys.join(pdir, PIC.place), placePrompt({ jobFolder: r.dir, sep: sys.sep, checked, missing, over, stopped, doc: pic.doc ? { name: pic.styleName || 'chosen' } : null }));
       await doneAside(r);
       r.stage = 'place';
       await setPictures(r.jobId, { stage: 'place', made: checked.length, notMade: missing.map((p) => ({ file: p.file, why: p.why })), stopped });
       say(r, `${checked.length} of ${planned} picture${planned === 1 ? '' : 's'} made. Claude Code now has the Auditor check them and places the ones that pass.`, 36);
-      return claudeCommandLine({ platform: sys.platform, claude: r.claude, jobDir: r.dir, promptPath: sys.join(r.dir, FILES.prompt), sessionId: r.sessionId, resume: true, model: r.model, ask: placeAsk(r.dir) });
+      return claudeCommandLine({ platform: sys.platform, claude: r.claude, jobDir: r.dir, promptPath: sys.join(r.dir, FILES.prompt), sessionId: r.sessionId, resume: true, model: r.model, ask: placeAsk(r.dir, pic.doc) });
     }
     return null;
   }
@@ -290,7 +296,7 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
       // The trust question was put and the build went on past it: it isn't asked again, whatever the answer.
       if (r.trustAsked && r.how !== 'cancel' && Number.isInteger(exitCode)) { q = { ...q, trustAsked: { ...(q.trustAsked ?? {}), [r.trustAsked]: now().toISOString() } }; r.trustAsked = null; }
       let next = null;
-      try { next = await nextStage(r, exitCode); } catch (e) { say(r, `The picture step stopped: ${String(e?.message ?? e).slice(0, 200)}. The deck keeps its plain dark grounds.`); await setPictures(r.jobId, { stage: 'skipped', why: 'error' }).catch(() => {}); }
+      try { next = await nextStage(r, exitCode); } catch (e) { say(r, `The picture step stopped: ${String(e?.message ?? e).slice(0, 200)}. ${kept(q.runs[jobId]?.pictures)}`); await setPictures(r.jobId, { stage: 'skipped', why: 'error' }).catch(() => {}); }
       if (next && r.how !== 'cancel') {
         try { await launch(r, next); changed('stage'); return; } catch (e) {
           say(r, `The next step couldn't start: ${String(e?.message ?? e).slice(0, 200)}. Press Resume to try it again.`, 31);
