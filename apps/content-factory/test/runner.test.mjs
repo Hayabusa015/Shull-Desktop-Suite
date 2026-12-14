@@ -109,6 +109,7 @@ test('the Claude Code line: quoted for PowerShell and POSIX, session id for resu
   assert.match(r, /--resume S/);
   assert.doesNotMatch(r, /--session-id/);
   assert.equal(shellQuote('linux', "it's"), `'it'\\''s'`);
+  assert.equal(shellQuote('win32', 'Matt\u2019s \u2018Outbox\u2019'), "'Matt\u2019\u2019s \u2018\u2018Outbox\u2019\u2019'", 'PowerShell curly quotes are doubled too');
 });
 
 test('the POSIX line really runs: the arguments arrive whole and the exit code comes back', () => {

@@ -43,7 +43,9 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
   const persist = async () => { await saveQueue(q); };
   /** Whether Claude Code's saved trust already covers `dir`. Read only; anything unreadable counts as no. */
   const claudeTrusts = async (dir) => {
-    const config = await sys.readText(claudeConfigPath(sys)).then((t) => JSON.parse(t.replace(/^\uFEFF/, '')), () => null);
+    // Claude Code rewrites this file often, so a half-written copy can be read: it counts as no trust, never an error.
+    let config = null;
+    try { config = JSON.parse((await sys.readText(claudeConfigPath(sys))).replace(/^\uFEFF/, '')); } catch { /* none, or mid-write */ }
     return trustCovers(config, dir, sys.platform);
   };
   /** A start that failed is history once the job starts, stops or is cancelled. */
@@ -149,10 +151,10 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     const model = cleanModel(q.runs[jobId].model);
     // Claude Code asks about every new folder a run adds, and each job has a new one. Once the outbox itself is
     // trusted, the folders inside it are covered, so the first run asks Claude Code's own trust question about
-    // the outbox, once. The queue remembers it was asked, so a "No" never adds a second question to every job.
+    // the outbox, once. Once that run ends by itself or with Finished, the queue remembers it was asked, so a "No"
+    // never adds a second question to every job. A run cancelled or cut off before then asks again next time.
     const tk = trustKey(outbox, sys.platform);
-    const askTrust = !q.trustAsked?.[tk] && !(await claudeTrusts(outbox));
-    if (askTrust) { q = { ...q, trustAsked: { ...(q.trustAsked ?? {}), [tk]: now().toISOString() } }; await persist(); }
+    const askTrust = !!outbox && !q.trustAsked?.[tk] && !(await claudeTrusts(outbox));
     const line = claudeCommandLine({ platform: sys.platform, claude, jobDir: dir, promptPath: sys.join(dir, FILES.prompt), sessionId, resume, model, trustDir: askTrust ? outbox : '' });
     // A job that waited in a paused queue can run on a newer WorkWork than its ticket records: say so.
     const made = job.ticket.workwork?.commit;
@@ -160,12 +162,12 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     const moved = head && head !== made ? `\x1b[33mWorkWork has moved on since this job was made (${made.slice(0, 7)} → ${head.slice(0, 7)}); it runs on ${head.slice(0, 7)}.\x1b[0m\r\n` : null;
     const { cols, rows } = size();
     const proc = pty.spawn(undefined, [], { cols, rows, cwd: workwork });
-    run = { jobId, proc, attempt, ticketSha256: job.ticketSha256, dir, how: null, heard: Date.now(), closing: false };
+    run = { jobId, proc, attempt, ticketSha256: job.ticketSha256, dir, how: null, heard: Date.now(), closing: false, trustAsked: askTrust ? tk : null };
     run.watch = setInterval(() => watchDone(run), pollMs);
     out.set(jobId, '');
     if (job.ticket.workwork?.commit && job.ticket.workwork.pulled === false) keepOut(jobId, '\x1b[33mWorkWork wasn\'t brought up to date for this job; it runs on the copy on this computer.\x1b[0m\r\n');
     if (moved) keepOut(jobId, moved);
-    if (askTrust) keepOut(jobId, `\x1b[33mOne time only: Claude Code will ask whether you trust the Content Factory outbox folder. Choose "Yes, I trust this folder" and later jobs won't ask about their folders.\x1b[0m\r\n`);
+    if (askTrust) keepOut(jobId, `\x1b[33mOne time only: Claude Code will ask whether you trust the Content Factory outbox folder. If you trust it, choose "Yes, I trust this folder", and later jobs won't ask about their own folders.\x1b[0m\r\n`);
     proc.onData((d) => keepOut(jobId, d));
     proc.onError((e) => { keepOut(jobId, `\r\n\x1b[31m${String(e?.message ?? e)}\x1b[0m\r\n`); ended(jobId, null); });
     proc.onExit(({ exitCode }) => ended(jobId, exitCode));
@@ -194,6 +196,8 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     clearInterval(r.watch);
     ending = (async () => {
       const outcome = r.how === 'cancel' ? 'cancelled' : exitCode === 0 ? 'completed' : 'failed';
+      // The trust question was put and the run went on past it: it isn't asked again, whatever the answer.
+      if (r.trustAsked && outcome !== 'cancelled' && Number.isInteger(exitCode)) q = { ...q, trustAsked: { ...(q.trustAsked ?? {}), [r.trustAsked]: now().toISOString() } };
       await writeFinished(sys, r.dir, { jobId, ticketSha256: r.ticketSha256, outcome, exitCode: Number.isInteger(exitCode) ? exitCode : null, attempt: r.attempt, now: now() });
       // How long a finished run took, so the progress estimate learns from this computer's own history.
       const made = jobs.find((x) => x.ticket.jobId === jobId);

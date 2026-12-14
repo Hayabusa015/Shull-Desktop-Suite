@@ -177,8 +177,9 @@ export function jobActions(statusKey) {
   };
 }
 
-/** Quote for the login shell the terminal runs: PowerShell on Windows, a POSIX shell elsewhere. */
-export const shellQuote = (platform, s) => (platform === 'win32' ? `'${String(s).replace(/'/g, "''")}'` : `'${String(s).replace(/'/g, `'\\''`)}'`);
+/** Quote for the login shell the terminal runs: PowerShell on Windows, a POSIX shell elsewhere.
+ * PowerShell also ends a single-quoted string at the curly quotes ‘ ’ ‚ ‛ (a folder like "Matt’s Outbox"), so each is doubled too. */
+export const shellQuote = (platform, s) => (platform === 'win32' ? `'${String(s).replace(/['\u2018\u2019\u201A\u201B]/g, (c) => c + c)}'` : `'${String(s).replace(/'/g, `'\\''`)}'`);
 
 /** A random UUID (Claude Code's --session-id wants one), so the run can be resumed exactly. */
 export const newSessionId = () => crypto.randomUUID();

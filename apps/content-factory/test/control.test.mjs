@@ -108,13 +108,14 @@ test('the outbox trust question: asked once, in the outbox, before the first job
   const steps = readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   assert.deepEqual(steps, [{ cwd: outbox, args: ['--no-chrome', '/exit'] }], 'Claude Code started once in the outbox, with only /exit');
   assert.match(ctl.output(a.jobId), /One time only: Claude Code will ask whether you trust the Content Factory outbox folder/);
-  assert.ok(Object.keys(saved.at(-1).trustAsked ?? {}).includes(outbox), 'the queue remembers it asked');
+  assert.equal(saved.at(-1).trustAsked, undefined, 'not remembered until the run goes on past the question');
   // The job itself still ran as before, with its folder added.
   await until(() => ctl.output(a.jobId).includes('Saved'));
   assert.deepEqual(JSON.parse(readFileSync(join(outbox, a.jobId, '.fake-claude-args.log'), 'utf8')).slice(2, 5), ['--no-chrome', '--add-dir', join(outbox, a.jobId)]);
   await ctl.finish();
   await until(() => existsSync(join(outbox, a.jobId, 'finished.json')));
   assert.equal(json(join(outbox, a.jobId, 'finished.json')).outcome, 'completed');
+  assert.ok(Object.keys(saved.at(-1).trustAsked ?? {}).includes(outbox), 'the queue remembers it asked');
   await until(() => ctl.running === b.jobId && ctl.output(b.jobId).includes('Saved'));
   await ctl.finish();
   await until(() => existsSync(join(outbox, b.jobId, 'finished.json')));
@@ -138,6 +139,25 @@ test('the outbox trust question: not asked when Claude Code already trusts the o
   assert.ok(saved.every((q) => !q.trustAsked));
   assert.equal(readFileSync(join(root, '.claude.json'), 'utf8'), config, "Claude Code's record is only read, never changed");
   await until(() => ctl.running === null);
+});
+
+test('the outbox trust question: a half-written Claude Code record counts as no trust; a cancelled run asks again next time', async () => {
+  const { root, outbox, workwork, sys, ctl, saved } = setup();
+  await sys.mkdir(workwork);
+  writeFileSync(join(root, '.claude.json'), '{"projects": {"');
+  const a = ticket(Date.UTC(2026, 11, 14, 12)), b = ticket(Date.UTC(2026, 11, 14, 13));
+  await ctl.submit(a, 'Prompt A');
+  await until(() => ctl.output(a.jobId).includes('Saved'));
+  await ctl.cancel(a.jobId);
+  await until(() => existsSync(join(outbox, a.jobId, 'finished.json')));
+  await until(() => ctl.running === null);
+  assert.ok(saved.every((q) => !q.trustAsked), 'a cancelled run does not count as asked');
+  await ctl.submit(b, 'Prompt B');
+  await until(() => ctl.output(b.jobId).includes('Saved'));
+  assert.equal(readFileSync(join(outbox, '.fake-claude-trust.log'), 'utf8').trim().split('\n').length, 2, 'asked again');
+  await ctl.finish();
+  await until(() => ctl.running === null);
+  assert.ok(Object.keys(saved.at(-1).trustAsked ?? {}).includes(outbox));
 });
 
 test('a failed run, then Retry: the old marker is kept as a dot-file and attempt 2 gets a new session', async () => {
