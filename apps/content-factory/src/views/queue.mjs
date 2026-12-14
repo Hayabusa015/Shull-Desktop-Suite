@@ -245,6 +245,7 @@ export function install(app) {
         ${btn('copy-job-prompt', 'Copy prompt')}${btn('copy-command', `${icon('terminal', { size: 16 })}Copy command`)}${btn('open-folder', `${icon('folder', { size: 16 })}Open folder`)}
       </div>
       ${st.key === 'generating' ? '<div id="qprog"></div>' : ''}
+      ${run?.startError && (a.retry || a.resume) ? `<div class="notice">${icon('warn')}<span>${esc(run.startError.message)}</span></div>` : ''}
       ${st.key === 'interrupted' ? '<div class="notice">' + icon('warn') + '<span>This run stopped when the window closed. <strong>Resume</strong> picks up the same Claude Code conversation; <strong>Start again</strong> begins a fresh one; <strong>Stop</strong> hands what was made to File Butler as cancelled.</span></div>' : ''}
       ${['mismatch', 'rejected', 'partly-filed', 'filing-failed'].includes(st.key) && j.receipt?.problems?.length ? `<div class="notice">${icon('warn')}<span>${j.receipt.problems.map((p) => esc(p.message)).join(' ')}</span></div>` : ''}`;
     $('#qfoot').innerHTML = st.key === 'generating'
