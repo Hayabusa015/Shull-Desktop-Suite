@@ -90,8 +90,11 @@ export function buildTicket({ plan, pack, course, unit, familyId, jobId, created
  */
 export function buildPrompt({ family, course, unit, plan, notes = {}, options = {}, optionDefs = [], jobFolder, more = [], refs = [], sep = '/', pictureCap = null }) {
   const tpl = templateFor(family.id);
-  // A slide deck's look (SHULL-CHG-0189): only when WorkWork's list offers the choice; otherwise as before.
-  const studio = optionDefs.some((d) => d.id === 'look' || d.id === 'pictures') && deckLook(options, defaultLook(family.id)) === 'studio';
+  // A slide deck's look (SHULL-CHG-0189): WorkWork's default look, or Matt's pick when it offers one. Read from
+  // WorkWork's list, not from optionDefs, so a whole unit's deck (which passes no options) gets it too.
+  const codexOffered = optionDefs.some((d) => d.id === 'pictures');
+  const codex = codexOffered && wantsPictures(options);
+  const studio = deckLook(options, defaultLook(family.id), { codexOffered }) === 'studio';
   const folder = `${family.folder ?? family.id}${studio ? '/studio' : ''}`;
   const L = [...promptHead()];
   L.push('## Job');
@@ -103,6 +106,8 @@ export function buildPrompt({ family, course, unit, plan, notes = {}, options = 
   L.push(`- Type: ${typeWords(tpl.type)}${tpl.descriptor ? ` (${tpl.descriptor})` : ''}`);
   L.push(`- Documents: ${plan.resources.length === 1 ? 'one document' : `${plan.resources.length} documents`}${plan.resources.length > 1 ? ', one per section' : sections.length > 1 ? ' covering all the sections' : ''}`);
   const asked = optionDefs.map((d) => {
+    // The look is said in the Template line; Codex pictures always use Studio, so a Classic pick isn't repeated.
+    if (d.id === 'look' && (codex || !d.choices.includes(options.look))) return null;
     const v = options[d.id];
     const text = Array.isArray(v) ? v.join(', ') : (v ?? '').toString().trim();
     return text ? `- ${d.label}: ${text}` : null;
@@ -117,7 +122,7 @@ export function buildPrompt({ family, course, unit, plan, notes = {}, options = 
   }
   L.push(...referenceLines({ refs, use: tpl.type === 'Study_Guide' ? 'study-guide' : 'other', jobFolder, sep }));
   // Pictures by Codex (SHULL-CHG-0188): only when WorkWork's list allows it for this template and Matt picked it.
-  if (wantsPictures(options) && optionDefs.some((d) => d.id === 'pictures')) L.push(...pictureJobLines({ jobFolder, sep, cap: pictureCap }));
+  if (codex) L.push(...pictureJobLines({ jobFolder, sep, cap: pictureCap }));
   else if (studio) L.push(...studioJobLines({ jobFolder, sep }));
   L.push(...more);
   L.push(...promptTail({ course, skill: tpl.skill, folder, plan, jobFolder }));

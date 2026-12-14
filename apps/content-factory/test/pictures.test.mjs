@@ -464,3 +464,25 @@ test('a deck is built in the look WorkWork starts it in, unless Matt picks the o
     assert.match(before, /Section slide deck \(`templates\/slide\/`\)/, 'without WorkWork\'s look, decks are built as before');
   } finally { useTemplates(null); }
 });
+
+test('review fixes: a whole unit\'s deck gets the default look; a saved look is ignored when none is offered; no contradictory Look line', () => {
+  try {
+    const family = { id: 'slide', name: 'Section slide deck', folder: 'slide' };
+    const course = { slug: 'physics', name: 'Physics' };
+    const unit = { number: 2, title: 'Motion', sections: [{ code: '2.2', title: 'Velocity' }] };
+    const plan = { resources: [{ line: 'r1', sections: ['2.2'], outputs: [{ expectedName: 'P2.2 Slides - Velocity.pptx' }] }] };
+    const tpl = (extra) => ({ schema: 'shull.templates/1', templates: { slide: { type: 'Slides', skill: 'build-presentation', formats: ['pptx'], noKey: true, ...extra } } });
+    useTemplates({ source: 'workwork', ...checkTemplateList(tpl({ pictures: ['codex'], look: 'studio' })) });
+    const whole = buildPrompt({ family, course, unit, plan, jobFolder: 'J' });
+    assert.match(whole, /Studio look \(`templates\/slide\/studio\/`\)/, 'a whole unit passes no options and still gets Studio');
+    assert.match(whole, /worked examples with their solution slides/, 'worked-example sections fall back to classic');
+    const odd = buildPrompt({ family, course, unit, plan, jobFolder: 'J', optionDefs: optionsFor('slide'), options: { look: 'Neon', pictures: '' } });
+    assert.doesNotMatch(odd, /- Look: Neon/);
+    const both = buildPrompt({ family, course, unit, plan, jobFolder: 'J', optionDefs: optionsFor('slide'), options: { look: 'Classic (twelve layouts)', pictures: CODEX_CHOICE } });
+    assert.doesNotMatch(both, /- Look: Classic/, 'no Classic line under a Studio deck');
+    useTemplates({ source: 'workwork', ...checkTemplateList(tpl({ pictures: ['codex'] })) });
+    const saved = buildPrompt({ family, course, unit, plan, jobFolder: 'J', optionDefs: optionsFor('slide'), options: { look: 'Studio' } });
+    assert.match(saved, /Section slide deck \(`templates\/slide\/`\)/, 'a saved Studio pick does nothing until WorkWork offers the choice');
+    assert.doesNotMatch(saved, /## Look: Studio/);
+  } finally { useTemplates(null); }
+});

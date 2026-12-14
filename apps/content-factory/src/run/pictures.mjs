@@ -22,11 +22,13 @@ export const LOOK_CHOICES = { studio: 'Studio', classic: 'Classic (twelve layout
 /** The Look choice, the template's default first (a select with no saved pick shows the first). */
 export const lookOption = (def) => ({ id: 'look', label: 'Look', kind: 'choice', choices: def === 'classic' ? [LOOK_CHOICES.classic, LOOK_CHOICES.studio] : [LOOK_CHOICES.studio, LOOK_CHOICES.classic] });
 /**
- * The look a deck is built in: Codex pictures need the Studio look; otherwise Matt's pick, else the
- * template's default from WorkWork's list, else classic (as before SHULL-CHG-0189).
+ * The look a deck is built in: Codex pictures (when offered) need the Studio look. Otherwise, when
+ * WorkWork names a default look (`def`), Matt's pick, else that default. With no default the Look
+ * choice isn't offered, a saved pick is ignored, and the deck is classic, as before SHULL-CHG-0189.
  */
-export function deckLook(options = {}, def = null) {
-  if (wantsPictures(options)) return 'studio';
+export function deckLook(options = {}, def = null, { codexOffered = false } = {}) {
+  if (codexOffered && wantsPictures(options)) return 'studio';
+  if (!def) return 'classic';
   if (options.look === LOOK_CHOICES.studio) return 'studio';
   if (options.look === LOOK_CHOICES.classic) return 'classic';
   return def === 'studio' ? 'studio' : 'classic';
@@ -288,6 +290,7 @@ export function studioJobLines({ jobFolder, sep = '/' }) {
     '',
     '## Look: Studio (WorkWork SHULL-CHG-0186, 0189)',
     'Build this deck in the Studio look, following `templates/slide/studio/README.md` (`build_studio.js`), not the twelve classic layouts.',
+    '- The Studio look has no worked-example or must-write layouts. If this section needs worked examples with their solution slides, or the guided notes need must-write blocks, build it in the classic twelve layouts (`templates/slide/`) instead, skip the rest of this section, and say why in your final report.',
     '- Give each slide a picture and a background with a `subject`, and give every picture that shows a real structure, reaction or piece of apparatus (a crystal, a lattice, a flame) a `check` line saying what must be true of it. Nothing a student reads as science (a label, number, formula or diagram) goes in a picture; it is built, as always.',
     `- Keep the spec as \`${[pics, FILES.spec].join(sep)}\`, and build it with \`--pictures ${made}\`. The pictures don't exist yet, so the deck has the plain dark ground for now.`,
     `- Then save the ChatGPT prompts for Matt: \`python3 scripts/image_prompts.py ${[pics, FILES.spec].join(sep)} --pictures ${made}\`, saved as \`${[pics, 'chatgpt-prompts.txt'].join(sep)}\` (use \`python\` where \`python3\` is not found). He makes the pictures in ChatGPT, saves them in \`${made}\` and builds again.`,
