@@ -68,7 +68,7 @@ export function pipeline(stages, label) {
 export function jobStages(key) {
   const order = ['Queued', 'Generating', 'Checking', 'Review', 'Filing', 'Filed'];
   const at = { 'not-started': 0, queued: 0, generating: 1, generated: 2, 'file-requested': 4, filing: 4, 'needs-review': 3, filed: 5,
-    interrupted: 1, failed: 1, cancelled: 1, mismatch: 2, rejected: 2, 'filing-failed': 4, 'partly-filed': 4 }[key] ?? 2;
+    interrupted: 1, failed: 1, cancelled: 1, 'waiting-pictures': 1, mismatch: 2, rejected: 2, 'filing-failed': 4, 'partly-filed': 4 }[key] ?? 2;
   const bad = ['interrupted', 'failed', 'mismatch', 'rejected', 'filing-failed', 'partly-filed'].includes(key);
   if (key === 'file-requested') order[4] = 'Requested';
   const final = key === 'filed';

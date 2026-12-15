@@ -310,6 +310,8 @@ svg.i { flex: 0 0 auto; }
 .st.ok { color: var(--ok); } .st.ok i { background: var(--ok); }
 .st.bad { color: var(--danger-text); } .st.bad i { background: var(--danger-text); }
 .st.off i { background: transparent; border: 1.5px solid var(--text-muted); }
+/* A job paused until the ChatGPT limit resets: yellow, with its words beside it, never colour alone. */
+.st.pause { color: var(--caution-text); } .st.pause i { background: var(--caution); }
 .st.big { font-size: 13px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--hairline-strong); background: var(--glass); white-space: normal; }
 @keyframes pulse { 70% { box-shadow: 0 0 0 7px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
 @media (prefers-reduced-motion: reduce) { .st.run i { animation: none; } }
