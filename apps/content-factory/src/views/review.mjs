@@ -3,6 +3,9 @@
  * before. `app` holds the page's shared state and helpers, and the functions every part of the page offers. */
 import { documents, pdfPairs, runChecks as autoChecks, fileState, filedBadge, replaceable, canDecide, needsReview, reviewable, DECISIONS } from '../review/review.mjs';
 import { renderPdf } from '../review/pdfview.mjs';
+import { sendBackState, sentBackFrom, recordSentBack, redoJob } from '../review/sendback.mjs';
+import { saveReviews } from '../core/settings.mjs';
+import { CF_VERSION } from '../content/ticket.mjs';
 
 export function install(app) {
   const { $, PDFJS, esc, icon, renderTabs, state } = app;
@@ -86,7 +89,7 @@ export function install(app) {
       const st = state.ctl.statusOf(j), t = jobTitle(j.ticket), d = state.reviews[j.ticket.jobId];
       return `<li><button class="qitem press" data-act="view-review" data-id="${j.ticket.jobId}" aria-current="${j.ticket.jobId === job.ticket.jobId}">
         <span class="qt">${esc(t.title)}</span><span class="qw">${esc(t.where)}</span>
-        <span class="qs"><span class="st ${st.tone}"><i></i>${esc(d ? DECISIONS[d.state] : st.label.split(' · ')[0])}</span><span class="muted">${esc(when(j.ticket.createdAt))}</span></span></button></li>`;
+        <span class="qs"><span class="st ${st.tone}"><i></i>${esc(d?.sentBackAs ? 'Sent back' : d ? DECISIONS[d.state] : st.label.split(' · ')[0])}</span><span class="muted">${esc(when(j.ticket.createdAt))}</span></span></button></li>`;
     }).join('');
     return `<div id="rv" class="qgrid"><ul class="qlist" aria-label="Jobs to review">${list}</ul><section class="rvdetail">${reviewDetail(job)}</section></div>`;
   }
@@ -157,6 +160,22 @@ export function install(app) {
     return `<div class="pcol"><h4>${label}<span class="muted"> · ${esc(o.expectedName)}${v?.pages ? ` · ${v.pages} page${v.pages === 1 ? '' : 's'}` : ''}</span></h4>${body}</div>`;
   }
 
+  /** Send back for revision: one press makes the next attempt from your notes (review/sendback.mjs). */
+  function sendBackRow(job, sb) {
+    const id = job.ticket.jobId;
+    if (sb.key === 'sent') {
+      const there = state.ctl.jobs.some((j) => j.ticket.jobId === sb.sentAs);
+      return `<div class="decrow sendback sent">${icon('check', { size: 16 })}<span>Sent back for revision as job ${esc(sb.sentAs.slice(-6))}.</span>${there ? `<button class="btn press" data-act="open-queue-job" data-id="${esc(sb.sentAs)}">Open it in the Queue</button>` : ''}</div>`;
+    }
+    const busy = state.generating;
+    const what = sb.key === 'revise'
+      ? 'Revises the filed document with your notes. File Butler keeps this version in History.'
+      : 'Makes a new attempt that starts from these files and your notes, and puts it in the Queue. These files stay as they are.';
+    return `<div class="decrow sendback"><button class="btn press ripple" data-act="send-back" data-id="${id}" ${sb.can && !busy ? '' : 'disabled'} ${sb.why ? `title="${esc(sb.why)}"` : ''}>${icon('refresh', { size: 16 })}Send back for revision</button>
+        <span class="muted">${esc(sb.can ? what : sb.why)}</span>
+        ${sb.key === 'revise' ? `<button class="btn press" data-act="revise-from-job" data-id="${id}">Pick the changes in the Library</button>` : ''}</div>`;
+  }
+
   function reviewDetail(job) {
     const c = state.ctl, st = c.statusOf(job), t = jobTitle(job.ticket);
     const checks = autoChecks(job, pdfStatus(job));
@@ -166,6 +185,8 @@ export function install(app) {
     const dec = state.reviews[job.ticket.jobId];
     const note = state.reviewNote[job.ticket.jobId] ?? dec?.note ?? '';
     const r = job.receipt && !job.receipt.stale ? job.receipt : null;
+    const sb = sendBackState(job, state.reviews);
+    const from = sentBackFrom(state.reviews, job.ticket.jobId);
     const sym = { pass: icon('check', { size: 16 }), fail: icon('warn', { size: 16 }), wait: '<i class="dotwait"></i>', info: icon('info', { size: 16 }) };
     const previews = docs.map((d) => {
       const pairs = pdfPairs(d);
@@ -188,8 +209,9 @@ export function install(app) {
       <div class="card"><div class="decrow">${fs.key === 'ready' && fs.can && canDecide(job,'approved',state.reviews).can && (!dec || dec.state === 'needs-revision') ? `<button class="btn primary press" data-act="approve-save" data-id="${job.ticket.jobId}" data-d="approved">${icon('check', { size:16 })}Approve &amp; Save</button>` : ''}${dbtn('approved', `${icon('check', { size: 16 })}Approve`)}${dbtn('needs-revision', 'Needs revision')}${dbtn('ready-for-class', 'Ready for class')}
         ${dec ? `<span class="muted">${esc(DECISIONS[dec.state])} · ${esc(when(dec.at))}</span>` : ''}</div>
         ${lastWhy && !dec ? `<p class="muted" style="margin:8px 0 0">${esc(lastWhy)}</p>` : ''}
-        ${(() => { const rid = job.receipt && !job.receipt.stale ? job.receipt.outputs?.find((o) => o.filed?.resourceId)?.filed.resourceId : null; return rid ? `<div class="decrow" style="margin-top:10px"><button class="btn press" data-act="revise-from-job" data-id="${job.ticket.jobId}">Revise this document</button><span class="muted">Starts a revision of the filed document with the notes below.</span></div>` : ''; })()}
-        <label class="opt wide" style="margin-top:12px"><span>Notes for yourself or for the revision</span><textarea data-review-note="${job.ticket.jobId}" rows="2" placeholder="e.g. Question 4 is too hard; the key is missing units">${esc(note)}</textarea></label></div>
+        ${from ? `<div class="okline sbfrom">${icon('refresh', { size: 16 })}<span>A revision of job ${esc(from.jobId.slice(-6))}, sent back with your notes.</span></div>` : ''}
+        <label class="opt wide" style="margin-top:12px"><span>What to change, or notes for yourself</span><textarea data-review-note="${job.ticket.jobId}" rows="3" placeholder="e.g. Question 4 is too hard; the key is missing units">${esc(note)}</textarea></label>
+        ${sendBackRow(job, sb)}</div>
       <h2 class="sub">Filing</h2>
       <div class="card filecard ${fs.key}${going ? ' going' : ''}${state.justFiled.has(job.ticket.jobId) ? ' just' : ''}">
         <div class="fstage" aria-hidden="true"><span class="fdoc">${icon('package', { size: 26, duo: true })}</span><span class="ftrack"></span><span class="ffolder">${icon('folder', { size: 30, duo: true })}</span>${fs.key === 'filed' ? `<span class="fcheck">${tick(state.justFiled.has(job.ticket.jobId) ? 'draw' : '')}</span>` : ''}</div>
@@ -207,5 +229,37 @@ export function install(app) {
       <details class="ticket"><summary>The job ticket</summary><pre>${esc(JSON.stringify(job.ticket, null, 2))}</pre></details>`;
   }
 
-  Object.assign(app, { loadReviewPdfs, pdfLib, renderReviewParts, rerenderReview, reviewView, zoomAct });
+  /**
+   * Send back for revision. Not filed: a new job from the same ticket, starting from these files and the
+   * notes. Filed: the filed document is revised, as the Library's Revise does. Either way it goes in the
+   * Queue, and this job is marked Needs revision with the new job's id. Nothing in this job's folder changes.
+   */
+  async function sendBack(jobId) {
+    const job = state.ctl?.jobs.find((j) => j.ticket.jobId === jobId);
+    if (!job) throw new Error('That job is no longer in the outbox.');
+    const notes = String(state.reviewNote[jobId] ?? state.reviews[jobId]?.note ?? '').trim();
+    if (!notes) { document.querySelector(`[data-review-note="${jobId}"]`)?.focus(); throw new Error('Write what to change in the notes box first, then send it back.'); }
+    const sb = sendBackState(job, state.reviews);
+    if (!sb.can) throw new Error(sb.why);
+    let ok;
+    if (sb.key === 'revise') {
+      state.revise = { resourceId: sb.resourceId, objectives: [], notes, fromJob: jobId };
+      try { ok = await app.generateRevision(); } catch (e) { $('.tab[data-tab="library"]').click(); throw e; }
+      // WorkWork changed under it: the Library shows the revision's preview, and Generate is there.
+      if (!ok) { $('.tab[data-tab="library"]').click(); return false; }
+      state.revise = null;
+    } else {
+      const hadPictures = !!state.ctl.picturesOf?.(jobId);
+      ok = await app.runGenerate(({ pulled, jobId: newId, createdAt }) => redoJob(state.sys, job, { notes, pack: state.pack, device: state.device, version: CF_VERSION, pulled, jobId: newId, createdAt, hadPictures }),
+        () => rerenderReview(true), 'send-back');
+      if (!ok) return false;
+    }
+    state.reviews = recordSentBack(state.reviews, jobId, state.viewJob, notes);
+    await saveReviews(state.sys, state.reviews);
+    renderReviewParts();
+    app.refreshMap?.();
+    return true;
+  }
+
+  Object.assign(app, { sendBack, loadReviewPdfs, pdfLib, renderReviewParts, rerenderReview, reviewView, zoomAct });
 }

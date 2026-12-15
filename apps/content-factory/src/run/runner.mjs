@@ -28,11 +28,16 @@ export const ticketText = (ticket) => `${JSON.stringify(ticket, null, 2)}\n`;
 /** The sub-folder a revision's starting files are copied into. File Butler ignores sub-folders. */
 export const CURRENT = 'current';
 
+/** The sub-folder a job sent back from Review gets the last attempt's files in (review/sendback.mjs). */
+export const PREVIOUS = 'previous';
+const COPY_FOLDERS = [CURRENT, PREVIOUS];
+
 /** The sub-folder Matt's attached reference documents are written into (create/refs.mjs). */
 export { REFERENCE };
 
 /**
- * Make the job folder: job.json, then prompt.md, then any `copies` ({from, name}) into current/ and any
+ * Make the job folder: job.json, then prompt.md, then any `copies` ({from, name, folder}) into current/
+ * (or previous/, when `folder` says so) and any
  * `references` ({name, bytes}, files Matt attached) into reference/.
  * A revision works on those copies, so Claude Code is never pointed at the filed originals.
  * Refuses a folder that already exists, so a ticket is never written twice, and never replaces a file.
@@ -45,8 +50,12 @@ export async function createJobFolder(sys, outboxDir, ticket, prompt, { copies =
   // Checked before anything is written, so a missing file leaves no half-made job behind.
   const names = new Set();
   for (const c of copies) {
-    if (names.has(c.name.toLowerCase())) throw new Error(`Two starting files are both called ${c.name}.`);
-    names.add(c.name.toLowerCase());
+    const folder = c.folder ?? CURRENT;
+    if (!COPY_FOLDERS.includes(folder)) throw new Error(`${c.name} can't be copied into ${folder}.`);
+    if (!c.name || c.name !== String(c.name).split(/[\\/]/).pop() || c.name === '.' || c.name === '..') throw new Error(`${c.name} isn't a name a starting file can have.`);
+    const key = `${folder}/${c.name.toLowerCase()}`;
+    if (names.has(key)) throw new Error(`Two starting files are both called ${c.name}.`);
+    names.add(key);
     if (!(await sys.exists(c.from))) throw new Error(`${c.name} isn't where File Butler's library index says (${c.from}). Open File Butler so it writes the index again.`);
   }
   const refNames = new Set();
@@ -61,10 +70,12 @@ export async function createJobFolder(sys, outboxDir, ticket, prompt, { copies =
   const text = ticketText(ticket);
   await writeAtomic(sys, dir, FILES.ticket, text);
   await writeAtomic(sys, dir, FILES.prompt, prompt.endsWith('\n') ? prompt : `${prompt}\n`);
-  if (copies.length) {
-    const cur = sys.join(dir, CURRENT);
-    await sys.mkdir(cur);
-    for (const c of copies) await sys.copy(c.from, sys.join(cur, c.name));
+  for (const folder of COPY_FOLDERS) {
+    const these = copies.filter((c) => (c.folder ?? CURRENT) === folder);
+    if (!these.length) continue;
+    const to = sys.join(dir, folder);
+    await sys.mkdir(to);
+    for (const c of these) await sys.copy(c.from, sys.join(to, c.name));
   }
   if (references.length) {
     const ref = sys.join(dir, REFERENCE);

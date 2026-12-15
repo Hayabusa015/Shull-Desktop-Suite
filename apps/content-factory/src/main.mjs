@@ -762,6 +762,13 @@ import { install as installBoard } from './views/board.mjs';
         state.revise = null; renderMain();
       } else if (act === 'revise-from-job') {
         reviseFromJob(b.dataset.id);
+      } else if (act === 'send-back') {
+        if (b.disabled) return;
+        b.disabled = true;
+        try { await app.sendBack(b.dataset.id); } finally { b.disabled = false; }
+      } else if (act === 'open-queue-job') {
+        state.viewJob = b.dataset.id; keep('viewJob', state.viewJob);
+        $('.tab[data-tab="queue"]').click();
       } else if (act === 'view-job') {
         state.viewJob = b.dataset.id; keep('viewJob', state.viewJob); renderQueueParts();
       } else if (act === 'finish-job') {

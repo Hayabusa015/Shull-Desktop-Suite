@@ -191,6 +191,26 @@ impl Tree<'_> {
     }
 }
 
+/// When a folder matching unit `n` (or only the folder `only`) is named for another unit in the rules in use (left
+/// behind by a renumbering, SHULL-CHG-0172), say which, so Matt knows what to fix. Still a stop: File
+/// Butler doesn't file into either until the folder is renamed.
+fn leftover_note(lib: &Library, course: &classify::rule_pack::Course, course_dir: &str, n: u32, only: Option<&str>) -> Option<String> {
+    let re = Regex::new(r"(?i)^unit\s+0*(\d+)\s*-\s*(.+)$").unwrap();
+    let abs = lib.resolve(course_dir).ok()?;
+    children(&abs).into_iter().filter(|(name, d)| *d && only.map_or(true, |o| o == name)).find_map(|(name, _)| {
+        let c = re.captures(&name)?;
+        if c[1].parse::<u32>().ok()? != n {
+            return None;
+        }
+        let title = c[2].trim();
+        let other = course.units.iter().find(|u| u.number != n && folder_title(&u.title).eq_ignore_ascii_case(title))?;
+        Some(format!(
+            "\"{name}\" is named for Unit {} now, after WorkWork renumbered the units. Rename it with the renumber offer at the top of File Butler, then try again.",
+            other.number
+        ))
+    })
+}
+
 pub fn route(lib: &Library, pack: &RulePack, c: &Classification, file_name: &str) -> Route {
     match route_inner(lib, pack, c, file_name) {
         Ok(p) => Route::Place(p),
@@ -350,12 +370,22 @@ fn route_inner(
         .find(|u| u.number == n)
         .ok_or(format!("Unit {n} isn't in {}'s DECISIONS.md.", course.name))?;
     let unit_re = Regex::new(&format!(r"(?i)^unit\s+0*{n}(?:\D|$)")).unwrap();
-    let unit_dir = t.folder(
-        &course_dir,
-        |x| unit_re.is_match(x),
-        &format!("Unit {n:02} - {}", folder_title(&unit.title)),
-        "unit",
-    )?;
+    let unit_dir = t
+        .folder(
+            &course_dir,
+            |x| unit_re.is_match(x),
+            &format!("Unit {n:02} - {}", folder_title(&unit.title)),
+            "unit",
+        )
+        .map_err(|e| leftover_note(lib, course, &course_dir, n, None).map_or(e.clone(), |note| format!("{e} {note}")))?;
+    // The one folder for this number is named for another unit: filing there would put the document
+    // in the wrong unit's folder.
+    if !t.create.contains(&unit_dir) {
+        let name = unit_dir.rsplit('/').next().unwrap_or(&unit_dir);
+        if let Some(note) = leftover_note(lib, course, &course_dir, n, Some(name)) {
+            return Err(note);
+        }
+    }
     let unit_abs = lib.resolve(&unit_dir).map_err(|e| e.to_string())?;
     let (layout, step) = layout_test(&unit_abs, pack)?;
 
@@ -502,6 +532,23 @@ mod tests {
             c.name,
             folder_title(&c.units.iter().find(|u| u.number == n).unwrap().title)
         )
+    }
+
+    #[test]
+    fn a_folder_named_for_another_unit_is_named_in_the_stop_and_never_filed_into() {
+        let (_d, lib, pack) = setup();
+        // Left behind by the Chemistry U7/U8 swap (SHULL-CHG-0172), double space and all.
+        fs::create_dir_all(lib.root().join("Chemistry/Unit 07 -  The Mole & Chemical Quantities/Worksheets")).unwrap();
+        let Route::Stop { reason } = place(&lib, &pack, "C Unit 7 Slides - Chemical Reactions.pptx", None) else {
+            panic!("the only Unit 07 folder is The Mole's: filing there would misfile")
+        };
+        assert!(reason.contains("named for Unit 8 now"), "{reason}");
+        fs::create_dir_all(lib.root().join(unit_dir(&pack, "chemistry", 7))).unwrap();
+        let Route::Stop { reason } = place(&lib, &pack, "C Unit 7 Slides - Chemical Reactions.pptx", None) else {
+            panic!("two Unit 07 folders")
+        };
+        assert!(reason.contains("2 unit folders that match"), "{reason}");
+        assert!(reason.contains("\"Unit 07 -  The Mole & Chemical Quantities\" is named for Unit 8 now"), "{reason}");
     }
 
     #[test]

@@ -800,6 +800,74 @@ test('Review: pages side by side, the checks, your decision, then File asks File
   await page.close();
 });
 
+test('Send back for revision: from Review, with notes, a new attempt starts from the last files and the old one is left alone', { skip: ww ? false : 'no WorkWork checkout' }, async () => {
+  const home = freshHome();
+  const settingsDir = join(home, '.config', 'shull-content-factory');
+  const outbox = join(home, 'Documents', 'Shull', 'Content Factory Outbox');
+  mkdirSync(settingsDir, { recursive: true });
+  mkdirSync(outbox, { recursive: true });
+  await fs.writeFile(join(settingsDir, 'settings.json'), JSON.stringify({ workwork: ww, setupDone: true, claude: join(here, 'fixtures', 'fake-claude.mjs') }));
+  const { page, errors } = await open({ home, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git (fetch|merge --ff-only)': { stdout: 'Already up to date.' } } });
+  await page.locator('.cchip').first().waitFor();
+  await page.locator('.cchip', { hasText: 'Physics' }).click();
+  await page.locator('.ucard', { hasText: 'U1' }).first().click();
+  await page.locator('.sec', { has: page.locator('.code:text-is("1.2")') }).click();
+  await page.locator('.tcard', { hasText: 'Worksheet / practice set' }).getByRole('button', { name: 'Choose' }).click();
+  await page.locator('[data-form=key]').check();
+  await page.locator('[data-act=generate]').click();
+  await page.locator('.qitem[aria-current=true]').waitFor();
+  await page.waitForFunction(() => document.querySelector('#term')?.textContent.includes('Saved 4 files'), null, { timeout: 15000 });
+  await page.getByRole('button', { name: /Finished – hand to File Butler/ }).click();
+  await page.locator('.qdetail .st.big', { hasText: 'waiting for File Butler' }).waitFor();
+  const [jobId] = (await fs.readdir(outbox)).filter((n) => /^[0-9A-Z]{26}$/.test(n));
+  const dir = join(outbox, jobId);
+  const ticket = JSON.parse(readFileSync(join(dir, 'job.json'), 'utf8'));
+  const sha = (await import('node:crypto')).createHash('sha256').update(readFileSync(join(dir, 'job.json'))).digest('hex');
+  const outputs = ticket.resources.flatMap((r) => r.outputs.map((o) => ({ line: o.line, status: 'matched', file: o.expectedName, sha256: 'a'.repeat(64) })));
+  await fs.writeFile(join(dir, 'receipt.json'), JSON.stringify({ schema: 'shull.generation/1', kind: 'receipt', jobId, ticketSha256: sha, writtenAt: new Date(Date.now() + 2000).toISOString(), sequence: 1, fileButler: { version: '0.8.4', rules: 'b'.repeat(40) }, state: 'ready', problems: [], outputs, unexpected: [] }));
+  await page.locator('.tab[data-tab="review"] .tabcount').waitFor({ timeout: 10000 });
+  await page.locator('.tab[data-tab="review"]').click();
+  const send = page.getByRole('button', { name: 'Send back for revision' });
+  await send.waitFor();
+  assert.match(await page.locator('.sendback .muted').textContent(), /new attempt/);
+  const before = (await fs.readdir(dir)).sort();
+  // With no notes it says what to do, and nothing is made.
+  await send.click();
+  await page.locator('.toast', { hasText: 'notes box' }).waitFor();
+  assert.equal((await fs.readdir(outbox)).filter((n) => /^[0-9A-Z]{26}$/.test(n)).length, 1);
+  await page.locator('[data-review-note]').fill('Question 2 is too long. Split it in two.');
+  await page.locator('.sendback').scrollIntoViewIfNeeded();
+  await shot(page, 'cf-review-send-back');
+  await send.click();
+  // It goes in the Queue as a new job, which runs from the last attempt's files.
+  await page.locator('.tab[data-tab="queue"][aria-current=page]').waitFor({ timeout: 15000 });
+  let ids = [];
+  for (let i = 0; i < 50 && ids.length < 2; i++) { ids = (await fs.readdir(outbox)).filter((n) => /^[0-9A-Z]{26}$/.test(n)).sort(); if (ids.length < 2) await page.waitForTimeout(200); }
+  assert.equal(ids.length, 2);
+  const newId = ids.find((n) => n !== jobId);
+  const newDir = join(outbox, newId);
+  const t2 = JSON.parse(readFileSync(join(newDir, 'job.json'), 'utf8'));
+  assert.deepEqual(t2.resources, ticket.resources);
+  assert.equal(t2.jobId, newId);
+  assert.deepEqual((await fs.readdir(join(newDir, 'previous'))).sort(), outputs.map((o) => o.file).sort());
+  const prompt = readFileSync(join(newDir, 'prompt.md'), 'utf8');
+  assert.match(prompt, /## Sent back for revision/);
+  assert.match(prompt, /> Question 2 is too long\. Split it in two\./);
+  assert.ok(prompt.includes(newDir), 'the prompt points at the new job folder');
+  assert.deepEqual((await fs.readdir(dir)).sort(), before, 'the last attempt is left exactly as it was');
+  const saved = JSON.parse(readFileSync(join(settingsDir, 'reviews.json'), 'utf8'));
+  assert.deepEqual([saved[jobId].state, saved[jobId].sentBackAs, saved[jobId].note], ['needs-revision', newId, 'Question 2 is too long. Split it in two.']);
+  // Back in Review, the old one says where it went, and can't be sent twice.
+  await page.locator('.tab[data-tab="review"]').click();
+  await page.locator(`.qitem[data-id="${jobId}"]`).click();
+  await page.locator('.sendback.sent', { hasText: newId.slice(-6) }).waitFor();
+  assert.match(await page.locator(`.qitem[data-id="${jobId}"] .st`).textContent(), /Sent back/);
+  await page.locator('[data-act=open-queue-job]').click();
+  await page.locator(`.qitem[data-id="${newId}"][aria-current=true]`).waitFor();
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('Library and Revision mode: pick a filed document, say what to change, and the ticket keeps its identity', { skip: ww ? false : 'no WorkWork checkout' }, async () => {
   const home = freshHome();
   const settingsDir = join(home, '.config', 'shull-content-factory');

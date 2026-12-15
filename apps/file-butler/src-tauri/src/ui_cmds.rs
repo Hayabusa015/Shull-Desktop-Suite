@@ -217,5 +217,5 @@ pub fn renumber_apply(
 pub fn renumber_dismiss(state: S) -> Cmd<()> {
     let s = lock(&state);
     let p = s.active()?;
-    ingest::renumber::dismiss(&p.db, &s.pack)
+    ingest::renumber::dismiss(&p.db, &p.library, &s.pack)
 }
