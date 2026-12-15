@@ -1,7 +1,7 @@
 //! Journaled, verified, recoverable file moves (ADR-0006).
 //!
 //! 1. **Intent before act**: a `fs_journal` row (`pending`) is written before anything changes.
-//! 2. **Stage**: same volume → atomic rename of the source to `<dst>.butler-tmp`; different volume →
+//! 2. **Stage**: same volume → atomic rename of the source to `a unique staging file`; different volume →
 //!    copy to the temp name and flush to disk.
 //! 3. **Verify**: SHA-256 of the staged file must equal the source hash taken earlier.
 //! 4. **Commit without clobbering**: hard-link temp → destination (fails if the destination exists),
@@ -116,7 +116,12 @@ struct Plan {
     same_volume: Option<bool>,
 }
 
-fn tmp_for(dst: &Path) -> PathBuf {
+pub(crate) fn staging_path(dst: &Path) -> PathBuf {
+    dst.with_file_name(format!(".{}.butler-tmp", ulid::Ulid::new()))
+}
+
+#[cfg(test)]
+fn legacy_tmp(dst: &Path) -> PathBuf {
     let mut s = dst.as_os_str().to_os_string();
     s.push(".butler-tmp");
     PathBuf::from(s)
@@ -176,7 +181,7 @@ pub fn move_file(
     o: Options,
 ) -> Result<String, TxnError> {
     let id = ulid::Ulid::new().to_string();
-    let tmp = tmp_for(dst);
+    let tmp = staging_path(dst);
     let mut plan = Plan {
         tmp: tmp.to_string_lossy().into(),
         same_volume: None,
@@ -192,9 +197,6 @@ pub fn move_file(
         }
         if let Some(parent) = dst.parent() {
             fs::create_dir_all(parent)?;
-        }
-        if tmp.exists() {
-            fs::remove_file(&tmp)?; // a stale temp from an earlier, rolled-back attempt
         }
         // Stage.
         let same = !o.force_copy && fs::rename(src, &tmp).is_ok();
@@ -222,7 +224,7 @@ pub fn move_file(
         checkpoint(&o, FaultPoint::AfterVerify)?;
         commit_no_clobber(&tmp, dst)?;
         checkpoint(&o, FaultPoint::AfterCommit)?;
-        if !same {
+        if !same && sha256_file(src).is_ok_and(|sha| sha == expected_sha) {
             // The verified copy is in place; only now does the source go (recoverably).
             release.release(src)?;
         }
@@ -283,10 +285,10 @@ pub fn recover(db: &ProfileDb, release: &dyn Release) -> Result<Recovery, TxnErr
     let mut out = Recovery::default();
     for (id, src, dst, sha, plan_json) in rows {
         let (src, dst) = (PathBuf::from(src), PathBuf::from(dst));
-        let plan: Plan = serde_json::from_str(&plan_json).unwrap_or(Plan {
-            tmp: tmp_for(&dst).to_string_lossy().into(),
-            same_volume: None,
-        });
+        let Ok(plan) = serde_json::from_str::<Plan>(&plan_json) else {
+            out.needs_attention.push(format!("Invalid move record: {id}"));
+            continue;
+        };
         let tmp = PathBuf::from(&plan.tmp);
         let good = |p: &Path| p.exists() && sha256_file(p).map(|h| h == sha).unwrap_or(false);
         let state = if good(&dst) {
@@ -303,7 +305,7 @@ pub fn recover(db: &ProfileDb, release: &dyn Release) -> Result<Recovery, TxnErr
             // Staged and intact: commit it now (or put it back if the destination is taken).
             match commit_no_clobber(&tmp, &dst) {
                 Ok(()) => {
-                    if plan.same_volume == Some(false) && src.exists() {
+                    if plan.same_volume == Some(false) && good(&src) {
                         let _ = release.release(&src);
                     }
                     out.completed += 1;
@@ -387,11 +389,39 @@ mod tests {
             sha,
         }
     }
+    fn has_staged_file(dst: &Path) -> bool {
+        dst.parent().and_then(|dir| fs::read_dir(dir).ok()).is_some_and(|entries| {
+            entries.flatten().any(|entry| entry.file_name().to_string_lossy().ends_with(".butler-tmp"))
+        })
+    }
+
     fn copies(e: &Env) -> usize {
         [&e.src, &e.dst]
             .iter()
             .filter(|p| p.exists() && sha256_file(p).unwrap() == e.sha)
             .count()
+    }
+
+    #[test]
+    fn recovery_keeps_edits_and_an_unrelated_staging_file() {
+        let e = env(b"original");
+        fs::create_dir_all(e.dst.parent().unwrap()).unwrap();
+        let unrelated = legacy_tmp(&e.dst);
+        fs::write(&unrelated, b"another move").unwrap();
+        let options = Options {
+            force_copy: true,
+            crash_at: Some(FaultPoint::AfterVerify),
+            ..Default::default()
+        };
+        let result = move_file(&e.db, &e.src, &e.dst, &e.sha, None, &e.bin, options);
+        assert!(matches!(result, Err(TxnError::Crash(_))));
+        fs::write(&e.src, b"new edits").unwrap();
+        assert_eq!(recover(&e.db, &e.bin).unwrap().completed, 1);
+        assert_eq!(fs::read(&e.dst).unwrap(), b"original");
+        assert_eq!(fs::read(&e.src).unwrap(), b"new edits");
+        assert_eq!(fs::read(unrelated).unwrap(), b"another move");
+        assert_eq!(recover(&e.db, &e.bin).unwrap(), Recovery::default());
+        assert!(e.db.integrity_check().unwrap().ok);
     }
 
     #[test]
@@ -409,7 +439,7 @@ mod tests {
         .unwrap();
         assert!(!e.src.exists());
         assert_eq!(sha256_file(&e.dst).unwrap(), e.sha);
-        assert!(!tmp_for(&e.dst).exists());
+        assert!(!has_staged_file(&e.dst));
         let state: String =
             e.db.conn
                 .query_row("SELECT state FROM fs_journal", [], |r| r.get(0))
@@ -469,7 +499,7 @@ mod tests {
                 assert!(e.src.exists(), "{at:?} copy={force_copy}: source lost");
                 assert_eq!(sha256_file(&e.src).unwrap(), e.sha);
                 assert!(
-                    !e.dst.exists() && !tmp_for(&e.dst).exists(),
+                    !e.dst.exists() && !has_staged_file(&e.dst),
                     "{at:?}: debris left"
                 );
             }
@@ -541,7 +571,7 @@ mod tests {
                     "{at:?} copy={force_copy}: no copy survived"
                 );
                 assert!(
-                    !tmp_for(&e.dst).exists(),
+                    !has_staged_file(&e.dst),
                     "{at:?} copy={force_copy}: temp left behind"
                 );
                 // Either fully moved, or untouched.

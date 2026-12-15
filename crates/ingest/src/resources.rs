@@ -310,7 +310,7 @@ fn store_copy(
         // before it is ever used to restore.
         return Ok("link");
     }
-    let tmp = dst.with_extension("butler-tmp");
+    let tmp = crate::txn::staging_path(&dst);
     fs::copy(src, &tmp).map_err(e2s)?;
     fs::OpenOptions::new()
         .read(true)
@@ -956,9 +956,7 @@ fn apply_guarded(
     if let Some(d) = cur.parent() {
         fs::create_dir_all(d).map_err(e2s)?;
     }
-    let mut tmp = cur.as_os_str().to_os_string();
-    tmp.push(".butler-tmp");
-    let tmp = PathBuf::from(tmp);
+    let tmp = crate::txn::staging_path(&cur);
     let rev_id = keep_id.map(String::from).unwrap_or_else(new_id);
     let mut staged = false;
     if stamp && docprops::stampable(&cur) {

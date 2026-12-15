@@ -115,7 +115,18 @@ pub fn migrate(conn: &mut Connection, migrations: &[Migration]) -> Result<(), Re
            version INTEGER PRIMARY KEY, name TEXT NOT NULL, checksum TEXT NOT NULL, applied_at TEXT NOT NULL)",
     )?;
     let known = migrations.iter().map(|m| m.version).max().unwrap_or(0);
-    let found: i64 = conn.query_row(
+    // Allow ordinary opens to share a read lock. Serialize upgrades before
+    // checking which migrations another process has already committed.
+    let current: i64 = conn.query_row(
+        "SELECT COALESCE(MAX(version), 0) FROM schema_migrations", [], |r| r.get(0),
+    )?;
+    let behavior = if current < known {
+        rusqlite::TransactionBehavior::Immediate
+    } else {
+        rusqlite::TransactionBehavior::Deferred
+    };
+    let tx = conn.transaction_with_behavior(behavior)?;
+    let found: i64 = tx.query_row(
         "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
         [],
         |r| r.get(0),
@@ -124,7 +135,7 @@ pub fn migrate(conn: &mut Connection, migrations: &[Migration]) -> Result<(), Re
         return Err(RegistryError::SchemaTooNew { found, known });
     }
     for m in migrations {
-        let recorded: Option<String> = conn
+        let recorded: Option<String> = tx
             .query_row(
                 "SELECT checksum FROM schema_migrations WHERE version = ?1",
                 [m.version],
@@ -143,16 +154,15 @@ pub fn migrate(conn: &mut Connection, migrations: &[Migration]) -> Result<(), Re
             }
             Some(_) => {}
             None => {
-                let tx = conn.transaction()?;
                 tx.execute_batch(m.sql)?;
                 tx.execute(
                     "INSERT INTO schema_migrations (version, name, checksum, applied_at) VALUES (?1, ?2, ?3, ?4)",
                     params![m.version, m.name, actual, crate::time::now_rfc3339()],
                 )?;
-                tx.commit()?;
             }
         }
     }
+    tx.commit()?;
     Ok(())
 }
 
@@ -242,6 +252,23 @@ mod tests {
             matches!(err, RegistryError::MigrationEdited { version: 1, .. }),
             "{err}"
         );
+    }
+
+    #[test]
+    fn failed_upgrade_rolls_back_schema_and_ledger_together() {
+        let mut db = Connection::open_in_memory().unwrap();
+        let migrations = [
+            Migration { version: 1, name: "first", sql: "CREATE TABLE example(id INTEGER);" },
+            Migration { version: 2, name: "broken", sql: "INSERT INTO missing VALUES (1);" },
+        ];
+        assert!(migrate(&mut db, &migrations).is_err());
+        let applied: i64 = db.query_row("SELECT COUNT(*) FROM schema_migrations", [], |r| r.get(0)).unwrap();
+        assert_eq!(applied, 0);
+        migrate(&mut db, &migrations[..1]).unwrap();
+        let count: i64 = db.query_row("SELECT COUNT(*) FROM schema_migrations", [], |r| r.get(0)).unwrap();
+        assert_eq!(count, 1);
+        let rows: i64 = db.query_row("SELECT COUNT(*) FROM example", [], |r| r.get(0)).unwrap();
+        assert_eq!(rows, 0);
     }
 
     #[test]

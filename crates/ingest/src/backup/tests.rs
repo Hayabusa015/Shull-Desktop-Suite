@@ -538,6 +538,10 @@ fn linked_pcs_retry_incomplete_transfer_and_refuse_unrelated_files() {
         .map(|e| e.path())
         .find(|p| p.extension().unwrap() == "data")
         .unwrap();
+    fs::write(&blob, b"z").unwrap();
+    assert!(!run(&a.r()).unwrap().issues.is_empty());
+    assert!(!run(&b.r()).unwrap().issues.is_empty());
+    assert!(!b.lib.root().join(path).exists());
     fs::write(&blob, b"incomplete").unwrap();
     assert!(!run(&b.r()).unwrap().issues.is_empty());
     assert!(!b.lib.root().join(path).exists());
@@ -563,6 +567,27 @@ fn linked_pair(d: &Path, path: &str) -> (Computer, Computer, PathBuf, resources:
     run(&home.r()).unwrap();
     assert_eq!(run(&work.r()).unwrap().received, 1);
     (home, work, dir, f)
+}
+
+#[test]
+fn a_third_pc_uses_the_latest_move_for_identical_content() {
+    use crate::sync::{configure, run};
+    let d = tempfile::tempdir().unwrap();
+    let old = "Physics/Original.pdf";
+    let (home, work, dir, _) = linked_pair(d.path(), old);
+    let third = computer(d.path(), "third");
+    configure(&third.db, Some(&dir), true, false).unwrap();
+    let new = rename_here(&home, old, "New.pdf");
+    run(&home.r()).unwrap();
+    assert_eq!(run(&third.r()).unwrap().received, 1);
+    assert_eq!(fs::read(third.lib.root().join(new)).unwrap(), b"first");
+    assert!(!third.lib.root().join(old).exists());
+    rename_here(&work, old, "Different.pdf");
+    run(&work.r()).unwrap();
+    let report = run(&third.r()).unwrap();
+    assert!(report.moves.is_empty());
+    assert!(report.issues.iter().any(|msg| msg.contains("conflicting locations")));
+    assert!(third.db.integrity_check().unwrap().ok);
 }
 
 fn rename_here(c: &Computer, from: &str, to_name: &str) -> String {

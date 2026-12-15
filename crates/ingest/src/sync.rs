@@ -231,6 +231,32 @@ fn validate(f: &ManifestFile) -> Result<&ManifestRevision> {
 fn blob(folder: &Path, sha: &str) -> PathBuf {
     folder.join(format!("{sha}.data"))
 }
+// Sync runs in the background. Rehash changed blobs, without rereading the
+// entire linked library every cycle. Incoming files are always checked again.
+fn verified_blob(path: &Path, sha: &str) -> Result<bool> {
+    use std::sync::{Mutex, OnceLock};
+    use std::time::SystemTime;
+    static VERIFIED: OnceLock<Mutex<HashMap<PathBuf, SystemTime>>> = OnceLock::new();
+    let cache = VERIFIED.get_or_init(Default::default);
+    let modified = fs::metadata(path).map_err(err)?.modified().ok();
+    if let Some(stamp) = modified {
+        if cache.lock().map_err(err)?.get(path) == Some(&stamp) {
+            return Ok(true);
+        }
+    }
+    if sha256_file(path).map_err(err)? != sha {
+        return Ok(false);
+    }
+    if let Some(stamp) = modified {
+        let mut entries = cache.lock().map_err(err)?;
+        if entries.len() >= 50_000 {
+            entries.clear();
+        }
+        entries.insert(path.to_owned(), stamp);
+    }
+    Ok(true)
+}
+
 fn publish(folder: &Path, r: &Revs, m: &mut Manifest, report: &mut Report) -> Result<()> {
     for f in &mut m.files {
         f.remote_id = None;
@@ -240,6 +266,9 @@ fn publish(folder: &Path, r: &Revs, m: &mut Manifest, report: &mut Report) -> Re
             regular(&to)?;
             if fs::metadata(&to).map_err(err)?.len() != head.size as u64 {
                 return Err(format!("{}: incomplete linked copy. Check Drive.", f.path));
+            }
+            if !verified_blob(&to, &head.sha256)? {
+                return Err(format!("{}: linked copy failed verification. Check Drive.", f.path));
             }
             continue;
         }
@@ -450,9 +479,13 @@ pub fn cycle(r: &Revs, l: &Link) -> Result<Report> {
         }
     }
     for entries in incoming.values() {
+        // Multiple peers can have identical content but different move histories.
+        // Choose the newest location before deduplicating equal revision IDs.
+        let mut candidates: Vec<_> = entries.iter().collect();
+        candidates.sort_by_key(|(_, file)| std::cmp::Reverse(file.location_seq));
         let mut heads = HashSet::new();
-        let tips: Vec<_> = entries
-            .iter()
+        let tips: Vec<_> = candidates
+            .into_iter()
             .filter(|(_, f)| {
                 let id = f.head_revision_id.as_ref().unwrap();
                 heads.insert(id)
@@ -470,6 +503,14 @@ pub fn cycle(r: &Revs, l: &Link) -> Result<Report> {
             continue;
         }
         let (m, f) = tips[0];
+        if entries.iter().any(|(_, peer)| {
+            peer.head_revision_id == f.head_revision_id
+                && peer.location_seq == f.location_seq
+                && peer.path != f.path
+        }) {
+            report.issues.push(format!("{}: conflicting locations on other PCs.", f.path));
+            continue;
+        }
         match receive(r, folder, m, f, &mut report.moves) {
             Ok(true) => report.received += 1,
             Ok(false) => {}
