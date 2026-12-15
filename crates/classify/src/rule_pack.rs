@@ -53,7 +53,41 @@ pub struct Course {
     pub unmapped_codes: Vec<String>,
     #[serde(rename = "referenceTitles", default)]
     pub reference_titles: Vec<String>,
+    /// The course's "Reference folder" table in its DECISIONS.md (SHULL-CHG-0194): files of these
+    /// types go to `[Course]/Reference/` whatever their scope. Empty for a course with no table.
+    #[serde(rename = "referenceFolder", default)]
+    pub reference_folder: Vec<ReferenceFolderRow>,
     pub units: Vec<Unit>,
+}
+
+/// One row of a course's "Reference folder" table (SHULL-CHG-0194).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReferenceFolderRow {
+    #[serde(rename = "type")]
+    pub doc_type: String,
+    /// The word the file's topic ends with (the flowchart template's `Flowchart`); `None` means
+    /// every file of the type.
+    #[serde(default)]
+    pub descriptor: Option<String>,
+}
+
+impl Course {
+    /// Whether this course's "Reference folder" table sends a file of `doc_type` named `file_name`
+    /// to `[Course]/Reference/` (SHULL-CHG-0194). The descriptor is the last word of the topic, the
+    /// text after the last " - " in the name.
+    pub fn files_in_reference(&self, doc_type: &str, file_name: &str) -> bool {
+        let stem = file_name.rsplit_once('.').map_or(file_name, |(s, _)| s);
+        let last = stem
+            .rsplit_once(" - ")
+            .and_then(|(_, topic)| topic.split_whitespace().last());
+        self.reference_folder.iter().any(|r| {
+            r.doc_type.eq_ignore_ascii_case(doc_type)
+                && match &r.descriptor {
+                    None => true,
+                    Some(d) => last.is_some_and(|w| w.eq_ignore_ascii_case(d)),
+                }
+        })
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -347,7 +347,10 @@ fn route_inner(
         "course",
     )?;
 
-    if scope == "course" {
+    // A course-level Reference file (SHULL-CHG-0069), or a file of a type the course's "Reference
+    // folder" table lists, whatever its scope (SHULL-CHG-0194). The folder is never created.
+    let by_table = scope != "course" && course.files_in_reference(doc_type, file_name);
+    if scope == "course" || by_table {
         let abs = lib.resolve(&course_dir).map_err(|e| e.to_string())?;
         let r = find_folder(&abs, "Reference").ok_or(format!(
             "{} has no Reference folder. WorkWork doesn't create it (SHULL-CHG-0069); add it, then file this again.",
@@ -359,7 +362,15 @@ fn route_inner(
             create: t.create,
             layout: None,
             layout_step: None,
-            rule: "Course-level Reference → [Course]/Reference (SHULL-CHG-0069)".into(),
+            rule: if by_table {
+                format!(
+                    "{} Reference folder table: {} → [Course]/Reference (SHULL-CHG-0194)",
+                    course.name,
+                    doc_type.replace('_', " ")
+                )
+            } else {
+                "Course-level Reference → [Course]/Reference (SHULL-CHG-0069)".into()
+            },
         });
     }
 
@@ -679,6 +690,55 @@ mod tests {
             panic!()
         };
         assert_eq!(p.folder, "Chemistry/reference");
+    }
+
+    /// The embedded pack with Chemistry's "Reference folder" table, as WorkWork's
+    /// `referenceFolder()` reads it from courses/chemistry/DECISIONS.md (SHULL-CHG-0194).
+    fn with_chem_table(mut pack: RulePack) -> RulePack {
+        use classify::rule_pack::ReferenceFolderRow;
+        pack.courses.get_mut("chemistry").unwrap().reference_folder = vec![
+            ReferenceFolderRow { doc_type: "Reference".into(), descriptor: None },
+            ReferenceFolderRow { doc_type: "Organizer".into(), descriptor: Some("Flowchart".into()) },
+        ];
+        pack
+    }
+
+    #[test]
+    fn chemistry_reference_sheets_and_flowcharts_of_any_scope_go_to_the_reference_folder() {
+        let (_d, lib, pack) = setup();
+        let pack = with_chem_table(pack);
+        let place = |name: &str| {
+            let c = cls(name, None);
+            route(&lib, &pack, &c, c.proposed_name.as_deref().unwrap_or(name))
+        };
+        // Never created: no Reference folder, no filing.
+        assert!(matches!(place("C Unit 6 Reference - Nomenclature Toolkit.pdf"), Route::Stop { .. }));
+        fs::create_dir_all(lib.root().join("Chemistry/Reference")).unwrap();
+        for name in [
+            "C Unit 6 Reference - Nomenclature Toolkit.pdf",
+            "C Unit 7 Reference - Chemical Reactions Toolkit.pdf",
+            "C Unit 6 Organizer - Nomenclature Flowchart.pdf",
+            "C Reference - Polyatomic Ions.pdf",
+        ] {
+            let Route::Place(p) = place(name) else { panic!("{name}") };
+            assert_eq!(p.folder, "Chemistry/Reference", "{name}");
+            assert!(p.create.iter().all(|f| !f.starts_with("Chemistry/Unit")), "{name}: {:?}", p.create);
+        }
+        // An organizer that isn't a flowchart keeps its usual folder.
+        let Route::Place(o) = place("C Unit 6 Organizer - Naming Ionic Compounds.pdf") else { panic!() };
+        assert_ne!(o.folder, "Chemistry/Reference");
+    }
+
+    #[test]
+    fn a_course_without_the_table_files_unit_reference_sheets_in_the_unit() {
+        let (_d, lib, pack) = setup();
+        let pack = with_chem_table(pack);
+        fs::create_dir_all(lib.root().join("Physics/Reference")).unwrap();
+        let c = cls("P Unit 3 Reference.pdf", None);
+        let Route::Place(p) = route(&lib, &pack, &c, c.proposed_name.as_deref().unwrap_or("P Unit 3 Reference.pdf")) else {
+            panic!("{c:?}")
+        };
+        assert!(p.folder.starts_with("Physics/Unit 03"), "{}", p.folder);
     }
 
     #[test]

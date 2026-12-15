@@ -30,6 +30,9 @@ export function buildPack({ cur, naming, read, commit, committedAt }) {
       code: cur.COURSE_CODE[c],
       letter: naming.courseLetter(c),
       referenceTitles: naming.referenceTitles(text),
+      // Types this course files in [Course]/Reference whatever their scope (SHULL-CHG-0194). An older
+      // WorkWork has no parser for the table: nothing is sent there beyond course-level files.
+      referenceFolder: typeof cur.referenceFolder === 'function' ? cur.referenceFolder(text) : [],
       units: parsed.units.map((u) => ({
         number: u.unit,
         title: u.title,
