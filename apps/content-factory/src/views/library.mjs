@@ -114,7 +114,7 @@ export function install(app) {
   const generateRevision = () => runGenerate(async ({ pulled, jobId, createdAt }) => {
     const dir = state.checks.outbox.dir;
     const previous = resourceById(state.revise.resourceId);
-    await checkLinkedLibrary(state.sys, dir);
+    await checkLinkedLibrary(state.sys, dir, 60, { resource: previous, resources: state.library?.resources ?? [] });
     const latest = await loadLibrary(state.sys, dir);
     if (!latest.ok || !latest.libraryRoot) throw new Error(latest.problem || 'The library is unavailable.');
     const root = state.library.libraryRoot;
