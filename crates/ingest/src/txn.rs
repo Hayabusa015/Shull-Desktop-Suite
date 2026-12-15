@@ -246,10 +246,12 @@ pub fn move_file(
             // Ordinary failure: put things back the way they were, then record it.
             // A failed release after commit still needs recovery. Keep the journal
             // pending if the original cannot safely be restored.
-            if plan.same_volume.is_some() && !tmp.exists() && dst.exists() {
-                return Err(e);
+            if let Some(same_volume) = plan.same_volume {
+                if !tmp.exists() && dst.exists() {
+                    return Err(e);
+                }
+                roll_back(src, &tmp, same_volume)?;
             }
-            roll_back(src, &tmp, plan.same_volume.unwrap_or(false))?;
             db.conn.execute(
                 "UPDATE fs_journal SET state='rolled-back', completed_at=?1 WHERE id=?2",
                 params![now(), id],
