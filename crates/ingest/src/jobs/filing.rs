@@ -523,6 +523,17 @@ pub fn file_job_observed(
     replace: Vec<Replace>,
     progress: &dyn Fn([usize; 3]),
 ) -> Result<Filing, String> {
+    file_with_request(ctx, shull_science, job_id, replace, None, progress)
+}
+
+pub(super) fn file_with_request(
+    ctx: &Ctx,
+    shull_science: Option<&Path>,
+    job_id: &str,
+    replace: Vec<Replace>,
+    requested_at: Option<&str>,
+    progress: &dyn Fn([usize; 3]),
+) -> Result<Filing, String> {
     let pack = ctx
         .pack
         .ok_or("Content Factory jobs are filed by a teaching profile; this one isn't.")?;
@@ -549,6 +560,10 @@ pub fn file_job_observed(
                     "This job isn't ready to file any more ({}).",
                     now.as_deref().unwrap_or("its folder is gone")
                 ));
+            }
+            // Ready can still mean a newer attempt than the one act() saw.
+            if let Some(press) = requested_at {
+                super::request::check_time(ctx, job_id, press)?;
             }
         }
         // Try again, or finishing after a power cut.

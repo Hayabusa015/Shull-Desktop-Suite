@@ -12,7 +12,8 @@ import { buildTicket, canTicket, newJobId } from '../create/job.mjs';
 import { EXAM_LABEL, buildExamTicket } from '../create/exam.mjs';
 import { estimate, secondsPerFile, filesDone, clock } from '../run/progress.mjs';
 import { submitButton, jobStages, pipeline, segments, dial, modelSelect } from '../core/ui.mjs';
-import { findSessionDir, readCrew, shortCount, shortTime } from '../run/crew.mjs';
+import { endedState, findSessionDir, readCrew, settleCrew, shortCount, shortTime } from '../run/crew.mjs';
+import { pictureStatus } from '../run/pictures.mjs';
 
 export function install(app) {
   const { $, XTERM, currentUnit, esc, icon, keep, readCourses, renderMain, state, toast } = app;
@@ -132,13 +133,17 @@ export function install(app) {
       step(act === 'generate-revision' ? 'Checking library' : 'Checking documents');
       const jobId = newJobId();
       // `hold` and `run` come from a whole unit: pause the queue before this job, and the run it belongs to.
-      const { ticket, prompt, copies, hold, run } = await make({ pulled, jobId, createdAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z') });
+      const { ticket, prompt, copies, references, hold, run, pictures } = await make({ pulled, jobId, createdAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z') });
       const bad = checkTicket(ticket);
       if (bad.length) throw new Error(bad.map((p) => p.message).join(' '));
       const model = pickedModel();
       step('Adding to queue');
-      await ctl.submit(ticket, prompt.split('<job-id>').join(jobId), { copies, hold, run, model, helperModels: helperModels(state.settings.stepModels) });
+      // A job with Codex pictures (run/pictures.mjs) needs the picture section in the prompt it runs with.
+      const usePictures = pictures && prompt.includes('\n## Pictures: Codex makes them') ? pictures : null;
+      await ctl.submit(ticket, prompt.split('<job-id>').join(jobId), { copies, references, hold, run, model, helperModels: helperModels(state.settings.stepModels), pictures: usePictures });
       state.promptEdit = null;
+      // "Codex makes them" is a yes for this one job: the next one starts without it, and on the template's own picture style.
+      if (usePictures) for (const [fam, o] of Object.entries(state.options ?? {})) if (o?.pictures) { const { pictureStyle: _s, ...rest } = o; state.options = { ...state.options, [fam]: { ...rest, pictures: '' } }; keep('options', state.options); }
       state.viewJob = jobId; keep('viewJob', jobId);
       $('.tab[data-tab="queue"]').click();
       toast(ctl.running === jobId ? `Started with ${modelName(model)}. Claude Code is working in the terminal.` : `Added to the queue, to run with ${modelName(model)}.`, { tone: 'ok' });
@@ -152,15 +157,23 @@ export function install(app) {
     }
   }
 
-  const generate = () => runGenerate(({ pulled, jobId, createdAt }) => {
+  const generate = async () => {
     const { course, unit } = currentUnit();
-    const j = currentJob(course, unit);
-    if (j.problems.length) throw new Error(j.problems.join(' '));
-    return {
-      ticket: buildTicket({ plan: j.plan, pack: state.pack, course, unit, familyId: j.family.id, jobId, createdAt, pulled, device: state.device }),
-      prompt: state.promptEdit ? state.promptEdit.text : j.prompt,
-    };
-  }, () => { if (state.tab === 'create') renderMain(); });
+    const key = app.unitRefsKey(course, unit);
+    const done = await runGenerate(({ pulled, jobId, createdAt }) => {
+      const j = currentJob(course, unit);
+      if (j.problems.length) throw new Error(j.problems.join(' '));
+      const prompt = state.promptEdit ? state.promptEdit.text : j.prompt;
+      if (j.refs.length && !prompt.includes('\n## Reference documents\n')) throw new Error('Your edited prompt doesn\'t name the attached documents. Press "Use the new prompt", or remove the attachments.');
+      return {
+        ticket: buildTicket({ plan: j.plan, pack: state.pack, course, unit, familyId: j.family.id, jobId, createdAt, pulled, device: state.device }),
+        prompt, references: app.referencesFor(key), pictures: j.pictures,
+      };
+    }, () => { if (state.tab === 'create') renderMain(); });
+    // The attached files are in the job folder now, so the next job for this unit starts without them.
+    if (done) app.clearRefs(key);
+    return done;
+  };
 
   /** Every ticked exam document goes to the queue as its own job, in order. */
   async function generateExam() {
@@ -172,10 +185,12 @@ export function install(app) {
     for (const j of jobs) {
       const done = await runGenerate(({ pulled, jobId, createdAt }) => ({
         ticket: buildExamTicket({ plan: j.plan, pack: state.pack, course, scope: state.exam, year: j.year, kindId: j.kindId, jobId, createdAt, pulled, device: state.device }),
-        prompt: j.prompt,
+        prompt: j.prompt, references: app.referencesFor(app.examRefsKey(course)),
       }), () => { if (state.tab === 'create') renderMain(); }, 'generate-exam');
       if (!done) return;
     }
+    // Every job got its own copy of the attached files, so the next exam starts without them.
+    app.clearRefs(app.examRefsKey(course));
     if (jobs.length > 1) toast(`${jobs.length} jobs added to the queue.`, { tone: 'ok' });
   }
 
@@ -233,9 +248,10 @@ export function install(app) {
     $('#qjob').innerHTML = `<div class="qjtop"><div><h2 class="sub" style="margin:0">${esc(t.title)}</h2><p class="muted" style="margin:2px 0 0">${esc(t.where)} · ${outs.length} file${outs.length === 1 ? '' : 's'} · ${run?.attempt ? `attempt ${run.attempt}` : 'not started'} · ${esc(st.key === 'generating' ? `running with ${modelName(m)}` : modelName(m))}</p></div>
       <span class="st big ${st.tone}"><i></i>${esc(st.label)}</span></div>
       ${pipeline(jobStages(st.key), 'Where this job is')}
+      ${pictureStatus(c.picturesOf?.(j.ticket.jobId)) ? `<p class="muted qpics">${esc(pictureStatus(c.picturesOf(j.ticket.jobId)))}</p>` : ''}
       ${modelLine}
       <div class="qacts">
-        ${st.key === 'generating' ? btn('finish-job', `${icon('check', { size: 16 })}Finished – hand to File Butler`, 'primary') : ''}
+        ${st.key === 'generating' && c.stage !== 'pictures' ? btn('finish-job', `${icon('check', { size: 16 })}Finished – hand to File Butler`, 'primary') : ''}
         ${a.resume ? btn('resume', 'Resume', st.key === 'interrupted' ? 'primary' : '') : ''}
         ${a.retry ? btn('retry', a.resume ? 'Start again' : 'Start') : ''}
         ${a.stop ? btn('stop', 'Stop') : ''}
@@ -244,6 +260,7 @@ export function install(app) {
         ${btn('copy-job-prompt', 'Copy prompt')}${btn('copy-command', `${icon('terminal', { size: 16 })}Copy command`)}${btn('open-folder', `${icon('folder', { size: 16 })}Open folder`)}
       </div>
       ${st.key === 'generating' ? '<div id="qprog"></div>' : ''}
+      ${run?.startError && (a.retry || a.resume) ? `<div class="notice">${icon('warn')}<span>${esc(run.startError.message)}</span></div>` : ''}
       ${st.key === 'interrupted' ? '<div class="notice">' + icon('warn') + '<span>This run stopped when the window closed. <strong>Resume</strong> picks up the same Claude Code conversation; <strong>Start again</strong> begins a fresh one; <strong>Stop</strong> hands what was made to File Butler as cancelled.</span></div>' : ''}
       ${['mismatch', 'rejected', 'partly-filed', 'filing-failed'].includes(st.key) && j.receipt?.problems?.length ? `<div class="notice">${icon('warn')}<span>${j.receipt.problems.map((p) => esc(p.message)).join(' ')}</span></div>` : ''}`;
     $('#qfoot').innerHTML = st.key === 'generating'
@@ -354,18 +371,32 @@ export function install(app) {
   setInterval(() => { if (state.ctl?.running) countFiles().catch(() => {}); }, 3000);
 
   /* ---------- the crew: who is working on the job, from Claude Code's own log files ---------- */
-  const crewCache = { jobId: null, dir: null, list: null, at: 0, busy: false };
+  // `running` is whether the run was going when the list was read: a list read mid-run is read again once the
+  // run ends, so the cards never keep "Working" after Claude Code has exited (Dec 14: the Overseer stuck on
+  // "Writing its report" on a filed job).
+  const crewCache = { jobId: null, dir: null, list: null, at: 0, busy: false, running: null };
   const CREW_ROLES = new Set(['overseer', 'designer', 'auditor', 'researcher', 'librarian', 'secretary', 'janitor', 'textbook-page-designer']);
+  /** How the Overseer shows once this job's run is over (Done, or Stopped for a stopped or cut-off run). */
+  function crewEnded(jobId) {
+    return endedState(state.ctl?.jobs.find((x) => x.ticket.jobId === jobId));
+  }
   async function loadCrew(jobId) {
     const c = state.ctl, run = c?.queue.runs[jobId];
     if (!run?.sessionId || crewCache.busy) return;
     crewCache.busy = true;
+    let running = c.running === jobId;
     try {
-      if (crewCache.jobId !== jobId) Object.assign(crewCache, { jobId, dir: null, list: null, at: 0 });
+      if (crewCache.jobId !== jobId) Object.assign(crewCache, { jobId, dir: null, list: null, at: 0, running: null });
       crewCache.dir ??= await findSessionDir(state.sys, run.sessionId);
-      crewCache.list = crewCache.dir ? await readCrew(state.sys, crewCache.dir, run.sessionId, { running: c.running === jobId }) : null;
+      crewCache.list = crewCache.dir ? await readCrew(state.sys, crewCache.dir, run.sessionId, { running, ended: crewEnded(jobId) }) : null;
+      // The run ended while the logs were being read: read them once more as an ended run.
+      if (running && c.running !== jobId && crewCache.dir) {
+        running = false;
+        crewCache.list = await readCrew(state.sys, crewCache.dir, run.sessionId, { running, ended: crewEnded(jobId) });
+      }
       crewCache.at = Date.now();
-    } catch { crewCache.list = null; } finally { crewCache.busy = false; }
+      crewCache.running = running;
+    } catch { crewCache.list = null; crewCache.running = null; } finally { crewCache.busy = false; }
   }
   /** The crew panel: a lane per agent on one timeline, then a card each with what it is doing now. */
   function crewHtml(list, running) {
@@ -400,14 +431,16 @@ export function install(app) {
     const el = $('#qcrew'), c = state.ctl, id = state.viewJob;
     if (!el || !c || !id) return;
     const running = c.running === id;
-    if (crewCache.jobId !== id || (running && Date.now() - crewCache.at > 4000)) loadCrew(id).then(() => { if (state.viewJob === id) paintCrew(); });
+    const stale = crewCache.jobId !== id || crewCache.running !== running || (running && Date.now() - crewCache.at > 4000);
+    if (stale) loadCrew(id).then(() => { if (state.viewJob === id) paintCrew(); });
     paintCrew();
   }
   function paintCrew() {
     const el = $('#qcrew'), c = state.ctl, id = state.viewJob;
     if (!el || !c) return;
-    const list = crewCache.jobId === id ? crewCache.list : null;
-    el.innerHTML = list?.[0]?.start ? crewHtml(list, c.running === id) : '';
+    const running = c.running === id;
+    const list = crewCache.jobId === id ? settleCrew(crewCache.list, { running, ended: crewEnded(id) }) : null;
+    el.innerHTML = list?.[0]?.start ? crewHtml(list, running) : '';
   }
   setInterval(() => { if (state.tab === 'queue' && state.ctl?.running && state.ctl.running === state.viewJob) drawCrew(); }, 2000);
 

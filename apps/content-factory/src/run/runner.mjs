@@ -5,6 +5,7 @@
  * receipt.json. Every JSON file is written to a dot-named temporary file (File Butler ignores those)
  * and renamed into place. Nothing here deletes anything. Playbook C5. */
 
+import { REFERENCE, refName } from '../create/refs.mjs';
 
 export const FILES = { ticket: 'job.json', prompt: 'prompt.md', finished: 'finished.json', receipt: 'receipt.json' };
 const ULID = /^[0-9A-HJKMNP-TV-Z]{26}$/;
@@ -27,31 +28,59 @@ export const ticketText = (ticket) => `${JSON.stringify(ticket, null, 2)}\n`;
 /** The sub-folder a revision's starting files are copied into. File Butler ignores sub-folders. */
 export const CURRENT = 'current';
 
+/** The sub-folder a job sent back from Review gets the last attempt's files in (review/sendback.mjs). */
+export const PREVIOUS = 'previous';
+const COPY_FOLDERS = [CURRENT, PREVIOUS];
+
+/** The sub-folder Matt's attached reference documents are written into (create/refs.mjs). */
+export { REFERENCE };
+
 /**
- * Make the job folder: job.json, then prompt.md, then any `copies` ({from, name}) into current/.
+ * Make the job folder: job.json, then prompt.md, then any `copies` ({from, name, folder}) into current/
+ * (or previous/, when `folder` says so) and any
+ * `references` ({name, bytes}, files Matt attached) into reference/.
  * A revision works on those copies, so Claude Code is never pointed at the filed originals.
  * Refuses a folder that already exists, so a ticket is never written twice, and never replaces a file.
  * @returns {{dir, ticketSha256}}
  */
-export async function createJobFolder(sys, outboxDir, ticket, prompt, { copies = [] } = {}) {
+export async function createJobFolder(sys, outboxDir, ticket, prompt, { copies = [], references = [] } = {}) {
   if (!ULID.test(ticket.jobId)) throw new Error(`Not a job id: ${ticket.jobId}`);
   const dir = sys.join(outboxDir, ticket.jobId);
   if (await sys.exists(dir)) throw new Error(`A job folder ${ticket.jobId} already exists.`);
   // Checked before anything is written, so a missing file leaves no half-made job behind.
   const names = new Set();
   for (const c of copies) {
-    if (names.has(c.name.toLowerCase())) throw new Error(`Two starting files are both called ${c.name}.`);
-    names.add(c.name.toLowerCase());
+    const folder = c.folder ?? CURRENT;
+    if (!COPY_FOLDERS.includes(folder)) throw new Error(`${c.name} can't be copied into ${folder}.`);
+    if (!c.name || c.name !== String(c.name).split(/[\\/]/).pop() || c.name === '.' || c.name === '..') throw new Error(`${c.name} isn't a name a starting file can have.`);
+    const key = `${folder}/${c.name.toLowerCase()}`;
+    if (names.has(key)) throw new Error(`Two starting files are both called ${c.name}.`);
+    names.add(key);
     if (!(await sys.exists(c.from))) throw new Error(`${c.name} isn't where File Butler's library index says (${c.from}). Open File Butler so it writes the index again.`);
   }
+  const refNames = new Set();
+  for (const r of references) {
+    if (r.name !== refName(r.name)) throw new Error(`${r.name} isn't a name a reference document can have.`);
+    if (refNames.has(r.name.toLowerCase())) throw new Error(`Two reference documents are both called ${r.name}.`);
+    refNames.add(r.name.toLowerCase());
+    if (!(r.bytes instanceof Uint8Array) || !r.bytes.length) throw new Error(`${r.name} couldn't be read. Attach it again.`);
+  }
+  if (references.length && !sys.writeBytes) throw new Error('This version of Content Factory can\'t save attached files. Update it and try again.');
   await sys.mkdir(dir);
   const text = ticketText(ticket);
   await writeAtomic(sys, dir, FILES.ticket, text);
   await writeAtomic(sys, dir, FILES.prompt, prompt.endsWith('\n') ? prompt : `${prompt}\n`);
-  if (copies.length) {
-    const cur = sys.join(dir, CURRENT);
-    await sys.mkdir(cur);
-    for (const c of copies) await sys.copy(c.from, sys.join(cur, c.name));
+  for (const folder of COPY_FOLDERS) {
+    const these = copies.filter((c) => (c.folder ?? CURRENT) === folder);
+    if (!these.length) continue;
+    const to = sys.join(dir, folder);
+    await sys.mkdir(to);
+    for (const c of these) await sys.copy(c.from, sys.join(to, c.name));
+  }
+  if (references.length) {
+    const ref = sys.join(dir, REFERENCE);
+    await sys.mkdir(ref);
+    for (const r of references) await sys.writeBytes(sys.join(ref, r.name), r.bytes);
   }
   return { dir, ticketSha256: await sha256Hex(text) };
 }
@@ -122,6 +151,12 @@ export function jobStatus(job, { running = false, queued = false, started = fals
     return { key: 'not-started', label: 'Not started', tone: 'wait', final: false };
   }
   const o = job.finished.outcome;
+  // An older Butler can return Ready even after a failed generation.
+  // Preserve real filing states so a filing retry never regenerates documents.
+  if (r && ['ready', 'mismatch'].includes(r.state)) {
+    if (o === 'cancelled') return { key: 'cancelled', label: 'Generation cancelled', tone: 'off', final: false };
+    if (o === 'failed') return { key: 'failed', label: 'Generation failed', tone: 'bad', final: false };
+  }
   if (!r || r.state === 'waiting') {
     if (o === 'cancelled') return { key: 'cancelled', label: 'Cancelled · waiting for File Butler', tone: 'off', final: false };
     if (o === 'failed') return { key: 'failed', label: 'Claude Code stopped with an error · waiting for File Butler', tone: 'bad', final: false };
@@ -153,8 +188,9 @@ export function jobActions(statusKey) {
   };
 }
 
-/** Quote for the login shell the terminal runs: PowerShell on Windows, a POSIX shell elsewhere. */
-export const shellQuote = (platform, s) => (platform === 'win32' ? `'${String(s).replace(/'/g, "''")}'` : `'${String(s).replace(/'/g, `'\\''`)}'`);
+/** Quote for the login shell the terminal runs: PowerShell on Windows, a POSIX shell elsewhere.
+ * PowerShell also ends a single-quoted string at the curly quotes ‘ ’ ‚ ‛ (a folder like "Matt’s Outbox"), so each is doubled too. */
+export const shellQuote = (platform, s) => (platform === 'win32' ? `'${String(s).replace(/['\u2018\u2019\u201A\u201B]/g, (c) => c + c)}'` : `'${String(s).replace(/'/g, `'\\''`)}'`);
 
 /** A random UUID (Claude Code's --session-id wants one), so the run can be resumed exactly. */
 export const newSessionId = () => crypto.randomUUID();
@@ -167,16 +203,50 @@ export const newSessionId = () => crypto.randomUUID();
  * `model`: the job's model (catalog MODELS), passed as `--model`, which sets it for this session only and wins over
  * Claude Code's own setting. With none, no model is named and Claude Code uses its own setting.
  * `--no-chrome`: a job never needs the browser, and Claude in Chrome would load its tools and ask about them at every start.
+ * `trustDir`: the outbox, when Claude Code has no saved trust for it yet (see `trustCovers`). The line then starts
+ * Claude Code there first with just `/exit`: Claude Code shows its own folder-trust question once, saves Matt's
+ * answer, and exits by itself. Every job folder inside a trusted outbox is covered, so later jobs don't ask about
+ * their folders. Nothing is trusted without Matt's answer: a "No" there leaves things as they were.
  */
-export function claudeCommandLine({ platform, claude, jobDir, promptPath, sessionId, resume = false, model = '' }) {
+export function claudeCommandLine({ platform, claude, jobDir, promptPath, sessionId, resume = false, model = '', trustDir = '', ask: said = '' }) {
   const q = (s) => shellQuote(platform, s);
-  const ask = resume
+  // `said`: a stage's own instruction (the place stage of a deck with Codex pictures, run/pictures.mjs).
+  const ask = said || (resume
     ? `Carry on with the job in ${promptPath}. Check which of its files already exist before making more.`
-    : `Read the job prompt at ${promptPath} and do what it says.`;
+    : `Read the job prompt at ${promptPath} and do what it says.`);
   const m = cleanModel(model);
   const parts = [q(claude || 'claude'), resume ? '--resume' : '--session-id', sessionId, ...(m ? ['--model', q(m)] : []), '--no-chrome', '--add-dir', q(jobDir), '--', q(ask)];
   const run = platform === 'win32' ? `& ${parts.join(' ')}` : parts.join(' ');
-  return platform === 'win32' ? `${run}; exit $LASTEXITCODE` : `${run}; exit $?`;
+  // The trust step's own exit code is not the job's: only the job's run decides how the line exits.
+  const trust = !trustDir ? ''
+    : platform === 'win32' ? `Push-Location -LiteralPath ${q(trustDir)}; & ${q(claude || 'claude')} --no-chrome '/exit'; Pop-Location; `
+      : `(cd ${q(trustDir)} && ${q(claude || 'claude')} --no-chrome '/exit'); `;
+  return platform === 'win32' ? `${trust}${run}; exit $LASTEXITCODE` : `${trust}${run}; exit $?`;
+}
+
+/** The key the queue remembers the one-time trust question under, so it is asked once per outbox. */
+export const trustKey = (dir, platform) => { const s = String(dir).replace(/\\/g, '/').replace(/\/+$/, ''); return platform === 'win32' ? s.toLowerCase() : s; };
+
+/** Claude Code's own record of the folders Matt trusted (read only, never written by Content Factory). */
+export const claudeConfigPath = (sys) => sys.join(sys.home, '.claude.json');
+
+/**
+ * Does Claude Code already have saved trust that covers `dir`? Claude Code keeps it in ~/.claude.json as
+ * `projects[<folder>].hasTrustDialogAccepted`, and outside a git repository a trusted folder covers every
+ * folder inside it; inside one, the trust sits on the repository's root, which is also a folder above.
+ * So `dir` is covered when it or a folder above it has that mark. Windows paths are matched without regard
+ * to case or slash direction. Anything unreadable counts as not covered: the worst case is one question.
+ */
+export function trustCovers(config, dir, platform) {
+  const projects = config && typeof config === 'object' && config.projects && typeof config.projects === 'object' ? config.projects : null;
+  if (!projects || typeof dir !== 'string' || !dir) return false;
+  const norm = (p) => trustKey(p, platform);
+  const target = norm(dir);
+  return Object.entries(projects).some(([k, v]) => {
+    if (!v || v.hasTrustDialogAccepted !== true) return false;
+    const key = norm(k);
+    return !!key && (target === key || target.startsWith(`${key}/`));
+  });
 }
 
 /**

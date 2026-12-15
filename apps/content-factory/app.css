@@ -237,6 +237,17 @@ svg.i { flex: 0 0 auto; }
 .chk input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--course); }
 .chk small { display: block; color: var(--text-muted); font-size: 12px; }
 .forms { margin-top: 16px; }
+/* Reference documents: files attached for a job to build from (src/create/refs.mjs) */
+.refbox { margin-top: 16px; padding: 4px 14px 12px; border-radius: var(--r-lg); border: 1px dashed var(--hairline-strong); }
+.refbox.over { border-style: solid; background: var(--selected); }
+.refbox .sub3 { margin-top: 10px; }
+.reflist { list-style: none; margin: 8px 0; padding: 0; }
+.reflist li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 3px 0; }
+.reflist code { font-family: var(--font-mono, ui-monospace, Consolas, monospace); font-size: 13px; overflow-wrap: anywhere; }
+.reflist .btn { height: 28px; margin-left: auto; }
+.refadd { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 6px; }
+.refadd .muted { font-size: 12.5px; }
+.refwarn { margin-top: 8px; }
 .sub3 { font-size: 15px; margin: 18px 0 2px; }
 .okline { display: flex; align-items: center; gap: 8px; font-weight: 650; color: var(--course-ink); }
 .files, .files ul { list-style: none; margin: 8px 0; padding: 0; }
@@ -1068,3 +1079,7 @@ td.drop.dropping { background: color-mix(in srgb, var(--course, var(--accent)) 1
 .filecard.just .copy-track i { transform-origin:left; animation:confirmed var(--dur-completion) var(--ease) both; }
 @keyframes confirmed { from { transform:scaleX(.9); opacity:.5; } to { transform:scaleX(1); opacity:1; } }
 @media (prefers-reduced-motion: reduce) { .filecard.just .copy-track i { animation:none; } }
+/* Send back for revision (review/sendback.mjs) */
+.decrow.sendback { margin-top: 10px; }
+.decrow.sendback.sent { color: var(--course-ink); font-weight: 650; }
+.okline.sbfrom { margin-top: 10px; }
