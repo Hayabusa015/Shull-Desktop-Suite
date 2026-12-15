@@ -766,6 +766,9 @@ import { install as installBoard } from './views/board.mjs';
         state.viewJob = b.dataset.id; keep('viewJob', state.viewJob); renderQueueParts();
       } else if (act === 'finish-job') {
         await state.ctl.finish();
+      } else if (act === 'finish-pictures') {
+        await state.ctl.finishPictures(b.dataset.id);
+        toast('Claude Code places the pictures already made, then hands the job to File Butler.');
       } else if (act === 'cancel' || act === 'retry' || act === 'resume' || act === 'stop' || act === 'done') {
         await state.ctl[act](b.dataset.id);
         if (act === 'stop') toast('Marked as stopped. File Butler checks whatever was made.');

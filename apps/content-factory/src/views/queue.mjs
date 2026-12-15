@@ -243,7 +243,8 @@ export function install(app) {
       ${modelLine}
       <div class="qacts">
         ${st.key === 'generating' && c.stage !== 'pictures' ? btn('finish-job', `${icon('check', { size: 16 })}Finished – hand to File Butler`, 'primary') : ''}
-        ${a.resume ? btn('resume', 'Resume', st.key === 'interrupted' ? 'primary' : '') : ''}
+        ${a.resume ? btn('resume', st.key === 'waiting-pictures' ? 'Make the rest now' : 'Resume', st.key === 'interrupted' ? 'primary' : '') : ''}
+        ${a.finishPictures ? btn('finish-pictures', 'Finish without them') : ''}
         ${a.retry ? btn('retry', a.resume ? 'Start again' : 'Start') : ''}
         ${a.stop ? btn('stop', 'Stop') : ''}
         ${a.done ? btn('done', 'I ran it myself – hand to File Butler') : ''}
@@ -252,6 +253,7 @@ export function install(app) {
       </div>
       ${st.key === 'generating' ? '<div id="qprog"></div>' : ''}
       ${run?.startError && (a.retry || a.resume) ? `<div class="notice">${icon('warn')}<span>${esc(run.startError.message)}</span></div>` : ''}
+      ${st.key === 'waiting-pictures' ? `<div class="notice">${icon('info')}<span>Codex reached your ChatGPT limit before every picture was made. The document is already built. This job waits here and makes the rest ${c.picturesOf(j.ticket.jobId)?.resetAt ? 'by itself once the limit resets, then finishes as usual' : 'when you press <strong>Make the rest now</strong> after the limit resets'}, even if you close Content Factory and open it later. <strong>Finish without them</strong> places the pictures already made and hands the job to File Butler now. Nothing is ever bought.</span></div>` : ''}
       ${st.key === 'interrupted' ? '<div class="notice">' + icon('warn') + '<span>This run stopped when the window closed. <strong>Resume</strong> picks up the same Claude Code conversation; <strong>Start again</strong> begins a fresh one; <strong>Stop</strong> hands what was made to File Butler as cancelled.</span></div>' : ''}
       ${['mismatch', 'rejected', 'partly-filed', 'filing-failed'].includes(st.key) && j.receipt?.problems?.length ? `<div class="notice">${icon('warn')}<span>${j.receipt.problems.map((p) => esc(p.message)).join(' ')}</span></div>` : ''}`;
     $('#qfoot').innerHTML = st.key === 'generating'
@@ -266,7 +268,7 @@ export function install(app) {
   const SUM_GROUPS = [
     { key: 'filed', label: 'Filed', keys: ['filed'] },
     { key: 'review', label: 'Ready for review', keys: ['needs-review'] },
-    { key: 'working', label: 'In progress', keys: ['generating', 'generated', 'file-requested', 'filing'] },
+    { key: 'working', label: 'In progress', keys: ['generating', 'generated', 'file-requested', 'filing', 'waiting-pictures'] },
     { key: 'waiting', label: 'Waiting', keys: ['queued', 'not-started'] },
     { key: 'attention', label: 'Needs attention', keys: ['interrupted', 'failed', 'mismatch', 'rejected', 'partly-filed', 'filing-failed', 'unknown'] },
     { key: 'cancelled', label: 'Cancelled', keys: ['cancelled'] },

@@ -10,12 +10,12 @@ import { deflateSync } from 'node:zlib';
 import {
   CODEX_CHOICE, checkRequest, cleanCap, cleanPromptText, codexPrompt, planFile, pictureScript, pictureCommandLine,
   imageInfo, checkMade, placePrompt, pictureJobLines, pictureStatus, usageEstimate, wantsPictures, FILES, DIR, MADE,
-  checkStyles, pictureStyleOption, pickedStyle, docPictureJobLines,
+  checkStyles, pictureStyleOption, pickedStyle, docPictureJobLines, limitReset, resetWords, RESET_MARGIN_MS, MAX_AUTO_WAITS,
 } from '../src/run/pictures.mjs';
 import { checkTemplateList, useTemplates, optionsFor, codexPictures, readTemplateList, startStyle, anyCodexPictures } from '../src/content/templates.mjs';
 import { buildPrompt } from '../src/create/job.mjs';
 import { createControl } from '../src/run/control.mjs';
-import { emptyQueue, claudeCommandLine } from '../src/run/runner.mjs';
+import { emptyQueue, claudeCommandLine, jobStatus, jobActions } from '../src/run/runner.mjs';
 import { newJobId } from '../src/create/job.mjs';
 import { nodeSys } from './helpers.mjs';
 
@@ -730,4 +730,217 @@ test('review fixes: place.md asks for file:/// lab pictures and a check that eac
   assert.match(t, /file:\/\/\/` address with forward slashes/);
   assert.match(t, /confirm every picture you placed is really in it/);
   assert.match(docPictureJobLines({ jobFolder: '/o/J', cap: 3, style: { name: 'Simple line drawing', hint: 'x' } }).join('\n'), /"pictures": \[\]/);
+});
+
+
+/* ---------- the ChatGPT limit: the job pauses in the Queue and goes on after the reset (Matt, 2026-12-15) ---------- */
+
+test('the reset time is read from Codex\'s own words, and anything it can\'t trust is null', () => {
+  const seen = new Date(2026, 11, 15, 13, 0);   // 1:00 PM local
+  const at = (t) => limitReset(t, seen)?.getTime() ?? null;
+  assert.equal(at("You've hit your usage limit. Upgrade to Pro or try again in 2 hours 14 minutes."), seen.getTime() + (2 * 60 + 14) * 60000);
+  assert.equal(at('try again in 45m'), seen.getTime() + 45 * 60000);
+  assert.equal(at('try again at 3:42 PM.'), new Date(2026, 11, 15, 15, 42).getTime());
+  assert.equal(at('try again at 9:05 AM'), new Date(2026, 11, 16, 9, 5).getTime(), 'a time already past today is tomorrow');
+  assert.equal(at('Try again at Dec 18th, 2026 3:42 PM.'), new Date(2026, 11, 18, 15, 42).getTime());
+  assert.equal(at('{"type":"error","resets_in_seconds":5400}'), seen.getTime() + 5400 * 1000);
+  assert.equal(at(`{"resets_at":${Math.floor(seen.getTime() / 1000) + 600}}`), Math.floor(seen.getTime() / 1000) * 1000 + 600000);
+  for (const t of ['rate limit exceeded', 'try again at 25:00', 'try again in a while', 'try again in 30 days', '{"resets_at":1000000000}', '']) assert.equal(at(t), null, t);
+  assert.equal(resetWords(new Date(2026, 11, 15, 15, 42).toISOString(), seen), '3:42 PM');
+  assert.match(resetWords(new Date(2026, 11, 16, 9, 5).toISOString(), seen), /^Wed 9:05 AM$/);
+});
+
+test('the script keeps Codex\'s limit message in results.json and never goes on past it', () => {
+  const s = pictureScript();
+  assert.match(s, /limit = \$state\.limit/);
+  assert.match(s, /\$state\.limit = \[ordered\]@\{ text = \$line/);
+  assert.match(s, /waits for it to reset, then makes the rest; nothing was bought/);
+});
+
+test('a waiting job is In progress in yellow, and offers Make the rest now and Finish without them', () => {
+  const job = { ticket: { jobId: 'J' }, finished: null };
+  const st = jobStatus(job, { started: true, waiting: true });
+  assert.equal(st.key, 'waiting-pictures');
+  assert.equal(st.tone, 'pause');
+  assert.match(st.label, /^In progress · /);
+  assert.deepEqual(jobActions(st.key), { cancel: false, retry: false, resume: true, finishPictures: true, stop: false, done: false });
+  assert.equal(jobStatus(job, { started: true, waiting: true, queued: true }).key, 'queued', 'once it goes on, it is in line again');
+  assert.match(pictureStatus({ stage: 'waiting', made: 2, planned: 6, resetAt: new Date(Date.now() + 3600000).toISOString() }), /^In progress: 2 of 6 pictures made .* goes on by itself .* Nothing is bought\.$/);
+  assert.match(pictureStatus({ stage: 'waiting', made: 0, planned: 3, resetAt: null }), /press Make the rest now/);
+});
+
+function setupClock({ platform = 'win32' } = {}) {
+  const root = mkdtempSync(join(tmpdir(), 'cf-limit-'));
+  const outbox = join(root, 'outbox'), workwork = join(root, 'ww');
+  mkdirSync(workwork, { recursive: true });
+  const sys = { ...nodeSys({ home: root }), platform };
+  const pty = fakePty();
+  const clock = { t: new Date(2026, 11, 15, 13, 0).getTime() };
+  const ctl = createControl({ sys, pty, queue: emptyQueue(), where: () => ({ outbox, workwork, claude: 'claude' }), saveQueue: async () => {}, pollMs: 50, quietMs: 0, waitPollMs: 3600000, now: () => new Date(clock.t) });
+  return { outbox, pty, ctl, clock };
+}
+/** Run a job with pictures through its build to the picture stage, with `n` pictures planned. */
+async function toPictureStage({ outbox, pty, ctl }, t, n = 2, opts = { cap: 9 }) {
+  const dir = join(outbox, t.jobId);
+  await ctl.submit(t, 'Prompt', { pictures: opts });
+  const build = pty.spawned.at(-1);
+  mkdirSync(join(dir, DIR), { recursive: true });
+  writeFileSync(join(dir, DIR, FILES.request), JSON.stringify(request(n)));
+  writeFileSync(join(dir, '.done.json'), '{"done": true}');
+  await until(() => build.lines.includes('/exit\r'));
+  const before = pty.spawned.length;
+  build.exit(0);
+  await until(() => pty.spawned.length === before + 1);
+  return { dir, pics: pty.spawned.at(-1) };
+}
+const limitResults = (text, at) => JSON.stringify({ schema: 'shull.picture-results/1', finishedAt: at, stopped: 'Codex reported a usage limit.', limit: { text, at }, pictures: [] });
+
+test('at the ChatGPT limit the job waits, unfinished, the next job runs, and after the reset it makes the rest and finishes', async () => {
+  const env = setupClock();
+  const { outbox, pty, ctl, clock } = env;
+  try {
+    const t = deckTicket();
+    const { dir, pics } = await toPictureStage(env, t, 2);
+    // Codex made the first picture, then hit the limit with "try again in 2 hours".
+    mkdirSync(join(dir, DIR, MADE), { recursive: true });
+    writeFileSync(join(dir, DIR, MADE, 'pic-1.png'), png(1254, 1254));
+    writeFileSync(join(dir, DIR, FILES.results), limitResults("You've hit your usage limit. Try again in 2 hours.", new Date(clock.t).toISOString()));
+    // A second job waits behind it.
+    const t2 = { ...deckTicket(), jobId: newJobId(Date.UTC(2026, 11, 15, 12)) };
+    await ctl.submit(t2, 'Prompt 2');
+    const count = pty.spawned.length;
+    pics.exit(2);
+    await until(() => pty.spawned.length === count + 1);
+    assert.equal(ctl.running, t2.jobId, 'the next job runs while this one waits');
+    assert.equal(existsSync(join(dir, 'finished.json')), false, 'no finished marker: File Butler waits too');
+    const p = ctl.picturesOf(t.jobId);
+    assert.equal(p.stage, 'waiting');
+    assert.equal(p.made, 1);
+    assert.equal(p.resetAt, new Date(clock.t + 2 * 3600000).toISOString());
+    assert.match(ctl.output(t.jobId), /This job waits in the Queue and makes the rest about/);
+    await ctl.refresh();
+    assert.equal(ctl.statusOf(ctl.jobs.find((j) => j.ticket.jobId === t.jobId)).key, 'waiting-pictures');
+    // Nothing goes on before the reset (and its margin).
+    clock.t += 2 * 3600000;
+    assert.equal(await ctl.wakeWaiting(), 0);
+    // Let the second job finish, then pass the reset: the first goes back in line and resumes its picture stage.
+    writeFileSync(join(outbox, t2.jobId, '.done.json'), '{"done": true}');
+    const j2 = pty.spawned.at(-1);
+    await until(() => j2.lines.includes('/exit\r'));
+    j2.exit(0);
+    await until(() => existsSync(join(outbox, t2.jobId, 'finished.json')));
+    clock.t += RESET_MARGIN_MS + 1000;
+    const before = pty.spawned.length;
+    assert.equal(await ctl.wakeWaiting(), 1);
+    await until(() => pty.spawned.length === before + 1);
+    assert.equal(ctl.stage, 'pictures');
+    const again = pty.spawned.at(-1);
+    assert.match(again.lines[0], /make-pictures\.ps1/);
+    // The script skips pic-1 and makes pic-2; then the same session places both.
+    writeFileSync(join(dir, DIR, MADE, 'pic-2.png'), png(1254, 1254));
+    writeFileSync(join(dir, DIR, FILES.results), JSON.stringify({ schema: 'shull.picture-results/1', stopped: null, limit: null, pictures: [] }));
+    again.exit(0);
+    await until(() => pty.spawned.length === before + 2);
+    assert.equal(ctl.stage, 'place');
+    const place = pty.spawned.at(-1);
+    assert.match(place.lines[0], /--resume/);
+    writeFileSync(join(dir, DIR, FILES.review), JSON.stringify({ placed: ['pic-1.png', 'pic-2.png'], rejected: [], missing: [] }));
+    writeFileSync(join(dir, '.done.json'), '{"done": true}');
+    await until(() => place.lines.includes('/exit\r'));
+    place.exit(0);
+    await until(() => existsSync(join(dir, 'finished.json')));
+    assert.equal(JSON.parse(readFileSync(join(dir, 'finished.json'), 'utf8')).outcome, 'completed');
+    assert.equal(ctl.picturesOf(t.jobId).placed, 2);
+  } finally { ctl.dispose(); }
+});
+
+test('with no reset time it waits for Make the rest now; Finish without them places what was made', async () => {
+  const env = setupClock();
+  const { pty, ctl, clock } = env;
+  try {
+    const t = deckTicket();
+    const { dir, pics } = await toPictureStage(env, t, 3);
+    mkdirSync(join(dir, DIR, MADE), { recursive: true });
+    writeFileSync(join(dir, DIR, MADE, 'pic-1.png'), png(1254, 1254));
+    writeFileSync(join(dir, DIR, FILES.results), limitResults('usage limit reached', new Date(clock.t).toISOString()));
+    pics.exit(2);
+    await until(() => ctl.picturesOf(t.jobId)?.stage === 'waiting' && ctl.running === null);
+    assert.equal(ctl.picturesOf(t.jobId).resetAt, null);
+    clock.t += 30 * 86400000;
+    assert.equal(await ctl.wakeWaiting(), 0, 'never by itself without a reset time');
+    const before = pty.spawned.length;
+    assert.equal(await ctl.finishPictures(t.jobId), true);
+    await until(() => pty.spawned.length === before + 1);
+    assert.equal(ctl.stage, 'place');
+    assert.match(pty.spawned.at(-1).lines[0], /--resume/);
+    const md = readFileSync(join(dir, DIR, FILES.place), 'utf8');
+    assert.match(md, /`pic-1\.png`/);
+    assert.match(md, /`pic-2\.png`: not made/);
+    assert.match(md, /You finished it before your ChatGPT limit reset/);
+    pty.spawned.at(-1).exit(1);
+    await until(() => ctl.running === null);
+  } finally { ctl.dispose(); }
+});
+
+test('Make the rest now on a waiting job runs the picture stage again; repeated limits with nothing new stop going on by themselves', async () => {
+  const env = setupClock();
+  const { pty, ctl, clock } = env;
+  try {
+    const t = deckTicket();
+    let { dir, pics } = await toPictureStage(env, t, 2);
+    for (let i = 1; i <= MAX_AUTO_WAITS + 1; i++) {
+      writeFileSync(join(dir, DIR, FILES.results), limitResults('Try again in 1 hour.', new Date(clock.t).toISOString()));
+      pics.exit(2);
+      await until(() => ctl.picturesOf(t.jobId)?.stage === 'waiting' && ctl.running === null);
+      assert.equal(ctl.picturesOf(t.jobId).waits, i);
+      if (i <= MAX_AUTO_WAITS) assert.ok(ctl.picturesOf(t.jobId).resetAt, `wait ${i} has a reset time`);
+      else assert.equal(ctl.picturesOf(t.jobId).resetAt, null, 'it stops going on by itself and waits for Matt');
+      if (i > MAX_AUTO_WAITS) break;
+      const before = pty.spawned.length;
+      await ctl.resume(t.jobId);
+      await until(() => pty.spawned.length === before + 1);
+      assert.match(pty.spawned.at(-1).lines[0], /make-pictures\.ps1/, 'it makes pictures again, never rebuilds');
+      pics = pty.spawned.at(-1);
+    }
+    await ctl.refresh();
+    assert.equal(ctl.statusOf(ctl.jobs.find((j) => j.ticket.jobId === t.jobId)).key, 'waiting-pictures');
+  } finally { ctl.dispose(); }
+});
+
+test('a finished job with no picture made yet is handed on as built', async () => {
+  const env = setupClock();
+  const { outbox, ctl, clock } = env;
+  try {
+    const t = deckTicket();
+    const { dir, pics } = await toPictureStage(env, t, 2);
+    writeFileSync(join(dir, DIR, FILES.results), limitResults('Try again in 1 hour.', new Date(clock.t).toISOString()));
+    pics.exit(2);
+    await until(() => ctl.picturesOf(t.jobId)?.stage === 'waiting' && ctl.running === null);
+    assert.equal(await ctl.finishPictures(t.jobId), true);
+    await until(() => existsSync(join(outbox, t.jobId, 'finished.json')));
+    assert.equal(JSON.parse(readFileSync(join(dir, 'finished.json'), 'utf8')).outcome, 'completed');
+    assert.equal(ctl.picturesOf(t.jobId).stage, 'skipped');
+  } finally { ctl.dispose(); }
+});
+
+test('a picture Codex tried and didn\'t make before the limit is skipped after the reset, never tried again', async () => {
+  const env = setupClock();
+  const { pty, ctl, clock } = env;
+  try {
+    const t = deckTicket();
+    const { dir, pics } = await toPictureStage(env, t, 3);
+    // pic-1 was tried and not made; pic-2 hit the limit; pic-3 was never reached.
+    writeFileSync(join(dir, DIR, FILES.results), JSON.stringify({ schema: 'shull.picture-results/1', stopped: 'limit', limit: { text: 'Try again in 1 hour.', at: new Date(clock.t).toISOString() },
+      pictures: [{ file: 'pic-1.png', outcome: 'not-made' }, { file: 'pic-2.png', outcome: 'not-made' }] }));
+    pics.exit(2);
+    await until(() => ctl.picturesOf(t.jobId)?.stage === 'waiting' && ctl.running === null);
+    assert.deepEqual(ctl.picturesOf(t.jobId).gaveUp, ['pic-1.png']);
+    assert.deepEqual(JSON.parse(readFileSync(join(dir, DIR, FILES.plan), 'utf8')).skip, ['pic-1.png']);
+    assert.match(pictureScript(), /\$skip -contains \$p\.file/);
+    const before = pty.spawned.length;
+    await ctl.resume(t.jobId);
+    await until(() => pty.spawned.length === before + 1);
+    pty.spawned.at(-1).exit(1);
+    await until(() => ctl.running === null);
+  } finally { ctl.dispose(); }
 });

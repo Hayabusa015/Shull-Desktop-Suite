@@ -131,11 +131,13 @@ export async function listJobs(sys, outboxDir) {
  * Where a job stands, from its folder, this window's queue and whether its process is running here.
  * @returns {{key: string, label: string, tone: 'wait'|'run'|'ok'|'bad'|'off', final: boolean}} final only once filed: File Butler may still rewrite the receipt (File pressed, Try again, a fixed file)
  */
-export function jobStatus(job, { running = false, queued = false, started = false } = {}) {
+export function jobStatus(job, { running = false, queued = false, started = false, waiting = false } = {}) {
   const r = job.receipt && !job.receipt.stale ? job.receipt : null;
   if (running) return { key: 'generating', label: 'Generating', tone: 'run', final: false };
   if (!job.finished) {
     if (queued) return { key: 'queued', label: 'Queued', tone: 'wait', final: false };
+    // Codex reached the ChatGPT limit partway through the pictures: the job waits for it to reset (run/pictures.mjs).
+    if (waiting) return { key: 'waiting-pictures', label: 'In progress · paused until your ChatGPT limit resets', tone: 'pause', final: false };
     if (started) return { key: 'interrupted', label: 'Interrupted', tone: 'bad', final: false };
     return { key: 'not-started', label: 'Not started', tone: 'wait', final: false };
   }
@@ -171,9 +173,11 @@ export function jobActions(statusKey) {
   return {
     cancel: statusKey === 'generating' || statusKey === 'queued',
     retry: ['interrupted', 'cancelled', 'failed', 'mismatch', 'not-started'].includes(statusKey),
-    resume: statusKey === 'interrupted' || statusKey === 'cancelled' || statusKey === 'failed',
+    resume: statusKey === 'interrupted' || statusKey === 'cancelled' || statusKey === 'failed' || statusKey === 'waiting-pictures',
     stop: statusKey === 'interrupted',
     done: statusKey === 'interrupted' || statusKey === 'not-started',
+    // A job waiting for the ChatGPT limit can also be finished with the pictures already made.
+    ...(statusKey === 'waiting-pictures' ? { finishPictures: true } : {}),
   };
 }
 
@@ -327,7 +331,7 @@ export function runProgress(run, keyOf) {
     made,
     filed: count(['filed']),
     running: count(['generating']),
-    waiting: count(['queued', 'not-started']),
+    waiting: count(['queued', 'not-started', 'waiting-pictures']),
     stopped: count(RETRY_IN_RUN),
     attention: count(['rejected', 'partly-filed', 'filing-failed', 'unknown']),
     cancelled: count(['cancelled']),
