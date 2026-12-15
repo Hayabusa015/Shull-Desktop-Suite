@@ -1081,3 +1081,8 @@ td.drop.dropping { background: color-mix(in srgb, var(--course, var(--accent)) 1
 .bterm-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .bterm-head .st { flex: 1; }
 @media (max-width: 400px) { .tab { padding-inline: 2px; } }
+
+/* Send back for revision (review/sendback.mjs) */
+.decrow.sendback { margin-top: 10px; }
+.decrow.sendback.sent { color: var(--course-ink); font-weight: 650; }
+.okline.sbfrom { margin-top: 10px; }
