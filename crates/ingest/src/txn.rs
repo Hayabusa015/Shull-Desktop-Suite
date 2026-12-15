@@ -1,7 +1,7 @@
 //! Journaled, verified, recoverable file moves (ADR-0006).
 //!
 //! 1. **Intent before act**: a `fs_journal` row (`pending`) is written before anything changes.
-//! 2. **Stage**: same volume → atomic rename of the source to `<dst>.butler-tmp`; different volume →
+//! 2. **Stage**: same volume → atomic rename of the source to `a unique staging file`; different volume →
 //!    copy to the temp name and flush to disk.
 //! 3. **Verify**: SHA-256 of the staged file must equal the source hash taken earlier.
 //! 4. **Commit without clobbering**: hard-link temp → destination (fails if the destination exists),
@@ -116,7 +116,12 @@ struct Plan {
     same_volume: Option<bool>,
 }
 
-fn tmp_for(dst: &Path) -> PathBuf {
+pub(crate) fn staging_path(dst: &Path) -> PathBuf {
+    dst.with_file_name(format!(".{}.butler-tmp", ulid::Ulid::new()))
+}
+
+#[cfg(test)]
+fn legacy_tmp(dst: &Path) -> PathBuf {
     let mut s = dst.as_os_str().to_os_string();
     s.push(".butler-tmp");
     PathBuf::from(s)
@@ -176,7 +181,7 @@ pub fn move_file(
     o: Options,
 ) -> Result<String, TxnError> {
     let id = ulid::Ulid::new().to_string();
-    let tmp = tmp_for(dst);
+    let tmp = staging_path(dst);
     let mut plan = Plan {
         tmp: tmp.to_string_lossy().into(),
         same_volume: None,
@@ -192,9 +197,6 @@ pub fn move_file(
         }
         if let Some(parent) = dst.parent() {
             fs::create_dir_all(parent)?;
-        }
-        if tmp.exists() {
-            fs::remove_file(&tmp)?; // a stale temp from an earlier, rolled-back attempt
         }
         // Stage.
         let same = !o.force_copy && fs::rename(src, &tmp).is_ok();
@@ -222,7 +224,7 @@ pub fn move_file(
         checkpoint(&o, FaultPoint::AfterVerify)?;
         commit_no_clobber(&tmp, dst)?;
         checkpoint(&o, FaultPoint::AfterCommit)?;
-        if !same {
+        if !same && sha256_file(src).is_ok_and(|sha| sha == expected_sha) {
             // The verified copy is in place; only now does the source go (recoverably).
             release.release(src)?;
         }
@@ -242,7 +244,14 @@ pub fn move_file(
         Err(TxnError::Crash(at)) => Err(TxnError::Crash(at)), // power loss: leave everything for `recover`
         Err(e) => {
             // Ordinary failure: put things back the way they were, then record it.
-            roll_back(src, dst, &tmp, plan.same_volume.unwrap_or(false));
+            // A failed release after commit still needs recovery. Keep the journal
+            // pending if the original cannot safely be restored.
+            if let Some(same_volume) = plan.same_volume {
+                if !tmp.exists() && dst.exists() {
+                    return Err(e);
+                }
+                roll_back(src, &tmp, same_volume)?;
+            }
             db.conn.execute(
                 "UPDATE fs_journal SET state='rolled-back', completed_at=?1 WHERE id=?2",
                 params![now(), id],
@@ -252,16 +261,19 @@ pub fn move_file(
     }
 }
 
-/// Undo a partial move. Only removes the temp when the source still exists (never the only copy).
-fn roll_back(src: &Path, dst: &Path, tmp: &Path, same_volume: bool) {
-    let _ = dst; // the destination is never written except by a successful commit
-    if tmp.exists() {
-        if same_volume && !src.exists() {
-            let _ = fs::rename(tmp, src); // the temp IS the original: move it back
-        } else if src.exists() {
-            let _ = fs::remove_file(tmp);
-        }
+/// Never replace a new file at the original location during rollback.
+fn roll_back(src: &Path, tmp: &Path, same_volume: bool) -> Result<(), TxnError> {
+    if !tmp.try_exists()? {
+        return Ok(());
     }
+    if same_volume {
+        commit_no_clobber(tmp, src)?;
+    } else if src.try_exists()? {
+        fs::remove_file(tmp)?;
+    } else {
+        return Err(TxnError::SourceChanged(src.display().to_string()));
+    }
+    Ok(())
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -283,49 +295,39 @@ pub fn recover(db: &ProfileDb, release: &dyn Release) -> Result<Recovery, TxnErr
     let mut out = Recovery::default();
     for (id, src, dst, sha, plan_json) in rows {
         let (src, dst) = (PathBuf::from(src), PathBuf::from(dst));
-        let plan: Plan = serde_json::from_str(&plan_json).unwrap_or(Plan {
-            tmp: tmp_for(&dst).to_string_lossy().into(),
-            same_volume: None,
-        });
+        let Ok(plan) = serde_json::from_str::<Plan>(&plan_json) else {
+            out.needs_attention.push(format!("Invalid move record: {id}"));
+            continue;
+        };
         let tmp = PathBuf::from(&plan.tmp);
         let good = |p: &Path| p.exists() && sha256_file(p).map(|h| h == sha).unwrap_or(false);
-        let state = if good(&dst) {
-            // Committed. Finish the tail: drop the temp, release a cross-volume source.
-            if tmp.exists() {
-                let _ = fs::remove_file(&tmp);
+        let mut committed = good(&dst);
+        let staged = good(&tmp);
+        if !committed && staged {
+            committed = commit_no_clobber(&tmp, &dst).is_ok();
+        }
+        let state = if committed {
+            if good(&tmp) && fs::remove_file(&tmp).is_err() {
+                out.needs_attention.push(tmp.display().to_string());
+                continue;
             }
-            if plan.same_volume == Some(false) && src.exists() && good(&src) {
-                let _ = release.release(&src);
+            if plan.same_volume == Some(false) && good(&src) && release.release(&src).is_err() {
+                out.needs_attention.push(src.display().to_string());
+                continue;
             }
             out.completed += 1;
             "done"
-        } else if good(&tmp) {
-            // Staged and intact: commit it now (or put it back if the destination is taken).
-            match commit_no_clobber(&tmp, &dst) {
-                Ok(()) => {
-                    if plan.same_volume == Some(false) && src.exists() {
-                        let _ = release.release(&src);
-                    }
-                    out.completed += 1;
-                    "done"
-                }
-                Err(_) => {
-                    roll_back(&src, &dst, &tmp, plan.same_volume.unwrap_or(!src.exists()));
-                    out.rolled_back += 1;
-                    "rolled-back"
-                }
-            }
-        } else if src.exists() {
-            // Nothing usable was staged: drop any partial temp. The source is untouched.
-            if tmp.exists() {
-                let _ = fs::remove_file(&tmp);
+        } else if (staged && !src.exists()) || good(&src) {
+            // If both names are occupied by different edits, leave the staged
+            // original and its journal row intact for a later retry.
+            if roll_back(&src, &tmp, plan.same_volume.unwrap_or(!src.exists())).is_err() {
+                out.needs_attention.push(tmp.display().to_string());
+                continue;
             }
             out.rolled_back += 1;
             "rolled-back"
         } else {
-            // Neither a good destination, temp, nor source. Do not touch anything; tell the user.
-            out.needs_attention
-                .push(format!("{} → {}", src.display(), dst.display()));
+            out.needs_attention.push(format!("{} → {}", src.display(), dst.display()));
             continue;
         };
         db.conn.execute(
@@ -387,11 +389,59 @@ mod tests {
             sha,
         }
     }
+    fn has_staged_file(dst: &Path) -> bool {
+        dst.parent().and_then(|dir| fs::read_dir(dir).ok()).is_some_and(|entries| {
+            entries.flatten().any(|entry| entry.file_name().to_string_lossy().ends_with(".butler-tmp"))
+        })
+    }
+
     fn copies(e: &Env) -> usize {
         [&e.src, &e.dst]
             .iter()
             .filter(|p| p.exists() && sha256_file(p).unwrap() == e.sha)
             .count()
+    }
+
+    #[test]
+    fn recovery_preserves_all_three_versions_when_both_names_are_taken() {
+        let e = env(b"original");
+        let options = Options {
+            crash_at: Some(FaultPoint::AfterVerify),
+            ..Default::default()
+        };
+        let result = move_file(&e.db, &e.src, &e.dst, &e.sha, None, &e.bin, options);
+        assert!(matches!(result, Err(TxnError::Crash(_))));
+        fs::write(&e.src, b"new source").unwrap();
+        fs::write(&e.dst, b"new destination").unwrap();
+        assert_eq!(recover(&e.db, &e.bin).unwrap().needs_attention.len(), 1);
+        assert_eq!(fs::read(&e.src).unwrap(), b"new source");
+        assert_eq!(fs::read(&e.dst).unwrap(), b"new destination");
+        fs::remove_file(&e.dst).unwrap();
+        assert_eq!(recover(&e.db, &e.bin).unwrap().completed, 1);
+        assert_eq!(fs::read(&e.dst).unwrap(), b"original");
+        assert_eq!(fs::read(&e.src).unwrap(), b"new source");
+    }
+
+    #[test]
+    fn recovery_keeps_edits_and_an_unrelated_staging_file() {
+        let e = env(b"original");
+        fs::create_dir_all(e.dst.parent().unwrap()).unwrap();
+        let unrelated = legacy_tmp(&e.dst);
+        fs::write(&unrelated, b"another move").unwrap();
+        let options = Options {
+            force_copy: true,
+            crash_at: Some(FaultPoint::AfterVerify),
+            ..Default::default()
+        };
+        let result = move_file(&e.db, &e.src, &e.dst, &e.sha, None, &e.bin, options);
+        assert!(matches!(result, Err(TxnError::Crash(_))));
+        fs::write(&e.src, b"new edits").unwrap();
+        assert_eq!(recover(&e.db, &e.bin).unwrap().completed, 1);
+        assert_eq!(fs::read(&e.dst).unwrap(), b"original");
+        assert_eq!(fs::read(&e.src).unwrap(), b"new edits");
+        assert_eq!(fs::read(unrelated).unwrap(), b"another move");
+        assert_eq!(recover(&e.db, &e.bin).unwrap(), Recovery::default());
+        assert!(e.db.integrity_check().unwrap().ok);
     }
 
     #[test]
@@ -409,7 +459,7 @@ mod tests {
         .unwrap();
         assert!(!e.src.exists());
         assert_eq!(sha256_file(&e.dst).unwrap(), e.sha);
-        assert!(!tmp_for(&e.dst).exists());
+        assert!(!has_staged_file(&e.dst));
         let state: String =
             e.db.conn
                 .query_row("SELECT state FROM fs_journal", [], |r| r.get(0))
@@ -469,7 +519,7 @@ mod tests {
                 assert!(e.src.exists(), "{at:?} copy={force_copy}: source lost");
                 assert_eq!(sha256_file(&e.src).unwrap(), e.sha);
                 assert!(
-                    !e.dst.exists() && !tmp_for(&e.dst).exists(),
+                    !e.dst.exists() && !has_staged_file(&e.dst),
                     "{at:?}: debris left"
                 );
             }
@@ -541,7 +591,7 @@ mod tests {
                     "{at:?} copy={force_copy}: no copy survived"
                 );
                 assert!(
-                    !tmp_for(&e.dst).exists(),
+                    !has_staged_file(&e.dst),
                     "{at:?} copy={force_copy}: temp left behind"
                 );
                 // Either fully moved, or untouched.

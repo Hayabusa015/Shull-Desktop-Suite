@@ -1663,12 +1663,9 @@ enum CopyFail {
 /// Copy into the library without ever replacing a file: a temporary file beside the destination,
 /// flushed and verified, then committed with a hard link (fails if the name exists).
 fn copy_no_clobber(src: &Path, dst: &Path, sha: &str) -> Result<(), CopyFail> {
-    let mut tmp = dst.as_os_str().to_os_string();
-    tmp.push(".butler-tmp");
-    let tmp = PathBuf::from(tmp);
-    let _ = fs::remove_file(&tmp); // File Butler's own leftover from a cut-off try, never anything else
-    fs::copy(src, &tmp).map_err(CopyFail::Io)?;
+    let tmp = crate::txn::staging_path(dst);
     let res = (|| {
+        fs::copy(src, &tmp).map_err(CopyFail::Io)?;
         fs::OpenOptions::new()
             .read(true)
             .write(true)

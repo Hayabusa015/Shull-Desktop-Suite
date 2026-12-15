@@ -1097,3 +1097,21 @@ fn progress_follows_verification_and_resumes_from_the_saved_pc_copies() {
     assert!(second.contains(&[8, 8, 1]));
     assert_eq!(second.last(), Some(&[8, 8, 8]));
 }
+
+#[test]
+fn staging_a_duplicate_preserves_existing_files_and_other_jobs() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("job.pdf");
+    let dst = dir.path().join("ready.pdf");
+    let other = dir.path().join("ready.pdf.butler-tmp");
+    fs::write(&other, b"another job").unwrap();
+    fs::write(&src, b"first").unwrap();
+    let sha = sha256_file(&src).unwrap();
+    assert!(copy_no_clobber(&src, &dst, &sha).is_ok());
+    fs::write(&src, b"second").unwrap();
+    let sha = sha256_file(&src).unwrap();
+    assert!(matches!(copy_no_clobber(&src, &dst, &sha), Err(CopyFail::Taken)));
+    assert_eq!(fs::read(dst).unwrap(), b"first");
+    assert_eq!(fs::read(other).unwrap(), b"another job");
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 3);
+}

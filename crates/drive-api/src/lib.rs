@@ -680,12 +680,7 @@ impl DriveApi {
                         .map_err(|e| ProviderError::Offline(e.to_string()))
                 }
                 Ok(resp) if resp.status() == 308 => {
-                    offset = resp
-                        .header("Range")
-                        .and_then(|r| r.rsplit('-').next())
-                        .and_then(|n| n.parse::<u64>().ok())
-                        .map(|n| n + 1)
-                        .unwrap_or(0);
+                    offset = acknowledged_bytes(resp.header("Range"), size)?;
                     sess = Some(s.to_string());
                 }
                 Ok(_) | Err(ProviderError::Missing) => {} // expired: start a new session
@@ -740,15 +735,11 @@ impl DriveApi {
                         .map_err(|e| ProviderError::Offline(e.to_string()))
                 }
                 308 => {
-                    offset = resp
-                        .header("Range")
-                        .and_then(|r| r.rsplit('-').next())
-                        .and_then(|x| x.parse::<u64>().ok())
-                        .map(|x| x + 1)
-                        .unwrap_or(end);
-                    if n == 0 && offset >= size {
-                        return Err(ProviderError::Other("the upload stalled".into()));
+                    let next = acknowledged_bytes(resp.header("Range"), end)?;
+                    if next <= offset {
+                        return Err(ProviderError::Offline("Drive upload made no progress".into()));
                     }
+                    offset = next;
                 }
                 s => {
                     return Err(ProviderError::Other(format!(
@@ -776,6 +767,15 @@ impl DriveApi {
             .map_err(|e| ProviderError::Offline(e.to_string()))?;
         Ok(v)
     }
+}
+
+fn acknowledged_bytes(range: Option<&str>, sent: u64) -> Result<u64, ProviderError> {
+    let Some(range) = range else { return Ok(0) };
+    range.strip_prefix("bytes=0-")
+        .and_then(|last| last.parse::<u64>().ok())
+        .and_then(|last| last.checked_add(1))
+        .filter(|&count| count <= sent)
+        .ok_or_else(|| ProviderError::Other("Invalid Drive upload acknowledgement".into()))
 }
 
 fn read_full(f: &mut fs::File, buf: &mut [u8]) -> std::io::Result<usize> {
@@ -1080,6 +1080,16 @@ impl BackupProvider for DriveApi {
 
 #[cfg(test)]
 mod error_text_tests {
+    #[test]
+    fn upload_acknowledgements_never_skip_unsent_bytes() {
+        use super::acknowledged_bytes;
+        assert_eq!(acknowledged_bytes(None, 20).unwrap(), 0);
+        assert_eq!(acknowledged_bytes(Some("bytes=0-9"), 20).unwrap(), 10);
+        for bad in ["bytes=1-10", "bytes=0-20", "bytes=0-18446744073709551615"] {
+            assert!(acknowledged_bytes(Some(bad), 20).is_err());
+        }
+    }
+
     #[test]
     fn urls_in_error_text_keep_only_the_host() {
         let m = super::strip_urls("failed https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=ABCsecret123 reset");
