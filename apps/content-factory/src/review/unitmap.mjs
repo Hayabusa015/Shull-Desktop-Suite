@@ -28,7 +28,7 @@ const ATTENTION = new Set(['mismatch', 'rejected', 'filing-failed', 'partly-file
  */
 export function fromJob(key, decision) {
   if (key === 'cancelled') return null; // a cancelled job says nothing about the document
-  if (key === 'queued' || key === 'generating' || key === 'not-started') return 'generating';
+  if (key === 'queued' || key === 'generating' || key === 'not-started' || key === 'waiting-pictures') return 'generating';
   if (ATTENTION.has(key)) return 'attention';
   if (key === 'needs-review' || key === 'filed') {
     if (decision === 'needs-revision' || decision === 'approved' || decision === 'ready-for-class') return decision;

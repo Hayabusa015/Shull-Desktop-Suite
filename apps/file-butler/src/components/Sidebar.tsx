@@ -60,6 +60,11 @@ export function Sidebar({ profiles, active, onSwitch, cwd, go, view, onView, dup
   rail?: boolean; onToggleRail?: () => void; backup?: BackupStatus | null;
 }) {
   const bk = backupSummary(backup ?? null);
+  const folderBackup = backup?.destination?.kind === 'drive-desktop';
+  const covered = backup ? Math.min(backup.tracked, folderBackup ? backup.written : backup.verified) : 0;
+  const report = sync?.report;
+  const linkLabel = !sync ? 'Checking setup…' : !sync.folder ? 'Connect another PC' : !report ? 'Checking linked folder…'
+    : report.issues.length ? 'Sync needs attention' : report.moves?.length ? 'Review moved files' : 'Drive folder checked';
   const [roots, setRoots] = useState<Entry[]>([]);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -124,13 +129,22 @@ export function Sidebar({ profiles, active, onSwitch, cwd, go, view, onView, dup
       <div className="sync-card">
         <h3 className="lbl">{active.name}</h3>
         <button className="sync-row as-link press" onClick={onSync} data-tip="Home and school sync">
-          <Cloud size={17}/><span className="lbl">{sync?.folder ? sync.report ? sync.report.issues.length ? 'Sync needs attention' : 'Drive folder checked' : 'Checking linked PCs…' : 'Connect another PC'}</span>
+          <Cloud size={17} className={report?.issues.length || report?.moves?.length ? 'link-warn' : report ? 'link-ok' : ''}/>
+          <span className="lbl">{linkLabel}</span>
         </button>
         <div className="sync-row" data-tip="Local (Master)"><span className="chk"><Check size={12} strokeWidth={3.5} /></span> <span className="lbl">Local library</span></div>
         <button type="button" className="sync-row as-link press" onClick={() => onView('backup')} data-tip={`Google Drive: ${bk.short}`}>
           {bk.complete ? <span className="chk"><Check size={12} strokeWidth={3.5} /></span> : <span className={`chk off${bk.on ? ' pending' : ''}${bk.problem ? ' problem' : ''}`} />}
           <span className="lbl">Google Drive (Backup)</span>
         </button>
+        {!rail && backup?.destination && backup.tracked > 0 && (
+          <div className="backup-meter">
+            <div>{folderBackup ? 'In Drive folder' : 'Cloud verified'}<b>{covered} / {backup.tracked}</b></div>
+            <div className="copy-track" role="progressbar" aria-label={folderBackup ? 'In Drive folder' : 'Cloud verified'} aria-valuenow={covered} aria-valuemax={backup.tracked} aria-valuemin={0}>
+              <i style={{width: (100 * covered / backup.tracked) + '%', background: bk.complete ? 'var(--accent)' : undefined}} />
+            </div>
+          </div>
+        )}
         <div className="sync-note lbl">{bk.text}</div>
       </div>
     </aside>

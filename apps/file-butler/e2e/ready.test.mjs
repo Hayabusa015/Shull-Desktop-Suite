@@ -58,6 +58,8 @@ test('File lifts the card, draws the check, and the card moves to Filed recently
   const card = page.locator('.ready-card[data-job="9EER30"]');
   await card.getByRole('button', { name: /File Practice Set/ }).click();
   await page.waitForSelector('.ready-card.lift[data-job="9EER30"]');
+  assert.equal(await card.locator('button.ready-file').isDisabled(), true);
+  await card.locator('.copy-stop[data-step=active]').first().waitFor();
   await shot(page, 'ready-lifting');
   await page.waitForSelector('.ready-card[data-job="9EER30"][data-state="done"]');
   await page.waitForFunction(() => !document.querySelector('[data-testid="ready-list"] [data-job="9EER30"]'), null, { timeout: 5000 });
@@ -65,7 +67,9 @@ test('File lifts the card, draws the check, and the card moves to Filed recently
   await page.waitForFunction(() => [...document.querySelectorAll('.tab')].find((t) => t.textContent.includes('Ready'))?.querySelectorAll('.badge').length === 1);
   assert.equal(await page.locator('.tab', { hasText: 'Ready' }).locator('.badge').textContent(), '1');
   await page.getByRole('status').filter({ hasText: 'copied into SHULL Science' }).waitFor();
-  assert.match(await page.locator('[data-testid="filed-list"] [data-job="9EER30"] .ready-sub').textContent(), /Drive for Desktop uploads it/);
+  const filed = page.locator('[data-testid="filed-list"] [data-job="9EER30"]');
+  assert.match(await filed.locator('.copy-note').textContent(), /Check cloud upload in Drive for Desktop/);
+  assert.deepEqual(await filed.locator('.copy-stop[data-step=done] b').allTextContents(), ['4 / 4', '4 / 4']);
   await shot(page, 'ready-filed');
   assert.deepEqual(errors, []);
   await page.close();
@@ -79,6 +83,9 @@ test('a failed copy says why and Try again finishes it', async () => {
   assert.match(await attention.locator('.notice').textContent(), /Google Drive for Desktop isn't running/);
   assert.ok(await attention.locator('.pill.ok').count() >= 1, 'the PC copy is kept');
   assert.ok(await attention.locator('.pill.bad').count() >= 1);
+  assert.equal(await attention.locator('.copy-stop[data-step=done]').count(), 0);
+  assert.deepEqual(await attention.locator('.copy-caption b').allTextContents(), ['1 / 2', '0 / 2']);
+  assert.equal(await attention.locator('[data-state=done]').count(), 0);
   await shot(page, 'ready-failed');
   // A mismatched job says why and offers no button: Content Factory makes it again.
   const mm = page.locator('[data-testid="attention-list"] [data-job="M1SM4T"]');

@@ -203,6 +203,7 @@ pub fn act(
         &job_id,
         replace,
         Some(&req.requested_at),
+        &|_| {},
     ) {
         Ok(f) => Ok(Some(Answer::Filed {
             request_id: req.request_id,

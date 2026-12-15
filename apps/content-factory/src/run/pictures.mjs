@@ -15,6 +15,8 @@
  * A deck's pictures are in the Studio look. Any other document's pictures are in the picture style
  * Matt picks, from WorkWork's `templates/picture-styles.json`; its words go into every picture's prompt.
  *
+ * At the ChatGPT limit the job pauses in the Queue (stage "waiting") and goes on after the reset.
+ *
  * Everything here is plain functions over `sys` (see core/host.mjs), so the tests hand it a fake.
  * Nothing here deletes a file. pictures/ is a sub-folder, which File Butler never files. */
 
@@ -103,6 +105,77 @@ export const cleanCap = (n) => {
  */
 export const usageEstimate = (n) => ({ fiveHour: Math.ceil((n * 2) / 3), weekly: Math.max(1, Math.ceil(n / 3)) });
 
+/* ---------- waiting for the ChatGPT limit to reset ----------
+ * When Codex reports a usage limit, the job pauses in the Queue (stage 'waiting') instead of finishing
+ * without the rest of its pictures, and goes on by itself once the limit resets. Nothing is ever bought. */
+
+/** How long after the reset Content Factory tries again, so it never asks a minute early. */
+export const RESET_MARGIN_MS = 2 * 60 * 1000;
+/** After this many limits in a row with no new picture, it stops trying by itself and waits for Matt. */
+export const MAX_AUTO_WAITS = 3;
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const UNIT_MS = { d: 86400000, h: 3600000, m: 60000, s: 1000 };
+/**
+ * When the limit resets, from Codex's own message: a "resets_at" (seconds since 1970) or "resets_in_seconds"
+ * field, "try again in 2 hours 14 minutes", or "try again at 3:42 PM" (with a date, such as "Dec 18th, 2026
+ * 3:42 PM", for a longer wait). Times of day are this computer's local time, as Codex prints them.
+ * @returns {Date|null} null when the message says no time Content Factory can trust (then Matt resumes it)
+ */
+export function limitReset(text, seenAt = new Date()) {
+  const t = String(text ?? '');
+  const seen = new Date(seenAt);
+  if (Number.isNaN(seen.getTime())) return null;
+  const sane = (d) => (d && !Number.isNaN(d.getTime()) && d.getTime() > seen.getTime() - 60000 && d.getTime() < seen.getTime() + 8 * UNIT_MS.d ? d : null);
+  let m = /"?resets?_at"?\s*[:=]\s*"?(\d{9,13})/i.exec(t);
+  if (m) { const n = Number(m[1]); return sane(new Date(n > 1e12 ? n : n * 1000)); }
+  m = /"?resets?_in_seconds"?\s*[:=]\s*"?(\d{1,7})/i.exec(t);
+  if (m) return sane(new Date(seen.getTime() + Number(m[1]) * 1000));
+  m = /try again in ((?:[^.\n"]|\.(?=\d)){1,80})/i.exec(t);
+  if (m) {
+    let ms = 0;
+    for (const p of m[1].matchAll(/(\d+(?:\.\d+)?)\s*(days?|d|hours?|hrs?|h|minutes?|mins?|ms|m|seconds?|secs?|s)(?=\d|\b)/gi)) ms += p[2].toLowerCase() === 'ms' ? Number(p[1]) : Number(p[1]) * UNIT_MS[p[2][0].toLowerCase()];
+    ms = Math.round(ms);
+    return ms ? sane(new Date(seen.getTime() + ms)) : null;
+  }
+  m = /try again (?:at|after) (?:([A-Za-z]{3,9})\.? (\d{1,2})(?:st|nd|rd|th)?,? (?:(\d{4}),? )?(?:at )?)?(\d{1,2}):(\d{2})\s*([AaPp]\.?[Mm]\.?)?/i.exec(t);
+  if (m) {
+    let h = Number(m[4]);
+    const min = Number(m[5]);
+    const ap = m[6] ? m[6][0].toLowerCase() : null;
+    if (h > 23 || min > 59 || (ap && (h < 1 || h > 12))) return null;
+    if (ap === 'p' && h < 12) h += 12;
+    if (ap === 'a' && h === 12) h = 0;
+    const d = new Date(seen);
+    d.setSeconds(0, 0);
+    d.setHours(h, min);
+    if (m[1]) {
+      const mon = MONTHS.indexOf(m[1].slice(0, 3).toLowerCase());
+      if (mon < 0) return null;
+      d.setFullYear(m[3] ? Number(m[3]) : seen.getFullYear(), mon, Number(m[2]));
+      if (!m[3] && d.getTime() < seen.getTime() - UNIT_MS.d) d.setFullYear(d.getFullYear() + 1);
+    } else if (d.getTime() < seen.getTime() - 60000) d.setDate(d.getDate() + 1);
+    return sane(d);
+  }
+  return null;
+}
+
+/**
+ * The pictures Codex tried and didn't make for a reason other than the limit, from a run's results.json:
+ * every not-made picture but the last one tried (the limit stopped that one). They are never tried again.
+ */
+export function triedAndNotMade(results) {
+  const tried = (Array.isArray(results?.pictures) ? results.pictures : []).filter((p) => ['made', 'not-made'].includes(p?.outcome));
+  return tried.slice(0, -1).filter((p) => p.outcome === 'not-made').map((p) => String(p.file));
+}
+
+/** A reset time in a few words: "3:42 PM" today, else "Tue 3:42 PM". */
+export function resetWords(iso, now = new Date()) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  return d.toDateString() === new Date(now).toDateString() ? time : `${d.toLocaleDateString('en-US', { weekday: 'short' })} ${time}`;
+}
+
 /** Did Matt pick Codex pictures for this job? */
 export const wantsPictures = (options = {}) => options.pictures === CODEX_CHOICE;
 
@@ -189,9 +262,9 @@ $here = $PSScriptRoot
 $made = Join-Path $here 'made'
 $resultsPath = Join-Path $here 'results.json'
 $results = New-Object System.Collections.ArrayList
-$state = @{ stopped = $null; codex = $null; login = $null }
+$state = @{ stopped = $null; codex = $null; login = $null; limit = $null }
 function Save-Results {
-  $o = [ordered]@{ schema = 'shull.picture-results/1'; finishedAt = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'); stopped = $state.stopped; codex = $state.codex; login = $state.login; pictures = @($results) }
+  $o = [ordered]@{ schema = 'shull.picture-results/1'; finishedAt = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'); stopped = $state.stopped; codex = $state.codex; login = $state.login; limit = $state.limit; pictures = @($results) }
   $tmp = Join-Path $here '.results.tmp'
   ($o | ConvertTo-Json -Depth 5) | Out-File -Encoding utf8 -FilePath $tmp
   Move-Item -LiteralPath $tmp -Destination $resultsPath -Force
@@ -209,19 +282,25 @@ $state.login = $login.Trim()
 if ($LASTEXITCODE -ne 0 -or $login -notmatch 'Logged in using ChatGPT') { Stop-Here 'Codex is not signed in with ChatGPT. Run codex login and choose Sign in with ChatGPT before your next job with pictures. Nothing was made.' }
 $help = (& $codex exec --help 2>&1 | ForEach-Object { "$_" }) -join ' '
 foreach ($flag in '--ephemeral', '--sandbox', '--json', '--skip-git-repo-check', '--cd') { if ($help -notmatch [regex]::Escape($flag)) { Stop-Here "This Codex ($($state.codex)) has no $flag option. Update Codex before your next job with pictures. Nothing was made." } }
+# codex exec can't ask anyone, so it is told not to ask, whatever this PC's own Codex settings say. This only
+# turns off the question: the sandbox below stays workspace-write in the pictures folder, and a step that would
+# need more is refused, not allowed. The setting is for this run only; config.toml is not changed.
+$noAsk = if ($help -match '--config') { @('-c', 'approval_policy=never') } else { @() }
 $plan = Get-Content -Raw -Encoding utf8 -LiteralPath (Join-Path $here 'plan.json') | ConvertFrom-Json
 New-Item -ItemType Directory -Force -Path $made | Out-Null
 $gen = Join-Path $codexHome 'generated_images'
 $failedInARow = 0; $n = 0; $all = @($plan.pictures).Count
+$skip = @($plan.skip)   # pictures Codex already tried and didn't make, before a wait for the limit: never tried again
 foreach ($p in @($plan.pictures)) {
   $n++
   $target = Join-Path $made $p.file
   if (Test-Path -LiteralPath $target) { [void]$results.Add([ordered]@{ file = $p.file; outcome = 'already-made'; seconds = 0; savedIn = 'made' }); Write-Host "[$n/$all] $($p.file) is already made."; continue }
+  if ($skip -contains $p.file) { [void]$results.Add([ordered]@{ file = $p.file; outcome = 'not-made-before'; seconds = 0; savedIn = $null }); Write-Host "[$n/$all] $($p.file) was tried before and not made; it isn't tried again."; continue }
   Write-Host "[$n/$all] Making $($p.file) ..."
   $events = Join-Path $here ('.' + [IO.Path]::GetFileNameWithoutExtension($p.file) + '.events.jsonl')
   $start = Get-Date
   $clock = [Diagnostics.Stopwatch]::StartNew()
-  & $codex exec --ephemeral --skip-git-repo-check --sandbox workspace-write -C $made --json $p.prompt | Out-File -Encoding utf8 -FilePath $events
+  & $codex exec @noAsk --ephemeral --skip-git-repo-check --sandbox workspace-write -C $made --json $p.prompt | Out-File -Encoding utf8 -FilePath $events
   $code = $LASTEXITCODE; $clock.Stop()
   $savedIn = 'made'
   if (-not (Test-Path -LiteralPath $target)) {
@@ -229,18 +308,26 @@ foreach ($p in @($plan.pictures)) {
     $new = Get-ChildItem -LiteralPath $gen -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in '.png', '.jpg', '.jpeg', '.webp' -and $_.LastWriteTime -ge $start } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if ($new) { Copy-Item -LiteralPath $new.FullName -Destination $target; $savedIn = 'codex-folder' }
   }
-  $limit = [bool](Select-String -LiteralPath $events -Pattern 'usage limit|rate limit|quota|insufficient_quota|purchase more credits' -Quiet -ErrorAction SilentlyContinue)
+  # The line that says when the limit resets is kept first; otherwise the last line about the limit.
+  $limitLines = @(Select-String -LiteralPath $events -Pattern 'usage limit|rate limit|\bquota\b|insufficient_quota|purchase more credits' -ErrorAction SilentlyContinue)
+  $limitHit = @($limitLines | Where-Object { $_.Line -match 'try again|resets_' } | Select-Object -Last 1) + @($limitLines | Select-Object -Last 1) | Select-Object -First 1
+  $limit = [bool]$limitHit
   $tool = [bool](Select-String -LiteralPath $events -Pattern 'image_gen|imagegen|image_generation' -Quiet -ErrorAction SilentlyContinue)
   $ok = Test-Path -LiteralPath $target
   [void]$results.Add([ordered]@{ file = $p.file; outcome = $(if ($ok) { 'made' } else { 'not-made' }); seconds = [math]::Round($clock.Elapsed.TotalSeconds); exitCode = $code; savedIn = $(if ($ok) { $savedIn } else { $null }); imageTool = $tool })
   Save-Results
   if ($ok) { $failedInARow = 0; Write-Host "      made in $([math]::Round($clock.Elapsed.TotalSeconds)) s" -ForegroundColor Green } else { $failedInARow++; Write-Host '      not made (no retry)' -ForegroundColor Yellow }
-  if ($limit) { Stop-Here 'Codex reported a usage limit. The rest keep the plain dark ground; nothing was bought.' }
+  if ($limit) {
+    # Content Factory reads when the limit resets from Codex's own words, kept here, and waits for it.
+    $line = [string]$limitHit.Line; if ($line.Length -gt 1200) { $line = $line.Substring(0, 1200) }
+    $state.limit = [ordered]@{ text = $line; at = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }
+    Stop-Here 'Codex reported a usage limit. Content Factory waits for it to reset, then makes the rest; nothing was bought.'
+  }
   if ($failedInARow -ge 2) { Stop-Here 'Two pictures in a row were not made, so Content Factory stopped asking. The rest keep the plain dark ground.' }
 }
 Save-Results
 Write-Host ''
-Write-Host "Pictures done: $(@($results | Where-Object { $_.outcome -ne 'not-made' }).Count) of $all made."
+Write-Host "Pictures done: $(@($results | Where-Object { $_.outcome -in 'made', 'already-made' }).Count) of $all made."
 exit 0
 `;
 }
@@ -381,7 +468,7 @@ export function studioJobLines({ jobFolder, sep = '/' }) {
     '',
     '## Look: Studio (WorkWork SHULL-CHG-0186, 0189)',
     'Build this deck in the Studio look, following `templates/slide/studio/README.md` (`build_studio.js`), not the twelve classic layouts.',
-    '- The Studio look has no worked-example or must-write layouts. If this section needs worked examples with their solution slides, or the guided notes need must-write blocks, build it in the classic twelve layouts (`templates/slide/`) instead, skip the rest of this section, and say why in your final report.',
+    '- The Studio look has no worked-example or must-write layouts. If this section, or any section of a whole-unit deck, needs worked examples with their solution slides, or the guided notes need must-write blocks, build the whole deck in the classic twelve layouts (`templates/slide/`) instead, skip the rest of this section, and say why in your final report.',
     '- Give each slide a picture and a background with a `subject`, and give every picture that shows a real structure, reaction or piece of apparatus (a crystal, a lattice, a flame) a `check` line saying what must be true of it. Nothing a student reads as science (a label, number, formula or diagram) goes in a picture; it is built, as always.',
     `- Keep the spec as \`${[pics, FILES.spec].join(sep)}\`, and build it with \`--pictures ${made}\`. The pictures don't exist yet, so the deck has the plain dark ground for now.`,
     `- Then save the ChatGPT prompts for Matt: \`python3 scripts/image_prompts.py ${[pics, FILES.spec].join(sep)} --pictures ${made}\`, saved as \`${[pics, 'chatgpt-prompts.txt'].join(sep)}\` (use \`python\` where \`python3\` is not found). He makes the pictures in ChatGPT, saves them in \`${made}\` and builds again.`,
@@ -445,6 +532,13 @@ export function pictureStatus(pic) {
       const missed = (pic.planned ?? 0) - (pic.made ?? 0);
       if (missed > 0) parts.push(`${n(missed, 'picture')} not made`);
       return `Codex pictures: ${parts.join(', ')}. ${without}`;
+    }
+    case 'waiting': {
+      const made = `${pic.made ?? 0} of ${n(pic.planned ?? 0, 'picture')} made`;
+      const until = pic.resetAt ? `It goes on by itself after your ChatGPT limit resets, about ${resetWords(pic.resetAt)}.`
+        : (pic.waits ?? 0) > MAX_AUTO_WAITS ? `Codex reached the limit ${pic.waits} times in a row without a new picture, so it waits for you: press Make the rest now once your limit has reset.`
+        : "Codex didn't say when your ChatGPT limit resets, so press Make the rest now once it has.";
+      return `In progress: ${made} before your ChatGPT limit was reached. ${until} Nothing is bought.`;
     }
     case 'skipped': if (pic.none) return 'No Codex pictures: Claude Code asked for none for this document.';
       return `No Codex pictures: ${pic.why ?? 'the picture step stopped'} ${pic.doc ? 'The document stands as built.' : 'The deck keeps its plain dark grounds.'}`;

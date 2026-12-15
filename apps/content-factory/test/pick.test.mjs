@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkLinkedLibrary, loadLibrary, indexLibrary, typeLabel, defaultSplit, splitFor, toggleCode, validCodes, documentCount, summary } from '../src/create/pick.mjs';
+import { checkLinkedLibrary, blockingIssues, loadLibrary, indexLibrary, typeLabel, defaultSplit, splitFor, toggleCode, validCodes, documentCount, summary } from '../src/create/pick.mjs';
 import { nodeSys } from './helpers.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -75,4 +75,31 @@ test('revision requires a fresh response from linked File Butler', async () => {
   await assert.rejects(checkLinkedLibrary(sys,'outbox',1),/Waiting/);
   sys.exists = async()=>false;
   await checkLinkedLibrary(sys,'outbox',0);
+});
+
+const lab = { resourceId: 'R7', title: 'C Unit 7 Lab - Chemical Reactions', files: [{ path: 'Chemistry\\Unit 07 - Chemical Reactions\\Labs\\C Unit 7 Lab - Chemical Reactions.pdf' }, { path: 'Chemistry\\Unit 07 - Chemical Reactions\\Labs\\C Unit 7 Lab Key - Chemical Reactions.pdf' }] };
+const other = { resourceId: 'R0', title: '0.3 Lab', files: [{ path: 'Chemistry\\Unit 00 - Foundations of Chemistry\\Section 00.3 - The Science Laboratory & Basic Skills\\0.3 Lab.pdf' }] };
+
+test('a sync problem with another file does not stop a revision; one with this document, or the whole library, does', () => {
+  const elsewhere = 'Chemistry/Unit 00 - Foundations of Chemistry/Section 00.3 - The Science Laboratory & Basic Skills/0.3 Lab.pdf: Same name, different file. Both copies kept.';
+  assert.deepEqual(blockingIssues([elsewhere], lab, [lab, other]), []);
+  assert.deepEqual(blockingIssues(['0.3 Lab: the backup folder is full'], lab, [lab, other]), [], 'another document, by its title');
+  const mine = 'Chemistry/Unit 07 - Chemical Reactions/Labs/C Unit 7 Lab Key - Chemical Reactions.pdf: conflicting copies on other PCs.';
+  assert.deepEqual(blockingIssues([elsewhere, mine], lab, [lab, other]), [mine]);
+  assert.deepEqual(blockingIssues(['c unit 7 lab - chemical reactions: Access is denied.'], lab, [lab, other]).length, 1, 'this document, by its title, any case');
+  assert.deepEqual(blockingIssues(["Couldn't share renumbering status: disk full"], lab, [lab, other]).length, 1, 'a library-wide problem');
+  assert.deepEqual(blockingIssues(['something went wrong'], lab, [lab, other]).length, 1, 'a line that names nothing');
+});
+
+test('revision: only problems with the document stop it, and an older File Butler that sends only the count still stops it', async () => {
+  let nonce; let reply = {};
+  const sys = { join, exists: async () => true, writeText: async (_, token) => { nonce = token; }, readText: async () => JSON.stringify({ enabled: true, nonce, ...reply }) };
+  const elsewhere = 'Chemistry/Unit 00 - Foundations of Chemistry/Section 00.3 - The Science Laboratory & Basic Skills/0.3 Lab.pdf: Same name, different file. Both copies kept.';
+  reply = { issues: 1, issueList: [elsewhere] };
+  await checkLinkedLibrary(sys, 'outbox', 1, { resource: lab, resources: [lab, other] });
+  reply = { issues: 1 };
+  await assert.rejects(checkLinkedLibrary(sys, 'outbox', 1, { resource: lab, resources: [lab, other] }), /Some files need attention/);
+  const mine = 'Chemistry/Unit 07 - Chemical Reactions/Labs/C Unit 7 Lab - Chemical Reactions.pdf: conflicting copies on other PCs.';
+  reply = { issues: 2, issueList: [elsewhere, mine] };
+  await assert.rejects(checkLinkedLibrary(sys, 'outbox', 1, { resource: lab, resources: [lab, other] }), (e) => e.message.includes('this document') && e.message.includes('conflicting copies'));
 });
