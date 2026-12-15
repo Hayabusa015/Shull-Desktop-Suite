@@ -773,6 +773,10 @@ import { install as installBoard } from './views/board.mjs';
         state.viewJob = b.dataset.id; keep('viewJob', state.viewJob); renderQueueParts();
       } else if (act === 'finish-job') {
         await state.ctl.finish();
+      } else if (act === 'finish-pictures') {
+        const r = await state.ctl.finishPictures(b.dataset.id);
+        if (r && r.placed) toast(`Claude Code places the ${r.placed === 1 ? 'picture' : `${r.placed} pictures`} already made, then hands the job to File Butler${r.paused ? ' once you resume the Queue' : ''}.`);
+        else if (r) toast('Handed to File Butler as built, with no Codex pictures.');
       } else if (act === 'cancel' || act === 'retry' || act === 'resume' || act === 'stop' || act === 'done') {
         await state.ctl[act](b.dataset.id);
         if (act === 'stop') toast('Marked as stopped. File Butler checks whatever was made.');
