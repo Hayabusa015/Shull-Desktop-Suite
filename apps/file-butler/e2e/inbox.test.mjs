@@ -72,6 +72,8 @@ test('choose dialog: filing is only possible once identified, and shows where it
   await d.getByLabel('Course').selectOption('geology');
   await d.getByLabel('Unit').selectOption('2');
   await d.getByLabel('Section').selectOption('2.3');
+  // The suggested type may already have a valid preview. Exercise an explicitly blank type.
+  await d.getByLabel('Type').selectOption('');
   assert.equal(await fileIt.isDisabled(), true, 'still needs a type');
   await d.getByLabel('Type').selectOption('Lab');
   await d.getByLabel('Answer key').check();

@@ -377,3 +377,38 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
 .sec .short { color: var(--text-muted); font-size: 12.5px; }
 .main .seg-pill { max-width: 100%; height: auto; min-height: 44px; flex-wrap: wrap; border-radius: 12px; }
 .main .seg-pill__tab { min-height: 34px; padding: 6px 12px; }
+
+/* A filing receipt has two verifiable destinations. The animation marks activity,
+   while the filled width always comes from the actual count. */
+.copy-route {
+  display:flex; flex-wrap:wrap;
+  gap: 12px 18px; padding: 12px 14px; background: var(--surface);
+  border:1px solid var(--border); border-radius:var(--r-lg); min-width:0;
+}
+.copy-stop { flex:1 1 162px; display:grid; gap:8px; min-width:0; color:var(--text-muted); }
+.copy-caption { display:flex; align-items:center; gap:7px; font-size:13px; font-weight:600; line-height:1.4; }
+.copy-caption b { margin-left:auto; font-size:12px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.copy-caption::before { content:''; flex:none; width:12px; height:12px; box-sizing:border-box; border-radius:50%; border:1.5px solid currentColor; }
+.copy-track { height:5px; position:relative; border-radius:6px; overflow:hidden; background:var(--surface-hover); }
+.copy-track i { display:block; height:100%; background:var(--support); border-radius:inherit; transition:width var(--dur-progress) var(--ease); }
+.copy-stop[data-step=active] { color:var(--support-text); }
+.copy-stop[data-step=active] .copy-caption::before { border-right-color:transparent; animation:lg-spin .95s linear infinite; }
+.copy-stop[data-step=active] .copy-track::after, .output-meter .pseg .writing::before {
+  content:''; position:absolute; inset:0 auto 0 0; width:32%; border-radius:inherit;
+  background:linear-gradient(90deg, transparent, var(--support), transparent);
+  animation:lg-ind 1.45s var(--ease) infinite;
+}
+.copy-stop[data-step=done] { color:var(--accent-text); }
+.copy-stop[data-step=done] .copy-track i { background:var(--accent); }
+.copy-stop[data-step=done] .copy-caption::before {
+  width:11px; height:6px; border-width:0 0 2px 2px; border-radius:0; transform:translateY(-1px) rotate(-45deg);
+}
+.copy-stop[data-step=issue] { color:var(--caution-text); }
+.copy-stop[data-step=issue] .copy-caption::before { content:'!'; text-align:center; font-size:10px; line-height:10px; }
+.copy-stop[data-step=issue] .copy-track i { background:var(--caution-text); }
+.copy-note { flex:1 0 100%; font-size:12.5px; color:var(--text-muted); line-height:1.4; }
+@media (prefers-reduced-motion: reduce) {
+  .copy-stop[data-step=active] .copy-caption::before { animation:none; }
+  .copy-stop[data-step=active] .copy-track::after, .output-meter .pseg .writing::before { display:none; }
+  .copy-track i { transition:none; }
+}

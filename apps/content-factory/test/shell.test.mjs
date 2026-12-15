@@ -775,12 +775,14 @@ test('Review: pages side by side, the checks, your decision, then File asks File
   // File Butler answers: filing, then filed with both copies confirmed.
   await receipt('filing', { fileRequestId: request.requestId });
   await page.locator('.filecard.filing').waitFor({ timeout: 10000 });
+  assert.equal(await page.locator('.filecard.filing .copy-stop[data-step=active]').count(), 1);
   await receipt('filed', { fileRequestId: request.requestId });
   await page.locator('.filecard.filed .fbadges').waitFor({ timeout: 10000 });
   const badge = await page.locator('.fbadges').textContent();
   assert.match(badge, /On PC/);
   assert.match(badge, /SHULL Science/);
-  assert.match(badge, /Drive is uploading/);
+  assert.match(badge, /upload not confirmed/);
+  assert.equal(await page.locator('.filecard .copy-stop[data-step=done]').count(), 2);
   assert.doesNotMatch(badge, /Uploaded/);
   assert.equal(await page.locator('[data-act=file]').isDisabled(), true);
   await page.waitForTimeout(1600);
@@ -855,7 +857,12 @@ test('Send back for revision: from Review, with notes, a new attempt starts from
   assert.match(prompt, /> Question 2 is too long\. Split it in two\./);
   assert.ok(prompt.includes(newDir), 'the prompt points at the new job folder');
   assert.deepEqual((await fs.readdir(dir)).sort(), before, 'the last attempt is left exactly as it was');
-  const saved = JSON.parse(readFileSync(join(settingsDir, 'reviews.json'), 'utf8'));
+  // The new folder appears before sendBack finishes saving the original review.
+  const reviewPath = join(settingsDir, 'reviews.json');
+  for (let i = 0; i < 100 && !existsSync(reviewPath); i++) {
+    await page.waitForTimeout(100);
+  }
+  const saved = JSON.parse(readFileSync(reviewPath, 'utf8'));
   assert.deepEqual([saved[jobId].state, saved[jobId].sentBackAs, saved[jobId].note], ['needs-revision', newId, 'Question 2 is too long. Split it in two.']);
   // Back in Review, the old one says where it went, and can't be sent twice.
   await page.locator('.tab[data-tab="review"]').click();

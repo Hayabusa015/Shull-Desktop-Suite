@@ -462,7 +462,16 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
     case 'outbox_set': outbox = a.path ?? null; outboxOwner = active().id; return { path: outbox, defaultPath: 'C:\\Users\\Preview\\Documents\\Shull\\Content Factory Outbox', teaching: true };
     case 'jobs_list': return JSON.parse(JSON.stringify(jobs));
     case 'filed_badge': return badgeMock(a.path);
-    case 'jobs_file': { await new Promise((r) => setTimeout(r, 450)); return fileMock(a.jobId); }
+    case 'jobs_file': {
+      await new Promise(r => setTimeout(r, 220));
+      const result = fileMock(a.jobId);
+      const pc = result.outputs.filter(o => o.pcVerified).length;
+      const drive = result.outputs.filter(o => o.shullScienceVerified).length;
+      a.report([result.outputs.length, pc, 0]);
+      await new Promise(r => setTimeout(r, 360));
+      a.report([result.outputs.length, pc, drive]);
+      return result;
+    }
     case 'shull_science_get': return shullScienceInfo();
     case 'shull_science_set': {
       if (a.path && !/shull science/i.test(a.path)) throw new Error(`${a.path} doesn't look like SHULL Science: it has no _Brand, Chemistry, Geology, Physics folder.`);

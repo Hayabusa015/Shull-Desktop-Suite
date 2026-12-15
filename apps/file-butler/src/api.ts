@@ -16,6 +16,7 @@ import type {
 
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
+export type FilingCounts = [total: number, pc: number, drive: number];
 type Call = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
 
 let backend: Call | null = null;
@@ -58,7 +59,13 @@ export const api = {
   outboxSet: (path: string | null) => call<OutboxInfo>('outbox_set', { path }),
   jobsList: () => call<GenerationJob[]>('jobs_list'),
   filedBadge: (path: string) => call<FiledBadge | null>('filed_badge', { path }),
-  jobsFile: (jobId: string) => call<JobFiling>('jobs_file', { jobId }),
+  jobsFile: async (jobId: string, report: (counts: FilingCounts) => void = () => {}) => {
+    if (!isTauri) return call<JobFiling>('jobs_file', { jobId, report });
+    const { Channel } = await import('@tauri-apps/api/core');
+    const onProgress = new Channel<FilingCounts>();
+    onProgress.onmessage = report;
+    return call<JobFiling>('jobs_file', { jobId, onProgress });
+  },
   shullScienceGet: () => call<ShullScienceInfo>('shull_science_get'),
   shullScienceSet: (path: string | null) => call<ShullScienceInfo>('shull_science_set', { path }),
   searchRebuild: () => call<null>('search_rebuild'),
