@@ -226,6 +226,7 @@ fn new_batch(
         setting(db, CHECKED)
             .and_then(|j| serde_json::from_str::<String>(&j).ok())
             .is_some_and(|commit| commit == p.commit)
+            && !super::leftover::covers(db, lib, p, items)
     }) {
         return Err("These rules were already applied. Refresh the renumber preview.".into());
     }

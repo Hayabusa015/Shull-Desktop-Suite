@@ -13,6 +13,7 @@
 //! Nothing changes until the plan is applied. A file whose section has no new home (a retired code)
 //! is left where it is and listed.
 mod batch;
+mod leftover;
 
 use crate::{index, library_ops, resources};
 use classify::RulePack;
@@ -231,21 +232,64 @@ pub fn check(db: &ProfileDb, lib: &Library, pack: &RulePack) -> Result<Option<Re
     if let Some(plan) = batch::plan(db, lib, pack)? { return Ok(Some(plan)); }
     // The other linked PC already applied (or left) this renumbering: its renames arrive through sync,
     // to be moved here too. Offering the same renumbering here as well could rename a file twice.
+    // Folders still named for a unit's old number are found by name, whatever the rule history says:
+    // a library that never loaded the older rules, or an old folder that arrived through sync, still
+    // gets the offer (otherwise filing to that unit number stops on two matching folders).
+    let left = leftover::find(db, lib, pack);
+    // The other linked PC already applied (or left) this renumbering: its renames arrive through sync,
+    // to be moved here too. Offering the same renumbering here as well could rename a file twice. Only
+    // the leftovers (folders the other PC never renamed) are offered.
     if crate::sync::peer_followed(db, &pack.commit) {
         if checked_commit(db).as_deref() != Some(pack.commit.as_str()) {
             let _ = mark_checked(db, pack);
         }
-        return Ok(None);
+        return Ok(with_leftovers(lib, pack, pack.commit.clone(), vec![], vec![], vec![], left));
     }
-    let Some(old) = baseline(db, &pack.commit) else { return Ok(None) };
+    let Some(old) = baseline(db, &pack.commit) else {
+        return Ok(with_leftovers(lib, pack, pack.commit.clone(), vec![], vec![], vec![], left));
+    };
     let moves = detect(&old, pack);
     let sections = detect_sections(&old, pack, &moves);
     let rows = if moves.is_empty() && sections.is_empty() { vec![] } else { plan_all(lib, pack, &moves, &sections) };
-    if rows.is_empty() {
+    if rows.is_empty() && left.is_empty() {
         let _ = mark_checked(db, pack);
         return Ok(None);
     }
-    Ok(Some(RenumberPlan { from_commit: old.commit, to_commit: pack.commit.clone(), moves, sections, rows }))
+    Ok(with_leftovers(lib, pack, old.commit, moves, sections, rows, left))
+}
+
+/// The plan with the leftover folders' renames added (a folder the rule history already covers is
+/// listed once). None when there is nothing to rename.
+fn with_leftovers(
+    lib: &Library,
+    pack: &RulePack,
+    from_commit: String,
+    mut moves: Vec<UnitMove>,
+    sections: Vec<SectionMove>,
+    mut rows: Vec<RenumberRow>,
+    left: Vec<leftover::Leftover>,
+) -> Option<RenumberPlan> {
+    let extra = leftover::rows(lib, pack, &left);
+    for l in left {
+        if !moves.iter().any(|m| m.course == l.unit.course && m.from == l.unit.from) {
+            moves.push(l.unit);
+        }
+    }
+    if !extra.is_empty() {
+        rows.extend(extra);
+        let mut seen = HashSet::new();
+        rows.retain(|r| seen.insert(r.path.to_lowercase()));
+        for r in rows.iter_mut().filter(|r| r.status == "conflict") {
+            r.status = "rename".into();
+            r.reason = None;
+        }
+        mark_conflicts(lib, &mut rows);
+        rows.sort_by(|a, b| depth(&b.path).cmp(&depth(&a.path)).then(a.path.cmp(&b.path)));
+    }
+    if rows.is_empty() {
+        return None;
+    }
+    Some(RenumberPlan { from_commit, to_commit: pack.commit.clone(), moves, sections, rows })
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -579,8 +623,11 @@ pub fn apply(db: &ProfileDb, lib: &Library, pack: Option<&RulePack>, items: &[Re
     batch::apply(db, lib, pack, items, finish)
 }
 
-pub fn dismiss(db: &ProfileDb, pack: &RulePack) -> Result<(), String> {
-    batch::dismiss(db, pack)
+/// Leave the library's numbers as they are: the offer isn't made again for these rules, and the leftover
+/// folders listed now aren't offered again.
+pub fn dismiss(db: &ProfileDb, lib: &Library, pack: &RulePack) -> Result<(), String> {
+    batch::dismiss(db, pack)?;
+    leftover::leave(db, lib, pack)
 }
 
 fn parent(p: &str) -> &str {
@@ -916,6 +963,89 @@ mod tests {
         assert!(plan.rows.iter().any(|r| r.to == "P4.5 Quiz - Energy.docx"));
     }
 
+    /// Matt's library on Dec 14: the swap was followed long ago, but an old-numbered folder (made Dec 8,
+    /// with a double space in its name) came in through sync. Filing a Unit 7 deck stopped on two folders.
+    fn leftover_library(lib: &Library) {
+        for rel in [
+            "Chemistry/Unit 07 - Chemical Reactions/C Unit 7 Reading - Chemical Reactions.pdf",
+            "Chemistry/Unit 07 - Chemical Reactions/Section 07.1 - Reading & Writing Chemical Equations/C7.1 Guided Notes - Reading & Writing Chemical Equations.docx",
+            "Chemistry/Unit 07 -  The Mole & Chemical Quantities/Worksheets/C7.1 Practice Set - Mathematical Tools.docx",
+            "Chemistry/Unit 07 -  The Mole & Chemical Quantities/Worksheets/C7.1 Practice Set Key - Mathematical Tools.pdf",
+            "Chemistry/Unit 06 - Chemical Nomenclature/C6.1 Practice Set - Covalent Names.docx",
+        ] {
+            mk(lib, rel);
+        }
+    }
+
+    #[test]
+    fn a_leftover_unit_folder_is_offered_even_with_no_rule_history() {
+        let (_d, db, lib) = env();
+        let new = RulePack::embedded();
+        leftover_library(&lib);
+        let plan = check(&db, &lib, &new).unwrap().expect("the leftover folder is offered");
+        let to: Vec<(&str, &str, &str)> = plan.rows.iter().map(|r| (r.from.as_str(), r.to.as_str(), r.status.as_str())).collect();
+        assert!(to.contains(&("Unit 07 -  The Mole & Chemical Quantities", "Unit 08 - The Mole & Chemical Quantities", "rename")), "{to:?}");
+        assert!(to.contains(&("C7.1 Practice Set - Mathematical Tools.docx", "C8.1 Practice Set - Mathematical Tools.docx", "rename")), "{to:?}");
+        assert!(to.contains(&("C7.1 Practice Set Key - Mathematical Tools.pdf", "C8.1 Practice Set Key - Mathematical Tools.pdf", "rename")), "{to:?}");
+        assert!(!to.iter().any(|(f, _, _)| f.contains("Chemical Reactions") || f.contains("C6.1")), "the current Unit 07 and other units are untouched: {to:?}");
+        assert_eq!(plan.moves.len(), 1);
+        assert_eq!((plan.moves[0].from, plan.moves[0].to), (7, 8));
+
+        let items: Vec<RenumberItem> = plan.rows.iter().map(|r| RenumberItem { path: r.path.clone(), to: r.to.clone(), dest: r.dest.clone() }).collect();
+        let res = apply(&db, &lib, Some(&new), &items, true).unwrap();
+        assert!(res.failed.is_empty(), "{:?}", res.failed);
+        assert!(lib.root().join("Chemistry/Unit 08 - The Mole & Chemical Quantities/Worksheets/C8.1 Practice Set - Mathematical Tools.docx").exists());
+        assert!(!lib.root().join("Chemistry/Unit 07 -  The Mole & Chemical Quantities").exists());
+        assert!(lib.root().join("Chemistry/Unit 07 - Chemical Reactions/C Unit 7 Reading - Chemical Reactions.pdf").exists());
+        assert!(check(&db, &lib, &new).unwrap().is_none(), "nothing left to offer");
+    }
+
+    #[test]
+    fn a_leftover_is_offered_when_the_other_pc_already_followed_and_can_be_applied() {
+        let (d, mut db, lib) = env();
+        let new = RulePack::embedded();
+        let old = before(&new);
+        db.seed_from_rule_pack(&old).unwrap();
+        db.seed_from_rule_pack(&new).unwrap();
+        leftover_library(&lib);
+        let link = d.path().join("Link");
+        fs::create_dir(&link).unwrap();
+        crate::sync::configure(&db, Some(&link), true, true).unwrap();
+        resources::set_setting(&db, "sync.peer_rules", &serde_json::to_string(&vec![new.commit.clone()]).unwrap()).unwrap();
+        let plan = check(&db, &lib, &new).unwrap().expect("the leftover is still offered");
+        assert_eq!(checked_commit(&db).as_deref(), Some(new.commit.as_str()), "the rule history is marked followed");
+        assert!(plan.rows.iter().all(|r| r.path.starts_with("Chemistry/Unit 07 -  The Mole")), "only the leftover: {:?}", plan.rows);
+        assert_eq!(plan.rows.len(), 3, "the folder and its two files; Worksheets keeps its name: {:?}", plan.rows);
+        let items: Vec<RenumberItem> = plan.rows.iter().map(|r| RenumberItem { path: r.path.clone(), to: r.to.clone(), dest: r.dest.clone() }).collect();
+        let res = apply(&db, &lib, Some(&new), &items, true).unwrap();
+        assert!(res.failed.is_empty(), "{:?}", res.failed);
+        assert!(lib.root().join("Chemistry/Unit 08 - The Mole & Chemical Quantities/Worksheets/C8.1 Practice Set Key - Mathematical Tools.pdf").exists());
+        let back = apply(&db, &lib, Some(&new), &res.undo, false).unwrap();
+        assert!(back.failed.is_empty(), "{:?}", back.failed);
+        assert!(lib.root().join("Chemistry/Unit 07 -  The Mole & Chemical Quantities/Worksheets/C7.1 Practice Set - Mathematical Tools.docx").exists(), "Undo puts it back");
+    }
+
+    #[test]
+    fn a_leftover_left_as_is_is_not_offered_again() {
+        let (_d, db, lib) = env();
+        let new = RulePack::embedded();
+        leftover_library(&lib);
+        assert!(check(&db, &lib, &new).unwrap().is_some());
+        dismiss(&db, &lib, &new).unwrap();
+        assert!(check(&db, &lib, &new).unwrap().is_none());
+    }
+
+    #[test]
+    fn a_leftover_taken_name_is_a_conflict_not_an_overwrite() {
+        let (_d, db, lib) = env();
+        let new = RulePack::embedded();
+        leftover_library(&lib);
+        mk(&lib, "Chemistry/Unit 08 - The Mole & Chemical Quantities/C Unit 8 Reading - The Mole.pdf");
+        let plan = check(&db, &lib, &new).unwrap().expect("a plan");
+        let r = plan.rows.iter().find(|r| r.from == "Unit 07 -  The Mole & Chemical Quantities").unwrap();
+        assert_eq!(r.status, "conflict", "{r:?}");
+    }
+
     #[test]
     fn check_uses_the_stored_rules_and_remembers() {
         let (_d, mut db, lib) = env();
@@ -927,7 +1057,10 @@ mod tests {
         let plan = check(&db, &lib, &new).unwrap().expect("a plan");
         assert_eq!(plan.from_commit, "before");
         assert!(!plan.rows.is_empty());
+        // A folder still named for the old number is offered by name until it's renamed or left as is.
         mark_checked(&db, &new).unwrap();
-        assert!(check(&db, &lib, &new).unwrap().is_none(), "once checked, not offered again");
+        assert!(check(&db, &lib, &new).unwrap().is_some(), "the leftover folder is still there");
+        dismiss(&db, &lib, &new).unwrap();
+        assert!(check(&db, &lib, &new).unwrap().is_none(), "once left as is, not offered again");
     }
 }
