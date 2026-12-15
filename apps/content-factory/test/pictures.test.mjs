@@ -741,6 +741,8 @@ test('the reset time is read from Codex\'s own words, and anything it can\'t tru
   const seen = new Date(2026, 11, 15, 13, 0);   // 1:00 PM local
   const at = (t) => limitReset(t, seen)?.getTime() ?? null;
   assert.equal(at("You've hit your usage limit. Upgrade to Pro or try again in 2 hours 14 minutes."), seen.getTime() + (2 * 60 + 14) * 60000);
+  assert.equal(at('try again at 12:59 PM'), new Date(2026, 11, 16, 12, 59).getTime());
+  assert.equal(limitReset('try again at Feb 30, 2026 3:00 PM', new Date(2026, 1, 28)), null);
   assert.equal(at('try again in 45m'), seen.getTime() + 45 * 60000);
   assert.equal(at('try again at 3:42 PM.'), new Date(2026, 11, 15, 15, 42).getTime());
   assert.equal(at('try again at 9:05 AM'), new Date(2026, 11, 16, 9, 5).getTime(), 'a time already past today is tomorrow');
@@ -910,6 +912,24 @@ test('Make the rest now on a waiting job runs the picture stage again; repeated 
     }
     await ctl.refresh();
     assert.equal(ctl.statusOf(ctl.jobs.find((j) => j.ticket.jobId === t.jobId)).key, 'waiting-pictures');
+  } finally { ctl.dispose(); }
+});
+
+test('Cancel the rest stops a unit waiting for pictures even after the reset', async () => {
+  const env = setupClock();
+  const { ctl, clock } = env;
+  try {
+    const t = deckTicket();
+    const { dir, pics } = await toPictureStage(env, t);
+    ctl.queue.units = { unit: { jobs: [t.jobId] } };
+    writeFileSync(join(dir, DIR, FILES.results), limitResults('Try again in 1 hour.', new Date(clock.t).toISOString()));
+    pics.exit(2);
+    await until(() => ctl.picturesOf(t.jobId)?.stage === 'waiting' && ctl.running === null);
+    assert.equal(await ctl.cancelRun('unit'), 1);
+    assert.equal(JSON.parse(readFileSync(join(dir, 'finished.json'), 'utf8')).outcome, 'cancelled');
+    clock.t += 7200000;
+    assert.equal(await ctl.wakeWaiting(), 0);
+    assert.equal(await ctl.cancelRun('unit'), 0);
   } finally { ctl.dispose(); }
 });
 
