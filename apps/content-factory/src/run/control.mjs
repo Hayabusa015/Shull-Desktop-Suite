@@ -65,7 +65,7 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
   const changed = (why) => onChange(why);
   const keepOut = (id, d) => { if (run?.jobId === id) run.heard = Date.now(); const t = (out.get(id) ?? '') + d; out.set(id, t.length > 400000 ? t.slice(-300000) : t); onData(id, d); };
 
-  const statusOf = (job) => jobStatus(job, { running: run?.jobId === job.ticket.jobId, queued: q.order.includes(job.ticket.jobId), started: !!q.runs[job.ticket.jobId]?.startedAt, waiting: q.runs[job.ticket.jobId]?.pictures?.stage === 'waiting' && !job.finished });
+  const statusOf = (job) => jobStatus(job, { running: run?.jobId === job.ticket.jobId, queued: q.order.includes(job.ticket.jobId), started: !!q.runs[job.ticket.jobId]?.startedAt, waiting: q.runs[job.ticket.jobId]?.pictures?.stage === 'waiting' && !job.finished ? (resetWords(q.runs[job.ticket.jobId].pictures.resetAt ?? '', now()) || true) : false });
 
   async function refresh() {
     const { outbox } = where();
@@ -118,7 +118,14 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     const { outbox, workwork, claude } = where();
     const dir = sys.join(outbox, jobId);
     const job = await readJobFolder(sys, dir);
-    if (!job) { q = dequeue(q, jobId); await persist(); changed('missing'); return; }
+    if (!job) {
+      q = dequeue(q, jobId);
+      // A job waiting for the ChatGPT limit whose folder is gone stops waiting, so the wake never puts it back.
+      if (q.runs[jobId]?.pictures?.stage === 'waiting') q.runs[jobId] = { ...q.runs[jobId], pictures: { ...q.runs[jobId].pictures, stage: 'skipped', resetAt: null, why: 'Its job folder is gone.' } };
+      await persist();
+      changed('missing');
+      return 'skipped';
+    }
     const prev = q.runs[jobId] ?? { attempt: 0 };
     const resume = !!prev.resume && !!prev.sessionId;
     // Set the last run's markers aside before this one starts. If a file can't be moved (on
@@ -146,6 +153,11 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
       if (prev.pictures && !resume && (await sys.exists(sys.join(dir, PIC_DIR)))) {
         await sys.rename(sys.join(dir, PIC_DIR), sys.join(dir, `.pictures-attempt-${prev.attempt || 1}-${Date.now()}`));
       }
+      // A job that waited for the ChatGPT limit sets the last results aside, so a run that stops before it writes
+      // its own is never read as the old limit again.
+      step = 'its picture results';
+      const res = sys.join(dir, PIC_DIR, PIC.results);
+      if (resume && prev.pictures?.stage === 'waiting' && (await sys.exists(res))) await sys.rename(res, sys.join(dir, PIC_DIR, `.results-attempt-${prev.attempt || 1}-${Date.now()}.json`));
       step = 'its finished marker';
       if (job.finished) await setAsideFinished(sys, dir, job.finished.attempt ?? prev.attempt ?? 1);
     } catch (e) {
@@ -268,7 +280,8 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
       // The ChatGPT limit was reached with pictures still to make: the job waits for the reset instead of finishing
       // without them (Matt, 2026-12-15). It never buys anything. After MAX_AUTO_WAITS limits in a row with no new
       // picture, it stops going on by itself and waits for Matt's Make the rest now.
-      const toMake = missing.filter((p) => !(pic.gaveUp ?? []).includes(p.file) && !triedAndNotMade(results).includes(p.file));
+      // Only pictures not made at all count: one made but failing the checks is never made again.
+      const toMake = missing.filter((p) => p.why === 'not made' && !(pic.gaveUp ?? []).includes(p.file) && !triedAndNotMade(results).includes(p.file));
       if (results?.limit && toMake.length && r.how !== 'cancel') {
         const progress = checked.length > (pic.madeAtWait ?? -1);
         const waits = progress ? 1 : (pic.waits ?? 0) + 1;
@@ -282,16 +295,17 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
         say(r, `Your ChatGPT limit was reached with ${checked.length} of ${planned} picture${planned === 1 ? '' : 's'} made. This job waits in the Queue and makes the rest ${resetLine(reset && reset.toISOString())}, then finishes as usual. Nothing was bought.`, 33);
         return { wait: true };
       }
+      const stoppedWhy = results?.limit ? 'Codex reached your ChatGPT limit, and no picture was left that it could make.' : stopped;
       if (!checked.length) {
-        const why = stopped ?? 'Codex made no usable picture.';
+        const why = stoppedWhy ?? 'Codex made no usable picture.';
         say(r, `${why} ${kept(pic)}`);
         await setPictures(r.jobId, { stage: 'skipped', made: 0, why });
         return null;
       }
-      await sys.writeText(sys.join(pdir, PIC.place), placePrompt({ jobFolder: r.dir, sep: sys.sep, checked, missing, over, stopped, doc: pic.doc ? { name: pic.styleName || 'chosen' } : null }));
+      await sys.writeText(sys.join(pdir, PIC.place), placePrompt({ jobFolder: r.dir, sep: sys.sep, checked, missing, over, stopped: stoppedWhy, doc: pic.doc ? { name: pic.styleName || 'chosen' } : null }));
       await doneAside(r);
       r.stage = 'place';
-      await setPictures(r.jobId, { stage: 'place', made: checked.length, notMade: missing.map((p) => ({ file: p.file, why: p.why })), stopped });
+      await setPictures(r.jobId, { stage: 'place', made: checked.length, notMade: missing.map((p) => ({ file: p.file, why: p.why })), stopped: stoppedWhy });
       say(r, `${checked.length} of ${planned} picture${planned === 1 ? '' : 's'} made. Claude Code now has the Auditor check them and places the ones that pass.`, 36);
       return claudeCommandLine({ platform: sys.platform, claude: r.claude, jobDir: r.dir, promptPath: sys.join(r.dir, FILES.prompt), sessionId: r.sessionId, resume: true, model: r.model, ask: placeAsk(r.dir, pic.doc) });
     }
@@ -367,9 +381,17 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     if (run && run.stage !== 'pictures') await run.proc.write('/exit\r');
   }
 
+  /** A job that stops for good no longer waits for the ChatGPT limit: the wake never puts it back. */
+  function endWait(jobId, why) {
+    const pic = q.runs[jobId]?.pictures;
+    if (pic?.stage === 'waiting') q.runs[jobId] = { ...q.runs[jobId], resume: false, pictures: { ...pic, stage: 'skipped', resetAt: null, why } };
+  }
+
   async function cancel(jobId) {
     if (run?.jobId === jobId) { run.how = 'cancel'; await run.proc.kill(); return; }
+    if (q.runs[jobId]?.pictures?.stage === 'waiting' && !q.order.includes(jobId)) return mark(jobId, 'cancelled');
     if (q.order.includes(jobId)) {
+      endWait(jobId, 'You cancelled it.');
       q = dequeue(q, jobId);
       clearStartError(jobId);
       await persist();
@@ -395,6 +417,7 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     const job = await readJobFolder(sys, sys.join(where().outbox, jobId));
     if (!job || job.finished) return;
     if (q.order.includes(jobId)) q = dequeue(q, jobId);
+    endWait(jobId, outcome === 'cancelled' ? 'You stopped it.' : 'You marked it done.');
     clearStartError(jobId);
     await persist();
     await writeFinished(sys, job.dir, { jobId, ticketSha256: job.ticketSha256, outcome, exitCode: null, attempt: Math.max(1, q.runs[jobId]?.attempt ?? 1), now: now() });
@@ -417,9 +440,14 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
    * (the place stage, resumed in the same session) and the job goes to File Butler. With none made, the document
    * goes as built.
    */
+  const finishing = new Set();
   async function finishPictures(jobId) {
     const pic = q.runs[jobId]?.pictures;
-    if (pic?.stage !== 'waiting' || run?.jobId === jobId || q.order.includes(jobId)) return false;
+    if (pic?.stage !== 'waiting' || run?.jobId === jobId || q.order.includes(jobId) || finishing.has(jobId)) return false;
+    finishing.add(jobId);
+    try { return await finishNow(jobId, pic); } finally { finishing.delete(jobId); }
+  }
+  async function finishNow(jobId, pic) {
     const dir = sys.join(where().outbox, jobId);
     const job = await readJobFolder(sys, dir);
     if (!job || job.finished) return false;
@@ -428,19 +456,20 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     if (!checked.length) {
       await setPictures(jobId, { stage: 'skipped', made: 0, why });
       await mark(jobId, 'completed');
-      return true;
+      return { placed: 0 };
     }
     const over = (pic.over ?? []).map((file) => ({ file }));
     await sys.writeText(sys.join(dir, PIC_DIR, PIC.place), placePrompt({ jobFolder: dir, sep: sys.sep, checked, missing, over, stopped: why, doc: pic.doc ? { name: pic.styleName || 'chosen' } : null }));
     await setPictures(jobId, { stage: 'place', made: checked.length, notMade: missing.map((p) => ({ file: p.file, why: p.why })), stopped: why, resetAt: null });
     await again(jobId, true);
-    return true;
+    return { placed: checked.length, paused: !!q.paused };
   }
 
   /** Waiting jobs whose ChatGPT limit has reset go back in line, to make the rest of their pictures. */
   async function wakeWaiting() {
     const due = Object.entries(q.runs).filter(([id, r]) => r?.pictures?.stage === 'waiting' && r.pictures.resetAt
-      && now().getTime() >= new Date(r.pictures.resetAt).getTime() + RESET_MARGIN_MS && run?.jobId !== id && !q.order.includes(id));
+      && now().getTime() >= new Date(r.pictures.resetAt).getTime() + RESET_MARGIN_MS && run?.jobId !== id && !q.order.includes(id) && !finishing.has(id)
+      && jobs.some((j) => j.ticket.jobId === id && !j.finished));
     if (!due.length) return 0;
     for (const [id] of due) {
       q = requeueInRun(q, id);

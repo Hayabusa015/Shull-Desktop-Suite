@@ -130,10 +130,11 @@ export function limitReset(text, seenAt = new Date()) {
   if (m) { const n = Number(m[1]); return sane(new Date(n > 1e12 ? n : n * 1000)); }
   m = /"?resets?_in_seconds"?\s*[:=]\s*"?(\d{1,7})/i.exec(t);
   if (m) return sane(new Date(seen.getTime() + Number(m[1]) * 1000));
-  m = /try again in ([^.\n"]{1,80})/i.exec(t);
+  m = /try again in ((?:[^.\n"]|\.(?=\d)){1,80})/i.exec(t);
   if (m) {
     let ms = 0;
-    for (const p of m[1].matchAll(/(\d+)\s*(days?|d|hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b/gi)) ms += Number(p[1]) * UNIT_MS[p[2][0].toLowerCase()];
+    for (const p of m[1].matchAll(/(\d+(?:\.\d+)?)\s*(days?|d|hours?|hrs?|h|minutes?|mins?|ms|m|seconds?|secs?|s)(?=\d|\b)/gi)) ms += p[2].toLowerCase() === 'ms' ? Number(p[1]) : Number(p[1]) * UNIT_MS[p[2][0].toLowerCase()];
+    ms = Math.round(ms);
     return ms ? sane(new Date(seen.getTime() + ms)) : null;
   }
   m = /try again (?:at|after) (?:([A-Za-z]{3,9})\.? (\d{1,2})(?:st|nd|rd|th)?,? (?:(\d{4}),? )?(?:at )?)?(\d{1,2}):(\d{2})\s*([AaPp]\.?[Mm]\.?)?/i.exec(t);
@@ -303,7 +304,9 @@ foreach ($p in @($plan.pictures)) {
     $new = Get-ChildItem -LiteralPath $gen -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in '.png', '.jpg', '.jpeg', '.webp' -and $_.LastWriteTime -ge $start } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if ($new) { Copy-Item -LiteralPath $new.FullName -Destination $target; $savedIn = 'codex-folder' }
   }
-  $limitHit = Select-String -LiteralPath $events -Pattern 'usage limit|rate limit|quota|insufficient_quota|purchase more credits' -ErrorAction SilentlyContinue | Select-Object -First 1
+  # The line that says when the limit resets is kept first; otherwise the last line about the limit.
+  $limitLines = @(Select-String -LiteralPath $events -Pattern 'usage limit|rate limit|\bquota\b|insufficient_quota|purchase more credits' -ErrorAction SilentlyContinue)
+  $limitHit = @($limitLines | Where-Object { $_.Line -match 'try again|resets_' } | Select-Object -Last 1) + @($limitLines | Select-Object -Last 1) | Select-Object -First 1
   $limit = [bool]$limitHit
   $tool = [bool](Select-String -LiteralPath $events -Pattern 'image_gen|imagegen|image_generation' -Quiet -ErrorAction SilentlyContinue)
   $ok = Test-Path -LiteralPath $target
@@ -320,7 +323,7 @@ foreach ($p in @($plan.pictures)) {
 }
 Save-Results
 Write-Host ''
-Write-Host "Pictures done: $(@($results | Where-Object { $_.outcome -ne 'not-made' }).Count) of $all made."
+Write-Host "Pictures done: $(@($results | Where-Object { $_.outcome -in 'made', 'already-made' }).Count) of $all made."
 exit 0
 `;
 }
@@ -528,7 +531,9 @@ export function pictureStatus(pic) {
     }
     case 'waiting': {
       const made = `${pic.made ?? 0} of ${n(pic.planned ?? 0, 'picture')} made`;
-      const until = pic.resetAt ? `It goes on by itself after your ChatGPT limit resets, about ${resetWords(pic.resetAt)}.` : "Codex didn't say when your ChatGPT limit resets, so press Make the rest now once it has.";
+      const until = pic.resetAt ? `It goes on by itself after your ChatGPT limit resets, about ${resetWords(pic.resetAt)}.`
+        : (pic.waits ?? 0) > MAX_AUTO_WAITS ? `Codex reached the limit ${pic.waits} times in a row without a new picture, so it waits for you: press Make the rest now once your limit has reset.`
+        : "Codex didn't say when your ChatGPT limit resets, so press Make the rest now once it has.";
       return `In progress: ${made} before your ChatGPT limit was reached. ${until} Nothing is bought.`;
     }
     case 'skipped': if (pic.none) return 'No Codex pictures: Claude Code asked for none for this document.';

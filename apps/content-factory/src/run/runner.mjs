@@ -137,7 +137,8 @@ export function jobStatus(job, { running = false, queued = false, started = fals
   if (!job.finished) {
     if (queued) return { key: 'queued', label: 'Queued', tone: 'wait', final: false };
     // Codex reached the ChatGPT limit partway through the pictures: the job waits for it to reset (run/pictures.mjs).
-    if (waiting) return { key: 'waiting-pictures', label: 'In progress · paused until your ChatGPT limit resets', tone: 'pause', final: false };
+    // `waiting` is the reset time in a few words when Codex gave one, or true.
+    if (waiting) return { key: 'waiting-pictures', label: typeof waiting === 'string' ? `In progress · goes on after ${waiting}` : 'In progress · paused until your ChatGPT limit resets', tone: 'pause', final: false };
     if (started) return { key: 'interrupted', label: 'Interrupted', tone: 'bad', final: false };
     return { key: 'not-started', label: 'Not started', tone: 'wait', final: false };
   }
@@ -174,7 +175,7 @@ export function jobActions(statusKey) {
     cancel: statusKey === 'generating' || statusKey === 'queued',
     retry: ['interrupted', 'cancelled', 'failed', 'mismatch', 'not-started'].includes(statusKey),
     resume: statusKey === 'interrupted' || statusKey === 'cancelled' || statusKey === 'failed' || statusKey === 'waiting-pictures',
-    stop: statusKey === 'interrupted',
+    stop: statusKey === 'interrupted' || statusKey === 'waiting-pictures',
     done: statusKey === 'interrupted' || statusKey === 'not-started',
     // A job waiting for the ChatGPT limit can also be finished with the pictures already made.
     ...(statusKey === 'waiting-pictures' ? { finishPictures: true } : {}),

@@ -2,7 +2,7 @@
  * file check, the place prompt, the WorkWork gate, and the three stages of a run in the queue. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, existsSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, existsSync, writeFileSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -91,7 +91,7 @@ test('the script refuses before any picture unless Codex is signed in with ChatG
     assert.ok(at < first || guard === '--skip-git-repo-check', `${guard} comes before the first picture`);
   }
   assert.match(s, /--ephemeral --skip-git-repo-check --sandbox workspace-write -C \$made --json \$p\.prompt/);
-  assert.match(s, /usage limit\|rate limit\|quota/, 'a usage-limit message stops it');
+  assert.match(s, /usage limit\|rate limit\|/, 'a usage-limit message stops it');
   assert.match(s, /failedInARow -ge 2/, 'two failures in a row stop it');
   assert.match(s, /already-made/, 'a picture already made is never made again');
   assert.doesNotMatch(s, /Read-Host/, 'it asks nothing: picking Codex for the deck is the yes');
@@ -745,6 +745,9 @@ test('the reset time is read from Codex\'s own words, and anything it can\'t tru
   assert.equal(at('Try again at Dec 18th, 2026 3:42 PM.'), new Date(2026, 11, 18, 15, 42).getTime());
   assert.equal(at('{"type":"error","resets_in_seconds":5400}'), seen.getTime() + 5400 * 1000);
   assert.equal(at(`{"resets_at":${Math.floor(seen.getTime() / 1000) + 600}}`), Math.floor(seen.getTime() / 1000) * 1000 + 600000);
+  assert.equal(at('try again in 1h2m'), seen.getTime() + 62 * 60000, 'short forms run together');
+  assert.equal(at('try again in 1.5s'), seen.getTime() + 1500);
+  assert.equal(at('try again in 20ms'), seen.getTime() + 20);
   for (const t of ['rate limit exceeded', 'try again at 25:00', 'try again in a while', 'try again in 30 days', '{"resets_at":1000000000}', '']) assert.equal(at(t), null, t);
   assert.equal(resetWords(new Date(2026, 11, 15, 15, 42).toISOString(), seen), '3:42 PM');
   assert.match(resetWords(new Date(2026, 11, 16, 9, 5).toISOString(), seen), /^Wed 9:05 AM$/);
@@ -763,7 +766,8 @@ test('a waiting job is In progress in yellow, and offers Make the rest now and F
   assert.equal(st.key, 'waiting-pictures');
   assert.equal(st.tone, 'pause');
   assert.match(st.label, /^In progress · /);
-  assert.deepEqual(jobActions(st.key), { cancel: false, retry: false, resume: true, finishPictures: true, stop: false, done: false });
+  assert.deepEqual(jobActions(st.key), { cancel: false, retry: false, resume: true, finishPictures: true, stop: true, done: false });
+  assert.equal(jobStatus(job, { started: true, waiting: '3:42 PM' }).label, 'In progress · goes on after 3:42 PM', 'the card shows the reset time');
   assert.equal(jobStatus(job, { started: true, waiting: true, queued: true }).key, 'queued', 'once it goes on, it is in line again');
   assert.match(pictureStatus({ stage: 'waiting', made: 2, planned: 6, resetAt: new Date(Date.now() + 3600000).toISOString() }), /^In progress: 2 of 6 pictures made .* goes on by itself .* Nothing is bought\.$/);
   assert.match(pictureStatus({ stage: 'waiting', made: 0, planned: 3, resetAt: null }), /press Make the rest now/);
@@ -869,7 +873,7 @@ test('with no reset time it waits for Make the rest now; Finish without them pla
     clock.t += 30 * 86400000;
     assert.equal(await ctl.wakeWaiting(), 0, 'never by itself without a reset time');
     const before = pty.spawned.length;
-    assert.equal(await ctl.finishPictures(t.jobId), true);
+    assert.deepEqual(await ctl.finishPictures(t.jobId), { placed: 1, paused: false });
     await until(() => pty.spawned.length === before + 1);
     assert.equal(ctl.stage, 'place');
     assert.match(pty.spawned.at(-1).lines[0], /--resume/);
@@ -916,7 +920,7 @@ test('a finished job with no picture made yet is handed on as built', async () =
     writeFileSync(join(dir, DIR, FILES.results), limitResults('Try again in 1 hour.', new Date(clock.t).toISOString()));
     pics.exit(2);
     await until(() => ctl.picturesOf(t.jobId)?.stage === 'waiting' && ctl.running === null);
-    assert.equal(await ctl.finishPictures(t.jobId), true);
+    assert.deepEqual(await ctl.finishPictures(t.jobId), { placed: 0 });
     await until(() => existsSync(join(outbox, t.jobId, 'finished.json')));
     assert.equal(JSON.parse(readFileSync(join(dir, 'finished.json'), 'utf8')).outcome, 'completed');
     assert.equal(ctl.picturesOf(t.jobId).stage, 'skipped');
@@ -940,6 +944,73 @@ test('a picture Codex tried and didn\'t make before the limit is skipped after t
     const before = pty.spawned.length;
     await ctl.resume(t.jobId);
     await until(() => pty.spawned.length === before + 1);
+    pty.spawned.at(-1).exit(1);
+    await until(() => ctl.running === null);
+  } finally { ctl.dispose(); }
+});
+
+test('review fixes: a cancelled or stopped waiting job never comes back, and one whose folder is gone stops waiting', async () => {
+  for (const how of ['cancel-in-line', 'stop', 'gone']) {
+    const env = setupClock();
+    const { outbox, pty, ctl, clock } = env;
+    try {
+      const t = deckTicket();
+      const { dir, pics } = await toPictureStage(env, t, 2);
+      writeFileSync(join(dir, DIR, FILES.results), limitResults('Try again in 1 hour.', new Date(clock.t).toISOString()));
+      pics.exit(2);
+      await until(() => ctl.picturesOf(t.jobId)?.stage === 'waiting' && ctl.running === null);
+      await ctl.refresh();
+      if (how === 'cancel-in-line') {
+        // Woken while the Queue is paused, so it sits in line; then Matt cancels it.
+        await ctl.setPaused(true);
+        clock.t += 3600000 + 3 * 60000;
+        assert.equal(await ctl.wakeWaiting(), 1);
+        await ctl.cancel(t.jobId);
+        assert.equal(JSON.parse(readFileSync(join(dir, 'finished.json'), 'utf8')).outcome, 'cancelled');
+        await ctl.setPaused(false);
+      } else if (how === 'stop') {
+        assert.equal(jobActions(ctl.statusOf(ctl.jobs.find((j) => j.ticket.jobId === t.jobId)).key).stop, true);
+        await ctl.stop(t.jobId);
+        assert.equal(JSON.parse(readFileSync(join(dir, 'finished.json'), 'utf8')).outcome, 'cancelled');
+      } else {
+        rmSync(dir, { recursive: true, force: true });
+        await ctl.refresh();
+      }
+      if (how !== 'gone') assert.notEqual(ctl.picturesOf(t.jobId)?.stage, 'waiting', how);
+      const before = pty.spawned.length;
+      clock.t += 6 * 3600000;
+      assert.equal(await ctl.wakeWaiting(), 0, `${how}: the wake leaves it alone`);
+      assert.equal(pty.spawned.length, before);
+      assert.equal(ctl.running, null);
+    } finally { ctl.dispose(); }
+  }
+});
+
+test('review fixes: a resumed wait sets the old results aside, and a picture made but failing the checks causes no wait', async () => {
+  const env = setupClock();
+  const { pty, ctl, clock } = env;
+  try {
+    const t = deckTicket();
+    const { dir, pics } = await toPictureStage(env, t, 2);
+    writeFileSync(join(dir, DIR, FILES.results), limitResults('Try again in 1 hour.', new Date(clock.t).toISOString()));
+    pics.exit(2);
+    await until(() => ctl.picturesOf(t.jobId)?.stage === 'waiting' && ctl.running === null);
+    const before = pty.spawned.length;
+    await ctl.resume(t.jobId);
+    await until(() => pty.spawned.length === before + 1);
+    assert.equal(existsSync(join(dir, DIR, FILES.results)), false, 'the last results are set aside, not deleted');
+    assert.ok(readdirSync(join(dir, DIR)).some((f) => f.startsWith('.results-attempt-')));
+    // This run: pic-1 made but too small (it fails the checks), pic-2 made, then the limit. Nothing is left that
+    // Codex would make, so the job goes on to place pic-2 instead of waiting.
+    mkdirSync(join(dir, DIR, MADE), { recursive: true });
+    writeFileSync(join(dir, DIR, MADE, 'pic-1.png'), png(40, 40));
+    writeFileSync(join(dir, DIR, MADE, 'pic-2.png'), png(1254, 1254));
+    writeFileSync(join(dir, DIR, FILES.results), JSON.stringify({ schema: 'shull.picture-results/1', stopped: 'limit', limit: { text: 'Try again in 1 hour.', at: new Date(clock.t).toISOString() }, pictures: [{ file: 'pic-1.png', outcome: 'made' }, { file: 'pic-2.png', outcome: 'made' }] }));
+    const n = pty.spawned.length;
+    pty.spawned.at(-1).exit(2);
+    await until(() => pty.spawned.length === n + 1);
+    assert.equal(ctl.picturesOf(t.jobId).stage, 'place');
+    assert.match(ctl.picturesOf(t.jobId).stopped, /no picture was left that it could make/);
     pty.spawned.at(-1).exit(1);
     await until(() => ctl.running === null);
   } finally { ctl.dispose(); }
