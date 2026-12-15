@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { GenerationJob, JobLine } from '@shull/shared-types';
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import { Check, CircleAlert, Clock, Package } from '../lib/icons';
@@ -9,7 +9,7 @@ import { glide, soft } from '../lib/motion';
 const COURSE: Record<string, string> = { chemistry: 'Chemistry', physics: 'Physics', geology: 'Geology' };
 const needsAttention = (j: GenerationJob) => ['partly-filed', 'failed', 'mismatch', 'rejected'].includes(j.state);
 const title = (j: GenerationJob) => {
-  const secs = [...new Set(j.lines.flatMap((l) => l.sections))].sort();
+  const secs = [...new Set(j.lines.flatMap((l) => l.sections))].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
   return `${j.docType ?? 'Document'}${secs.length ? ` ${secs.join(', ')}` : ''}`;
 };
 const sub = (j: GenerationJob) => [j.course && COURSE[j.course], j.unit != null && `Unit ${j.unit}`].filter(Boolean).join(' · ');
@@ -100,8 +100,24 @@ function Card({ job, onFile }: { job: GenerationJob; onFile: FileJob }) {
 
 export function Ready({ notify, onCount }: { notify: (m: string) => void; onCount: (n: number) => void }) {
   const [jobs, setJobs] = useState<GenerationJob[] | null>(null);
-  const load = useCallback(() => api.jobsList().then((j) => { setJobs(j); onCount(j.filter((x) => x.state === 'ready').length); }).catch(() => setJobs([])), [onCount]);
-  useEffect(() => { load(); }, [load]);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const latestLoad = useRef(0);
+  const load = useCallback(async () => {
+    const request = ++latestLoad.current;
+    try {
+      const next = await api.jobsList();
+      if (request !== latestLoad.current) return;
+      setJobs(next);
+      setLoadFailed(false);
+      onCount(next.filter((job) => job.state === 'ready').length);
+    } catch {
+      if (request === latestLoad.current) setLoadFailed(true);
+    }
+  }, [onCount]);
+  useEffect(() => {
+    void load();
+    return () => { latestLoad.current += 1; };
+  }, [load]);
   useEffect(() => subscribe(onIngest((e) => { if (e.kind === 'job') load(); })), [load]);
 
   const file: FileJob = async (id, report) => {
@@ -121,12 +137,19 @@ export function Ready({ notify, onCount }: { notify: (m: string) => void; onCoun
   return (
     <div className="ready-page">
       <h1 className="page-title">Ready to file</h1>
+      {loadFailed && (
+        <div className="notice" role="alert">
+          <CircleAlert size={16} aria-hidden />
+          {jobs ? 'Could not refresh the list. Showing the last available jobs.' : 'Could not load jobs.'}
+          <button type="button" className="btn" onClick={() => void load()}>Retry</button>
+        </div>
+      )}
       <LayoutGroup>
         <section aria-label="Ready to file">
           <ul className="inbox-list" data-testid="ready-list">
             <AnimatePresence initial={false} mode="popLayout">{ready.map((j) => <Card key={j.jobId} job={j} onFile={file} />)}</AnimatePresence>
           </ul>
-          {jobs && ready.length === 0 && attention.length === 0 && (
+          {!loadFailed && jobs && ready.length === 0 && attention.length === 0 && (
             <div className="empty"><Package size={34} weight="duotone" /><strong>Nothing waiting to be filed</strong><span>Documents Content Factory finishes show up here.</span></div>
           )}
         </section>
