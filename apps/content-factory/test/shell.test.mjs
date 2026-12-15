@@ -855,7 +855,12 @@ test('Send back for revision: from Review, with notes, a new attempt starts from
   assert.match(prompt, /> Question 2 is too long\. Split it in two\./);
   assert.ok(prompt.includes(newDir), 'the prompt points at the new job folder');
   assert.deepEqual((await fs.readdir(dir)).sort(), before, 'the last attempt is left exactly as it was');
-  const saved = JSON.parse(readFileSync(join(settingsDir, 'reviews.json'), 'utf8'));
+  // The review record is saved after the new job folder appears, so wait for it as for the folder.
+  let saved = {};
+  for (let i = 0; i < 50 && saved[jobId]?.sentBackAs !== newId; i++) {
+    try { saved = JSON.parse(readFileSync(join(settingsDir, 'reviews.json'), 'utf8')); } catch { saved = {}; }
+    if (saved[jobId]?.sentBackAs !== newId) await page.waitForTimeout(200);
+  }
   assert.deepEqual([saved[jobId].state, saved[jobId].sentBackAs, saved[jobId].note], ['needs-revision', newId, 'Question 2 is too long. Split it in two.']);
   // Back in Review, the old one says where it went, and can't be sent twice.
   await page.locator('.tab[data-tab="review"]').click();
