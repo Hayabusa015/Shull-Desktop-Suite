@@ -244,7 +244,12 @@ pub fn move_file(
         Err(TxnError::Crash(at)) => Err(TxnError::Crash(at)), // power loss: leave everything for `recover`
         Err(e) => {
             // Ordinary failure: put things back the way they were, then record it.
-            roll_back(src, dst, &tmp, plan.same_volume.unwrap_or(false));
+            // A failed release after commit still needs recovery. Keep the journal
+            // pending if the original cannot safely be restored.
+            if plan.same_volume.is_some() && !tmp.exists() && dst.exists() {
+                return Err(e);
+            }
+            roll_back(src, &tmp, plan.same_volume.unwrap_or(false))?;
             db.conn.execute(
                 "UPDATE fs_journal SET state='rolled-back', completed_at=?1 WHERE id=?2",
                 params![now(), id],
@@ -254,16 +259,19 @@ pub fn move_file(
     }
 }
 
-/// Undo a partial move. Only removes the temp when the source still exists (never the only copy).
-fn roll_back(src: &Path, dst: &Path, tmp: &Path, same_volume: bool) {
-    let _ = dst; // the destination is never written except by a successful commit
-    if tmp.exists() {
-        if same_volume && !src.exists() {
-            let _ = fs::rename(tmp, src); // the temp IS the original: move it back
-        } else if src.exists() {
-            let _ = fs::remove_file(tmp);
-        }
+/// Never replace a new file at the original location during rollback.
+fn roll_back(src: &Path, tmp: &Path, same_volume: bool) -> Result<(), TxnError> {
+    if !tmp.try_exists()? {
+        return Ok(());
     }
+    if same_volume {
+        commit_no_clobber(tmp, src)?;
+    } else if src.try_exists()? {
+        fs::remove_file(tmp)?;
+    } else {
+        return Err(TxnError::SourceChanged(src.display().to_string()));
+    }
+    Ok(())
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -291,43 +299,33 @@ pub fn recover(db: &ProfileDb, release: &dyn Release) -> Result<Recovery, TxnErr
         };
         let tmp = PathBuf::from(&plan.tmp);
         let good = |p: &Path| p.exists() && sha256_file(p).map(|h| h == sha).unwrap_or(false);
-        let state = if good(&dst) {
-            // Committed. Finish the tail: drop the temp, release a cross-volume source.
-            if tmp.exists() {
-                let _ = fs::remove_file(&tmp);
+        let mut committed = good(&dst);
+        let staged = good(&tmp);
+        if !committed && staged {
+            committed = commit_no_clobber(&tmp, &dst).is_ok();
+        }
+        let state = if committed {
+            if good(&tmp) && fs::remove_file(&tmp).is_err() {
+                out.needs_attention.push(tmp.display().to_string());
+                continue;
             }
-            if plan.same_volume == Some(false) && src.exists() && good(&src) {
-                let _ = release.release(&src);
+            if plan.same_volume == Some(false) && good(&src) && release.release(&src).is_err() {
+                out.needs_attention.push(src.display().to_string());
+                continue;
             }
             out.completed += 1;
             "done"
-        } else if good(&tmp) {
-            // Staged and intact: commit it now (or put it back if the destination is taken).
-            match commit_no_clobber(&tmp, &dst) {
-                Ok(()) => {
-                    if plan.same_volume == Some(false) && good(&src) {
-                        let _ = release.release(&src);
-                    }
-                    out.completed += 1;
-                    "done"
-                }
-                Err(_) => {
-                    roll_back(&src, &dst, &tmp, plan.same_volume.unwrap_or(!src.exists()));
-                    out.rolled_back += 1;
-                    "rolled-back"
-                }
-            }
-        } else if src.exists() {
-            // Nothing usable was staged: drop any partial temp. The source is untouched.
-            if tmp.exists() {
-                let _ = fs::remove_file(&tmp);
+        } else if (staged && !src.exists()) || good(&src) {
+            // If both names are occupied by different edits, leave the staged
+            // original and its journal row intact for a later retry.
+            if roll_back(&src, &tmp, plan.same_volume.unwrap_or(!src.exists())).is_err() {
+                out.needs_attention.push(tmp.display().to_string());
+                continue;
             }
             out.rolled_back += 1;
             "rolled-back"
         } else {
-            // Neither a good destination, temp, nor source. Do not touch anything; tell the user.
-            out.needs_attention
-                .push(format!("{} → {}", src.display(), dst.display()));
+            out.needs_attention.push(format!("{} → {}", src.display(), dst.display()));
             continue;
         };
         db.conn.execute(
@@ -400,6 +398,26 @@ mod tests {
             .iter()
             .filter(|p| p.exists() && sha256_file(p).unwrap() == e.sha)
             .count()
+    }
+
+    #[test]
+    fn recovery_preserves_all_three_versions_when_both_names_are_taken() {
+        let e = env(b"original");
+        let options = Options {
+            crash_at: Some(FaultPoint::AfterVerify),
+            ..Default::default()
+        };
+        let result = move_file(&e.db, &e.src, &e.dst, &e.sha, None, &e.bin, options);
+        assert!(matches!(result, Err(TxnError::Crash(_))));
+        fs::write(&e.src, b"new source").unwrap();
+        fs::write(&e.dst, b"new destination").unwrap();
+        assert_eq!(recover(&e.db, &e.bin).unwrap().needs_attention.len(), 1);
+        assert_eq!(fs::read(&e.src).unwrap(), b"new source");
+        assert_eq!(fs::read(&e.dst).unwrap(), b"new destination");
+        fs::remove_file(&e.dst).unwrap();
+        assert_eq!(recover(&e.db, &e.bin).unwrap().completed, 1);
+        assert_eq!(fs::read(&e.dst).unwrap(), b"original");
+        assert_eq!(fs::read(&e.src).unwrap(), b"new source");
     }
 
     #[test]
