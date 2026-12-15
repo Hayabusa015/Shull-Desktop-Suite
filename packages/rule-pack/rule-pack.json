@@ -53,6 +53,7 @@
         "Full Packet",
         "Course Outline"
       ],
+      "referenceFolder": [],
       "units": [
         {
           "number": 0,
@@ -614,6 +615,7 @@
       "code": "PHYS",
       "letter": "P",
       "referenceTitles": [],
+      "referenceFolder": [],
       "units": [
         {
           "number": 0,
@@ -947,6 +949,7 @@
       "code": "GEO",
       "letter": "G",
       "referenceTitles": [],
+      "referenceFolder": [],
       "units": [
         {
           "number": 1,

@@ -225,6 +225,16 @@ test('a real change: Physics 3.5 Friction moved into Unit 4', { skip }, () => {
   assert.equal(proposal.codes.get('3.5'), '4.2');
   const hunks = lineDiff(roadmap.lines, proposal.lines);
   const changed = hunks.flatMap((h) => h.lines.filter((l) => l.kind !== ' ').map((l) => l.text));
-  assert.ok(changed.every((l) => /U[34] ·|`[34]\.\d`/.test(l)), changed.join('\n'));
+  // A section move also renumbers its rows in WorkWork's short-title table.
+  const titles = changed.filter((line) => line.startsWith('|'));
+  assert.ok(changed.every((line) => /U[34] ·|`[34]\.\d`|^\| 4\.[2-5] \|/.test(line)), changed.join('\n'));
+  for (const row of titles) {
+    const [, code, title] = row.split('|').map((cell) => cell.trim());
+    const shifted = proposal.codes.get(code);
+    assert.ok(titles.some((other) => {
+      const [, otherCode, otherTitle] = other.split('|').map((cell) => cell.trim());
+      return title === otherTitle && code !== otherCode && (shifted === otherCode || proposal.codes.get(otherCode) === code);
+    }), row);
+  }
   assert.ok(knockOn({ cur, course: 'physics', roadmap, board, proposal, oldText: text }).staleLines.length > 0);
 });

@@ -147,13 +147,19 @@ export function limitReset(text, seenAt = new Date()) {
     if (ap === 'a' && h === 12) h = 0;
     const d = new Date(seen);
     d.setSeconds(0, 0);
-    d.setHours(h, min);
+
     if (m[1]) {
       const mon = MONTHS.indexOf(m[1].slice(0, 3).toLowerCase());
       if (mon < 0) return null;
       d.setFullYear(m[3] ? Number(m[3]) : seen.getFullYear(), mon, Number(m[2]));
+      if (d.getMonth() !== mon || d.getDate() !== Number(m[2])) return null;
+      d.setHours(h, min);
       if (!m[3] && d.getTime() < seen.getTime() - UNIT_MS.d) d.setFullYear(d.getFullYear() + 1);
-    } else if (d.getTime() < seen.getTime() - 60000) d.setDate(d.getDate() + 1);
+    } else {
+      d.setHours(h, min);
+      if (d.getTime() <= seen.getTime() - 60000) d.setDate(d.getDate() + 1);
+    }
+    if (d.getHours() !== h || d.getMinutes() !== min) return null;
     return sane(d);
   }
   return null;

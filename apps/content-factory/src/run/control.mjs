@@ -526,8 +526,15 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
   async function cancelRun(runId) {
     const r = q.units?.[runId];
     if (!r) return 0;
-    const waiting = r.jobs.filter((id) => q.order.includes(id));
-    for (const id of waiting) await cancel(id);
+    const waiting = r.jobs.filter((id) => {
+      if (run?.jobId === id || finishing.has(id)) return false;
+      const job = jobs.find((item) => item.ticket.jobId === id);
+      return q.order.includes(id) || (job && ['not-started', 'waiting-pictures'].includes(statusOf(job).key));
+    });
+    for (const id of waiting) {
+      if (q.order.includes(id)) await cancel(id);
+      else await stop(id);
+    }
     return waiting.length;
   }
 
