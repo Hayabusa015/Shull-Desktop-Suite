@@ -345,7 +345,7 @@ export function install(app) {
     const deck = templateFor(family.id)?.type === 'Slides';
     const style = deck ? null : jobPictureStyle(family.id, options);
     const pictures = wantsPictures(options) && optionDefs.some((d) => d.id === 'pictures') && (deck || style)
-      ? { cap: pictureCap, ...(style ? { doc: true, style: style.id, styleName: style.name, styleText: style.text } : {}) } : null;
+      ? { cap: pictureCap, ...(style ? { doc: true, style: style.id, styleName: style.name, styleText: style.text, ...(style.greyscale ? { greyscale: true } : {}) } : {}) } : null;
     const prompt = buildPrompt({ family, course, unit, plan, notes: notesFor(course, unit), options, optionDefs, jobFolder, refs, sep: state.sys?.sep ?? '/', pictureCap });
     const real = buildTicket({ plan, pack: state.pack, course, unit, familyId: family.id, jobId: '0'.repeat(26), createdAt: new Date().toISOString(), pulled: true, device: state.device });
     const shown = buildTicket({ plan, pack: state.pack, course, unit, familyId: family.id, jobId: '(assigned when you generate)', createdAt: '(set when you generate)', pulled: '(set when you generate)', device: state.device });

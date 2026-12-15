@@ -31,7 +31,9 @@ const STYLE_ID = /^[a-z][a-z-]{0,30}$/;
 /**
  * Check WorkWork's styles file. A style that can't be used is left out and said why. `studio` has no words
  * of its own (a deck's come from image_prompts.py), so it is kept only as a name.
- * @returns {{styles: object|null, problems: string[]}} styles: {id: {name, hint, text}}
+ * A style marked `"print": "greyscale"` (SHULL-CHG-0195) is for a printed page: its pictures are turned to
+ * greyscale as soon as Codex makes them.
+ * @returns {{styles: object|null, problems: string[]}} styles: {id: {name, hint, text, greyscale}}
  */
 export function checkStyles(json) {
   if (!json || typeof json !== 'object' || json.schema !== STYLE_SCHEMA || !json.styles || typeof json.styles !== 'object' || Array.isArray(json.styles)) {
@@ -49,7 +51,7 @@ export function checkStyles(json) {
       : text.length > 800 ? 'its words are too long'
       : null;
     if (why) { problems.push(`${STYLE_LIST}: "${id}" is left out because ${why}.`); continue; }
-    styles[id] = { name, hint: String(st?.hint ?? '').trim().slice(0, 160), text: id === 'studio' ? null : text };
+    styles[id] = { name, hint: String(st?.hint ?? '').trim().slice(0, 160), text: id === 'studio' ? null : text, greyscale: id !== 'studio' && st?.print === 'greyscale' };
   }
   return Object.keys(styles).length ? { styles, problems } : { styles: null, problems: [...problems, `${STYLE_LIST} has no style Content Factory can use.`] };
 }
@@ -248,9 +250,9 @@ export function codexPrompt(style, p) {
   return cleanPromptText(`Use only your built-in image generation tool to make one image, ${shape}. ${p.subject} Match this look: ${style} Save it as ${p.file} in this folder. Do not use API keys, external services, web downloads or drawing scripts. If built-in image generation is unavailable, stop and say so.`);
 }
 
-/** pictures/plan.json: what the script makes, in order. */
-export function planFile({ jobId, style, take, cap }) {
-  return { schema: 'shull.picture-plan/1', jobId, cap: cleanCap(cap), pictures: take.map((p) => ({ ...p, prompt: codexPrompt(style, p) })) };
+/** pictures/plan.json: what the script makes, in order. `greyscale`: each picture is turned to greyscale once made. */
+export function planFile({ jobId, style, take, cap, greyscale = false }) {
+  return { schema: 'shull.picture-plan/1', jobId, cap: cleanCap(cap), ...(greyscale === true ? { greyscale: true } : {}), pictures: take.map((p) => ({ ...p, prompt: codexPrompt(style, p) })) };
 }
 
 /**
@@ -260,6 +262,10 @@ export function planFile({ jobId, style, take, cap }) {
  * ChatGPT or its config names another provider. API key variables are removed for Codex only.
  * One try per picture; it stops at a usage-limit message, or after two failures in a row.
  * A picture already in made/ is not made again (a resumed run spends nothing twice).
+ * When the plan says greyscale (a printed document, SHULL-CHG-0195), each picture is turned to greyscale
+ * right after it is made, for a photocopier: true luminance, brightened a little so a near-white
+ * background prints as clean white, transparency flattened onto white. Codex's colour picture is kept
+ * in pictures/originals/. A picture that can't be converted is left as made and the run goes on.
  */
 export function pictureScript() {
   return String.raw`# Content Factory: pictures by Codex (WorkWork SHULL-CHG-0188). Written by Content Factory; do not edit.
@@ -274,6 +280,43 @@ function Save-Results {
   $tmp = Join-Path $here '.results.tmp'
   ($o | ConvertTo-Json -Depth 5) | Out-File -Encoding utf8 -FilePath $tmp
   Move-Item -LiteralPath $tmp -Destination $resultsPath -Force
+}
+function Convert-ToGrey($path, $file) {
+  $tmp = Join-Path $here '.grey.tmp.png'   # never deleted: the next picture's Save overwrites it
+  $src = $null; $bmp = $null; $g = $null; $attr = $null
+  try {
+    Add-Type -AssemblyName System.Drawing
+    $src = [System.Drawing.Image]::FromFile($path)
+    $w = $src.Width; $h = $src.Height
+    $bmp = New-Object System.Drawing.Bitmap($w, $h, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    $g.Clear([System.Drawing.Color]::White)
+    # Luminance (0.299 R + 0.587 G + 0.114 B), scaled by 255/235 so anything lighter than 235 becomes pure white.
+    $k = 255.0 / 235.0; $r = [single](0.299 * $k); $gg = [single](0.587 * $k); $b = [single](0.114 * $k)
+    $rows = [single[][]]@([single[]]@($r, $r, $r, 0, 0), [single[]]@($gg, $gg, $gg, 0, 0), [single[]]@($b, $b, $b, 0, 0), [single[]]@(0, 0, 0, 1, 0), [single[]]@(0, 0, 0, 0, 1))
+    $attr = New-Object System.Drawing.Imaging.ImageAttributes
+    $attr.SetColorMatrix([System.Drawing.Imaging.ColorMatrix]::new($rows))
+    $g.DrawImage($src, (New-Object System.Drawing.Rectangle(0, 0, $w, $h)), 0, 0, $w, $h, [System.Drawing.GraphicsUnit]::Pixel, $attr)
+    $bmp.Save($tmp, [System.Drawing.Imaging.ImageFormat]::Png)
+  } catch {
+    Write-Host "      couldn't turn $file to greyscale ($($_.Exception.Message)); it is kept as Codex made it." -ForegroundColor Yellow
+    return 'failed'
+  } finally {
+    foreach ($o in $attr, $g, $bmp, $src) { if ($o) { $o.Dispose() } }
+  }
+  $keep = Join-Path $here 'originals'
+  New-Item -ItemType Directory -Force -Path $keep | Out-Null
+  $orig = Join-Path $keep $file
+  try {
+    Move-Item -LiteralPath $path -Destination $orig -Force -ErrorAction Stop
+    try { Move-Item -LiteralPath $tmp -Destination $path -ErrorAction Stop }
+    catch { Move-Item -LiteralPath $orig -Destination $path -Force -ErrorAction SilentlyContinue; throw }
+  } catch {
+    Write-Host "      couldn't save $file in greyscale ($($_.Exception.Message)); it is kept as Codex made it." -ForegroundColor Yellow
+    return 'failed'
+  }
+  Write-Host "      turned to greyscale (the colour picture is kept in originals)"
+  return 'done'
 }
 function Stop-Here($why) { $state.stopped = $why; Write-Host ''; Write-Host "Pictures stopped: $why" -ForegroundColor Yellow; Save-Results; exit 2 }
 foreach ($v in 'OPENAI_API_KEY', 'CODEX_API_KEY', 'OPENAI_BASE_URL') { if (Test-Path "Env:$v") { Remove-Item "Env:$v"; Write-Host "$v is set on this PC; it is left out for Codex, which uses your ChatGPT plan only." } }
@@ -320,7 +363,9 @@ foreach ($p in @($plan.pictures)) {
   $limit = [bool]$limitHit
   $tool = [bool](Select-String -LiteralPath $events -Pattern 'image_gen|imagegen|image_generation' -Quiet -ErrorAction SilentlyContinue)
   $ok = Test-Path -LiteralPath $target
-  [void]$results.Add([ordered]@{ file = $p.file; outcome = $(if ($ok) { 'made' } else { 'not-made' }); seconds = [math]::Round($clock.Elapsed.TotalSeconds); exitCode = $code; savedIn = $(if ($ok) { $savedIn } else { $null }); imageTool = $tool })
+  $grey = $null
+  if ($ok -and $plan.greyscale -eq $true) { $grey = Convert-ToGrey $target $p.file }
+  [void]$results.Add([ordered]@{ file = $p.file; outcome = $(if ($ok) { 'made' } else { 'not-made' }); seconds = [math]::Round($clock.Elapsed.TotalSeconds); exitCode = $code; savedIn = $(if ($ok) { $savedIn } else { $null }); imageTool = $tool; greyscale = $grey })
   Save-Results
   if ($ok) { $failedInARow = 0; Write-Host "      made in $([math]::Round($clock.Elapsed.TotalSeconds)) s" -ForegroundColor Green } else { $failedInARow++; Write-Host '      not made (no retry)' -ForegroundColor Yellow }
   if ($limit) {
@@ -407,7 +452,7 @@ export async function checkMade(sys, jobDir) {
 
 /**
  * The instructions for the place stage, written into pictures/place.md. Paths use the job's separator.
- * `doc` is null for a Studio deck, else {name} of the picture style a document's pictures were made in.
+ * `doc` is null for a Studio deck, else {name, greyscale} of the picture style a document's pictures were made in.
  */
 export function placePrompt({ jobFolder, sep = '/', checked, missing, over = [], stopped = null, doc = null }) {
   if (doc) return placeDocPrompt({ jobFolder, sep, checked, missing, over, stopped, doc });
@@ -445,6 +490,7 @@ function placeDocPrompt({ jobFolder, sep, checked, missing, over, stopped, doc }
   L.push('# Check and place the pictures Codex made');
   L.push('');
   L.push(`Content Factory ran Codex for this document (WorkWork SHULL-CHG-0190, \`templates/README.md\`, "Pictures made by Codex"), in the picture style **${doc.name}**. The files below are in \`${made}\`. Content Factory checked that each is a real picture file of a usable size; nothing has checked what is in them yet.`);
+  if (doc.greyscale) L.push(`This document is printed, so Content Factory turned each picture to greyscale as soon as Codex made it (SHULL-CHG-0195). Use only the pictures in \`${made}\`: the colour originals in \`${[pics, 'originals'].join(sep)}\` never go in the document. A picture Content Factory couldn't convert is still in colour, and fails the greyscale check.`);
   L.push('');
   L.push('## Made');
   for (const p of checked) L.push(`- \`${p.file}\` (${p.shape}), for ${p.where ?? 'a place in the document'}: ${p.subject}${p.check ? `\n  Check: ${p.check}` : ''}`);

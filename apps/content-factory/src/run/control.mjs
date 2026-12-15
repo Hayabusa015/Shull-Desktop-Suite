@@ -19,7 +19,7 @@ import { withHelperModels } from '../content/prompt.mjs';
 import { DIR as PIC_DIR, FILES as PIC, checkRequest, planFile, pictureScript, pictureCommandLine, checkMade, placePrompt, cleanCap, cleanPromptText, limitReset, resetWords, RESET_MARGIN_MS, MAX_AUTO_WAITS, triedAndNotMade } from './pictures.mjs';
 
 /** A document's picture style, kept with the run (SHULL-CHG-0190); nothing for a deck. */
-const pictureKind = (p) => (p?.doc ? { doc: true, style: String(p.style ?? ''), styleName: String(p.styleName ?? '').slice(0, 40), styleText: cleanPromptText(p.styleText).slice(0, 800) } : {});
+const pictureKind = (p) => (p?.doc ? { doc: true, style: String(p.style ?? ''), styleName: String(p.styleName ?? '').slice(0, 40), styleText: cleanPromptText(p.styleText).slice(0, 800), ...(p.greyscale === true ? { greyscale: true } : {}) } : {});
 
 /**
  * Why a job couldn't start, in words for the queue. `what` names the file being set aside when it
@@ -264,7 +264,7 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
       // made/ must hold only what Codex makes: anything already there is kept aside, never counted as Codex's.
       const madeDir = sys.join(pdir, 'made');
       if (await sys.exists(madeDir)) await sys.rename(madeDir, sys.join(pdir, `.made-before-codex-${Date.now()}`));
-      await writeJson(pdir, PIC.plan, planFile({ jobId: r.jobId, style, take, cap: pic.cap }));
+      await writeJson(pdir, PIC.plan, planFile({ jobId: r.jobId, style, take, cap: pic.cap, greyscale: pic.greyscale === true }));
       await sys.writeText(sys.join(pdir, PIC.script), pictureScript());
       await doneAside(r);
       r.stage = 'pictures';
@@ -302,7 +302,7 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
         await setPictures(r.jobId, { stage: 'skipped', made: 0, why });
         return null;
       }
-      await sys.writeText(sys.join(pdir, PIC.place), placePrompt({ jobFolder: r.dir, sep: sys.sep, checked, missing, over, stopped: stoppedWhy, doc: pic.doc ? { name: pic.styleName || 'chosen' } : null }));
+      await sys.writeText(sys.join(pdir, PIC.place), placePrompt({ jobFolder: r.dir, sep: sys.sep, checked, missing, over, stopped: stoppedWhy, doc: pic.doc ? { name: pic.styleName || 'chosen', greyscale: pic.greyscale === true } : null }));
       await doneAside(r);
       r.stage = 'place';
       await setPictures(r.jobId, { stage: 'place', made: checked.length, notMade: missing.map((p) => ({ file: p.file, why: p.why })), stopped: stoppedWhy });
@@ -459,7 +459,7 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
       return { placed: 0 };
     }
     const over = (pic.over ?? []).map((file) => ({ file }));
-    await sys.writeText(sys.join(dir, PIC_DIR, PIC.place), placePrompt({ jobFolder: dir, sep: sys.sep, checked, missing, over, stopped: why, doc: pic.doc ? { name: pic.styleName || 'chosen' } : null }));
+    await sys.writeText(sys.join(dir, PIC_DIR, PIC.place), placePrompt({ jobFolder: dir, sep: sys.sep, checked, missing, over, stopped: why, doc: pic.doc ? { name: pic.styleName || 'chosen', greyscale: pic.greyscale === true } : null }));
     await setPictures(jobId, { stage: 'place', made: checked.length, notMade: missing.map((p) => ({ file: p.file, why: p.why })), stopped: why, resetAt: null });
     await again(jobId, true);
     return { placed: checked.length, paused: !!q.paused };

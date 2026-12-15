@@ -1037,3 +1037,26 @@ test('review fixes: a resumed wait sets the old results aside, and a picture mad
     await until(() => ctl.running === null);
   } finally { ctl.dispose(); }
 });
+
+test('a printed style (print: greyscale, SHULL-CHG-0195) turns its pictures to greyscale; slides never do', () => {
+  const st = checkStyles({ ...STYLES, styles: { ...STYLES.styles, line: { ...STYLES.styles.line, print: 'greyscale' }, studio: { ...STYLES.styles.studio, print: 'greyscale' } } }).styles;
+  assert.equal(st.line.greyscale, true);
+  assert.equal(st.photo.greyscale, false, 'no marker, no conversion');
+  assert.equal(st.studio.greyscale, false, 'the Studio deck look keeps its colour');
+  assert.equal(pickedStyle({}, 'line', st).greyscale, true);
+  const take = checkRequest(request(1), 9).take;
+  assert.equal(planFile({ jobId: 'J', style: 's.', take, cap: 9, greyscale: true }).greyscale, true);
+  assert.ok(!('greyscale' in planFile({ jobId: 'J', style: 's.', take, cap: 9 })), 'an older plan is unchanged');
+  const s = pictureScript();
+  assert.match(s, /if \(\$ok -and \$plan\.greyscale -eq \$true\) \{ \$grey = Convert-ToGrey \$target \$p\.file \}/);
+  assert.match(s, /\$k = 255\.0 \/ 235\.0/, 'near-white becomes pure white');
+  assert.match(s, /0\.299 \* \$k[\s\S]*0\.587 \* \$k[\s\S]*0\.114 \* \$k/, 'true luminance');
+  assert.match(s, /\$g\.Clear\(\[System\.Drawing\.Color\]::White\)/, 'transparency is flattened onto white');
+  assert.match(s, /Join-Path \$here 'originals'/, 'the colour picture is kept');
+  assert.ok(s.indexOf("Join-Path $here '.grey.tmp.png'") > 0 && !/Join-Path \$made '\.grey/.test(s), 'the working file never sits in made/');
+  assert.match(s, /greyscale = \$grey \}\)/);
+  const t = placePrompt({ jobFolder: '/o/J', checked: [{ file: 'a.png', shape: '4:3', where: 'Step 3', subject: 'A funnel.' }], missing: [], doc: { name: 'Simple line drawing', greyscale: true } });
+  assert.match(t, /turned each picture to greyscale/);
+  assert.match(t, /\/o\/J\/pictures\/originals` never go in the document/);
+  assert.doesNotMatch(placePrompt({ jobFolder: '/o/J', checked: [], missing: [], doc: { name: 'Simple line drawing' } }), /greyscale as soon/);
+});
