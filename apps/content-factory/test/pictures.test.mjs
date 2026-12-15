@@ -90,7 +90,9 @@ test('the script refuses before any picture unless Codex is signed in with ChatG
     assert.ok(at >= 0, guard);
     assert.ok(at < first || guard === '--skip-git-repo-check', `${guard} comes before the first picture`);
   }
-  assert.match(s, /--ephemeral --skip-git-repo-check --sandbox workspace-write -C \$made --json \$p\.prompt/);
+  assert.match(s, /exec @noAsk --ephemeral --skip-git-repo-check --sandbox workspace-write -C \$made --json \$p\.prompt/);
+  assert.match(s, /\$noAsk = if \(\$help -match '--config'\) \{ @\('-c', 'approval_policy=never'\) \} else \{ @\(\) \}/, 'codex exec is told not to ask for approval, whatever config.toml says');
+  assert.doesNotMatch(s, /danger-full-access|--dangerously|--full-auto|sandbox_mode|approvals_reviewer/, 'the sandbox is never widened');
   assert.match(s, /usage limit\|rate limit\|quota/, 'a usage-limit message stops it');
   assert.match(s, /failedInARow -ge 2/, 'two failures in a row stop it');
   assert.match(s, /already-made/, 'a picture already made is never made again');

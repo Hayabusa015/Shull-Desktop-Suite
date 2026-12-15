@@ -209,6 +209,10 @@ $state.login = $login.Trim()
 if ($LASTEXITCODE -ne 0 -or $login -notmatch 'Logged in using ChatGPT') { Stop-Here 'Codex is not signed in with ChatGPT. Run codex login and choose Sign in with ChatGPT before your next job with pictures. Nothing was made.' }
 $help = (& $codex exec --help 2>&1 | ForEach-Object { "$_" }) -join ' '
 foreach ($flag in '--ephemeral', '--sandbox', '--json', '--skip-git-repo-check', '--cd') { if ($help -notmatch [regex]::Escape($flag)) { Stop-Here "This Codex ($($state.codex)) has no $flag option. Update Codex before your next job with pictures. Nothing was made." } }
+# codex exec can't ask anyone, so it is told not to ask, whatever this PC's own Codex settings say. This only
+# turns off the question: the sandbox below stays workspace-write in the pictures folder, and a step that would
+# need more is refused, not allowed. The setting is for this run only; config.toml is not changed.
+$noAsk = if ($help -match '--config') { @('-c', 'approval_policy=never') } else { @() }
 $plan = Get-Content -Raw -Encoding utf8 -LiteralPath (Join-Path $here 'plan.json') | ConvertFrom-Json
 New-Item -ItemType Directory -Force -Path $made | Out-Null
 $gen = Join-Path $codexHome 'generated_images'
@@ -221,7 +225,7 @@ foreach ($p in @($plan.pictures)) {
   $events = Join-Path $here ('.' + [IO.Path]::GetFileNameWithoutExtension($p.file) + '.events.jsonl')
   $start = Get-Date
   $clock = [Diagnostics.Stopwatch]::StartNew()
-  & $codex exec --ephemeral --skip-git-repo-check --sandbox workspace-write -C $made --json $p.prompt | Out-File -Encoding utf8 -FilePath $events
+  & $codex exec @noAsk --ephemeral --skip-git-repo-check --sandbox workspace-write -C $made --json $p.prompt | Out-File -Encoding utf8 -FilePath $events
   $code = $LASTEXITCODE; $clock.Stop()
   $savedIn = 'made'
   if (-not (Test-Path -LiteralPath $target)) {
