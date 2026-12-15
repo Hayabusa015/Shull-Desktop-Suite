@@ -156,6 +156,10 @@
       "path": "apps/content-factory/src/review/review.mjs"
     },
     {
+      "as": "src/review/sendback.mjs",
+      "path": "apps/content-factory/src/review/sendback.mjs"
+    },
+    {
       "as": "src/create/revise.mjs",
       "path": "apps/content-factory/src/create/revise.mjs"
     },
