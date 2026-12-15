@@ -88,8 +88,32 @@ export const summary = ({ template, course, unit, codes, split }) => {
   return { sections: n, documents: docs, text: n ? `${template} · ${course} Unit ${unit} · ${codes.join(', ')} → ${docs} document${docs === 1 ? '' : 's'}` : `${template} · ${course} Unit ${unit} · no sections chosen` };
 };
 
+// A path or title as File Butler writes it, for comparing: one separator, any letter case.
+const plainName = (s) => String(s ?? '').replace(/\\/g, '/').trim().toLowerCase();
+
+/**
+ * Which of File Butler's sync problems stop a revision of `resource`. Each line is "<path or title>: <what>".
+ * A line about this document stops it. So does a line naming nothing Content Factory recognises (a problem
+ * with the whole library, like "Couldn't share renumbering status"). A line about another file, by its path
+ * or another document's title, does not.
+ */
+export function blockingIssues(issues, resource, resources = []) {
+  const own = new Set([resource?.title, ...(resource?.files ?? []).map((f) => f.path)].filter(Boolean).map(plainName));
+  const others = new Set(resources.filter((r) => r && r.resourceId !== resource?.resourceId).map((r) => plainName(r.title)).filter(Boolean));
+  return issues.filter((line) => {
+    const text = plainName(line);
+    const cut = text.indexOf(': ');
+    const about = cut > 0 ? text.slice(0, cut) : '';
+    if (!about || own.has(about) || [...own].some((name) => text.startsWith(`${name}: `))) return true;
+    if (about.includes('/') || others.has(about)) return false;
+    return true;
+  });
+}
+
 // The outbox is local. Only File Butler has access to the linked Drive folder.
-export async function checkLinkedLibrary(sys, dir, attempts = 60) {
+// With `resource` (and the library's `resources`), only problems with that document stop the revision; a
+// File Butler that sends only the count (before 0.8.6) stops it for any problem, as before.
+export async function checkLinkedLibrary(sys, dir, attempts = 60, { resource = null, resources = [] } = {}) {
   const status = sys.join(dir, 'sync-status.json');
   if (!(await sys.exists(status))) return;
   const read = async () => JSON.parse(await sys.readText(status));
@@ -100,7 +124,11 @@ export async function checkLinkedLibrary(sys, dir, attempts = 60) {
     await new Promise(resolve => setTimeout(resolve, 500));
     const result = await read();
     if (result.nonce !== nonce) continue;
-    if (result.issues) throw new Error('Check Storage & sync in File Butler before revising. Some files need attention.');
+    if (!result.issues) return;
+    const list = Array.isArray(result.issueList) ? result.issueList.map(String) : null;
+    if (!list || !resource) throw new Error('Check Storage & sync in File Butler before revising. Some files need attention.');
+    const stop = blockingIssues(list, resource, resources);
+    if (stop.length) throw new Error(`Check Storage & sync in File Butler before revising this document: ${stop[0]}`);
     return;
   }
   throw new Error('Waiting for File Butler. Open it, check Storage & sync, then try again.');

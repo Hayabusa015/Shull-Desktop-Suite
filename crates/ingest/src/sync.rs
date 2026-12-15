@@ -547,7 +547,9 @@ pub fn forget_moves(db: &ProfileDb, file_ids: &[String]) -> Result<()> {
     save(db, REPORT, &report)
 }
 
-// Content Factory can ask for a fresh check, but cannot choose any file or folder.
+// Content Factory can ask for a fresh check, but cannot choose any file or folder. The answer
+// (`sync-status.json`) holds the count of problems and, since 0.8.6, each problem's line ("<path or
+// title>: <what>"), so Content Factory only stops a revision for a problem with that document.
 pub fn request(db: &ProfileDb) -> Option<(PathBuf, String)> {
     let (path, true) = crate::jobs::outbox(db)? else {
         return None;
@@ -590,7 +592,7 @@ pub fn acknowledge(r: &Revs, nonce: Option<&str>, report: Option<&Report>) -> Re
         opts: crate::txn::Options::default(),
     };
     crate::jobs::filing::write_library_index(&ctx, &dir)?;
-    let body = serde_json::json!({"enabled":report.is_some(),"nonce":nonce,"checked":report.map(|v|&v.checked),"issues":report.map(|v|v.issues.len()).unwrap_or(0)});
+    let body = serde_json::json!({"enabled":report.is_some(),"nonce":nonce,"checked":report.map(|v|&v.checked),"issues":report.map(|v|v.issues.len()).unwrap_or(0),"issueList":report.map(|v|&v.issues)});
     let tmp = dir.join(format!(".{}.tmp", uid()));
     fs::write(&tmp, body.to_string()).map_err(err)?;
     fs::rename(tmp, status).map_err(err)
