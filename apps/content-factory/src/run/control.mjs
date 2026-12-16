@@ -130,7 +130,7 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     }
     const prev = q.runs[jobId] ?? { attempt: 0 };
     const codex = providerOf(prev.provider) === 'codex';
-    if (codex && !(await sys.readText(sys.join(workwork, 'AGENTS.md')).catch(() => '')).includes('codex-document-v1')) {
+    if (codex && !(await sys.readText(sys.join(workwork, 'AGENTS.md')).catch(() => '')).includes('factory-template-v1')) {
       q = dequeue(q, jobId);
       q.runs[jobId] = { ...prev, startError: { at: now().toISOString(), message: 'Update WorkWork for Codex document creation, then retry.' } };
       await persist();
@@ -156,7 +156,7 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
       // A done marker from an earlier attempt would close this one at once: keep it aside, as with finished.json.
       step = 'its done marker';
       const donePath = sys.join(dir, DONE_FILE);
-      if (await sys.exists(donePath)) await sys.rename(donePath, sys.join(dir, `.done-attempt-${prev.attempt || 1}-${Date.now()}.json`));
+      if (!(codex && resume && ['waiting', 'pictures'].includes(prev.pictures?.stage)) && await sys.exists(donePath)) await sys.rename(donePath, sys.join(dir, `.done-attempt-${prev.attempt || 1}-${Date.now()}.json`));
       // A fresh start (not a resume) of a deck with Codex pictures begins again at the build: the
       // last attempt's pictures folder is kept aside, never deleted.
       step = 'its pictures folder';
@@ -277,7 +277,7 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
       if (await sys.exists(madeDir)) await sys.rename(madeDir, sys.join(pdir, `.made-before-codex-${Date.now()}`));
       await writeJson(pdir, PIC.plan, planFile({ jobId: r.jobId, style, take, cap: pic.cap, greyscale: pic.greyscale === true }));
       await sys.writeText(sys.join(pdir, PIC.script), pictureScript());
-      await doneAside(r);
+      if (!r.codex) await doneAside(r); // Codex may finish without pictures. Archive before placement instead.
       r.stage = 'pictures';
       await setPictures(r.jobId, { stage: 'pictures', planned: take.length, over: over.map((p) => p.file), problems });
       say(r, `${pic.doc ? 'Document' : 'Deck'} built. Codex now makes ${take.length} picture${take.length === 1 ? '' : 's'} on your ChatGPT plan${over.length ? ` (${over.length} more are over this ${pic.doc ? 'document' : 'deck'}'s limit of ${cleanCap(pic.cap)})` : ''}.`, 36);
@@ -324,16 +324,30 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     return null;
   }
 
+  // Only run the verifier from the WorkWork checkout. No job filenames or model
+  // output become shell syntax. The encoded argument is UTF-8 on both platforms.
+  async function verifyTemplate(dir) {
+    const { workwork, python } = where();
+    const exe = ['py -3', 'python', 'python3'].includes(python) ? python : sys.platform === 'win32' ? 'py -3' : 'python3';
+    const folder = btoa(String.fromCharCode(...new TextEncoder().encode(dir)));
+    const result = await sys.exec(exe + ' -B -X utf8 scripts/check_factory_template.py --encoded-job ' + folder,
+      { cwd: workwork, timeout: 90000 });
+    if (result.code !== 0 || !result.stdout?.includes('Template check passed')) {
+      throw new Error((result.stderr || result.stdout || 'WorkWork template check failed.').trim().slice(-500));
+    }
+  }
+
   // An interactive CLI can exit successfully even if the user only opened it and quit.
-  async function codexComplete(dir, ticket) {
+  async function codexComplete(dir, ticket, check = false) {
     try {
       const marker = JSON.parse((await sys.readText(sys.join(dir, DONE_FILE))).replace(/^\uFEFF/, ''));
       if (marker?.done !== true || !ticket) return false;
       for (const o of ticket.resources.flatMap(x => x.outputs)) {
         if (o.required !== false && !(await sys.exists(sys.join(dir, o.expectedName)))) return false;
       }
-      return true;
     } catch { return false; }
+    if (check) await verifyTemplate(dir);
+    return true;
   }
 
   /** Close a run whose last step is done, once the terminal has gone quiet. */
@@ -361,10 +375,18 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     ending = (async () => {
       // The trust question was put and the build went on past it: it isn't asked again, whatever the answer.
       if (r.trustAsked && r.how !== 'cancel' && Number.isInteger(exitCode)) { q = { ...q, trustAsked: { ...(q.trustAsked ?? {}), [r.trustAsked]: now().toISOString() } }; r.trustAsked = null; }
-      if (r.codex && r.stage !== 'pictures' && !r.how && exitCode === 0 &&
-          !(await codexComplete(r.dir, jobs.find(j => j.ticket.jobId === jobId)?.ticket))) {
-        say(r, 'Codex closed before the completion marker and required files were ready. Resume to continue.', 31);
-        exitCode = 1;
+      if (r.codex && r.stage !== 'pictures' && !r.how && exitCode === 0) {
+        try {
+          if (!await codexComplete(r.dir, jobs.find(j => j.ticket.jobId === jobId)?.ticket, true)) {
+            throw new Error('Codex closed before the completion marker and required files were ready.');
+          }
+          say(r, 'WorkWork template check passed.', 32);
+        } catch (err) {
+          const message = String(err?.message ?? err) + ' Resume to correct the files and repeat the audit.';
+          q.runs[jobId] = { ...q.runs[jobId], startError: { at: now().toISOString(), message } };
+          say(r, message, 31);
+          exitCode = 1;
+        }
       }
       let next = null;
       try { next = await nextStage(r, exitCode); } catch (e) { say(r, `The picture step stopped: ${String(e?.message ?? e).slice(0, 200)}. ${kept(q.runs[jobId]?.pictures)}`); await setPictures(r.jobId, { stage: 'skipped', why: 'error' }).catch(() => {}); }
@@ -447,7 +469,7 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     if (run?.jobId === jobId) return;
     const job = await readJobFolder(sys, sys.join(where().outbox, jobId));
     if (!job || job.finished) return;
-    if (outcome === 'completed' && q.runs[jobId]?.provider === 'codex' && !(await codexComplete(job.dir, job.ticket))) {
+    if (outcome === 'completed' && q.runs[jobId]?.provider === 'codex' && !(await codexComplete(job.dir, job.ticket, true))) {
       throw new Error('The Codex job needs its required files and .done.json before handoff.');
     }
     if (q.order.includes(jobId)) q = dequeue(q, jobId);

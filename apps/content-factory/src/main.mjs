@@ -271,7 +271,8 @@ import { install as installBoard } from './views/board.mjs';
       parts.push(`<span title="${esc(state.pack.origin.dir)}">${icon('git', { size: 15 })}WorkWork <span class="mono">${esc(state.pack.commit.slice(0, 7))}</span>${state.pack.origin.localChanges ? ' · local changes' : ''}</span>`);
     } else if (c) parts.push(`<span><i class="dot warn"></i>WorkWork: ${c.workwork?.ok ? 'reading…' : 'not set up'}</span>`);
     if (c) {
-      parts.push(`<span><i class="dot ${c.claude?.ok ? 'ok' : 'warn'}"></i>${c.claude?.ok ? esc(c.claude.detail) : 'Claude Code not found'}</span>`);
+      parts.push(`<span class="status-codex"><i class="dot ${c.codex?.ok ? 'ok' : 'warn'}"></i>${c.codex?.ok ? 'Codex · ChatGPT' : 'Codex · check sign-in in Settings'}</span>`);
+      parts.push(`<span class="status-claude"><i class="dot ${c.claude?.ok ? 'ok' : 'warn'}"></i>${c.claude?.ok ? esc(c.claude.detail) : 'Claude Code not found'}</span>`);
       const fbs = state.connection ? statusLine(state.connection) : { tone: c.outbox?.watched ? 'ok' : c.outbox?.ok ? '' : 'warn', text: `File Butler: ${c.outbox?.watched ? 'library index found' : c.outbox?.ok ? 'not watching yet' : 'no outbox'}` };
       parts.push(`<span><i class="dot ${fbs.tone}"></i>${esc(fbs.text)}</span>`);
     }
@@ -283,6 +284,9 @@ import { install as installBoard } from './views/board.mjs';
 
   /* ---------- main ---------- */
   function renderMain() {
+    const creating = state.tab === 'create' || (state.tab === 'library' && state.revise);
+    document.documentElement.dataset.creator = creating && ['ready', 'phone'].includes(state.mode)
+      ? (state.settings.provider === 'codex' ? 'codex' : 'claude') : '';
     const m = $('#main');
     if (state.mode === 'opening') { m.innerHTML = '<p class="loading">Opening Content Factory…</p>'; return; }
     // The Planner opens anywhere, a plain browser included (plan §10): it needs no desktop access.

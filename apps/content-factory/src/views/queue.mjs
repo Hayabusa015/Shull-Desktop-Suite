@@ -47,7 +47,7 @@ export function install(app) {
       sys: state.sys,
       pty: state.desktop.pty,
       queue,
-      where: () => ({ outbox: state.checks.outbox.dir, workwork: state.checks.workwork.dir, claude: state.checks.claude.path }),
+      where: () => ({ outbox: state.checks.outbox.dir, workwork: state.checks.workwork.dir, claude: state.checks.claude.path, python: state.checks.python?.command }),
       saveQueue: (q) => saveQueue(state.sys, q),
       size: () => term.size(),
       autoFinish: () => state.settings.autoFinish !== false,
@@ -82,6 +82,7 @@ export function install(app) {
         return;
       }
       state.settings = { ...state.settings, provider };
+      if (document.documentElement.dataset.creator) document.documentElement.dataset.creator = provider;
       // Keep an edited prompt and attached files in place.
       document.querySelectorAll('button[data-creator][data-job=""]').forEach(el => el.setAttribute('aria-pressed', String(el.dataset.creator === provider)));
       document.querySelectorAll('[data-creator-model]').forEach(el => { el.innerHTML = creatorModel(); });
@@ -115,7 +116,7 @@ export function install(app) {
   function genButton(act, busyNow) {
     const label = busyNow ? 'Add to the queue' : 'Generate';
     if (state.generating) return submitButton({ phase: 'queued', label: state.generateStep || 'Preparing job', act });
-    if (state.genError?.act === act) return submitButton({ phase: 'failed', label: "Couldn't generate", act, reason: state.genError.message, retryAct: act });
+    if (state.genError?.act === act) return providerTabs(pickedProvider()) + submitButton({ phase: 'failed', label: "Couldn't generate", act, reason: state.genError.message, retryAct: act });
     return `${providerTabs(pickedProvider())}<span data-creator-model>${creatorModel()}</span>${submitButton({ phase: 'idle', label, act, icon: icon('pulse', { size: 16 }) })}`;
   }
 
@@ -256,7 +257,7 @@ export function install(app) {
     $('#qsum').innerHTML = queueSummary(statusModel());
     if ($('#qruns')) $('#qruns').innerHTML = app.unitRunsHtml?.() ?? '';
     const j = jobs.find((x) => x.ticket.jobId === state.viewJob);
-    if (!j) { $('#qjob').innerHTML = ''; $('#qfoot').innerHTML = ''; showTerm(null); return; }
+    if (!j) { document.documentElement.dataset.creator = ''; $('#qjob').innerHTML = ''; $('#qfoot').innerHTML = ''; showTerm(null); return; }
     if (choosing($('#qjob'))) return;
     const st = c.statusOf(j), a = c.actionsOf(j), t = jobTitle(j.ticket), run = c.queue.runs[j.ticket.jobId];
     const outs = j.ticket.resources.flatMap((r) => r.outputs);
@@ -264,6 +265,7 @@ export function install(app) {
     // The model can change on any job that will still run: waiting in line, or stopped and offered Resume or Start again.
     const canModel = st.key !== 'generating' && (a.cancel || a.retry || a.resume);
     const codex = run?.provider === 'codex';
+    document.documentElement.dataset.creator = codex ? 'codex' : 'claude';
     const creator = creatorName(run?.provider, m);
     const switcher = canModel && st.key !== 'waiting-pictures' ? providerTabs(run?.provider, j.ticket.jobId) : '';
     const modelLine = canModel && !codex

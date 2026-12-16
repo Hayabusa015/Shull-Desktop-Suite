@@ -1063,9 +1063,11 @@ test('a printed style (print: greyscale, SHULL-CHG-0195) turns its pictures to g
 
 
 test('Codex document jobs return to Codex for picture placement, with a fresh completion check', async () => {
-  const { root, outbox, pty, ctl } = setupStages();
+  const { root, outbox, pty, ctl, sys } = setupStages();
+  const exec = sys.exec;
+  sys.exec = (cmd, opts) => cmd.includes('check_factory_template') ? Promise.resolve({ code: 0, stdout: 'Template check passed' }) : exec(cmd, opts);
   const t = deckTicket(), dir = join(outbox, t.jobId);
-  writeFileSync(join(root, 'ww', 'AGENTS.md'), 'codex-document-v1');
+  writeFileSync(join(root, 'ww', 'AGENTS.md'), 'codex-document-v1 factory-template-v1');
   await ctl.submit(t, 'Prompt', { provider: 'codex', pictures: { cap: 1 } });
   const build = pty.spawned[0];
   assert.match(build.lines[0], /cfCodex/);

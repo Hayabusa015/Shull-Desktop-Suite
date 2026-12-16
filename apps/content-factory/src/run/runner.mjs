@@ -366,7 +366,7 @@ export function codexCommandLine({ platform, workwork, jobDir, model, resume, as
     'WorkWork paths in the prompt are relative to ' + workwork + '. The current directory is the only job folder. Read job.json and prompt.md.',
     'Use separate Codex subagents for building and auditing. Ignore Claude helper model settings.',
     ask || (resume ? 'Continue from existing files. Check what is already complete first.' : 'Follow the job prompt.'),
-    'Write .done.json only after all required files and independent checks for this stage are complete.'
+    'Use the exact WorkWork template builder for this ticket. Never hand-draw a header. Follow factory-template-v1 in AGENTS.md. Have the independent Auditor run scripts/check_factory_template.py --record with the actual template source after visually checking each variant. Only then write .done.json.'
   ].join(' ');
   const m = cleanModel(model);
   const args = ['--cd', q(jobDir), '--sandbox workspace-write', '-c model_provider=openai',

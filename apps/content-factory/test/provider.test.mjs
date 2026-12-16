@@ -40,17 +40,17 @@ test('Codex launch checks sign-in, quotes paths and never passes Claude aliases 
   assert.match(ok.stdout, /Continue from existing files/);
 });
 
-function fixture(t) {
+function fixture(t, verified = true) {
   const home = root(), workwork = join(home, 'ww'), outbox = join(home, 'out');
   mkdirSync(workwork);
-  const sys = nodeSys({ home, platform: 'win32' });
+  const sys = nodeSys({ home, platform: 'win32', fake: { 'check_factory_template': verified ? { stdout: 'Template check passed' } : { code: 1, stderr: 'Wrong section chip' } } });
   const lines = [];
   let exit;
   const pty = { spawn: () => ({ onExit: f => { exit = f; }, onError() {}, onData() {}, write: async line => lines.push(line) }) };
   const ctl = createControl({ sys, pty, queue: emptyQueue(), where: () => ({ outbox, workwork, claude: 'claude' }),
     saveQueue: async () => {}, autoFinish: () => false });
   t.after(() => ctl.dispose());
-  return { ctl, lines, dir: join(outbox, ticket.jobId), enable: () => writeFileSync(join(workwork, 'AGENTS.md'), 'codex-document-v1'),
+  return { ctl, lines, dir: join(outbox, ticket.jobId), enable: () => writeFileSync(join(workwork, 'AGENTS.md'), 'codex-document-v1 factory-template-v1'),
     end: async () => { exit({ exitCode: 0 }); for (let i = 0; i < 200 && ctl.running; i++) await new Promise(r => setTimeout(r, 10)); assert.equal(ctl.running, null); } };
 }
 
@@ -83,4 +83,15 @@ test('Codex cannot complete by quitting early. Resume reuses saved files and req
   writeFileSync(join(dir, '.done.json'), '{"done":true}');
   await end();
   assert.equal(result(), 'completed');
+});
+
+test('a rejected template blocks a completed Codex job even when every file exists', async t => {
+  const { ctl, dir, enable, end } = fixture(t, false);
+  enable();
+  await ctl.submit(ticket, 'prompt', { provider: 'codex' });
+  for (const o of ticket.resources.flatMap(r => r.outputs)) writeFileSync(join(dir, o.expectedName), 'example');
+  writeFileSync(join(dir, '.done.json'), '{"done":true}');
+  await end();
+  assert.equal(JSON.parse(readFileSync(join(dir, 'finished.json'))).outcome, 'failed');
+  assert.match(ctl.queue.runs[ticket.jobId].startError.message, /Wrong section chip/);
 });

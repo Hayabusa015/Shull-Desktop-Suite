@@ -1,6 +1,7 @@
 /* Create tab: template, course and unit, sections, notes and options, the preview; midterm and final exams.
  * Part of the page: main.mjs calls install(app) where this code used to stand, so it runs in the same order as
  * before. `app` holds the page's shared state and helpers, and the functions every part of the page offers. */
+import { providerTabs } from '../core/ui.mjs';
 import { courseList } from '../core/workwork.mjs';
 import { checkTicket } from '../check.mjs';
 import { planJob, buildTicket, buildPrompt, formsFor, optionsFor, canTicket, jobPictureStyle } from '../create/job.mjs';
@@ -398,7 +399,7 @@ export function install(app) {
     const missing = [!state.template && 'a template', !codes.length && 'at least one section'].filter(Boolean);
     return `<div class="pickbar${missing.length ? '' : ' ready'}" role="status" aria-live="polite">${
       missing.length ? `<span>Still to choose: ${missing.join(' and ')}.</span>` : `<span>${icon('check', { size: 16 })}${esc(sum.text)}</span>`
-    }${missing.length ? '' : generateButton(course, unit)}</div>`;
+    }${missing.length ? providerTabs(state.settings.provider) : generateButton(course, unit)}</div>`;
   }
 
   Object.assign(app, { clearRefs, examRefsKey, referencesFor, unitRefsKey, chosenFamily, codesFor, createView, currentExams, currentJob, examKey, examOptsFor, examPickBar, examPicksFor, isExam, notesFor, notesKey, pickBar, renderPreview, setExamOpt });

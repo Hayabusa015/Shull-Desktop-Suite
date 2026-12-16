@@ -1085,3 +1085,49 @@ td.drop.dropping { background: color-mix(in srgb, var(--course, var(--accent)) 1
 .decrow.sendback { margin-top: 10px; }
 .decrow.sendback.sent { color: var(--course-ink); font-weight: 650; }
 .okline.sbfrom { margin-top: 10px; }
+
+
+/* Creator selection stays separate from course colours and document previews. */
+:root { --creator-warm: #ff863f; --creator-cool: #54afff; }
+:root[data-creator="claude"] { --creator-tint: var(--creator-warm); }
+:root[data-creator="codex"] { --creator-tint: var(--creator-cool); }
+:root[data-creator]:not([data-creator=""]) .app {
+  background: radial-gradient(ellipse 85% 70% at 95% 0%, color-mix(in srgb, var(--creator-tint) 11%, transparent), transparent),
+    color-mix(in srgb, var(--creator-tint) 3.5%, transparent);
+}
+:root[data-creator]:not([data-creator=""]) .pickbar {
+  border-top: 1px solid color-mix(in srgb, var(--creator-tint) 52%, var(--hairline));
+  box-shadow: 0 -7px 26px color-mix(in srgb, var(--creator-tint) 8%, transparent);
+}
+.creator-switch {
+  display: inline-grid; grid-template-columns: 1fr 1fr; position: relative; isolation: isolate;
+  flex: none; padding: 3px; border: 1px solid #ffffff2b; border-radius: 13px;
+  background: #12171e; vertical-align: middle; --lit: var(--creator-warm);
+}
+.creator-switch:has([data-creator="codex"][aria-pressed="true"]) { --lit: var(--creator-cool); }
+.creator-switch::before {
+  content: ""; position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc(50% - 3px);
+  border-radius: 9px; z-index: -1; background: color-mix(in srgb, var(--lit) 17%, #141921);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lit) 63%, transparent);
+  transition: transform 190ms cubic-bezier(.2,.75,.25,1), background-color 160ms, box-shadow 160ms;
+}
+.creator-switch:has([data-creator="codex"][aria-pressed="true"])::before { transform: translateX(100%); }
+.creator-switch button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  min-height: 36px; padding: 0 10px; cursor: pointer; background: transparent; border: 0;
+  border-radius: 9px; color: #b7c1ce; font-size: 13px; font-weight: 650;
+}
+.creator-switch button:hover, .creator-switch [aria-pressed="true"] { color: white; }
+.creator-switch [data-creator="claude"] svg { color: var(--creator-warm); }
+.creator-switch [data-creator="codex"] svg { color: var(--creator-cool); }
+.creator-switch i { border-radius: 50%; width: 6px; height: 6px; }
+.creator-switch [aria-pressed="true"] i { background: var(--lit); box-shadow: 0 0 8px var(--lit); }
+@media (prefers-reduced-motion: reduce) { .creator-switch::before { transition: none; } }
+/* Keep both options under the pointer when the provider-specific picker changes. */
+.genwrap [data-creator-model] { width: 232px; max-width: 100%; display: inline-flex; align-items: center; min-height: 36px; overflow-wrap: anywhere; }
+.genwrap [data-creator-model] .modelpick { width: 100%; }
+.genwrap [data-creator-model] select { flex: 1; }
+.genwrap [data-creator-model] .muted { padding-inline: 6px; }
+.pickbar:has(.creator-switch) { background: color-mix(in srgb, var(--creator-tint, var(--accent)) 6%, var(--bg)); }
+:root[data-creator="codex"] #status .status-claude,
+:root:not([data-creator="codex"]) #status .status-codex { display: none; }

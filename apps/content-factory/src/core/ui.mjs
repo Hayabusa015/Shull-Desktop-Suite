@@ -113,8 +113,12 @@ export function installRipple(root = document) {
 
 /** The same two choices appear on Create, Settings, Queue and the phone. */
 export function providerTabs(provider, jobId = '') {
-  return `<span class="seg" role="group" aria-label="Document creator">${['claude', 'codex'].map(id =>
-    `<button type="button" data-creator="${id}" data-job="${esc(jobId)}" aria-pressed="${id === (provider === 'codex' ? 'codex' : 'claude')}">${id === 'codex' ? 'Codex' : 'Claude'}</button>`
+  const mark = {
+    claude: '<path d="M12 2v20M2 12h20M5 5l14 14M5 19 19 5M8 3l8 18M3 8l18 8M3 16l18-8M8 21l8-18"/>',
+    codex: '<path d="M8 8l4 4-4 4m6 0h3M7 20a5 5 0 0 1-2-9.6A7 7 0 0 1 18.7 9 5.6 5.6 0 0 1 17 20Z"/>'
+  };
+  return `<span class="creator-switch" role="group" aria-label="Document creator">${['claude', 'codex'].map(id =>
+    `<button type="button" data-creator="${id}" data-job="${esc(jobId)}" aria-pressed="${id === (provider === 'codex' ? 'codex' : 'claude')}"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">${mark[id]}</svg>${id === 'codex' ? 'Codex' : 'Claude'}<i aria-hidden="true"></i></button>`
   ).join('')}</span>`;
 }
 
