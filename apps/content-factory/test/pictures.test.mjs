@@ -1060,3 +1060,37 @@ test('a printed style (print: greyscale, SHULL-CHG-0195) turns its pictures to g
   assert.match(t, /\/o\/J\/pictures\/originals` never go in the document/);
   assert.doesNotMatch(placePrompt({ jobFolder: '/o/J', checked: [], missing: [], doc: { name: 'Simple line drawing' } }), /greyscale as soon/);
 });
+
+
+test('Codex document jobs return to Codex for picture placement, with a fresh completion check', async () => {
+  const { root, outbox, pty, ctl, sys } = setupStages();
+  const exec = sys.exec;
+  sys.exec = (cmd, opts) => cmd.includes('check_factory_template') ? Promise.resolve({ code: 0, stdout: 'Template check passed' }) : exec(cmd, opts);
+  const t = deckTicket(), dir = join(outbox, t.jobId);
+  writeFileSync(join(root, 'ww', 'AGENTS.md'), 'codex-document-v1 factory-template-v1');
+  await ctl.submit(t, 'Prompt', { provider: 'codex', pictures: { cap: 1 } });
+  const build = pty.spawned[0];
+  assert.match(build.lines[0], /cfCodex/);
+  for (const o of t.resources.flatMap(r => r.outputs)) writeFileSync(join(dir, o.expectedName), 'file');
+  mkdirSync(join(dir, DIR), { recursive: true });
+  writeFileSync(join(dir, DIR, FILES.request), JSON.stringify(request(1)));
+  writeFileSync(join(dir, '.done.json'), '{"done":true}');
+  await until(() => build.lines.includes('/exit\r'));
+  build.exit(0);
+  await until(() => pty.spawned.length === 2);
+  mkdirSync(join(dir, DIR, MADE), { recursive: true });
+  writeFileSync(join(dir, DIR, MADE, 'pic-1.png'), png(1254, 1254));
+  writeFileSync(join(dir, DIR, FILES.results), JSON.stringify({ pictures: [] }));
+  pty.spawned[1].exit(0);
+  await until(() => pty.spawned.length === 3);
+  const place = pty.spawned[2];
+  assert.match(place.lines[0], /cfCodex.*place\.md/);
+  assert.doesNotMatch(place.lines[0], /--resume/);
+  assert.equal(existsSync(join(dir, '.done.json')), false);
+  writeFileSync(join(dir, '.done.json'), '{"done":true}');
+  await until(() => place.lines.includes('/exit\r'));
+  place.exit(0);
+  await until(() => !ctl.running);
+  assert.equal(ctl.picturesOf(t.jobId).stage, 'done');
+  ctl.dispose();
+});

@@ -8,13 +8,13 @@ import { checkAll, ready, cloneWorkWork, findOutbox, findClaude, findWorkWork, p
 import { loadCourses, courseList } from './core/workwork.mjs';
 import { checkConnection, statusLine, MIN_FILE_BUTLER } from './core/connect.mjs';
 import { loadSettings, saveSettings, saveReviews } from './core/settings.mjs';
-import { claudeCommandLine, shellQuote, cleanModel, FILES } from './run/runner.mjs';
+import { codexCommandLine, claudeCommandLine, shellQuote, cleanModel, FILES } from './run/runner.mjs';
 import { fileState, writeFileRequest, replaceable, decide, canDecide, DECISIONS } from './review/review.mjs';
 import { CF_VERSION } from './create/job.mjs';
 import { BUILD } from './core/build-info.mjs';
 import { readTemplateList, useTemplates, tickForm } from './content/templates.mjs';
 import { loadGallery } from './create/gallery.mjs';
-import { installRipple, modelSelect } from './core/ui.mjs';
+import { installRipple, providerTabs, modelSelect } from './core/ui.mjs';
 import { HELPER_STEPS, HELPER_MODELS, helperModels, cleanAlias } from './content/catalog.mjs';
 import { PICTURE_CAP, cleanCap, usageEstimate } from './run/pictures.mjs';
 import { anyCodexPictures } from './content/templates.mjs';
@@ -271,7 +271,8 @@ import { install as installBoard } from './views/board.mjs';
       parts.push(`<span title="${esc(state.pack.origin.dir)}">${icon('git', { size: 15 })}WorkWork <span class="mono">${esc(state.pack.commit.slice(0, 7))}</span>${state.pack.origin.localChanges ? ' · local changes' : ''}</span>`);
     } else if (c) parts.push(`<span><i class="dot warn"></i>WorkWork: ${c.workwork?.ok ? 'reading…' : 'not set up'}</span>`);
     if (c) {
-      parts.push(`<span><i class="dot ${c.claude?.ok ? 'ok' : 'warn'}"></i>${c.claude?.ok ? esc(c.claude.detail) : 'Claude Code not found'}</span>`);
+      parts.push(`<span class="status-codex"><i class="dot ${c.codex?.ok ? 'ok' : 'warn'}"></i>${c.codex?.ok ? 'Codex · ChatGPT' : 'Codex · check sign-in in Settings'}</span>`);
+      parts.push(`<span class="status-claude"><i class="dot ${c.claude?.ok ? 'ok' : 'warn'}"></i>${c.claude?.ok ? esc(c.claude.detail) : 'Claude Code not found'}</span>`);
       const fbs = state.connection ? statusLine(state.connection) : { tone: c.outbox?.watched ? 'ok' : c.outbox?.ok ? '' : 'warn', text: `File Butler: ${c.outbox?.watched ? 'library index found' : c.outbox?.ok ? 'not watching yet' : 'no outbox'}` };
       parts.push(`<span><i class="dot ${fbs.tone}"></i>${esc(fbs.text)}</span>`);
     }
@@ -283,6 +284,9 @@ import { install as installBoard } from './views/board.mjs';
 
   /* ---------- main ---------- */
   function renderMain() {
+    const creating = state.tab === 'create' || (state.tab === 'library' && state.revise);
+    document.documentElement.dataset.creator = creating && ['ready', 'phone'].includes(state.mode)
+      ? (state.settings.provider === 'codex' ? 'codex' : 'claude') : '';
     const m = $('#main');
     if (state.mode === 'opening') { m.innerHTML = '<p class="loading">Opening Content Factory…</p>'; return; }
     // The Planner opens anywhere, a plain browser included (plan §10): it needs no desktop access.
@@ -321,7 +325,8 @@ import { install as installBoard } from './views/board.mjs';
   }
 
   const ROWS = [
-    ['claude', 'Claude Code', 'Makes the documents, on your Claude subscription.'],
+    ['claude', 'Claude Code', 'Default document creator.'],
+    ['codex', 'Codex CLI', 'Optional creator using ChatGPT sign-in.'],
     ['workwork', 'WorkWork', 'The rules, templates and curriculum. Read live, never copied.'],
     ['outbox', 'Content Factory outbox', 'Where finished documents wait for File Butler.'],
     ['fileButler', 'File Butler', 'Files and backs up what Content Factory makes.'],
@@ -349,8 +354,14 @@ import { install as installBoard } from './views/board.mjs';
     const outbox = state.checks?.outbox?.dir;
     return `<section class="jobset" aria-label="Jobs"><h2>Jobs</h2>
       <div class="jobrow"><div><div class="name">Finish jobs by themselves</div>
-        <div class="det">${on ? 'When Claude Code says the job is done, Content Factory closes it and File Butler checks the files. You only press Finished if a job gets stuck.' : 'You press Finished when Claude Code says the job is done.'}</div></div>
+        <div class="det">${on ? 'When the creator says the job is done, Content Factory closes it and File Butler checks the files. You only press Finished if a job gets stuck.' : 'You press Finished when the creator says the job is done.'}</div></div>
         <div class="seg" role="group" aria-label="Finish jobs by themselves">${[['on', 'On'], ['off', 'Off']].map(([v, l]) => `<button type="button" data-act="auto-finish" data-v="${v}" aria-pressed="${(v === 'on') === on}">${l}</button>`).join('')}</div></div>
+      <div class="jobrow"><div><div class="name">Document creator</div>
+        <div class="det">Changing the creator beside Generate also saves it here. Queued jobs keep their selection. Use /status in Codex or /usage in Claude Code to check limits. Account credits or extra usage may apply.</div></div>
+        ${providerTabs(state.settings.provider)}</div>
+      <div class="jobrow"><div><div class="name">Codex model for new jobs</div>
+        <div class="det">Leave blank for the model configured in Codex. To choose another, enter its exact ID from /model.</div></div>
+        <input data-codex-model aria-label="Codex model" placeholder="Codex default" value="${esc(cleanModel(state.settings.codexModel))}"></div>
       <div class="jobrow"><div><div class="name">Claude model for new jobs</div>
         <div class="det">Every Generate button has this picker beside it, and the last model you pick stays picked. A job keeps the model it was made with; change a waiting one on the Queue. With Claude Code's setting, no model is named and Claude Code starts in whatever it is set to.</div></div>
         ${modelSelect(cleanModel(state.settings.model), { label: 'Claude model for new jobs' })}</div>
@@ -601,6 +612,12 @@ import { install as installBoard } from './views/board.mjs';
 
   // A helper's model, from Settings: kept in stepModels, role -> alias ('' is WorkWork's choice).
   document.addEventListener('change', (e) => {
+    if (e.target.matches?.('[data-codex-model]')) {
+      const model = cleanModel(e.target.value);
+      if (!model && e.target.value.trim()) { toast('Enter a valid Codex model ID.'); e.target.value = state.settings.codexModel || ''; return; }
+      save({ codexModel: model }).catch(fail);
+      return;
+    }
     const s = e.target.closest?.('select[data-step-model]');
     if (!s) return;
     s.blur();
@@ -779,7 +796,7 @@ import { install as installBoard } from './views/board.mjs';
         await state.ctl.finish();
       } else if (act === 'finish-pictures') {
         const r = await state.ctl.finishPictures(b.dataset.id);
-        if (r && r.placed) toast(`Claude Code places the ${r.placed === 1 ? 'picture' : `${r.placed} pictures`} already made, then hands the job to File Butler${r.paused ? ' once you resume the Queue' : ''}.`);
+        if (r && r.placed) toast(`The creator places the ${r.placed === 1 ? 'picture' : `${r.placed} pictures`} already made, then hands the job to File Butler${r.paused ? ' once you resume the Queue' : ''}.`);
         else if (r) toast('Handed to File Butler as built, with no Codex pictures.');
       } else if (act === 'cancel' || act === 'retry' || act === 'resume' || act === 'stop' || act === 'done') {
         await state.ctl[act](b.dataset.id);
@@ -791,9 +808,11 @@ import { install as installBoard } from './views/board.mjs';
         const dir = state.sys.join(state.checks.outbox.dir, b.dataset.id);
         const text = act === 'copy-job-prompt'
           ? await state.sys.readText(state.sys.join(dir, FILES.prompt))
+          : state.ctl?.queue.runs[b.dataset.id]?.provider === 'codex'
+          ? codexCommandLine({ platform: state.sys.platform, workwork: state.checks.workwork.dir, jobDir: dir, model: state.ctl.modelOf(b.dataset.id), copy: true })
           : `cd ${shellQuote(state.sys.platform, state.checks.workwork.dir)}\n${claudeCommandLine({ platform: state.sys.platform, claude: state.checks.claude.path, jobDir: dir, promptPath: state.sys.join(dir, FILES.prompt), sessionId: crypto.randomUUID(), model: state.ctl?.modelOf(b.dataset.id) ?? '' }).replace(/; exit \$\S+$/, '')}`;
         await navigator.clipboard.writeText(text).then(
-          () => toast(act === 'copy-job-prompt' ? 'Prompt copied.' : 'Command copied. Run it in a terminal; when Claude Code is done, press “I ran it myself” here.'),
+          () => toast(act === 'copy-job-prompt' ? 'Prompt copied.' : 'Command copied. Run it in a terminal; when the creator is done, press “I ran it myself” here.'),
           () => toast("Couldn't copy."));
       } else if (act === 'open-folder') {
         await state.sys.open(state.sys.join(state.checks.outbox.dir, b.dataset.id));

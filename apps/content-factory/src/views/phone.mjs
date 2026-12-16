@@ -6,6 +6,7 @@ import { templateFor, tickForm } from '../content/templates.mjs';
 import { checkTicket } from '../check.mjs';
 import { planJob, buildTicket, buildPrompt, formsFor, optionsFor, newJobId } from '../create/job.mjs';
 import { submitButton } from '../core/ui.mjs';
+import { providerTabs } from '../core/ui.mjs';
 import { paths as remotePaths, catalogFrom, makeRequest, resolveRequest, requestLine, remoteStore } from '../phone/remote.mjs';
 import { splitFor, toggleCode, allCodes, validCodes } from '../create/pick.mjs';
 import { helperModels } from '../content/catalog.mjs';
@@ -103,12 +104,12 @@ export function install(app) {
         <label class="opt wide"><span>Notes for the whole job</span><textarea data-ph-note="overall" rows="3" placeholder="e.g. keep it to one page">${esc(n.overall ?? '')}</textarea></label>
         ${phoneOptions(tpl.id).length ? `<div class="optgrid">${phoneOptions(tpl.id).map(control).join('')}</div>` : ''}
         <fieldset class="opt forms"><legend>Also make</legend><div class="checks">${formsFor(tpl.id).map((f) => `<label class="chk"><input type="checkbox" data-ph-form="${f.id}" ${state.forms[f.id] ? 'checked' : ''} /><span>${esc(f.label)}<small>${esc(f.hint)}</small></span></label>`).join('')}</div></fieldset></section>` : ''}
-      <div class="pickbar ph-bar${missing.length ? '' : ' ready'}" role="status" aria-live="polite">${missing.length ? `<span>Still to choose: ${missing.join(' and ')}.</span>` : `<span>${icon('check', { size: 16 })}${esc(tpl.name)} · ${esc(course.name)} Unit ${unit.number} · ${codes.length === 1 ? 'Section' : 'Sections'} ${esc(codes.join(', '))}</span>${send}`}</div>
+      <div class="pickbar ph-bar${missing.length ? '' : ' ready'}" role="status" aria-live="polite">${missing.length ? `<span>Still to choose: ${missing.join(' and ')}.</span>` : `<span>${icon('check', { size: 16 })}${esc(tpl.name)} · ${esc(course.name)} Unit ${unit.number} · ${codes.length === 1 ? 'Section' : 'Sections'} ${esc(codes.join(', '))}</span>${providerTabs(state.settings.provider)}${send}`}</div>
       <p class="muted ph-fine">Your PC checks the sections against WorkWork before it builds anything. File names come from WorkWork there, not from this page.</p>
       ${phoneSentBlock()}`;
   }
 
-  /** A phone request never runs Codex, so its form never offers pictures or a picture style. */
+  /** A phone request never requests Codex pictures, so its form never offers pictures or a picture style. */
   const phoneOptions = (id) => optionsFor(id).filter((d) => d.id !== 'pictures' && d.id !== 'pictureStyle');
   const phoneSentBlock = () => `<h2 class="sub">Sent from here</h2><div id="ph-sent">${phoneSent()}</div>`;
   function phoneSent() {
@@ -176,7 +177,7 @@ export function install(app) {
       if (R.sending) return true;
       R.sending = true; R.sendError = null; renderMain();
       try {
-        const req = makeRequest({ course: course.slug, unit: unit.number, codes: validCodes(unit, state.codes[k]), familyId: state.template, split: state.split, forms: state.forms, options: state.options[state.template] ?? {}, notes: state.notes[k] ?? {} }, { id: newJobId(), known: state.remote.catalog?.templates?.map((t) => t.id) ?? null });
+        const req = makeRequest({ provider: state.settings.provider, course: course.slug, unit: unit.number, codes: validCodes(unit, state.codes[k]), familyId: state.template, split: state.split, forms: state.forms, options: state.options[state.template] ?? {}, notes: state.notes[k] ?? {} }, { id: newJobId(), known: state.remote.catalog?.templates?.map((t) => t.id) ?? null });
         await R.store.addRequest(req);
         await loadPhone();
         toast(pcOpen(R.status) ? 'Sent. Your PC is open, so it starts shortly.' : 'Sent. It builds when Content Factory opens on your PC.', { tone: 'ok' });
@@ -244,11 +245,11 @@ export function install(app) {
           if (plan.problems.length) throw new Error(plan.problems.join(' '));
           const jobId = newJobId();
           const jobFolder = `${state.checks.outbox.dir}${state.sys.sep}<job-id>`;
-          const prompt = buildPrompt({ family, course: res.course, unit: res.unit, plan, notes: claimed.notes, options: { ...claimed.options, pictures: '' }, optionDefs: optionsFor(family.id), jobFolder }); // a phone request never runs Codex
+          const prompt = buildPrompt({ family, course: res.course, unit: res.unit, plan, notes: claimed.notes, options: { ...claimed.options, pictures: '' }, optionDefs: optionsFor(family.id), jobFolder }); // a phone request never requests Codex pictures
           const ticket = buildTicket({ plan, pack: state.pack, course: res.course, unit: res.unit, familyId: family.id, jobId, createdAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'), pulled, device: state.device });
           const bad = checkTicket(ticket);
           if (bad.length) throw new Error(bad.map((p) => p.message).join(' '));
-          await state.ctl.submit(ticket, prompt.split('<job-id>').join(jobId), { model: app.pickedModel?.() ?? '', helperModels: helperModels(state.settings.stepModels) });
+          await state.ctl.submit(ticket, prompt.split('<job-id>').join(jobId), { provider: claimed.provider, model: app.pickedModel?.(claimed.provider === 'codex' ? 'codex' : 'claude') ?? '', helperModels: helperModels(state.settings.stepModels) });
           await store.moveRequest(req.id, 'claimed', { state: 'queued', jobId });
           queued++;
         } catch (e) {

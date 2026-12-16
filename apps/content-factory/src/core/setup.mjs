@@ -180,8 +180,12 @@ export async function checkAll(sys, settings = {}, ms = 30000) {
     Promise.resolve().then(() => p).catch((e) => ({ ok: false, detail: null, problem: `The ${name} check failed: ${String(e?.message ?? e)}`, fix: 'Check again.' })),
     new Promise((res) => setTimeout(() => res({ ok: false, detail: null, timedOut: true, problem: `The ${name} check didn't answer within ${ms / 1000} seconds.`, fix: 'Check again. If it keeps happening, the Claude desktop app may be holding back commands or file reads for this app.' }), ms)),
   ]);
-  const [claude, git, workwork, outbox, fileButler, python, libreoffice] = await Promise.all([
+  const [claude, codex, git, workwork, outbox, fileButler, python, libreoffice] = await Promise.all([
     guard('Claude Code', findClaude(sys, settings.claude)),
+    guard('Codex', run(sys, 'codex login status').then(r =>
+      r.code === 0 && /Logged in using ChatGPT/i.test(r.out)
+        ? { ok: true, detail: 'Signed in with ChatGPT' }
+        : { ok: false, problem: 'Codex is optional. ChatGPT sign-in was not detected.', fix: 'Install Codex CLI, run codex login and choose ChatGPT. Then check again.' })),
     guard('Git', findGit(sys)),
     guard('WorkWork', findWorkWork(sys, settings.workwork)),
     guard('outbox', findOutbox(sys, settings.outbox)),
@@ -189,7 +193,7 @@ export async function checkAll(sys, settings = {}, ms = 30000) {
     guard('Python', findPython(sys)),
     guard('LibreOffice', findLibreOffice(sys)),
   ]);
-  return { claude, git, workwork, outbox, fileButler, python, libreoffice };
+  return { claude, codex, git, workwork, outbox, fileButler, python, libreoffice };
 }
 
 /** Setup is done when Claude Code, WorkWork and the outbox are ready; Python and LibreOffice are advised. */

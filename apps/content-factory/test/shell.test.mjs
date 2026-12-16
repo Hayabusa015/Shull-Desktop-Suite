@@ -460,6 +460,17 @@ test('Generate: the ticket is written, Claude Code runs in the terminal, Finishe
   await page.locator('.tcard', { hasText: 'Worksheet / practice set' }).getByRole('button', { name: 'Choose' }).click();
   await page.locator('[data-note=overall]').fill('Keep it to one page.');
   await page.locator('.pickbar [data-act=generate]').waitFor();
+  const creator = page.locator('.pickbar [data-creator]');
+  const original = await creator.first().boundingBox();
+  await creator.filter({ hasText: 'Codex' }).click();
+  assert.deepEqual(await creator.first().boundingBox(), original, 'the switch stays put');
+  assert.equal(await page.locator('.pickbar [data-creator=codex]').getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator('html').getAttribute('data-creator'), 'codex');
+  assert.equal(await page.locator('.pickbar [data-model-pick]').count(), 0);
+  assert.equal(await page.locator('[data-note=overall]').inputValue(), 'Keep it to one page.');
+  await creator.filter({ hasText: 'Claude' }).click();
+  assert.equal(await page.locator('html').getAttribute('data-creator'), 'claude');
+  await page.locator('.pickbar [data-model-pick]').waitFor();
   await shot(page, 'cf-generate-bar');
   await page.locator('[data-act=generate]').click();
   // The Queue tab: the job is running in the terminal.
@@ -1729,3 +1740,4 @@ test('Curriculum board: drag a section to another unit, review the exact change,
   assert.deepEqual(errors, []);
   await page.close();
 });
+

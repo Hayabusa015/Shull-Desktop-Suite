@@ -13,7 +13,7 @@
  * A deck Matt marked "Pictures: Codex makes them" runs in three stages in one run (run/pictures.mjs):
  * build (Claude Code), pictures (Codex, from Content Factory's own script) and place (the same Claude
  * Code session, resumed). finished.json is written once, after the last stage. */
-import { createJobFolder, writeFinished, setAsideFinished, readJobFolder, listJobs, jobStatus, jobActions, claudeCommandLine, cleanModel, newSessionId, trustCovers, trustKey, claudeConfigPath, enqueue, dequeue, nextJob, started, holdBefore, isHeld, stopAtCheckpoint, addToRun, requeueInRun, RETRY_IN_RUN, FILES } from './runner.mjs';
+import { createJobFolder, writeFinished, setAsideFinished, readJobFolder, listJobs, jobStatus, jobActions, codexCommandLine, providerOf, claudeCommandLine, cleanModel, newSessionId, trustCovers, trustKey, claudeConfigPath, enqueue, dequeue, nextJob, started, holdBefore, isHeld, stopAtCheckpoint, addToRun, requeueInRun, RETRY_IN_RUN, FILES } from './runner.mjs';
 import { DONE_FILE } from '../create/job.mjs';
 import { withHelperModels } from '../content/prompt.mjs';
 import { DIR as PIC_DIR, FILES as PIC, checkRequest, planFile, pictureScript, pictureCommandLine, checkMade, placePrompt, cleanCap, cleanPromptText, limitReset, resetWords, RESET_MARGIN_MS, MAX_AUTO_WAITS, triedAndNotMade } from './pictures.mjs';
@@ -84,10 +84,12 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
   async function submit(ticket, prompt, opts = {}) {
     const { outbox } = where();
     // `helperModels`: the model to pass each WorkWork helper (catalog HELPER_STEPS), written into the prompt.
-    const text = opts.helperModels ? withHelperModels(prompt, opts.helperModels) : prompt;
+    const provider = providerOf(opts.provider);
+    const text = provider === 'claude' && opts.helperModels ? withHelperModels(prompt, opts.helperModels) : prompt;
     const { dir } = await createJobFolder(sys, outbox, ticket, text, { copies: opts.copies ?? [], references: opts.references ?? [] });
     q = enqueue(q, ticket.jobId);
     const model = cleanModel(opts.model);
+    if (provider === 'codex') q.runs[ticket.jobId] = { ...q.runs[ticket.jobId], provider };
     if (model) q.runs[ticket.jobId] = { ...q.runs[ticket.jobId], model };
     // Pictures by Codex: Matt picked it for this deck or document. Kept with the run, outside the ticket.
     if (opts.pictures) q.runs[ticket.jobId] = { ...q.runs[ticket.jobId], pictures: { ...pictureKind(opts.pictures), cap: cleanCap(opts.pictures.cap), stage: 'build' } };
@@ -127,6 +129,14 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
       return 'skipped';
     }
     const prev = q.runs[jobId] ?? { attempt: 0 };
+    const codex = providerOf(prev.provider) === 'codex';
+    if (codex && !(await sys.readText(sys.join(workwork, 'AGENTS.md')).catch(() => '')).includes('factory-template-v1')) {
+      q = dequeue(q, jobId);
+      q.runs[jobId] = { ...prev, startError: { at: now().toISOString(), message: 'Update WorkWork for Codex document creation, then retry.' } };
+      await persist();
+      await refresh();
+      return 'skipped';
+    }
     const resume = !!prev.resume && !!prev.sessionId;
     // Set the last run's markers aside before this one starts. If a file can't be moved (on
     // Windows, another program has it open), the job leaves the line with the reason, the last run
@@ -146,7 +156,7 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
       // A done marker from an earlier attempt would close this one at once: keep it aside, as with finished.json.
       step = 'its done marker';
       const donePath = sys.join(dir, DONE_FILE);
-      if (await sys.exists(donePath)) await sys.rename(donePath, sys.join(dir, `.done-attempt-${prev.attempt || 1}-${Date.now()}.json`));
+      if (!(codex && resume && ['waiting', 'pictures'].includes(prev.pictures?.stage)) && await sys.exists(donePath)) await sys.rename(donePath, sys.join(dir, `.done-attempt-${prev.attempt || 1}-${Date.now()}.json`));
       // A fresh start (not a resume) of a deck with Codex pictures begins again at the build: the
       // last attempt's pictures folder is kept aside, never deleted.
       step = 'its pictures folder';
@@ -186,15 +196,16 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     // never adds a second question to every job. A run cancelled or cut off before then asks again next time.
     // Only a build asks: the picture and place stages of a deck with Codex pictures come after one.
     const tk = trustKey(outbox, sys.platform);
-    const askTrust = stage === 'build' && !!outbox && !q.trustAsked?.[tk] && !(await claudeTrusts(outbox));
+    const askTrust = !codex && stage === 'build' && !!outbox && !q.trustAsked?.[tk] && !(await claudeTrusts(outbox));
     const line = stage === 'pictures' ? pictureCommandLine(sys.join(dir, PIC_DIR, PIC.script))
+      : codex ? codexCommandLine({ platform: sys.platform, workwork, jobDir: dir, model, resume, ask: stage === 'place' ? placeAsk(dir, prev.pictures.doc) : '' })
       : stage === 'place' ? claudeCommandLine({ platform: sys.platform, claude, jobDir: dir, promptPath: sys.join(dir, FILES.prompt), sessionId, resume: true, model, ask: placeAsk(dir) })
       : claudeCommandLine({ platform: sys.platform, claude, jobDir: dir, promptPath: sys.join(dir, FILES.prompt), sessionId, resume, model, trustDir: askTrust ? outbox : '' });
     // A job that waited in a paused queue can run on a newer WorkWork than its ticket records: say so.
     const made = job.ticket.workwork?.commit;
     const head = made && sys.exec ? await sys.exec('git rev-parse HEAD', { cwd: workwork, timeout: 15000 }).then((r) => (r.code === 0 ? r.stdout.trim() : null), () => null) : null;
     const moved = head && head !== made ? `\x1b[33mWorkWork has moved on since this job was made (${made.slice(0, 7)} → ${head.slice(0, 7)}); it runs on ${head.slice(0, 7)}.\x1b[0m\r\n` : null;
-    run = { jobId, proc: null, attempt, ticketSha256: job.ticketSha256, dir, how: null, heard: Date.now(), closing: false, stage, sessionId, model, claude, workwork, trustAsked: askTrust ? tk : null };
+    run = { jobId, codex, proc: null, attempt, ticketSha256: job.ticketSha256, dir, how: null, heard: Date.now(), closing: false, stage, sessionId, model, claude, workwork, trustAsked: askTrust ? tk : null };
     out.set(jobId, '');
     if (job.ticket.workwork?.commit && job.ticket.workwork.pulled === false) keepOut(jobId, '\x1b[33mWorkWork wasn\'t brought up to date for this job; it runs on the copy on this computer.\x1b[0m\r\n');
     if (moved) keepOut(jobId, moved);
@@ -250,10 +261,10 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
       if (await sys.exists(sys.join(pdir, PIC.plan))) return stop('The pictures for this attempt were already asked for once, so Codex was not run again.');
       let json = null;
       try { json = JSON.parse((await sys.readText(sys.join(pdir, PIC.request))).replace(/^\uFEFF/, '')); } catch { /* none */ }
-      if (!json) return stop("Claude Code didn't leave the picture list, so no pictures were made.");
+      if (!json) return stop("The creator didn't leave the picture list, so no pictures were made.");
       // A document may need no picture at all: an empty list is Claude Code's choice, not a failure.
       if (pic.doc && Array.isArray(json.pictures) && !json.pictures.length && json.schema === 'shull.pictures/1') {
-        say(r, 'Claude Code asked for no pictures, so Codex was not run. The document stands as built.', 36);
+        say(r, 'The creator asked for no pictures, so Codex was not run. The document stands as built.', 36);
         await setPictures(r.jobId, { stage: 'skipped', none: true, why: 'Claude Code asked for no pictures.' });
         return null;
       }
@@ -266,7 +277,7 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
       if (await sys.exists(madeDir)) await sys.rename(madeDir, sys.join(pdir, `.made-before-codex-${Date.now()}`));
       await writeJson(pdir, PIC.plan, planFile({ jobId: r.jobId, style, take, cap: pic.cap, greyscale: pic.greyscale === true }));
       await sys.writeText(sys.join(pdir, PIC.script), pictureScript());
-      await doneAside(r);
+      if (!r.codex) await doneAside(r); // Codex may finish without pictures. Archive before placement instead.
       r.stage = 'pictures';
       await setPictures(r.jobId, { stage: 'pictures', planned: take.length, over: over.map((p) => p.file), problems });
       say(r, `${pic.doc ? 'Document' : 'Deck'} built. Codex now makes ${take.length} picture${take.length === 1 ? '' : 's'} on your ChatGPT plan${over.length ? ` (${over.length} more are over this ${pic.doc ? 'document' : 'deck'}'s limit of ${cleanCap(pic.cap)})` : ''}.`, 36);
@@ -306,10 +317,37 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
       await doneAside(r);
       r.stage = 'place';
       await setPictures(r.jobId, { stage: 'place', made: checked.length, notMade: missing.map((p) => ({ file: p.file, why: p.why })), stopped: stoppedWhy });
-      say(r, `${checked.length} of ${planned} picture${planned === 1 ? '' : 's'} made. Claude Code now has the Auditor check them and places the ones that pass.`, 36);
+      say(r, `${checked.length} of ${planned} picture${planned === 1 ? '' : 's'} made. The creator now has the Auditor check them and places the ones that pass.`, 36);
+      if (r.codex) return codexCommandLine({ platform: sys.platform, workwork: r.workwork, jobDir: r.dir, model: r.model, ask: placeAsk(r.dir, pic.doc) });
       return claudeCommandLine({ platform: sys.platform, claude: r.claude, jobDir: r.dir, promptPath: sys.join(r.dir, FILES.prompt), sessionId: r.sessionId, resume: true, model: r.model, ask: placeAsk(r.dir, pic.doc) });
     }
     return null;
+  }
+
+  // Only run the verifier from the WorkWork checkout. No job filenames or model
+  // output become shell syntax. The encoded argument is UTF-8 on both platforms.
+  async function verifyTemplate(dir) {
+    const { workwork, python } = where();
+    const exe = ['py -3', 'python', 'python3'].includes(python) ? python : sys.platform === 'win32' ? 'py -3' : 'python3';
+    const folder = btoa(String.fromCharCode(...new TextEncoder().encode(dir)));
+    const result = await sys.exec(exe + ' -B -X utf8 scripts/check_factory_template.py --encoded-job ' + folder,
+      { cwd: workwork, timeout: 90000 });
+    if (result.code !== 0 || !result.stdout?.includes('Template check passed')) {
+      throw new Error((result.stderr || result.stdout || 'WorkWork template check failed.').trim().slice(-500));
+    }
+  }
+
+  // An interactive CLI can exit successfully even if the user only opened it and quit.
+  async function codexComplete(dir, ticket, check = false) {
+    try {
+      const marker = JSON.parse((await sys.readText(sys.join(dir, DONE_FILE))).replace(/^\uFEFF/, ''));
+      if (marker?.done !== true || !ticket) return false;
+      for (const o of ticket.resources.flatMap(x => x.outputs)) {
+        if (o.required !== false && !(await sys.exists(sys.join(dir, o.expectedName)))) return false;
+      }
+    } catch { return false; }
+    if (check) await verifyTemplate(dir);
+    return true;
   }
 
   /** Close a run whose last step is done, once the terminal has gone quiet. */
@@ -319,8 +357,10 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     r.checking = true;
     try {
       if (run !== r || !(await sys.exists(sys.join(r.dir, DONE_FILE)))) return;
+      if (r.codex && !(await codexComplete(r.dir, jobs.find(j => j.ticket.jobId === r.jobId)?.ticket))) return;
+      if (run !== r) return;
       r.closing = true;
-      keepOut(r.jobId, '\r\n\x1b[32mThe job says it is done. Closing Claude Code so File Butler can check the files.\x1b[0m\r\n');
+      keepOut(r.jobId, '\r\n\x1b[32mThe job says it is done. Closing the session so File Butler can check the files.\x1b[0m\r\n');
       await r.proc.write('/exit\r');
       changed('closing');
     } finally { r.checking = false; }
@@ -335,6 +375,19 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     ending = (async () => {
       // The trust question was put and the build went on past it: it isn't asked again, whatever the answer.
       if (r.trustAsked && r.how !== 'cancel' && Number.isInteger(exitCode)) { q = { ...q, trustAsked: { ...(q.trustAsked ?? {}), [r.trustAsked]: now().toISOString() } }; r.trustAsked = null; }
+      if (r.codex && r.stage !== 'pictures' && !r.how && exitCode === 0) {
+        try {
+          if (!await codexComplete(r.dir, jobs.find(j => j.ticket.jobId === jobId)?.ticket, true)) {
+            throw new Error('Codex closed before the completion marker and required files were ready.');
+          }
+          say(r, 'WorkWork template check passed.', 32);
+        } catch (err) {
+          const message = String(err?.message ?? err) + ' Resume to correct the files and repeat the audit.';
+          q.runs[jobId] = { ...q.runs[jobId], startError: { at: now().toISOString(), message } };
+          say(r, message, 31);
+          exitCode = 1;
+        }
+      }
       let next = null;
       try { next = await nextStage(r, exitCode); } catch (e) { say(r, `The picture step stopped: ${String(e?.message ?? e).slice(0, 200)}. ${kept(q.runs[jobId]?.pictures)}`); await setPictures(r.jobId, { stage: 'skipped', why: 'error' }).catch(() => {}); }
       // Paused for the ChatGPT limit: no finished marker, so File Butler waits too; the next job in line goes now.
@@ -362,10 +415,10 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
         const list = (v) => (Array.isArray(v) ? v : []);
         await setPictures(jobId, { stage: 'done', placed: review ? list(review.placed).length : null, rejected: review ? list(review.rejected).map((x) => ({ file: String(x?.file ?? ''), reason: String(x?.reason ?? '').slice(0, 300) })) : null });
       }
-      await writeFinished(sys, r.dir, { jobId, ticketSha256: r.ticketSha256, outcome, exitCode: Number.isInteger(exitCode) ? exitCode : null, attempt: r.attempt, now: now() });
+      await writeFinished(sys, r.dir, { jobId, ticketSha256: r.ticketSha256, outcome, exitCode: !r.codex && Number.isInteger(exitCode) ? exitCode : null, attempt: r.attempt, now: now() });
       // How long a finished run took, so the progress estimate learns from this computer's own history.
       const made = jobs.find((x) => x.ticket.jobId === jobId);
-      q.runs[jobId] = { ...q.runs[jobId], outcome, endedAt: now().toISOString(), files: made ? made.ticket.resources.flatMap((x) => x.outputs).length : undefined };
+      q.runs[jobId] = { ...q.runs[jobId], ...(r.codex ? { codexExitCode: exitCode } : {}), outcome, endedAt: now().toISOString(), files: made ? made.ticket.resources.flatMap((x) => x.outputs).length : undefined };
       await persist();
       // Read the folder before letting go of the run, so the job never shows as Interrupted between.
       jobs = await listJobs(sys, where().outbox);
@@ -416,6 +469,9 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     if (run?.jobId === jobId) return;
     const job = await readJobFolder(sys, sys.join(where().outbox, jobId));
     if (!job || job.finished) return;
+    if (outcome === 'completed' && q.runs[jobId]?.provider === 'codex' && !(await codexComplete(job.dir, job.ticket, true))) {
+      throw new Error('The Codex job needs its required files and .done.json before handoff.');
+    }
     if (q.order.includes(jobId)) q = dequeue(q, jobId);
     endWait(jobId, outcome === 'cancelled' ? 'You stopped it.' : 'You marked it done.');
     clearStartError(jobId);
@@ -510,6 +566,18 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
    * Change the model a job runs with next: any job not running now (waiting, interrupted, stopped). A resume
    * keeps its conversation and goes on in the new model. '' goes back to Claude Code's own setting.
    */
+  async function setProvider(jobId, value, model = '') {
+    const prev = q.runs[jobId];
+    if (!prev || starting || run?.jobId === jobId || finishing.has(jobId) || prev.pictures?.stage === 'waiting') return false;
+    const provider = providerOf(value);
+    if (provider === providerOf(prev.provider)) return true;
+    // A provider switch starts fresh, never resume a conversation from the other CLI.
+    q.runs[jobId] = { ...prev, provider, model: cleanModel(model), sessionId: null, resume: false };
+    await persist();
+    changed('model');
+    return true;
+  }
+
   async function setModel(jobId, model) {
     if (run?.jobId === jobId) return false;
     const m = cleanModel(model);
@@ -539,7 +607,7 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
   }
 
   return {
-    refresh, submit, kick, finish, cancel, retry, resume, stop, done, setPaused, retryRun, cancelRun, setModel, modelOf, finishPictures, wakeWaiting,
+    refresh, submit, kick, finish, cancel, retry, resume, stop, done, setPaused, retryRun, cancelRun, setProvider, setModel, modelOf, finishPictures, wakeWaiting,
     /** Stop the timers (tests, or a window closing). */
     dispose: () => { clearInterval(waitTimer); clearTimeout(firstWake); },
     write: (d) => run?.proc.write(d),

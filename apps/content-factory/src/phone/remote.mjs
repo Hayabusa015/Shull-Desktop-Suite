@@ -62,6 +62,7 @@ export function makeRequest(choices, { id, now = new Date(), known = null }) {
   return {
     v: 1, kind: 'request', id, createdAt: at, updatedAt: at, state: 'waiting',
     course, unit: Number(unit), codes: [...codes], familyId, split: split === 'combined' || split === 'each' ? split : null,
+    ...(choices.provider === 'codex' ? { provider: 'codex' } : {}),
     forms: keepForms, options: keepOpts, notes: { overall: cut(notes.overall), sections: secNotes },
   };
 }
