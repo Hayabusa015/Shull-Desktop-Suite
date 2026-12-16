@@ -140,11 +140,11 @@ export function install(app) {
   function examJobView(course) {
     if (!tickedKinds(examOptsFor(course)).length || examPlanless(course)) return '';
     return `<h2 class="sub">Notes</h2>
-      <p class="lede">Anything you write here goes to Claude Code in every prompt for this ${esc(EXAM_LABEL[state.exam].toLowerCase())}.</p>
+      <p class="lede">Anything you write here goes to the selected AI in every prompt for this ${esc(EXAM_LABEL[state.exam].toLowerCase())}.</p>
       <label class="opt wide"><span>Notes for the ${esc(EXAM_LABEL[state.exam].toLowerCase())}</span><textarea data-xnote rows="3" placeholder="e.g. lean on the labs, leave out half-life calculations">${esc(examNotesFor(course))}</textarea></label>
       ${refsView(examRefsKey(course), examOptsFor(course).study
         ? `Attach the finished ${EXAM_LABEL[state.exam].toLowerCase()} test, and its key if you like. The study guide is built from it: it covers what the test covers, with new questions, and the key is only used to check it. Every job you generate here gets the files.`
-        : 'Attach any document for Claude Code to build from, such as your notes or last year\'s version. Every job you generate here gets the files.')}
+        : 'Attach any document for the selected AI to build from, such as your notes or last year\'s version. Every job you generate here gets the files.')}
       <h2 class="sub">Preview</h2>
       <div id="preview">${examPreview(course)}</div>`;
   }
@@ -159,7 +159,7 @@ export function install(app) {
       if (j.problems.length) return `<div class="xjob">${head}<div class="notice">${icon('warn')}<span><strong>This can't be generated yet.</strong> ${j.problems.map(esc).join(' ')}</span></div></div>`;
       return `<div class="xjob">${head}${j.plan.warnings.map((w) => `<div class="notice">${icon('warn')}<span>${esc(w)}</span></div>`).join('')}
         <ul class="files"><li><span class="rline">Units ${esc(j.plan.selection.numbers.join(', '))} · ${j.plan.selection.codes.length} sections</span><ul>${files}</ul></li></ul>
-        <details class="ticket"><summary>The prompt</summary><textarea class="prompt" rows="14" readonly spellcheck="false" aria-label="The prompt for Claude Code">${esc(j.prompt)}</textarea>
+        <details class="ticket"><summary>The prompt</summary><textarea class="prompt" rows="14" readonly spellcheck="false" aria-label="The prompt for the selected AI">${esc(j.prompt)}</textarea>
           <div class="selbtns"><button class="btn" data-act="copy-xprompt" data-k="${j.kindId}">Copy prompt</button></div></details>
         <details class="ticket"><summary>The job ticket File Butler will read</summary><pre>${esc(JSON.stringify(j.shown, null, 2))}</pre></details></div>`;
     }).join('');
@@ -244,7 +244,7 @@ export function install(app) {
       <p class="lede">${esc(lede)}</p>
       ${list.length ? `<ul class="reflist">${list.map((r, i) => `<li><code>${esc(r.name)}</code><span class="muted">${esc(refKind(r.name))} · ${esc(sizeWords(r.size))}</span><button class="btn" data-act="ref-remove" data-key="${esc(key)}" data-i="${i}" aria-label="Remove ${esc(r.name)}">${icon('x', { size: 14 })}Remove</button></li>`).join('')}</ul>` : ''}
       <div class="refadd">${room ? `<label class="btn press">${icon('folder', { size: 16 })}Attach a document<input type="file" class="cf-reffile" data-key="${esc(key)}" accept="${REF_ACCEPT}" multiple hidden></label>` : ''}
-        <span class="muted">${room ? 'Or drop files here. ' : ''}Word, PDF, PowerPoint, Excel, text or pictures, up to ${REF_LIMITS.files}. They go in the job folder for Claude Code to read, File Butler never files them, and they're cleared once you generate.</span></div>
+        <span class="muted">${room ? 'Or drop files here. ' : ''}Word, PDF, PowerPoint, Excel, text or pictures, up to ${REF_LIMITS.files}. They go in the job folder for the selected AI to read, File Butler never files them, and they're cleared once you generate.</span></div>
       ${err ? `<p class="xwarn refwarn">${icon('warn', { size: 14 })}${esc(err)}</p>` : ''}
     </div>`;
   }
@@ -316,13 +316,13 @@ export function install(app) {
       return `<label class="opt"><span>${esc(d.label)}</span><select data-opt="${d.id}">${d.choices.map((c) => `<option value="${esc(c)}" ${c === (v ?? '') ? 'selected' : ''}>${c ? esc(c) : 'No preference'}</option>`).join('')}</select></label>`;
     };
     return `<h2 class="sub">Notes and options</h2>
-      <p class="lede">Anything you write here goes to Claude Code in the prompt. WorkWork's own rules still decide what is allowed.</p>
+      <p class="lede">Anything you write here goes to the selected AI in the prompt. WorkWork's own rules still decide what is allowed.</p>
       <label class="opt wide"><span>Notes for the whole job</span><textarea data-note="overall" rows="3" placeholder="e.g. keep it to one page, tie it to last week's lab">${esc(n.overall)}</textarea></label>
       <div class="secnotes">${sections.map((s) => `<label class="opt"><span><b>${esc(s.code)}</b> ${esc(s.title)}</span><textarea data-note="${esc(s.code)}" rows="2" placeholder="Notes for this section (optional)">${esc(n.sections?.[s.code] ?? '')}</textarea></label>`).join('')}</div>
       ${optionsFor(family.id).length ? `<div class="optgrid">${optionsFor(family.id).map(control).join('')}</div>` : ''}
       ${refsView(unitRefsKey(course, unit), templateType(family.id) === 'Study_Guide'
         ? 'Attach the finished test, and its key if you like. The study guide is built from it: it covers what the test covers, with new questions, and the key is only used to check it.'
-        : 'Attach any document for Claude Code to build from, such as the finished test, your notes or last year\'s version.')}
+        : 'Attach any document for the selected AI to build from, such as the finished test, your notes or last year\'s version.')}
       <fieldset class="opt forms"><legend>Also make</legend><div class="checks">${formsFor(family.id).map((f) => `<label class="chk"><input type="checkbox" data-form="${f.id}" ${state.forms[f.id] ? 'checked' : ''} /><span>${esc(f.label)}<small>${esc(f.hint)}</small></span></label>`).join('')}</div></fieldset>
       <h2 class="sub">Preview</h2>
       <div id="preview">${previewView(course, unit)}</div>`;
@@ -362,14 +362,14 @@ export function install(app) {
     const dirty = state.pack.origin?.localChanges;
     return `${j.problems.length ? `<div class="notice">${icon('warn')}<span><strong>This can't be generated yet.</strong> ${j.problems.map(esc).join(' ')}</span></div>` : `<div class="okline">${icon('check', { size: 16 })}Ready to generate. ${j.plan.resources.length} document${j.plan.resources.length === 1 ? '' : 's'}, ${j.plan.resources.reduce((n, r) => n + r.outputs.length, 0)} file${j.plan.resources.reduce((n, r) => n + r.outputs.length, 0) === 1 ? '' : 's'} expected.</div>`}
       ${j.pictures ? picturesNotice(j.pictures) : ''}
-      <h3 class="sub3">Files Claude Code will be asked for</h3>
+      <h3 class="sub3">Files the selected AI will be asked for</h3>
       <p class="muted">Names are made by WorkWork's own naming rules.</p>
       <ul class="files">${files}</ul>
       <p class="muted">Built against WorkWork <code>${esc(String(state.pack.commit).slice(0, 7))}</code>${dirty ? ' (this folder has changes that aren\'t committed)' : ''}. WorkWork is brought up to date when you generate.</p>
       <h3 class="sub3">The prompt</h3>
       <p class="muted">Edit it if you like. It starts at the Overseer and points at WorkWork's rules instead of copying them.</p>
       ${stale ? `<div class="notice">${icon('warn')}<span>You edited the prompt, then changed the job. Your text is kept.</span><button class="btn" data-act="reset-prompt">Use the new prompt</button></div>` : ''}
-      <textarea id="prompt" class="prompt" rows="16" spellcheck="false" aria-label="The prompt for Claude Code">${esc(text)}</textarea>
+      <textarea id="prompt" class="prompt" rows="16" spellcheck="false" aria-label="The prompt for the selected AI">${esc(text)}</textarea>
       <div class="selbtns"><button class="btn" data-act="copy-prompt">Copy prompt</button>${edited ? '<button class="btn" data-act="reset-prompt">Reset to the generated prompt</button>' : ''}</div>
       <details class="ticket"><summary>The job ticket File Butler will read</summary><pre>${esc(JSON.stringify(j.shown, null, 2))}</pre></details>`;
   }
@@ -380,7 +380,7 @@ export function install(app) {
     const win = state.sys?.platform === 'win32';
     const what = doc ? 'document' : 'deck';
     const left = doc ? `The document is built complete first, so a picture that isn't made or doesn't pass is simply left out. Pictures are ${esc(String(styleName).toLowerCase())}s, with no words or numbers in them.` : "A slide whose picture isn't made or doesn't pass keeps the plain dark ground. The deck is built in the Studio look.";
-    return `<div class="notice">${icon('info', { size: 16 })}<span><strong>Codex makes up to ${cap} pictures for this ${what}</strong> on your ChatGPT plan, after Claude Code builds it: about ${use.fiveHour}% of your 5-hour limit and ${use.weekly}% of your weekly limit at most (estimated from the December 14 test; Claude Code may ask for fewer). Each picture is made once, with no retries, and it stops before the first one unless Codex is signed in with ChatGPT. If your ChatGPT limit is reached partway, the job waits in the Queue (marked In progress, in yellow) and makes the rest after the limit resets. The Auditor checks the pictures before they are placed. ${left} Picking this is for this ${what} only. If your ChatGPT account has bought Codex credits, Codex may use them once the plan's limit is reached; Content Factory can't see that, so check <code>/status</code> in Codex if you're unsure. Change the limit in Settings, Jobs.${win ? '' : ' <strong>This computer isn\'t Windows, so no pictures will be made here.</strong>'}</span></div>`;
+    return `<div class="notice">${icon('info', { size: 16 })}<span><strong>Codex makes up to ${cap} pictures for this ${what}</strong> on your ChatGPT plan, after the selected AI builds it: about ${use.fiveHour}% of your 5-hour limit and ${use.weekly}% of your weekly limit at most (estimated from the December 14 test; the selected AI may ask for fewer). Each picture is made once, with no retries, and it stops before the first one unless Codex is signed in with ChatGPT. If your ChatGPT limit is reached partway, the job waits in the Queue (marked In progress, in yellow) and makes the rest after the limit resets. The Auditor checks the pictures before they are placed. ${left} Picking this is for this ${what} only. If your ChatGPT account has bought Codex credits, Codex may use them once the plan's limit is reached; Content Factory can't see that, so check <code>/status</code> in Codex if you're unsure. Change the limit in Settings, Jobs.${win ? '' : ' <strong>This computer isn\'t Windows, so no pictures will be made here.</strong>'}</span></div>`;
   }
 
   function renderPreview() {

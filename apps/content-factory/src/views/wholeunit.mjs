@@ -65,7 +65,7 @@ export function install(app) {
     return `<p class="lede">Everything Unit ${unit.number} needs, in the order WorkWork builds it: start of the unit, slides, notes, practice, labs, quiz, study guide, test. Each document becomes its own job, one per section where the template makes one per section. What's already made starts unticked.</p>
       ${stageHtml}
       <h2 class="sub">Notes</h2>
-      <p class="lede">Anything you write here goes to Claude Code in every prompt for this unit.</p>
+      <p class="lede">Anything you write here goes to the selected AI in every prompt for this unit.</p>
       <label class="opt wide"><span>Notes for the whole unit</span><textarea data-wunote rows="3" placeholder="e.g. lean on the flame test lab, keep the practice sets to calculations">${esc(state.wuNotes[key(course, unit)] ?? '')}</textarea></label>
       <h2 class="sub">The plan</h2>
       <div id="wuplan">${planView(course, unit, w)}</div>

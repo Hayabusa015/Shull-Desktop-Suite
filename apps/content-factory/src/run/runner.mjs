@@ -162,7 +162,7 @@ export function jobStatus(job, { running = false, queued = false, started = fals
   }
   if (!r || r.state === 'waiting') {
     if (o === 'cancelled') return { key: 'cancelled', label: 'Cancelled · waiting for File Butler', tone: 'off', final: false };
-    if (o === 'failed') return { key: 'failed', label: 'Claude Code stopped with an error · waiting for File Butler', tone: 'bad', final: false };
+    if (o === 'failed') return { key: 'failed', label: 'Document creation stopped with an error · waiting for File Butler', tone: 'bad', final: false };
     return { key: 'generated', label: 'Generated · waiting for File Butler', tone: 'wait', final: false };
   }
   if (['ready', 'partly-filed', 'failed'].includes(r.state) && job.fileRequest && job.fileRequest.requestId !== r.fileRequestId) {
@@ -349,4 +349,37 @@ export function runProgress(run, keyOf) {
     cancelled: count(['cancelled']),
     gone: keys.filter((k) => k == null).length,
   };
+}
+
+
+/** Missing provider means a job created before the picker shipped. */
+export const providerOf = (value) => value === 'codex' ? 'codex' : 'claude';
+
+/** Interactive Codex has its own session IDs. Continue from the ticket and files,
+ * never from a global "last" session that could belong to another job.
+ * The job is the writable workspace. WorkWork is only a source of instructions. */
+export function codexCommandLine({ platform, workwork, jobDir, model, resume, ask, copy = false }) {
+  const q = s => shellQuote(platform, s);
+  const win = platform === 'win32';
+  const brief = [
+    'Content Factory assigned this document job to Codex. Read ' + workwork + '/AGENTS.md and follow codex-document-v1 before doing anything else.',
+    'WorkWork paths in the prompt are relative to ' + workwork + '. The current directory is the only job folder. Read job.json and prompt.md.',
+    'Use separate Codex subagents for building and auditing. Ignore Claude helper model settings.',
+    ask || (resume ? 'Continue from existing files. Check what is already complete first.' : 'Follow the job prompt.'),
+    'Write .done.json only after all required files and independent checks for this stage are complete.'
+  ].join(' ');
+  const m = cleanModel(model);
+  const args = ['--cd', q(jobDir), '--sandbox workspace-write', '-c model_provider=openai',
+    '-c forced_login_method=chatgpt', ...(m ? ['--model', q(m)] : []), '--', q(brief)].join(' ');
+  const fix = q('Codex needs ChatGPT sign-in. Run codex login and choose ChatGPT. No other provider was started.');
+  if (win) {
+    const cmd = "$cfCodex = (Get-Command codex -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source; " +
+      "$cfLogin = if ($cfCodex) { (& $cfCodex login status 2>&1 | ForEach-Object { \"$_\" }) -join ' ' }; " +
+      "if ($cfCodex -and $LASTEXITCODE -eq 0 -and $cfLogin -match 'Logged in using ChatGPT') { & $cfCodex " + args +
+      "; $cfResult = $LASTEXITCODE } else { Write-Warning " + fix + "; $cfResult = 1 }";
+    return cmd + (copy ? '' : '; exit $cfResult');
+  }
+  const cmd = 'if cfLogin=$(codex login status 2>&1) && printf "%s" "$cfLogin" | grep -qi "Logged in using ChatGPT"; then codex ' +
+    args + '; else echo ' + fix + ' >&2; false; fi';
+  return cmd + (copy ? '' : '; exit $?');
 }

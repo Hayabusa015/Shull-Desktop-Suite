@@ -96,7 +96,7 @@ export function install(app) {
     const busyNow = state.ctl?.running;
     const files = j.plan.outputs.map((o) => `<li><code>${esc(o.expectedName)}</code>${o.existing ? '' : '<span class="opt-tag">new</span>'}${o.required === false ? '<span class="opt-tag">optional</span>' : ''}<span class="role">${esc([o.role, o.version && `version ${o.version}`, o.differentiation].filter(Boolean).join(' · '))}</span></li>`).join('');
     return `${j.problems.length ? `<div class="notice">${icon('warn')}<span><strong>Not ready yet.</strong> ${j.problems.map(esc).join(' ')}</span></div>` : `<div class="okline">${icon('check', { size: 16 })}Ready to generate. ${j.plan.outputs.length} file${j.plan.outputs.length === 1 ? '' : 's'} expected.</div>`}
-      <h3 class="sub3">Files Claude Code will be asked for</h3>
+      <h3 class="sub3">Files the selected AI will be asked for</h3>
       <p class="muted">The same names the document has now, so File Butler stores each as a new version. Key files that are new are named by WorkWork's naming rules.</p>
       <ul class="files"><li><span class="rline">${esc(j.resource.title)}</span><ul>${files}</ul></li></ul>
       <details class="ticket"><summary>The prompt</summary><pre>${esc(j.prompt)}</pre></details>

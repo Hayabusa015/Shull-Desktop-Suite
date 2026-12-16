@@ -111,6 +111,13 @@ export function installRipple(root = document) {
   });
 }
 
+/** The same two choices appear on Create, Settings, Queue and the phone. */
+export function providerTabs(provider, jobId = '') {
+  return `<span class="seg" role="group" aria-label="Document creator">${['claude', 'codex'].map(id =>
+    `<button type="button" data-creator="${id}" data-job="${esc(jobId)}" aria-pressed="${id === (provider === 'codex' ? 'codex' : 'claude')}">${id === 'codex' ? 'Codex' : 'Claude'}</button>`
+  ).join('')}</span>`;
+}
+
 /**
  * The Claude model picker (catalog MODELS). `attrs` says which job or setting it changes. A model no longer in the
  * list still shows, by its own name, so a job made with it doesn't quietly change.

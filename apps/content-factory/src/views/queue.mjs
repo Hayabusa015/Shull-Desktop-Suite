@@ -5,13 +5,13 @@ import { ready, pullWorkWork } from '../core/setup.mjs';
 import { courseList } from '../core/workwork.mjs';
 import { loadQueue, saveQueue, loadReviews, saveSettings } from '../core/settings.mjs';
 import { createControl } from '../run/control.mjs';
-import { cleanModel } from '../run/runner.mjs';
+import { providerOf, cleanModel } from '../run/runner.mjs';
 import { modelEntry, helperModels } from '../content/catalog.mjs';
 import { checkTicket } from '../check.mjs';
 import { buildTicket, canTicket, newJobId } from '../create/job.mjs';
 import { EXAM_LABEL, buildExamTicket } from '../create/exam.mjs';
 import { estimate, secondsPerFile, filesDone, clock } from '../run/progress.mjs';
-import { submitButton, jobStages, pipeline, segments, dial, modelSelect } from '../core/ui.mjs';
+import { submitButton, jobStages, pipeline, segments, dial, providerTabs, modelSelect } from '../core/ui.mjs';
 import { endedState, findSessionDir, readCrew, settleCrew, shortCount, shortTime } from '../run/crew.mjs';
 import { pictureStatus } from '../run/pictures.mjs';
 
@@ -68,14 +68,36 @@ export function install(app) {
 
   /* ---------- the Claude model each job runs with ---------- */
   /** The model new jobs run with: the last one picked, kept in this computer's settings. '' is Claude Code's own setting. */
-  const pickedModel = () => cleanModel(state.settings.model);
+  const pickedProvider = () => providerOf(state.settings.provider);
+  const pickedModel = (provider = pickedProvider()) => cleanModel(provider === 'codex' ? state.settings.codexModel : state.settings.model);
+  const creatorName = (provider, m) => provider === 'codex' ? (m ? 'Codex · ' + m : 'Codex') : 'Claude · ' + modelName(m);
+  document.addEventListener('click', async e => {
+    const b = e.target.closest?.('button[data-creator]');
+    if (!b || state.generating) return;
+    const provider = providerOf(b.dataset.creator);
+    try {
+      if (b.dataset.job) {
+        if (!await state.ctl.setProvider(b.dataset.job, provider, pickedModel(provider))) toast('Wait for the current step to finish.');
+        renderQueueParts();
+        return;
+      }
+      state.settings = { ...state.settings, provider };
+      // Keep an edited prompt and attached files in place.
+      document.querySelectorAll('button[data-creator][data-job=""]').forEach(el => el.setAttribute('aria-pressed', String(el.dataset.creator === provider)));
+      document.querySelectorAll('[data-creator-model]').forEach(el => { el.innerHTML = creatorModel(); });
+      if (state.sys) await saveSettings(state.sys, state.settings);
+    } catch (err) { fail(err); }
+  });
+  const creatorModel = () => pickedProvider() === 'codex'
+    ? `<span class="muted">${esc(pickedModel() || 'ChatGPT plan')}</span>`
+    : modelSelect(pickedModel(), { label: 'Claude model for this job' });
   const modelName = (id) => modelEntry(id).label;
   /** Pick the model for new jobs, from beside any Generate button or from Settings. It stays picked. */
   async function pickModel(id) {
     state.settings = { ...state.settings, model: cleanModel(id) };
     await saveSettings(state.sys, state.settings).catch(fail);
     // Every other picker on the page shows the same choice.
-    document.querySelectorAll('select[data-model-pick]').forEach((s) => { if (s.value !== pickedModel()) s.value = pickedModel(); s.closest('.modelpick')?.setAttribute('title', modelEntry(pickedModel()).note); });
+    document.querySelectorAll('select[data-model-pick]').forEach((s) => { if (s.value !== pickedModel('claude')) s.value = pickedModel('claude'); s.closest('.modelpick')?.setAttribute('title', modelEntry(pickedModel('claude')).note); });
   }
   document.addEventListener('change', (e) => {
     const s = e.target.closest?.('select[data-model-pick], select[data-model-for]');
@@ -94,7 +116,7 @@ export function install(app) {
     const label = busyNow ? 'Add to the queue' : 'Generate';
     if (state.generating) return submitButton({ phase: 'queued', label: state.generateStep || 'Preparing job', act });
     if (state.genError?.act === act) return submitButton({ phase: 'failed', label: "Couldn't generate", act, reason: state.genError.message, retryAct: act });
-    return `${modelSelect(pickedModel(), { label: 'Claude model for this job' })}${submitButton({ phase: 'idle', label, act, icon: icon('pulse', { size: 16 }) })}`;
+    return `${providerTabs(pickedProvider())}<span data-creator-model>${creatorModel()}</span>${submitButton({ phase: 'idle', label, act, icon: icon('pulse', { size: 16 }) })}`;
   }
 
   /**
@@ -108,6 +130,7 @@ export function install(app) {
     const ctl = state.ctl;
     if (!ctl) throw new Error('Content Factory isn\'t set up on this computer yet.');
     if (state.generating) return false;
+    const provider = pickedProvider(), model = pickedModel(provider);
     const step = label => {
       state.generateStep = label;
       const el = document.querySelector('.submit[aria-busy=true] .submit-label');
@@ -136,17 +159,16 @@ export function install(app) {
       const { ticket, prompt, copies, references, hold, run, pictures } = await make({ pulled, jobId, createdAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z') });
       const bad = checkTicket(ticket);
       if (bad.length) throw new Error(bad.map((p) => p.message).join(' '));
-      const model = pickedModel();
       step('Adding to queue');
       // A job with Codex pictures (run/pictures.mjs) needs the picture section in the prompt it runs with.
       const usePictures = pictures && prompt.includes('\n## Pictures: Codex makes them') ? pictures : null;
-      await ctl.submit(ticket, prompt.split('<job-id>').join(jobId), { copies, references, hold, run, model, helperModels: helperModels(state.settings.stepModels), pictures: usePictures });
+      await ctl.submit(ticket, prompt.split('<job-id>').join(jobId), { copies, references, hold, run, provider, model, helperModels: helperModels(state.settings.stepModels), pictures: usePictures });
       state.promptEdit = null;
       // "Codex makes them" is a yes for this one job: the next one starts without it, and on the template's own picture style.
       if (usePictures) for (const [fam, o] of Object.entries(state.options ?? {})) if (o?.pictures) { const { pictureStyle: _s, ...rest } = o; state.options = { ...state.options, [fam]: { ...rest, pictures: '' } }; keep('options', state.options); }
       state.viewJob = jobId; keep('viewJob', jobId);
       $('.tab[data-tab="queue"]').click();
-      toast(ctl.running === jobId ? `Started with ${modelName(model)}. Claude Code is working in the terminal.` : `Added to the queue, to run with ${modelName(model)}.`, { tone: 'ok' });
+      toast(ctl.running === jobId ? `Started with ${creatorName(provider, model)}.` : `Queued for ${creatorName(provider, model)}.`, { tone: 'ok' });
       return true;
     } catch (e) {
       state.genError = { act, message: String(e?.message ?? e).replace(/^E[A-Z]+:\s*/, '') };
@@ -228,7 +250,7 @@ export function install(app) {
     $('#qlist').innerHTML = jobs.length ? jobs.map((j) => {
       const st = c.statusOf(j), t = jobTitle(j.ticket), m = c.modelOf(j.ticket.jobId);
       return `<li><button class="qitem press" data-act="view-job" data-id="${j.ticket.jobId}" aria-current="${state.viewJob === j.ticket.jobId}">
-        <span class="qt">${esc(t.title)}</span><span class="qw">${esc(t.where)}${m ? ` · ${esc(modelName(m))}` : ''}</span>
+        <span class="qt">${esc(t.title)}</span><span class="qw">${esc(t.where)} · ${esc(creatorName(c.queue.runs[j.ticket.jobId]?.provider, m))}</span>
         <span class="qs"><span class="st ${st.tone}"><i></i>${esc(st.label.split(' · ')[0])}</span><span class="muted">${esc(when(j.ticket.createdAt))}</span></span></button></li>`;
     }).join('') : '<li class="qempty">No jobs yet. Choose a template and sections on Create, then press Generate.</li>';
     $('#qsum').innerHTML = queueSummary(statusModel());
@@ -241,15 +263,18 @@ export function install(app) {
     const m = c.modelOf(j.ticket.jobId);
     // The model can change on any job that will still run: waiting in line, or stopped and offered Resume or Start again.
     const canModel = st.key !== 'generating' && (a.cancel || a.retry || a.resume);
-    const modelLine = canModel
+    const codex = run?.provider === 'codex';
+    const creator = creatorName(run?.provider, m);
+    const switcher = canModel && st.key !== 'waiting-pictures' ? providerTabs(run?.provider, j.ticket.jobId) : '';
+    const modelLine = canModel && !codex
       ? `<div class="qmodel">${modelSelect(m, { attrs: `data-model-for="${esc(j.ticket.jobId)}"`, label: 'Claude model this job runs with', words: st.key === 'queued' ? 'Runs with' : 'Next run uses' })}</div>`
       : '';
     const btn = (act, label, cls = '') => `<button class="btn press ${cls}" data-act="${act}" data-id="${j.ticket.jobId}">${label}</button>`;
-    $('#qjob').innerHTML = `<div class="qjtop"><div><h2 class="sub" style="margin:0">${esc(t.title)}</h2><p class="muted" style="margin:2px 0 0">${esc(t.where)} · ${outs.length} file${outs.length === 1 ? '' : 's'} · ${run?.attempt ? `attempt ${run.attempt}` : 'not started'} · ${esc(st.key === 'generating' ? `running with ${modelName(m)}` : modelName(m))}</p></div>
+    $('#qjob').innerHTML = `<div class="qjtop"><div><h2 class="sub" style="margin:0">${esc(t.title)}</h2><p class="muted" style="margin:2px 0 0">${esc(t.where)} · ${outs.length} file${outs.length === 1 ? '' : 's'} · ${run?.attempt ? `attempt ${run.attempt}` : 'not started'} · ${esc(st.key === 'generating' ? `running with ${creator}` : creator)}</p></div>
       <span class="st big ${st.tone}"><i></i>${esc(st.label)}</span></div>
       ${pipeline(jobStages(st.key), 'Where this job is')}
-      ${pictureStatus(c.picturesOf?.(j.ticket.jobId)) ? `<p class="muted qpics">${esc(pictureStatus(c.picturesOf(j.ticket.jobId)))}</p>` : ''}
-      ${modelLine}
+      ${pictureStatus(c.picturesOf?.(j.ticket.jobId)) ? `<p class="muted qpics">${esc(pictureStatus(c.picturesOf(j.ticket.jobId)).replaceAll('Claude Code', codex ? 'Codex' : 'Claude Code'))}</p>` : ''}
+      ${switcher}${modelLine}
       <div class="qacts">
         ${st.key === 'generating' && c.stage !== 'pictures' ? btn('finish-job', `${icon('check', { size: 16 })}Finished – hand to File Butler`, 'primary') : ''}
         ${a.resume ? btn('resume', st.key === 'waiting-pictures' ? 'Make the rest now' : 'Resume', st.key === 'interrupted' ? 'primary' : '') : ''}
@@ -263,10 +288,10 @@ export function install(app) {
       ${st.key === 'generating' ? '<div id="qprog"></div>' : ''}
       ${run?.startError && (a.retry || a.resume) ? `<div class="notice">${icon('warn')}<span>${esc(run.startError.message)}</span></div>` : ''}
       ${st.key === 'waiting-pictures' ? `<div class="notice">${icon('info')}<span>Codex reached your ChatGPT limit before every picture was made. The ${c.picturesOf(j.ticket.jobId)?.doc ? 'document' : 'deck'} is already built. This job waits here and makes the rest ${c.picturesOf(j.ticket.jobId)?.resetAt ? 'by itself once the limit resets, then finishes as usual' : 'when you press <strong>Make the rest now</strong> after the limit resets'}, even if you close Content Factory and open it later. <strong>Finish without them</strong> places the pictures already made and hands the job to File Butler now; <strong>Stop</strong> ends it without them. Nothing is ever bought.</span></div>` : ''}
-      ${st.key === 'interrupted' ? '<div class="notice">' + icon('warn') + '<span>This run stopped when the window closed. <strong>Resume</strong> picks up the same Claude Code conversation; <strong>Start again</strong> begins a fresh one; <strong>Stop</strong> hands what was made to File Butler as cancelled.</span></div>' : ''}
+      ${st.key === 'interrupted' ? '<div class="notice">' + icon('warn') + '<span>This run stopped when the window closed. <strong>Resume</strong> ' + (codex ? 'continues from saved files in a new Codex session' : 'picks up the same Claude Code conversation') + '; <strong>Start again</strong> begins a fresh one; <strong>Stop</strong> hands what was made to File Butler as cancelled.</span></div>' : ''}
       ${['mismatch', 'rejected', 'partly-filed', 'filing-failed'].includes(st.key) && j.receipt?.problems?.length ? `<div class="notice">${icon('warn')}<span>${j.receipt.problems.map((p) => esc(p.message)).join(' ')}</span></div>` : ''}`;
     $('#qfoot').innerHTML = st.key === 'generating'
-      ? '<p class="muted">Claude Code works in the terminal above; you can type to it. When it says it\'s done, press <strong>Finished</strong> (or type <code>/exit</code>) and File Butler checks the files.</p>'
+      ? '<p class="muted">The selected creator runs in the terminal above. You can type to it. When it says it\'s done, press <strong>Finished</strong> (or type <code>/exit</code>) and File Butler checks the files.</p>'
       : `<p class="muted">${c.output(j.ticket.jobId) ? 'What the terminal showed in this window.' : 'No terminal output from this window.'} Files: <code>${esc(j.dir)}</code></p>`;
     showTerm(j.ticket.jobId);
     drawProgress();
@@ -384,7 +409,7 @@ export function install(app) {
   }
   async function loadCrew(jobId) {
     const c = state.ctl, run = c?.queue.runs[jobId];
-    if (!run?.sessionId || crewCache.busy) return;
+    if (run?.provider === 'codex' || !run?.sessionId || crewCache.busy) return;
     crewCache.busy = true;
     let running = c.running === jobId;
     try {
