@@ -7,7 +7,7 @@ export type JobOutputError = { code: string, message: string,
  */
 retryable: boolean, 
 /**
- * For `name-taken`: the file already in SHULL Science that File Butler didn't put there, so
+ * For `name-taken`: the existing PC or SHULL Science file, so
  * Content Factory can offer to replace exactly that file (by path and bytes).
  */
 taken?: JobTakenFile, };

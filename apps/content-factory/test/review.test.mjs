@@ -144,6 +144,9 @@ test('Replace the older copy: only for name-taken with the taken file, and the r
   const bad = (line, code, t) => ({ line, status: 'failed', error: { code, message: 'x', retryable: true, ...(t ? { taken: t } : {}) } });
   assert.deepEqual(replaceable(job({ receipt: rc('failed', [bad('r1.o1', 'name-taken', taken), bad('r1.o2', 'name-taken'), bad('r1.o3', 'access-denied', taken)]) })),
     [{ line: 'r1.o1', ...taken }]);
+  const pc = { ...taken, path: 'pc:' + taken.path };
+  assert.deepEqual(replaceable(job({ receipt: rc('failed', [bad('r1.o1', 'name-taken', pc), bad('r1.o2', 'name-taken', taken)]) })),
+    [{ line: 'r1.o1', ...pc }, { line: 'r1.o2', ...taken }]);
   assert.deepEqual(replaceable(job({ receipt: rc('ready', [bad('r1.o1', 'name-taken', taken)]) })), []);
   const sys = nodeSys({ home: tmpdir() });
   const o = mkdtempSync(join(tmpdir(), 'cf-rep-'));

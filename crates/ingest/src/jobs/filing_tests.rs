@@ -1115,3 +1115,74 @@ fn staging_a_duplicate_preserves_existing_files_and_other_jobs() {
     assert_eq!(fs::read(other).unwrap(), b"another job");
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 3);
 }
+
+#[test]
+fn pc_replace_is_explicit_scoped_retryable_and_restorable() {
+    let e = env();
+    let d = drive(&e);
+    let (mut t, _, _) = file_new(&e, &d);
+    let name = "P1.2 Practice Set - Acceleration.docx";
+    let (rel, old, _) = current(&e, name);
+    let pc = e.lib.resolve(&rel).unwrap();
+    let before = fs::read(&pc).unwrap();
+    t["jobId"] = json!(ulid::Ulid::new().to_string());
+    let id = job_id(&t);
+    let dir = job_with(&e, &t, "regenerated");
+    assert_eq!(e.intake(&dir).state, "ready");
+    assert_eq!(file(&e, Some(&d), &id).unwrap().state, "failed");
+    let conflicts = || {
+        receipt(&dir)["outputs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|o| {
+                let a = &o["error"]["taken"];
+                Some(Replace {
+                    line: o["line"].as_str()?.into(),
+                    path: a["path"].as_str()?.into(),
+                    sha256: a["sha256"].as_str()?.into(),
+                })
+            })
+            .collect::<Vec<_>>()
+    };
+    let all = conflicts();
+    assert_eq!(all.len(), 8);
+    let approved = all
+        .iter()
+        .find(|x| x.path == format!("pc:{rel}"))
+        .unwrap()
+        .clone();
+    let mut wrong = approved.clone();
+    wrong.path = rel.clone();
+    file_job_replacing(&e.ctx(true), Some(&d), &id, vec![wrong]).unwrap();
+    assert_eq!(fs::read(&pc).unwrap(), before);
+    fs::write(&pc, "later manual edit").unwrap();
+    file_job_replacing(&e.ctx(true), Some(&d), &id, vec![approved]).unwrap();
+    assert_eq!(fs::read_to_string(&pc).unwrap(), "later manual edit");
+    let one = conflicts()
+        .into_iter()
+        .find(|x| x.path == format!("pc:{rel}"))
+        .unwrap();
+    assert_eq!(
+        file_job_replacing(&e.ctx(true), Some(&d), &id, vec![one])
+            .unwrap()
+            .state,
+        "partly-filed"
+    );
+    assert_eq!(conflicts().len(), 7);
+    assert_eq!(fs::read(&pc).unwrap(), fs::read(dir.join(name)).unwrap());
+    assert_eq!(
+        file_job_replacing(&e.ctx(true), Some(&d), &id, conflicts())
+            .unwrap()
+            .state,
+        "filed"
+    );
+    let r = Revs {
+        db: &e.db,
+        lib: &e.lib,
+        pack: Some(&e.pack),
+        release: &crate::txn::RecycleBin,
+    };
+    resources::restore(&r, &old, false).unwrap();
+    assert_eq!(fs::read(&pc).unwrap(), before);
+}

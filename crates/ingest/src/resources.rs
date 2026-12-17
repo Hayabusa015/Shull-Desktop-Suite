@@ -894,7 +894,7 @@ pub fn apply_as(
     stamp: bool,
     keep_id: Option<&str>,
 ) -> Result<String, String> {
-    apply_guarded(r, file_id, src, sha, prov, stamp, (keep_id, None))
+    apply_guarded(r, file_id, src, sha, prov, stamp, (keep_id, None, None))
 }
 
 pub(crate) fn apply_synced(
@@ -912,7 +912,36 @@ pub(crate) fn apply_synced(
         sha,
         Provenance::Refresh,
         false,
-        (Some(id), Some(expected)),
+        (Some(id), Some(expected), None),
+    )
+}
+
+/// An explicit PC replacement is scoped to the reviewed location and bytes.
+pub(crate) fn replace_pc(
+    r: &Revs,
+    file_id: &str,
+    rel: &str,
+    approved: &str,
+    src: &Path,
+    sha: &str,
+) -> Result<String, String> {
+    let f = file_by_id(r.db, file_id)
+        .map_err(e2s)?
+        .ok_or("File no longer tracked")?;
+    if f.current_path != rel {
+        return Err("The library file moved. Try again.".into());
+    }
+    let head = capture_in_place(r, &f)?
+        .filter(|h| h.sha == approved)
+        .ok_or("The library copy changed. Try again.")?;
+    apply_guarded(
+        r,
+        file_id,
+        src,
+        sha,
+        Provenance::Generated,
+        stamping_enabled(r.db),
+        (None, Some(&head.id), Some(rel)),
     )
 }
 
@@ -923,11 +952,14 @@ fn apply_guarded(
     sha: &str,
     prov: Provenance,
     stamp: bool,
-    (keep_id, expected): (Option<&str>, Option<&str>),
+    (keep_id, expected, path): (Option<&str>, Option<&str>, Option<&str>),
 ) -> Result<String, String> {
     let f = file_by_id(r.db, file_id)
         .map_err(e2s)?
         .ok_or("That document is no longer tracked")?;
+    if path.is_some_and(|p| p != f.current_path) {
+        return Err("The library file moved. Try again.".into());
+    }
     let head = capture_in_place(r, &f)?;
     let cur = r.lib.resolve(&f.current_path).map_err(e2s)?;
     if expected.is_some() && expected != head.as_ref().map(|h| h.id.as_str()) {

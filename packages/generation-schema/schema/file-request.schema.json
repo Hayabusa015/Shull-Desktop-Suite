@@ -15,7 +15,7 @@
     "requestedAt": {"type": "string", "format": "date-time"},
     "replace": {
       "type": "array", "maxItems": 64,
-      "description": "Older SHULL Science copies Matt chose to replace, each from a receipt's error.taken. File Butler keeps the old bytes in the document's history and moves the file to the Recycle Bin, only while it is still at that path with exactly that SHA-256.",
+      "description": "Exact line, location and SHA-256 approved for replacement. Paths prefixed with pc: target the local library only and preserve the old revision in history. Unprefixed paths target SHULL Science and preserve history before recycling.",
       "items": {
         "type": "object", "additionalProperties": false, "required": ["line", "path", "sha256"],
         "properties": {"line": {"type": "string"}, "path": {"type": "string"}, "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
