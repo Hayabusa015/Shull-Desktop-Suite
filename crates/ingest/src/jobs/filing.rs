@@ -71,14 +71,14 @@ pub struct OutputError {
     pub message: String,
     /// Try again can fix it (Drive for Desktop started, a folder added, disk space freed).
     pub retryable: bool,
-    /// For `name-taken`: the file already in SHULL Science that File Butler didn't put there, so
+    /// For `name-taken`: the existing PC or SHULL Science file, so
     /// Content Factory can offer to replace exactly that file (by path and bytes).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub taken: Option<Taken>,
 }
 
-/// A file in SHULL Science, by its path under SHULL Science and the SHA-256 of its bytes.
+/// A conflict by SHA-256 and relative path. PC paths use the prefix pc: and Drive paths have no prefix.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export, rename = "JobTakenFile")]
 #[serde(rename_all = "camelCase")]
@@ -87,7 +87,7 @@ pub struct Taken {
     pub sha256: String,
 }
 
-/// Matt's go-ahead, from a File request, to replace one older copy in SHULL Science.
+/// Matt's go-ahead, from a File request, to replace one older copy on PC or in SHULL Science.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Replace {
@@ -215,7 +215,13 @@ pub fn filed_badge(
     path: &str,
 ) -> Result<Option<FiledBadge>, String> {
     type FiledBadgeRow = (
-        String, Option<String>, bool, bool, Option<String>, Option<String>, String,
+        String,
+        Option<String>,
+        bool,
+        bool,
+        Option<String>,
+        Option<String>,
+        String,
     );
     let row: Option<FiledBadgeRow> = db
         .conn
@@ -958,11 +964,9 @@ impl Job<'_> {
                 if let Some(f) = resources::file_in_variant(db, &v, &id)
                     .map_err(|e| err("other", e.to_string(), false))?
                 {
-                    let done = resources::file_by_id(db, &f)
-                        .ok()
-                        .flatten()
-                        .filter(|f| f.current_path == rel && self.holds(f, &sha));
-                    if done.is_none() {
+                    let existing = resources::file_by_id(db, &f)
+                        .map_err(|e| err("other", e.to_string(), false))?;
+                    if !matches!(existing, Some(x) if x.current_path == rel) {
                         return Err(err(
                             "name-taken",
                             format!(
@@ -986,34 +990,66 @@ impl Job<'_> {
             fs::create_dir_all(&abs).map_err(|e| io_err(&e, "Can't make the folder"))?;
         }
 
-        // Already there from an earlier try?
-        if let Some(f) =
-            resources::file_by_path(db, &rel).map_err(|e| err("other", e.to_string(), false))?
+        let tracked =
+            resources::file_by_path(db, &rel).map_err(|e| err("other", e.to_string(), false))?;
+        if dst
+            .try_exists()
+            .map_err(|e| io_err(&e, "Can't check the library copy"))?
         {
-            if self.holds(&f, &sha) {
-                return self.record_pc(
-                    row,
-                    &f.resource_id,
-                    f.head.map(|h| h.id),
-                    &rel,
-                    res,
-                    resource_id,
-                );
-            }
-            return Err(err(
-                "name-taken",
-                format!("{rel} is already in the library and isn't this document; nothing was replaced."),
-                true,
-            ));
-        }
-        if dst.exists() {
-            if sha256_file(&dst).map(|h| h != sha).unwrap_or(true) {
+            if !fs::symlink_metadata(&dst)
+                .map_err(|e| io_err(&e, "Can't check the library copy"))?
+                .is_file()
+            {
                 return Err(err(
-                    "name-taken",
-                    format!("{rel} is already in the library and isn't this document; nothing was replaced."),
-                    true,
+                    "other",
+                    "Only regular library files can be replaced.",
+                    false,
                 ));
             }
+            let cur = sha256_file(&dst).map_err(|e| err("unreadable-file", e.to_string(), true))?;
+            if let Some(f) = &tracked {
+                if self.holds(f, &sha) && f.head.as_ref().is_some_and(|h| h.sha == cur) {
+                    return self.record_pc(
+                        row,
+                        &f.resource_id,
+                        f.head.as_ref().map(|h| h.id.clone()),
+                        &rel,
+                        res,
+                        resource_id,
+                    );
+                }
+            }
+            if tracked.is_some() || cur != sha {
+                // A colon is illegal in a Windows filename. PC approvals cannot match a
+                // Drive path, even if the two copies have identical names and bytes.
+                let path = format!("pc:{rel}");
+                if !self
+                    .replace
+                    .iter()
+                    .any(|r| r.line == o.line && r.path == path && r.sha256 == cur)
+                {
+                    let mut e = err("name-taken", format!("On this PC, {rel} already exists. Replace it to keep the previous copy in version history."), true);
+                    e.taken = Some(Taken { path, sha256: cur });
+                    return Err(e);
+                }
+                let revs = self.revs();
+                if tracked.is_none() {
+                    resources::register(&revs, &rel, &cur, &id, attach.as_deref(), false, false)
+                        .map_err(text_err)?;
+                }
+                let f = resources::file_by_path(db, &rel)
+                    .map_err(|e| err("other", e.to_string(), false))?
+                    .ok_or_else(|| err("other", "Cannot keep the older library copy.", true))?;
+                let rev = resources::replace_pc(&revs, &f.id, &rel, &cur, &src, &sha)
+                    .map_err(text_err)?;
+                return self.record_pc(row, &f.resource_id, Some(rev), &rel, res, resource_id);
+            }
+        } else if tracked.is_some() {
+            return Err(err(
+                "other",
+                "The tracked library copy is missing. Check its location and try again.",
+                true,
+            ));
         } else {
             copy_no_clobber(&src, &dst, &sha).map_err(|e| match e {
                 CopyFail::Taken => err(
