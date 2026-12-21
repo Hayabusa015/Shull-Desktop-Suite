@@ -186,7 +186,7 @@ fn a_new_job_is_filed_on_the_pc_and_in_shull_science_and_checked() {
         let pc = PathBuf::from(o.pc_path.as_ref().unwrap());
         let gd = PathBuf::from(o.shull_science_path.as_ref().unwrap());
         assert_eq!(sha256_file(&pc).unwrap(), sha256_file(&gd).unwrap());
-        // WorkWork's layout, the same in both trees here: a new unit's practice sets → Worksheets.
+        // WorkWork's layout, the same in both trees here: one section's practice sets → that section.
         let rel_pc = pc.strip_prefix(e.lib.root()).unwrap();
         let rel_gd = gd.strip_prefix(dunce(&d)).unwrap();
         assert_eq!(rel_pc, rel_gd);
@@ -197,7 +197,7 @@ fn a_new_job_is_filed_on_the_pc_and_in_shull_science_and_checked() {
                 .starts_with("Physics/Unit 01 - "),
             "{rel_pc:?}"
         );
-        assert!(rel_pc.to_string_lossy().contains("Worksheets"));
+        assert!(rel_pc.to_string_lossy().contains("Section 01."), "{rel_pc:?}");
     }
     // Two resources (one per section), each with a student and a key variant in Word and PDF.
     assert_eq!(count(&e, "SELECT COUNT(*) FROM resources"), 2);
@@ -467,7 +467,13 @@ fn a_name_taken_by_someone_elses_file_is_never_replaced() {
     let before = scan(&d);
     let dir = job(&e, &t, &names(&t), true);
     assert_eq!(e.intake(&dir).state, "ready");
-    let lib_folder = e.lib.root().join(&p.folder);
+    let mut c13 = c.clone();
+    c13.section = Some("1.3".into());
+    let Route::Place(p13) = routing::route(&e.lib, &e.pack, &c13, "P1.3 Practice Set Key - Motion Graphs.pdf")
+    else {
+        panic!("no place")
+    };
+    let lib_folder = e.lib.root().join(&p13.folder);
     fs::create_dir_all(&lib_folder).unwrap();
     fs::write(
         lib_folder.join("P1.3 Practice Set Key - Motion Graphs.pdf"),
@@ -684,18 +690,25 @@ fn variants_join_the_resource_and_companions_get_their_own_linked_id() {
 fn the_drive_copy_follows_the_drive_folders_own_layout() {
     let e = env();
     let d = drive(&e);
-    // In Drive, Physics Unit 1 is a legacy unit (it has a Homework folder); on the PC it's new.
+    // In Drive, Physics Unit 1 is a legacy unit (it has a Homework folder); on the PC it's new. A
+    // quiz shows the difference: practice sets go in their section in both layouts.
     let unit = d.join("Physics").join("Unit 01 - 1D Motion");
     fs::create_dir_all(unit.join("Homework")).unwrap();
     let before = scan(&d);
-    let (_, _, f) = file_new(&e, &d);
+    let text = serde_json::to_string(&ticket())
+        .unwrap()
+        .replace("Practice Set", "Quiz")
+        .replace("Practice_Set", "Quiz");
+    let t: Value = serde_json::from_str(&text).unwrap();
+    let dir = job(&e, &t, &names(&t), true);
+    assert_eq!(e.intake(&dir).state, "ready");
+    let f = file(&e, Some(&d), &job_id(&t)).unwrap();
     assert_eq!(f.state, "filed", "{f:#?}");
     let o = &f.outputs[0];
     let pc = o.pc_path.as_ref().unwrap().replace('\\', "/");
     let gd = o.shull_science_path.as_ref().unwrap().replace('\\', "/");
-    assert!(pc.contains("/Worksheets/"), "{pc}");
-    assert!(!gd.contains("/Worksheets/"), "{gd}");
-    assert!(gd.contains("Unit 01 - 1D Motion/Section 01.2"), "{gd}");
+    assert!(pc.contains("/Quiz/"), "{pc}");
+    assert!(gd.contains("/Unit 01 - 1D Motion/P1.2 Quiz - "), "{gd}");
     assert!(nothing_lost(&before, &scan(&d)).is_empty());
 }
 

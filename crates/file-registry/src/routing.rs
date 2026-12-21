@@ -54,14 +54,13 @@ pub enum Route {
 
 const NEW_LAYOUT_MARKERS: &[&str] = &["Test", "Worksheets", "Presentations + Guided Notes"];
 const LEGACY_MARKERS: &[&str] = &["guided notes", "presentations", "tests-quizizz", "homework"];
+/// Types whose place depends on the layout (step 4). Practice sets, activities and organizers aren't
+/// here: one section's go loose in that section in both layouts, so they say nothing about the unit.
 const LAYOUT_SENSITIVE: &[&str] = &[
     "Slides",
     "Guided_Notes",
     "Quiz",
     "Test",
-    "Practice_Set",
-    "Activity",
-    "Organizer",
 ];
 const LABS: &str = "Labs-Case Studies-Projects";
 
@@ -441,7 +440,9 @@ fn route_inner(
                 "Slides" | "Guided_Notes" => Some("Presentations + Guided Notes"),
                 "Quiz" => Some("Quiz"),
                 "Test" => Some("Test"),
-                "Practice_Set" | "Activity" | "Organizer" => Some("Worksheets"),
+                // One section's go loose in the section, below; only a set with no single section
+                // uses Worksheets.
+                "Practice_Set" | "Activity" | "Organizer" if !single => Some("Worksheets"),
                 _ => None,
             };
             if let Some(f) = content {
@@ -467,7 +468,12 @@ fn route_inner(
             } else {
                 (
                     loose(&mut t)?,
-                    "No row in the new-layout table → loose in the section or unit".into(),
+                    match doc_type {
+                        "Practice_Set" | "Activity" | "Organizer" => {
+                            format!("New-layout unit: {} for one section → loose in the section", doc_type.replace('_', " "))
+                        }
+                        _ => "No row in the new-layout table → loose in the section or unit".into(),
+                    },
                 )
             }
         }
@@ -563,24 +569,37 @@ mod tests {
     }
 
     #[test]
-    fn new_unit_is_created_and_worksheets_folder_made_on_demand() {
+    fn a_practice_set_goes_in_its_section_and_leaves_the_unit_new_layout() {
         let (_d, lib, pack) = setup();
-        let Route::Place(p) = place(&lib, &pack, "1.3 Practice Set - Motion Graphs.docx", None)
-        else {
+        let ud = unit_dir(&pack, "physics", 1);
+        for name in ["1.3 Practice Set - Motion Graphs.docx", "1.3 Practice Set Key - Motion Graphs.docx", "1.3 Activity - Motion Graphs.docx"] {
+            let Route::Place(p) = place(&lib, &pack, name, None) else { panic!("{name}") };
+            assert_eq!(p.layout, Some(Layout::New), "{name}");
+            assert!(p.folder.starts_with(&format!("{ud}/Section 01.3 - ")), "{}", p.folder);
+            assert_eq!(p.create.last(), Some(&p.folder).filter(|_| !p.create.is_empty()));
+            fs::create_dir_all(lib.root().join(&p.folder)).unwrap();
+            fs::write(lib.root().join(&p.folder).join(name), b"x").unwrap();
+        }
+        // The filed practice sets don't turn the unit into a legacy one.
+        let Route::Place(q) = place(&lib, &pack, "1.3 Quiz - Motion Graphs.docx", None) else { panic!() };
+        assert_eq!((q.layout, q.layout_step), (Some(Layout::New), Some(6)));
+        assert_eq!(q.folder, format!("{ud}/Quiz"));
+        // An existing Worksheets folder doesn't draw one section's set back in.
+        fs::create_dir_all(lib.root().join(&ud).join("Worksheets")).unwrap();
+        let Route::Place(p) = place(&lib, &pack, "1.3 Practice Set - Motion Graphs.docx", None) else { panic!() };
+        assert!(p.folder.starts_with(&format!("{ud}/Section 01.3 - ")), "{}", p.folder);
+    }
+
+    #[test]
+    fn a_whole_unit_practice_set_uses_worksheets_made_on_demand() {
+        let (_d, lib, pack) = setup();
+        let Route::Place(p) = place(&lib, &pack, "Unit 1 Practice Set - 1D Motion.docx", Some("physics")) else {
             panic!()
         };
         let ud = unit_dir(&pack, "physics", 1);
-        assert_eq!(p.layout, Some(Layout::New));
-        assert_eq!(p.layout_step, Some(1));
+        assert_eq!((p.layout, p.layout_step), (Some(Layout::New), Some(1)));
         assert_eq!(p.folder, format!("{ud}/Worksheets"));
-        assert_eq!(
-            p.create,
-            vec![
-                "Physics".to_string(),
-                ud.clone(),
-                format!("{ud}/Worksheets")
-            ]
-        );
+        assert_eq!(p.create, vec!["Physics".to_string(), ud.clone(), format!("{ud}/Worksheets")]);
     }
 
     #[test]
