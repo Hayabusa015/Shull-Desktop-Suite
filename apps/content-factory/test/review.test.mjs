@@ -39,7 +39,7 @@ test('documents and PDF pairs: student beside its own key', () => {
 });
 
 test('checks: waiting before a receipt; then pass; a missing file, a name problem and a stale receipt fail', () => {
-  assert.ok(runChecks(job()).filter((c) => c.id !== 'key' && c.id !== 'opens' && c.id !== 'pages').every((c) => c.state === 'wait'));
+  assert.ok(runChecks(job()).filter((c) => c.id !== 'key' && c.id !== 'opens' && c.id !== 'pages' && c.id !== 'inside').every((c) => c.state === 'wait'));
   const pdfs = Object.fromEntries(names.filter((n) => n.endsWith('.pdf')).map((n) => [n, { pages: 2 }]));
   const good = runChecks(job({ receipt: receipt() }), pdfs);
   assert.deepEqual(good.filter((c) => c.state === 'fail'), []);

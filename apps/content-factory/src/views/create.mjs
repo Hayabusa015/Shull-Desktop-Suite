@@ -5,6 +5,7 @@ import { providerTabs } from '../core/ui.mjs';
 import { courseList } from '../core/workwork.mjs';
 import { checkTicket } from '../check.mjs';
 import { planJob, buildTicket, buildPrompt, formsFor, optionsFor, canTicket, jobPictureStyle } from '../create/job.mjs';
+import { standingFor } from '../create/standing.mjs';
 import { EXAM_LABEL, EXAM_KINDS, DIFFICULTY, PHYSICS_WRITTEN_FIT, examOptions, tickedKinds, schoolYear, examFolder, planExam, buildExamTicket, buildExamPrompt } from '../create/exam.mjs';
 import { indexLibrary, splitFor, validCodes, summary } from '../create/pick.mjs';
 import { templateFor } from '../content/templates.mjs';
@@ -357,6 +358,7 @@ export function install(app) {
 
   function previewView(course, unit) {
     const j = currentJob(course, unit);
+    const standing = standingFor(state.settings, { type: j.plan.type ?? j.shown.type, course: j.shown.course });
     const edited = state.promptEdit;
     const stale = edited && edited.base !== j.prompt;
     const text = edited ? edited.text : j.prompt;
@@ -364,6 +366,7 @@ export function install(app) {
     const dirty = state.pack.origin?.localChanges;
     return `${j.problems.length ? `<div class="notice">${icon('warn')}<span><strong>This can't be generated yet.</strong> ${j.problems.map(esc).join(' ')}</span></div>` : `<div class="okline">${icon('check', { size: 16 })}Ready to generate. ${j.plan.resources.length} document${j.plan.resources.length === 1 ? '' : 's'}, ${j.plan.resources.reduce((n, r) => n + r.outputs.length, 0)} file${j.plan.resources.reduce((n, r) => n + r.outputs.length, 0) === 1 ? '' : 's'} expected.</div>`}
       ${j.earlier.length ? `<p class="muted buildson">Builds on what you've filed: ${j.earlier.map((d) => esc(d.title)).join('; ')}.</p>` : ''}
+      ${standing.length ? `<p class="muted buildson">Your standing notes are added when you generate: ${standing.map(esc).join('; ')}. Change them in Rules.</p>` : ''}
       ${j.pictures ? picturesNotice(j.pictures) : ''}
       <h3 class="sub3">Files the selected AI will be asked for</h3>
       <p class="muted">Names are made by WorkWork's own naming rules.</p>

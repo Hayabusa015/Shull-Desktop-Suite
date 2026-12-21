@@ -152,6 +152,14 @@
       "path": "apps/content-factory/src/run/runner.mjs"
     },
     {
+      "as": "src/run/doccheck.mjs",
+      "path": "apps/content-factory/src/run/doccheck.mjs"
+    },
+    {
+      "as": "src/create/standing.mjs",
+      "path": "apps/content-factory/src/create/standing.mjs"
+    },
+    {
       "as": "src/run/control.mjs",
       "path": "apps/content-factory/src/run/control.mjs"
     },

@@ -98,6 +98,16 @@ export function runChecks(job, pdf = {}) {
   add('ticket', 'The receipt is for this ticket', !job.receipt ? 'wait' : stale ? 'fail' : 'pass',
     !job.receipt ? 'No receipt yet.' : stale ? "The receipt is for a different copy of the ticket, or from before the last run, so it's ignored." : `Job ${t.jobId.slice(-8)}, fingerprint ${job.ticketSha256.slice(0, 8)}.`);
 
+  if (job.finished?.outcome === 'completed') {
+    const c = job.docCheck, stops = (c?.found ?? []).filter((p) => p.level === 'stop'), looks = (c?.found ?? []).filter((p) => p.level !== 'stop');
+    const list = (ps) => ps.map((p) => `${p.file}: ${p.words}`).join(' ');
+    add('inside', 'The fonts and text inside the files', !c || c.error ? 'info' : stops.length ? 'fail' : 'pass',
+      !c ? 'Not checked: this job finished before Content Factory had this check.'
+        : c.error ? `Couldn't be checked on this computer: ${c.error}.${/missing (pymupdf|fitz)/i.test(c.error) ? ' To add it, run: py -3 -m pip install pymupdf' : ''}`
+        : stops.length || looks.length ? `${list(stops)}${stops.length && looks.length ? ' ' : ''}${looks.length ? `Worth a look: ${list(looks)}` : ''}`
+        : `${c.looked} file${c.looked === 1 ? '' : 's'} read: the right fonts, no answer key or leftover notes on a student page, nothing off the page, and each PDF matches its source.`);
+  }
+
   const pdfs = all.filter((o) => o.format === 'pdf');
   if (!pdfs.length) {
     add('opens', 'The documents open', 'info', 'There is no PDF to open here; the preview needs one.');

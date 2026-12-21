@@ -16,10 +16,16 @@
  *
  * The finish check: a run that says it is done is handed over as completed only when every required file
  * is in the job folder and WorkWork's template check passes (scripts/check_factory_template.py). Otherwise
- * it is marked failed with the reason, and Resume tells the creator what to put right. */
+ * it is marked failed with the reason, and Resume tells the creator what to put right.
+ *
+ * Then the document check (run/doccheck.mjs) looks inside the files, whatever type they are. Either check sends the
+ * job back to its creator once by itself. What the document check still finds after that never holds a job: it is
+ * kept with the job and Review shows it. */
 import { createJobFolder, writeFinished, setAsideFinished, readJobFolder, listJobs, jobStatus, jobActions, codexCommandLine, providerOf, claudeCommandLine, cleanModel, newSessionId, trustCovers, trustKey, claudeConfigPath, enqueue, dequeue, nextJob, started, holdBefore, isHeld, stopAtCheckpoint, addToRun, requeueInRun, RETRY_IN_RUN, FILES } from './runner.mjs';
 import { DONE_FILE } from '../create/job.mjs';
+import { SCRIPT as DOC_SCRIPT, CHECK_SCRIPT, CHECK_RESULT, checkCommand, readCheck, stopWords } from './doccheck.mjs';
 import { withHelperModels } from '../content/prompt.mjs';
+import { withStanding } from '../create/standing.mjs';
 import { DIR as PIC_DIR, FILES as PIC, checkRequest, planFile, pictureScript, pictureCommandLine, checkMade, placePrompt, cleanCap, cleanPromptText, limitReset, resetWords, RESET_MARGIN_MS, MAX_AUTO_WAITS, triedAndNotMade } from './pictures.mjs';
 
 /** WorkWork's template check, from the WorkWork folder. */
@@ -49,7 +55,7 @@ export function setAsideMessage(what, e) {
  * @param {(why: string) => void} o.onChange   redraw
  * @param {(jobId: string, data: string) => void} o.onData   terminal output
  */
-export function createControl({ sys, pty, where, saveQueue, queue, onChange = () => {}, onData = () => {}, size = () => ({ cols: 120, rows: 32 }), now = () => new Date(), autoFinish = () => true, quietMs = 8000, pollMs = 3000, waitPollMs = 60000 }) {
+export function createControl({ sys, pty, where, saveQueue, queue, onChange = () => {}, onData = () => {}, size = () => ({ cols: 120, rows: 32 }), now = () => new Date(), autoFinish = () => true, standing = () => [], quietMs = 8000, pollMs = 3000, waitPollMs = 60000 }) {
   let q = queue;
   let jobs = [];
   let run = null; // {jobId, proc, attempt, ticketSha256, dir, how: null|'cancel'}
@@ -92,7 +98,8 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     const { outbox } = where();
     // `helperModels`: the model to pass each WorkWork helper (catalog HELPER_STEPS), written into the prompt.
     const provider = providerOf(opts.provider);
-    const text = provider === 'claude' && opts.helperModels ? withHelperModels(prompt, opts.helperModels) : prompt;
+    const noted = ticket.resources?.every((r) => r.intent === 'new') ? withStanding(prompt, standing(ticket)) : prompt;
+    const text = provider === 'claude' && opts.helperModels ? withHelperModels(noted, opts.helperModels) : noted;
     const { dir } = await createJobFolder(sys, outbox, ticket, text, { copies: opts.copies ?? [], references: opts.references ?? [] });
     q = enqueue(q, ticket.jobId);
     const model = cleanModel(opts.model);
@@ -191,6 +198,8 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     q = started(q, jobId, sessionId, now());
     clearStartError(jobId);
     if (q.runs[jobId].checkFailed) { const { checkFailed: _old, ...rest } = q.runs[jobId]; q.runs[jobId] = rest; }
+    if (!resume && q.runs[jobId].docReturned) { const { docReturned: _old, ...rest } = q.runs[jobId]; q.runs[jobId] = rest; }
+    await writeDocScript(dir).catch(() => {}); // written again before the check; without it the run is only not told about it
     // Which stage this run starts at: a resumed picture or place stage carries on there, a job that waited for the
     // ChatGPT limit makes the rest of its pictures, anything else builds.
     const stage = prev.pictures && resume && ['pictures', 'place', 'waiting'].includes(prev.pictures.stage) ? (prev.pictures.stage === 'waiting' ? 'pictures' : prev.pictures.stage) : 'build';
@@ -238,6 +247,13 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     await proc.write(`${line}\r`);
   }
 
+  /** The line that sends a finished run back to its creator with what the finish check found. */
+  function returnLine(r, why) {
+    const doc = q.runs[r.jobId]?.pictures?.doc;
+    const ask = r.stage === 'place' ? placeAsk(r.dir, doc) : '';
+    if (r.codex) return codexCommandLine({ platform: sys.platform, workwork: r.workwork, jobDir: r.dir, model: r.model, resume: true, ask: `${ask || 'Continue from existing files. Check what is already complete first.'}${finishAsk(r.dir, false, why)}` });
+    return claudeCommandLine({ platform: sys.platform, claude: r.claude, jobDir: r.dir, promptPath: sys.join(r.dir, FILES.prompt), sessionId: r.sessionId, resume: true, model: r.model, ...(ask ? { ask: ask + finishAsk(r.dir, r.template, why) } : { then: finishAsk(r.dir, r.template, why) }) });
+  }
   const placeAsk = (dir, doc) => `Carry on with this job: Codex has made the ${doc ? "document's" : "deck's"} pictures. Follow ${sys.join(dir, PIC_DIR, PIC.place)}.`;
   const say = (r, text, tone = 33) => keepOut(r.jobId, `\r\n\x1b[${tone}m${text}\x1b[0m\r\n`);
   const setPictures = async (jobId, patch) => { q.runs[jobId] = { ...q.runs[jobId], pictures: { ...q.runs[jobId]?.pictures, ...patch } }; await persist(); };
@@ -337,10 +353,9 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
 
   // Only run the verifier from the WorkWork checkout. No job filenames or model
   // output become shell syntax. The encoded argument is UTF-8 on both platforms.
+  const pythonExe = () => { const { python } = where(); return ['py -3', 'python', 'python3'].includes(python) ? python : sys.platform === 'win32' ? 'py -3' : 'python3'; };
   const templateCommand = (dir) => {
-    const { python } = where();
-    const exe = ['py -3', 'python', 'python3'].includes(python) ? python : sys.platform === 'win32' ? 'py -3' : 'python3';
-    return `${exe} -B -X utf8 ${TEMPLATE_SCRIPT} --encoded-job ${btoa(String.fromCharCode(...new TextEncoder().encode(dir)))}`;
+    return `${pythonExe()} -B -X utf8 ${TEMPLATE_SCRIPT} --encoded-job ${btoa(String.fromCharCode(...new TextEncoder().encode(dir)))}`;
   };
   async function verifyTemplate(dir) {
     const result = await sys.exec(templateCommand(dir), { cwd: where().workwork, timeout: 90000 });
@@ -349,14 +364,31 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     }
   }
 
+  const writeDocScript = (dir) => sys.writeText(sys.join(dir, CHECK_SCRIPT), DOC_SCRIPT);
+
+  /**
+   * The document check. Its answer is kept in the job folder for Review, with the attempt it belongs to. It never
+   * throws: a computer that can't run it gets {error}, which Review says, and the job goes on.
+   */
+  async function documentCheck(jobId, dir, ticketSha256, attempt) {
+    let check;
+    try {
+      await writeDocScript(dir);
+      check = readCheck(await sys.exec(checkCommand(pythonExe(), dir), { cwd: where().workwork, timeout: 90000 }));
+    } catch (e) { check = { error: String(e?.message ?? e).slice(0, 300) }; }
+    try { await writeJson(dir, CHECK_RESULT, { jobId, ticketSha256, attempt, at: now().toISOString(), ...check }); } catch { /* Review says it wasn't checked */ }
+    return check;
+  }
+
   /**
    * What Claude Code is told about the finish check, after its instruction. The session runs the record
    * command, not the Auditor, who writes to reports/ only. `failed`: why the last run's check stopped it.
    * No double quotes: Windows PowerShell 5.1 drops them from a program's arguments.
    */
   function finishAsk(dir, template, failed = '') {
-    const why = String(failed ?? '').replace(/[^\p{L}\p{N} .,:;()/_-]+/gu, ' ').replace(/ +/g, ' ').trim().slice(0, 400);
+    const why = String(failed ?? '').replace(/[^\p{L}\p{N} .,:;()/_-]+/gu, ' ').replace(/ +/g, ' ').trim().slice(0, 700);
     return (why ? ` The finish check stopped this job last time: ${why}${/[.]$/.test(why) ? '' : '.'} Put that right first.` : '')
+      + ` Before the Auditor's last look, run the Python script ${CHECK_SCRIPT} in the job folder, from the WorkWork folder, with ${pythonExe()} -B -X utf8, and put right every line that starts with FIX.`
       + (template ? ` Before writing ${DONE_FILE}, once the Auditor has passed the finished files, run this yourself from the WorkWork folder: ${templateCommand(dir)} --record templates/PATH, where templates/PATH is the WorkWork builder or template file you really used (for a worksheet, templates/worksheet/build_worksheet_docx.py). It must say Template check passed. If a file changes after that, have it audited and run it again. Content Factory runs the same check before it hands the job over.` : '');
   }
 
@@ -420,19 +452,41 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     ending = (async () => {
       // The trust question was put and the build went on past it: it isn't asked again, whatever the answer.
       if (r.trustAsked && r.how !== 'cancel' && Number.isInteger(exitCode)) { q = { ...q, trustAsked: { ...(q.trustAsked ?? {}), [r.trustAsked]: now().toISOString() } }; r.trustAsked = null; }
-      let checkFailed = false;
+      let checkFailed = '';
       if (r.stage !== 'pictures' && !r.how && exitCode === 0) {
         try {
           await finishCheck(r);
           if (r.template) say(r, 'WorkWork template check passed.', 32);
         } catch (err) {
-          const why = String(err?.message ?? err);
-          const message = why + ' Resume to correct the files and repeat the audit.';
-          q.runs[jobId] = { ...q.runs[jobId], startError: { at: now().toISOString(), message }, checkFailed: why.slice(-500) };
-          say(r, message, 31);
-          checkFailed = true;
-          if (r.codex) exitCode = 1;
+          checkFailed = String(err?.message ?? err).slice(-500);
         }
+        if (!checkFailed) {
+          const check = await documentCheck(jobId, r.dir, r.ticketSha256, r.attempt);
+          const why = stopWords(check);
+          if (check.error) say(r, `The document check couldn't run: ${check.error}. The job goes on without it.`);
+          else if (!why) say(r, 'Document check passed.', 32);
+          // Sent back once. After that Review shows what is left, and Matt decides.
+          else if (q.runs[jobId]?.docReturned) say(r, `The document check still finds: ${why} Review shows it too.`);
+          else { checkFailed = why.slice(0, 700); q.runs[jobId] = { ...q.runs[jobId], docReturned: true }; }
+        }
+      }
+      // A run that said it was done goes back to its creator once, by itself, with the reason.
+      if (checkFailed && !r.sentBack && !r.how && autoFinish() && (await sys.exists(sys.join(r.dir, DONE_FILE)))) {
+        r.sentBack = true;
+        try {
+          await persist();
+          await doneAside(r);
+          say(r, `The finish check found something, so the job goes back to its creator once: ${checkFailed}`);
+          await launch(r, returnLine(r, checkFailed));
+          changed('stage');
+          return;
+        } catch (e) { say(r, `It couldn't be sent back by itself: ${String(e?.message ?? e).slice(0, 200)}`, 31); }
+      }
+      if (checkFailed) {
+        const message = `${checkFailed}${/[.]$/.test(checkFailed) ? '' : '.'} Resume to correct the files and repeat the audit.`;
+        q.runs[jobId] = { ...q.runs[jobId], startError: { at: now().toISOString(), message }, checkFailed };
+        say(r, message, 31);
+        if (r.codex) exitCode = 1;
       }
       let next = null;
       try { if (!checkFailed) next = await nextStage(r, exitCode); } catch (e) { say(r, `The picture step stopped: ${String(e?.message ?? e).slice(0, 200)}. ${kept(q.runs[jobId]?.pictures)}`); await setPictures(r.jobId, { stage: 'skipped', why: 'error' }).catch(() => {}); }
@@ -527,7 +581,9 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     endWait(jobId, outcome === 'cancelled' ? 'You stopped it.' : 'You marked it done.');
     clearStartError(jobId);
     await persist();
-    await writeFinished(sys, job.dir, { jobId, ticketSha256: job.ticketSha256, outcome, exitCode: null, attempt: Math.max(1, q.runs[jobId]?.attempt ?? 1), now: now() });
+    const attempt = Math.max(1, q.runs[jobId]?.attempt ?? 1);
+    if (outcome === 'completed') await documentCheck(jobId, job.dir, job.ticketSha256, attempt); // for Review; it holds nothing back
+    await writeFinished(sys, job.dir, { jobId, ticketSha256: job.ticketSha256, outcome, exitCode: null, attempt, now: now() });
     await refresh();
   }
   /** An interrupted run that won't be resumed: mark it cancelled; anything it made is kept. */

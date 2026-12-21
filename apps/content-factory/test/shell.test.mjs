@@ -732,7 +732,7 @@ test('Review: pages side by side, the checks, your decision, then File asks File
   assert.equal(await page.locator('.pcol').nth(1).locator('img').count(), 2);
   const checks = await page.locator('.autochecks .ac').evaluateAll((l) => l.map((x) => [x.className.replace('ac ', ''), x.querySelector('.acl').textContent]));
   assert.deepEqual(checks.filter(([c]) => c === 'fail'), []);
-  assert.deepEqual(checks.map(([, l]) => l), ['The expected files exist', 'The formats are right', "The names follow WorkWork's naming rules", 'The key is there', 'The receipt is for this ticket', 'The documents open', 'The page count is within budget']);
+  assert.deepEqual(checks.map(([, l]) => l), ['The expected files exist', 'The formats are right', "The names follow WorkWork's naming rules", 'The key is there', 'The receipt is for this ticket', 'The fonts and text inside the files', 'The documents open', 'The page count is within budget']);
   await page.waitForFunction(() => [...document.querySelectorAll('.autochecks .ac')].every((x) => !x.classList.contains('wait')));
   assert.match(await page.locator('.autochecks').textContent(), /2 pages each/);
   assert.match(await page.locator('.filecard .fwhy').textContent(), /0\.7\.0.*0\.7\.1/);
@@ -863,14 +863,14 @@ test('Send back for revision: from Review, with notes, a new attempt starts from
   await page.locator('.tab[data-tab="review"]').click();
   const send = page.getByRole('button', { name: 'Send back for revision' });
   await send.waitFor();
-  assert.match(await page.locator('.sendback .muted').textContent(), /new attempt/);
+  assert.match(await page.locator('.sendback .muted').first().textContent(), /new attempt/);
   const before = (await fs.readdir(dir)).sort();
   // With no notes it says what to do, and nothing is made.
   await send.click();
   await page.locator('.toast', { hasText: 'notes box' }).waitFor();
   assert.equal((await fs.readdir(outbox)).filter((n) => /^[0-9A-Z]{26}$/.test(n)).length, 1);
   await page.locator('[data-review-note]').fill('Question 2 is too long. Split it in two.');
-  await page.locator('.sendback').scrollIntoViewIfNeeded();
+  await page.locator('.sendback').first().scrollIntoViewIfNeeded();
   await shot(page, 'cf-review-send-back');
   await send.click();
   // It goes in the Queue as a new job, which runs from the last attempt's files.

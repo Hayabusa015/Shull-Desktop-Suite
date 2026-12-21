@@ -390,7 +390,7 @@ test('a job without Codex pictures runs exactly as before', async () => {
   mkdirSync(join(dir, DIR), { recursive: true });
   writeFileSync(join(dir, DIR, FILES.request), JSON.stringify(request(2)));
   pty.spawned[0].exit(0);
-  await until(() => existsSync(join(dir, 'finished.json')));
+  await until(() => ctl.running === null && existsSync(join(dir, 'finished.json')));
   assert.equal(pty.spawned.length, 1);
   assert.equal(ctl.picturesOf(t.jobId), null);
   assert.equal(ctl.stage, null);

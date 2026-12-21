@@ -11,6 +11,7 @@ import { checkTicket } from '../check.mjs';
 import { buildTicket, canTicket, newJobId } from '../create/job.mjs';
 import { EXAM_LABEL, buildExamTicket } from '../create/exam.mjs';
 import { estimate, secondsPerFile, filesDone, clock } from '../run/progress.mjs';
+import { standingFor } from '../create/standing.mjs';
 import { submitButton, jobStages, pipeline, segments, dial, providerTabs, modelSelect } from '../core/ui.mjs';
 import { endedState, findSessionDir, readCrew, settleCrew, shortCount, shortTime } from '../run/crew.mjs';
 import { pictureStatus } from '../run/pictures.mjs';
@@ -53,6 +54,7 @@ export function install(app) {
       saveQueue: (q) => saveQueue(state.sys, q),
       size: () => term.size(),
       autoFinish: () => state.settings.autoFinish !== false,
+      standing: (ticket) => standingFor(state.settings, ticket),
       onChange: () => { renderQueueParts(); badge(); renderReviewParts(); refreshMap(); pushStatus(); },
       onData: (id, d) => { if (state.viewJob === id) term.write(d); },
     });

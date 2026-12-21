@@ -7,6 +7,7 @@
 
 import { REFERENCE, refName } from '../create/refs.mjs';
 import { EARLIER } from '../create/earlier.mjs';
+import { CHECK_RESULT } from './doccheck.mjs';
 
 export const FILES = { ticket: 'job.json', prompt: 'prompt.md', finished: 'finished.json', receipt: 'receipt.json' };
 const ULID = /^[0-9A-HJKMNP-TV-Z]{26}$/;
@@ -128,7 +129,10 @@ export async function readJobFolder(sys, dir) {
   if (receipt && !receipt.stale && fin && receipt.writtenAt && Date.parse(receipt.writtenAt) < Date.parse(fin.finishedAt)) receipt = { ...receipt, stale: true };
   let fileRequest = await readJson(sys, sys.join(dir, 'file-request.json'));
   if (fileRequest && (fileRequest.jobId !== ticket.jobId || fileRequest.ticketSha256 !== ticketSha256)) fileRequest = null;
-  return { dir, ticket, ticketSha256, finished: fin, receipt, fileRequest };
+  // What the document check found, only when it looked at this run's files.
+  const seen = await readJson(sys, sys.join(dir, CHECK_RESULT));
+  const docCheck = seen && fin && seen.ticketSha256 === ticketSha256 && seen.attempt === fin.attempt ? seen : null;
+  return { dir, ticket, ticketSha256, finished: fin, receipt, fileRequest, docCheck };
 }
 
 /** Job folders in the outbox, newest first (ULIDs sort by time). */

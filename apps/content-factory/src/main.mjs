@@ -10,6 +10,7 @@ import { checkConnection, statusLine, MIN_FILE_BUTLER } from './core/connect.mjs
 import { loadSettings, saveSettings, saveReviews } from './core/settings.mjs';
 import { codexCommandLine, claudeCommandLine, shellQuote, cleanModel, FILES } from './run/runner.mjs';
 import { hide, unhide, canHide } from './run/hidden.mjs';
+import { standingNotes, addStanding, removeStanding, scopeStanding } from './create/standing.mjs';
 import { fileState, writeFileRequest, replaceable, decide, canDecide, DECISIONS } from './review/review.mjs';
 import { CF_VERSION } from './create/job.mjs';
 import { BUILD } from './core/build-info.mjs';
@@ -19,7 +20,7 @@ import { installRipple, providerTabs, modelSelect } from './core/ui.mjs';
 import { HELPER_STEPS, HELPER_MODELS, helperModels, cleanAlias } from './content/catalog.mjs';
 import { PICTURE_CAP, cleanCap, usageEstimate } from './run/pictures.mjs';
 import { anyCodexPictures } from './content/templates.mjs';
-import { loadLibrary, toggleCode, allCodes } from './create/pick.mjs';
+import { loadLibrary, toggleCode, allCodes, typeLabel } from './create/pick.mjs';
 
 import { install as installCreate } from './views/create.mjs';
 import { install as installWholeUnit } from './views/wholeunit.mjs';
@@ -605,7 +606,7 @@ import { install as installBoard } from './views/board.mjs';
   }
 
   /** Which filed jobs are off the lists. A failed save throws, so the page never says it worked when it didn't. */
-  async function saveHidden(patch) {
+  async function savePatch(patch) {
     const next = { ...state.settings, ...patch };
     await saveSettings(state.sys, next);
     state.settings = next;
@@ -799,17 +800,26 @@ import { install as installBoard } from './views/board.mjs';
       } else if (act === 'open-queue-job') {
         state.viewJob = b.dataset.id; keep('viewJob', state.viewJob);
         $('.tab[data-tab="queue"]').click();
+      } else if (act === 'standing-add') {
+        const job = state.ctl.jobs.find((j) => j.ticket.jobId === b.dataset.id);
+        const had = standingNotes(state.settings).length;
+        await savePatch(addStanding(state.settings, { type: job.ticket.type, course: job.ticket.course, text: state.reviewNote[b.dataset.id] ?? state.reviews[b.dataset.id]?.note ?? '' }));
+        rerenderReview(true);
+        toast(standingNotes(state.settings).length > had ? `Every new ${typeLabel(job.ticket.type)} in this course now gets this note.` : 'That note is already on the list.', { tone: 'ok' });
+      } else if (act === 'standing-remove' || act === 'standing-all') {
+        await savePatch(act === 'standing-remove' ? removeStanding(state.settings, b.dataset.id) : scopeStanding(state.settings, b.dataset.id));
+        renderMain();
       } else if (act === 'hide-job' || act === 'hide-filed') {
         const gone = act === 'hide-job' ? [b.dataset.id]
           : state.ctl.jobs.filter((j) => canHide(state.ctl.statusOf(j).key) && !app.jobHidden(j)).map((j) => j.ticket.jobId);
-        await saveHidden(hide(state.settings, gone));
+        await savePatch(hide(state.settings, gone));
         state.showHidden = false; // so what was just removed really leaves the list
         // The page moves on to the next job on the list.
         for (const k of ['viewJob', 'reviewJob']) if (gone.includes(state[k])) { state[k] = null; keep(k, null); }
         renderQueueParts(); rerenderReview(true); pushStatus();
         toast(`${gone.length === 1 ? 'Removed' : `${gone.length} jobs removed`} from the list. Your filed ${gone.length === 1 ? 'document is' : 'documents are'} safe in the Library.`, { tone: 'ok' });
       } else if (act === 'unhide-job') {
-        await saveHidden(unhide(state.settings, [b.dataset.id]));
+        await savePatch(unhide(state.settings, [b.dataset.id]));
         if (!state.settings.hiddenJobs.length) state.showHidden = false;
         renderQueueParts(); rerenderReview(true); pushStatus();
       } else if (act === 'toggle-hidden') {

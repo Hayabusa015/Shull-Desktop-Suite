@@ -5,6 +5,8 @@ import { documents, pdfPairs, runChecks as autoChecks, fileState, filedBadge, re
 import { renderPdf } from '../review/pdfview.mjs';
 import { sendBackState, sentBackFrom, recordSentBack, redoJob } from '../review/sendback.mjs';
 import { saveReviews } from '../core/settings.mjs';
+import { standingFor } from '../create/standing.mjs';
+import { typeLabel } from '../create/pick.mjs';
 import { CF_VERSION } from '../content/ticket.mjs';
 
 export function install(app) {
@@ -197,6 +199,13 @@ export function install(app) {
         ${sb.key === 'revise' ? `<button class="btn press" data-act="revise-from-job" data-id="${id}">Pick the changes in the Library</button>` : ''}</div>`;
   }
 
+  /** Keep this note for every new document of the type, in this course. Only this press adds one. */
+  function standingRow(job) {
+    const t = job.ticket, n = standingFor(state.settings, t).length, what = typeLabel(t.type);
+    return `<div class="decrow sendback"><button class="btn press" data-act="standing-add" data-id="${t.jobId}">${icon('plus', { size: 16 })}Use this note on every new ${esc(what)}</button>
+        <span class="muted">Goes into the prompt of each new one in this course.${n ? ` ${n} so far.` : ''} See or remove them in Rules.</span></div>`;
+  }
+
   function reviewDetail(job) {
     const c = state.ctl, st = c.statusOf(job), t = jobTitle(job.ticket);
     const checks = autoChecks(job, pdfStatus(job));
@@ -232,7 +241,7 @@ export function install(app) {
         ${lastWhy && !dec ? `<p class="muted" style="margin:8px 0 0">${esc(lastWhy)}</p>` : ''}
         ${from ? `<div class="okline sbfrom">${icon('refresh', { size: 16 })}<span>A revision of job ${esc(from.jobId.slice(-6))}, sent back with your notes.</span></div>` : ''}
         <label class="opt wide" style="margin-top:12px"><span>What to change, or notes for yourself</span><textarea data-review-note="${job.ticket.jobId}" rows="3" placeholder="e.g. Question 4 is too hard; the key is missing units">${esc(note)}</textarea></label>
-        ${sendBackRow(job, sb)}</div>
+        ${sendBackRow(job, sb)}${standingRow(job)}</div>
       <h2 class="sub">Filing</h2>
       <div class="card filecard ${fs.key}${going ? ' going' : ''}${state.justFiled.has(job.ticket.jobId) ? ' just' : ''}">
         ${copyRoute(r, fs.key)}
