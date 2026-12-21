@@ -6,6 +6,7 @@
  * and renamed into place. Nothing here deletes anything. Playbook C5. */
 
 import { REFERENCE, refName } from '../create/refs.mjs';
+import { EARLIER } from '../create/earlier.mjs';
 
 export const FILES = { ticket: 'job.json', prompt: 'prompt.md', finished: 'finished.json', receipt: 'receipt.json' };
 const ULID = /^[0-9A-HJKMNP-TV-Z]{26}$/;
@@ -30,7 +31,8 @@ export const CURRENT = 'current';
 
 /** The sub-folder a job sent back from Review gets the last attempt's files in (review/sendback.mjs). */
 export const PREVIOUS = 'previous';
-const COPY_FOLDERS = [CURRENT, PREVIOUS];
+// `earlier`: the filed documents a new one builds on (create/earlier.mjs).
+const COPY_FOLDERS = [CURRENT, PREVIOUS, EARLIER];
 
 /** The sub-folder Matt's attached reference documents are written into (create/refs.mjs). */
 export { REFERENCE };
@@ -38,7 +40,8 @@ export { REFERENCE };
 /**
  * Make the job folder: job.json, then prompt.md, then any `copies` ({from, name, folder}) into current/
  * (or previous/, when `folder` says so) and any
- * `references` ({name, bytes}, files Matt attached) into reference/.
+ * `references` ({name, bytes}, files Matt attached) into reference/. A copy marked `optional` that isn't there or
+ * can't be copied is left out; any other stops the job.
  * A revision works on those copies, so Claude Code is never pointed at the filed originals.
  * Refuses a folder that already exists, so a ticket is never written twice, and never replaces a file.
  * @returns {{dir, ticketSha256}}
@@ -56,7 +59,7 @@ export async function createJobFolder(sys, outboxDir, ticket, prompt, { copies =
     const key = `${folder}/${c.name.toLowerCase()}`;
     if (names.has(key)) throw new Error(`Two starting files are both called ${c.name}.`);
     names.add(key);
-    if (!(await sys.exists(c.from))) throw new Error(`${c.name} isn't where File Butler's library index says (${c.from}). Open File Butler so it writes the index again.`);
+    if (!c.optional && !(await sys.exists(c.from))) throw new Error(`${c.name} isn't where File Butler's library index says (${c.from}). Open File Butler so it writes the index again.`);
   }
   const refNames = new Set();
   for (const r of references) {
@@ -75,7 +78,9 @@ export async function createJobFolder(sys, outboxDir, ticket, prompt, { copies =
     if (!these.length) continue;
     const to = sys.join(dir, folder);
     await sys.mkdir(to);
-    for (const c of these) await sys.copy(c.from, sys.join(to, c.name));
+    for (const c of these) {
+      try { await sys.copy(c.from, sys.join(to, c.name)); } catch (e) { if (!c.optional) throw e; }
+    }
   }
   if (references.length) {
     const ref = sys.join(dir, REFERENCE);

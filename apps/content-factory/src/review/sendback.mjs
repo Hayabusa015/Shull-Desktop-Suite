@@ -11,7 +11,9 @@
  * Codex pictures are never run again for a redo: the last attempt's pictures are already in its files,
  * and a new set would use Matt's ChatGPT allowance without him asking. Plain functions; the view calls them. */
 import { FILES, PREVIOUS, CURRENT, REFERENCE } from '../run/runner.mjs';
+import { EARLIER } from '../create/earlier.mjs';
 import { ticketHead } from '../content/ticket.mjs';
+import { LAST_STEP, lastStep } from '../content/prompt.mjs';
 import { documents } from './review.mjs';
 
 /** The prompt section a redo adds; also how a prompt is recognized as one. */
@@ -75,6 +77,8 @@ export function redoTicket(old, { jobId, createdAt, device, pack, pulled, versio
 export function redoPrompt({ prompt, oldJobId, oldDir, notes, previous, sep = '/', pictures = false, revision = false }) {
   let text = String(prompt).split(oldJobId).join('<job-id>').replace(/\r\n/g, '\n');
   for (const h of [SENT_BACK, PICTURES, HELPERS]) while (text.includes(`\n\n${h}`)) text = dropSection(text, h);
+  // A revision made before revisions had a last step gets it now, so the new job can close by itself.
+  if (!text.includes(`\n${LAST_STEP}`)) text = `${text.replace(/\n+$/, '')}\n${lastStep().join('\n')}\n`;
   const folder = (oldDir.includes('\\') ? oldDir.split('\\') : oldDir.split('/')).slice(0, -1).concat('<job-id>').join(sep);
   const L = ['', SENT_BACK];
   L.push(`Matt reviewed the last attempt at this job (job ${short(oldJobId)}) and sent it back with the notes below. Copies of the files it made are in \`${folder}${sep}${PREVIOUS}\`:`);
@@ -113,6 +117,10 @@ export async function lastAttemptCopies(sys, job) {
   }
   if (job.ticket.resources.some((r) => r.intent === 'revision') && (await sys.exists(sys.join(job.dir, CURRENT)))) {
     for (const name of (await sys.readdir(sys.join(job.dir, CURRENT))).filter((n) => !n.startsWith('.'))) out.push({ from: sys.join(job.dir, CURRENT, name), name, folder: CURRENT });
+  }
+  // The filed documents the job builds on (create/earlier.mjs): its prompt still names them.
+  if (await sys.exists(sys.join(job.dir, EARLIER))) {
+    for (const name of (await sys.readdir(sys.join(job.dir, EARLIER))).filter((n) => !n.startsWith('.'))) out.push({ from: sys.join(job.dir, EARLIER, name), name, folder: EARLIER, optional: true });
   }
   return out;
 }

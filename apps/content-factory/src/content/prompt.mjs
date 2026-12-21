@@ -44,10 +44,14 @@ export function promptTail({ course, skill, folder, plan, jobFolder, extra = [] 
   L.push(QA_DONE);
   L.push(PROVISIONAL_DONE);
   L.push('- Do not file, move or rename anything yourself. File Butler files the job.');
-  L.push(''); L.push('## Last step');
-  L.push(`When everything above is done, write \`${DONE_FILE}\` in the job folder, containing \`{"done": true}\`, then give your final report. Content Factory sees that file and closes this session for you. Write it only when the work is finished, and not while you are waiting for an answer.`);
+  L.push(...lastStep());
   return L;
 }
+
+/** The last step every prompt has, revisions included: without the marker the session can't close by itself. */
+export const LAST_STEP = '## Last step';
+export const lastStep = () => ['', LAST_STEP,
+  `When everything above is done, write \`${DONE_FILE}\` in the job folder, containing \`{"done": true}\`, then give your final report. Content Factory sees that file and closes this session for you. Write it only when the work is finished, and not while you are waiting for an answer.`];
 
 /** "Done when" lines every prompt has, revisions included. */
 export const QA_DONE = "- WorkWork's own QA gate has passed (`audit-deliverable`), and any problem it found is fixed or stated.";

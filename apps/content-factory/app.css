@@ -303,6 +303,7 @@ svg.i { flex: 0 0 auto; }
 .qitem .qs { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 2px 8px; font-size: 12px; margin-top: 4px; min-width: 0; }
 .qitem .qs .st { min-width: 0; overflow-wrap: anywhere; }
 .qitem .qs .muted { white-space: nowrap; margin-left: auto; }
+.qtidy { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .qempty { padding: 18px; border: 1px dashed var(--hairline-strong); border-radius: var(--r); color: var(--text-muted); }
 .st { display: inline-flex; align-items: center; gap: 6px; font-weight: 650; font-size: 12px; white-space: nowrap; }
 .st i { width: 8px; height: 8px; border-radius: 50%; background: var(--text-muted); flex: none; }
@@ -367,7 +368,6 @@ svg.i { flex: 0 0 auto; }
 .fwhy { margin: 0; }
 .fact { display: flex; flex-wrap: wrap; gap: 8px; }
 @media (prefers-reduced-motion: reduce) { .filecard.just .fb, .dotwait { animation: none; } }
-#rv .qlist { position: sticky; top: 0; }
 
 /* Library and Revision mode (playbook C7) */
 .liblist { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 8px; }

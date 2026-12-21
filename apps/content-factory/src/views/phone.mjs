@@ -245,11 +245,12 @@ export function install(app) {
           if (plan.problems.length) throw new Error(plan.problems.join(' '));
           const jobId = newJobId();
           const jobFolder = `${state.checks.outbox.dir}${state.sys.sep}<job-id>`;
-          const prompt = buildPrompt({ family, course: res.course, unit: res.unit, plan, notes: claimed.notes, options: { ...claimed.options, pictures: '' }, optionDefs: optionsFor(family.id), jobFolder }); // a phone request never requests Codex pictures
+          const earlier = app.earlierFor({ course: res.course, unit: res.unit, codes: res.codes, type: templateFor(family.id)?.type });
+          const prompt = buildPrompt({ earlier, sep: state.sys.sep, family, course: res.course, unit: res.unit, plan, notes: claimed.notes, options: { ...claimed.options, pictures: '' }, optionDefs: optionsFor(family.id), jobFolder }); // a phone request never requests Codex pictures
           const ticket = buildTicket({ plan, pack: state.pack, course: res.course, unit: res.unit, familyId: family.id, jobId, createdAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'), pulled, device: state.device });
           const bad = checkTicket(ticket);
           if (bad.length) throw new Error(bad.map((p) => p.message).join(' '));
-          await state.ctl.submit(ticket, prompt.split('<job-id>').join(jobId), { provider: claimed.provider, model: app.pickedModel?.(claimed.provider === 'codex' ? 'codex' : 'claude') ?? '', helperModels: helperModels(state.settings.stepModels) });
+          await state.ctl.submit(ticket, prompt.split('<job-id>').join(jobId), { copies: app.earlierCopiesFor(earlier), provider: claimed.provider, model: app.pickedModel?.(claimed.provider === 'codex' ? 'codex' : 'claude') ?? '', helperModels: helperModels(state.settings.stepModels) });
           await store.moveRequest(req.id, 'claimed', { state: 'queued', jobId });
           queued++;
         } catch (e) {

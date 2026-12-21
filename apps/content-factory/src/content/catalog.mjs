@@ -144,6 +144,20 @@ export const UNIT_DEFAULTS = {
   'test-written': { key: true, abc: true },
 };
 
+/**
+ * The filed documents each type builds on, in WorkWork's build order (same source as UNIT_STAGES). A quiz draws
+ * only on the deck and the practice sets. A type not listed starts from the course decisions alone.
+ */
+export const BUILDS_ON = {
+  Guided_Notes: ['Slides'],
+  Practice_Set: ['Slides', 'Guided_Notes'],
+  Lab: ['Slides', 'Guided_Notes'],
+  Activity: ['Slides', 'Guided_Notes'],
+  Quiz: ['Slides', 'Practice_Set'],
+  Study_Guide: ['Slides', 'Guided_Notes', 'Practice_Set'],
+  Test: ['Slides', 'Guided_Notes', 'Practice_Set', 'Study_Guide'],
+};
+
 /** In a whole unit these make one document for the unit, whatever they make on their own ("after the last section of the unit"). */
 export const UNIT_SPLIT = { 'study-guide': 'combined' };
 

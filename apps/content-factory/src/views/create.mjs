@@ -347,11 +347,12 @@ export function install(app) {
     const style = deck ? null : jobPictureStyle(family.id, options);
     const pictures = wantsPictures(options) && optionDefs.some((d) => d.id === 'pictures') && (deck || style)
       ? { cap: pictureCap, ...(style ? { doc: true, style: style.id, styleName: style.name, styleText: style.text, ...(style.greyscale ? { greyscale: true } : {}) } : {}) } : null;
-    const prompt = buildPrompt({ family, course, unit, plan, notes: notesFor(course, unit), options, optionDefs, jobFolder, refs, sep: state.sys?.sep ?? '/', pictureCap });
+    const earlier = app.earlierFor({ course, unit, codes, type: templateFor(family.id)?.type });
+    const prompt = buildPrompt({ family, course, unit, plan, notes: notesFor(course, unit), options, optionDefs, jobFolder, refs, earlier, sep: state.sys?.sep ?? '/', pictureCap });
     const real = buildTicket({ plan, pack: state.pack, course, unit, familyId: family.id, jobId: '0'.repeat(26), createdAt: new Date().toISOString(), pulled: true, device: state.device });
     const shown = buildTicket({ plan, pack: state.pack, course, unit, familyId: family.id, jobId: '(assigned when you generate)', createdAt: '(set when you generate)', pulled: '(set when you generate)', device: state.device });
     const problems = [...plan.problems, ...(plan.problems.length ? [] : checkTicket(real).map((p) => p.message))];
-    return { family, plan, prompt, shown, problems, split, refs, pictures };
+    return { family, plan, prompt, shown, problems, split, refs, earlier, pictures };
   }
 
   function previewView(course, unit) {
@@ -362,6 +363,7 @@ export function install(app) {
     const files = j.plan.resources.map((r) => `<li><span class="rline">${r.sections.length === 1 ? `Section ${esc(r.sections[0])}` : `Sections ${esc(r.sections.join(', '))}`}</span><ul>${r.outputs.map((o) => `<li class="${o.error ? 'bad' : ''}"><code>${esc(o.expectedName ?? o.error)}</code>${o.required === false ? '<span class="opt-tag">optional</span>' : ''}<span class="role">${esc([o.role, o.version && `version ${o.version}`, o.differentiation].filter(Boolean).join(' · '))}</span></li>`).join('')}</ul></li>`).join('');
     const dirty = state.pack.origin?.localChanges;
     return `${j.problems.length ? `<div class="notice">${icon('warn')}<span><strong>This can't be generated yet.</strong> ${j.problems.map(esc).join(' ')}</span></div>` : `<div class="okline">${icon('check', { size: 16 })}Ready to generate. ${j.plan.resources.length} document${j.plan.resources.length === 1 ? '' : 's'}, ${j.plan.resources.reduce((n, r) => n + r.outputs.length, 0)} file${j.plan.resources.reduce((n, r) => n + r.outputs.length, 0) === 1 ? '' : 's'} expected.</div>`}
+      ${j.earlier.length ? `<p class="muted buildson">Builds on what you've filed: ${j.earlier.map((d) => esc(d.title)).join('; ')}.</p>` : ''}
       ${j.pictures ? picturesNotice(j.pictures) : ''}
       <h3 class="sub3">Files the selected AI will be asked for</h3>
       <p class="muted">Names are made by WorkWork's own naming rules.</p>

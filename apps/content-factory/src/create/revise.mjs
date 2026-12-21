@@ -12,7 +12,7 @@
 import { OBJECTIVES, EXAM_KINDS, EXAM_SCOPES } from '../content/catalog.mjs';
 import { familyForResource } from '../content/templates.mjs';
 import { ticketHead, ticketOutput } from '../content/ticket.mjs';
-import { overseerLine, QA_DONE, PROVISIONAL_DONE } from '../content/prompt.mjs';
+import { overseerLine, lastStep, QA_DONE, PROVISIONAL_DONE } from '../content/prompt.mjs';
 import { typeLabel } from './pick.mjs';
 
 // Revision objectives live in the catalog, and familyOf with the template table; exported here as before.
@@ -181,5 +181,6 @@ export function buildRevisionPrompt({ resource, course, unit, exam = null, plan,
   L.push(QA_DONE);
   L.push(PROVISIONAL_DONE);
   L.push('- Do not file, move, rename or overwrite anything outside the job folder. File Butler files the job.');
+  L.push(...lastStep());
   return L.join('\n');
 }

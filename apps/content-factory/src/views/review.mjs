@@ -26,7 +26,7 @@ export function install(app) {
   })();
 
   const reviewJobs = () => (state.ctl ? reviewable(state.ctl.jobs) : []);
-  const currentReview = () => { const l = reviewJobs(); return l.find((j) => j.ticket.jobId === state.reviewJob) ?? l[0] ?? null; };
+  const currentReview = () => { const l = reviewJobs(); return l.find((j) => j.ticket.jobId === state.reviewJob) ?? app.shownJobs(l)[0] ?? null; };
   const pdfKey = (job, name) => `${job.dir}|${name}`;
   const fileOf = (job, o) => o.receipt?.file ?? o.expectedName;
   const pdfStatus = (job) => Object.fromEntries(documents(job).flatMap((d) => d.outputs).filter((o) => o.format === 'pdf').map((o) => [o.expectedName, state.pdf.get(pdfKey(job, o.expectedName)) ?? null]).filter(([, v]) => v).map(([k, v]) => [k, v.error ? { error: v.error } : { pages: v.pages }]));
@@ -49,7 +49,7 @@ export function install(app) {
     }
   }
 
-  const reviewSig = () => JSON.stringify([state.reviewJob, reviewJobs().map((j) => [j.ticket.jobId, j.receipt?.state, j.receipt?.sequence, j.receipt?.stale, j.fileRequest?.requestId, j.receipt?.fileRequestId, !!j.finished]), state.reviews, state.justFiled.size, state.pdf.size, [...state.pdf.values()].filter((v) => !v.loading).length]);
+  const reviewSig = () => JSON.stringify([state.reviewJob, reviewJobs().map((j) => [j.ticket.jobId, j.receipt?.state, j.receipt?.sequence, j.receipt?.stale, j.fileRequest?.requestId, j.receipt?.fileRequestId, !!j.finished]), state.reviews, state.settings.hiddenJobs, state.showHidden, state.justFiled.size, state.pdf.size, [...state.pdf.values()].filter((v) => !v.loading).length]);
   let lastReviewSig = '';
   function rerenderReview(force = false) {
     if (state.tab !== 'review' || state.mode !== 'ready' || !$('#rv')) return;
@@ -99,9 +99,12 @@ export function install(app) {
   }
 
   function reviewBody() {
-    const jobs = reviewJobs();
-    if (!jobs.length) return `<div id="rv"><div class="card placeholder"><p class="lede" style="margin:0">Nothing to review yet. Generated documents show up here once a job has finished and File Butler has checked it.</p></div></div>`;
+    // A removed job opened from the Unit map still shows, though the list doesn't have it.
+    const all = reviewJobs(), jobs = app.shownJobs(all);
+    if (!all.length) return `<div id="rv"><div class="card placeholder"><p class="lede" style="margin:0">Nothing to review yet. Generated documents show up here once a job has finished and File Butler has checked it.</p></div></div>`;
     const job = currentReview();
+    const tidy = app.tidyRow();
+    if (!job) return `<div id="rv">${tidy}<div class="card placeholder"><p class="lede" style="margin:0">Nothing left to review. The filed jobs you removed are still in the Library.</p></div></div>`;
     state.reviewJob = job.ticket.jobId;
     const list = jobs.map((j) => {
       const st = state.ctl.statusOf(j), t = jobTitle(j.ticket), d = state.reviews[j.ticket.jobId];
@@ -109,7 +112,7 @@ export function install(app) {
         <span class="qt">${esc(t.title)}</span><span class="qw">${esc(t.where)}</span>
         <span class="qs"><span class="st ${st.tone}"><i></i>${esc(d?.sentBackAs ? 'Sent back' : d ? DECISIONS[d.state] : st.label.split(' · ')[0])}</span><span class="muted">${esc(when(j.ticket.createdAt))}</span></span></button></li>`;
     }).join('');
-    return `<div id="rv" class="qgrid"><ul class="qlist" aria-label="Jobs to review">${list}</ul><section class="rvdetail">${reviewDetail(job)}</section></div>`;
+    return `<div id="rv" class="qgrid"><div class="qside">${tidy}<ul class="qlist" aria-label="Jobs to review">${list}</ul></div><section class="rvdetail">${reviewDetail(job)}</section></div>`;
   }
 
   /** A magnifier with + or − (or plain), drawn here: the icon set has none. */
@@ -243,7 +246,7 @@ export function install(app) {
               + (rep.size > 1 && outErr.length ? `<div class="replrow"><button class="btn press" data-act="replace-older" data-id="${job.ticket.jobId}" data-line="*" ${fs.can ? '' : 'disabled'}>Replace all ${rep.size} older copies</button></div>` : ''); })()}
           ${fs.why ? `<p class="muted fwhy">${esc(fs.why)}</p>` : ''}
           <div class="fact"><button class="btn primary press" data-act="file" data-id="${job.ticket.jobId}" ${fs.can ? '' : 'disabled'}>${icon('folder', { size: 16 })}${esc(fs.label)}</button>
-            <button class="btn press" data-act="open-folder" data-id="${job.ticket.jobId}">Open job folder</button></div></div></div>
+            ${app.hideButton(job)}<button class="btn press" data-act="open-folder" data-id="${job.ticket.jobId}">Open job folder</button></div></div></div>
       <details class="ticket"><summary>The job ticket</summary><pre>${esc(JSON.stringify(job.ticket, null, 2))}</pre></details>`;
   }
 

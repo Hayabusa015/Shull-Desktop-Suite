@@ -27,6 +27,14 @@ test('the objectives are exactly the ticket schema\'s, and the companion one is 
   assert.ok(OBJECTIVES.find((o) => o.id === 'make-companion').off);
 });
 
+test('a revision says how to finish, so its session can close by itself', { skip }, () => {
+  const resource = res();
+  const plan = planRevision({ resource, pack, course: phys(), unit: unit1(), objectives: ['correct-errors'], libreoffice: true });
+  const p = buildRevisionPrompt({ resource, course: phys(), unit: unit1(), plan, objectives: ['correct-errors'], jobFolder: '/o/J' });
+  assert.match(p, /\n\n## Last step\nWhen everything above is done, write `\.done\.json` in the job folder/);
+  assert.equal(p.split('## Last step').length, 2);
+});
+
 test('the library list filters by course and text and says which resources can be revised', () => {
   const all = listResources(index.resources);
   assert.equal(all.length, index.resources.length);

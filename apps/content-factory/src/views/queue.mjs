@@ -14,6 +14,8 @@ import { estimate, secondsPerFile, filesDone, clock } from '../run/progress.mjs'
 import { submitButton, jobStages, pipeline, segments, dial, providerTabs, modelSelect } from '../core/ui.mjs';
 import { endedState, findSessionDir, readCrew, settleCrew, shortCount, shortTime } from '../run/crew.mjs';
 import { pictureStatus } from '../run/pictures.mjs';
+import { earlierDocuments, earlierCopies } from '../create/earlier.mjs';
+import { isHidden, canHide } from '../run/hidden.mjs';
 
 export function install(app) {
   const { $, XTERM, currentUnit, esc, icon, keep, readCourses, renderMain, state, toast } = app;
@@ -180,6 +182,10 @@ export function install(app) {
     }
   }
 
+  /** The filed documents a new job builds on, from File Butler's library index (create/earlier.mjs). */
+  const earlierFor = (o) => (state.library?.ok && state.library.libraryRoot && o.type ? earlierDocuments({ resources: state.library.resources, ...o }) : []);
+  const earlierCopiesFor = (docs) => earlierCopies(state.sys, state.library?.libraryRoot, docs);
+
   const generate = async () => {
     const { course, unit } = currentUnit();
     const key = app.unitRefsKey(course, unit);
@@ -190,7 +196,7 @@ export function install(app) {
       if (j.refs.length && !prompt.includes('\n## Reference documents\n')) throw new Error('Your edited prompt doesn\'t name the attached documents. Press "Use the new prompt", or remove the attachments.');
       return {
         ticket: buildTicket({ plan: j.plan, pack: state.pack, course, unit, familyId: j.family.id, jobId, createdAt, pulled, device: state.device }),
-        prompt, references: app.referencesFor(key), pictures: j.pictures,
+        prompt, references: app.referencesFor(key), copies: app.earlierCopiesFor(j.earlier), pictures: j.pictures,
       };
     }, () => { if (state.tab === 'create') renderMain(); });
     // The attached files are in the job folder now, so the next job for this unit starts without them.
@@ -225,12 +231,29 @@ export function install(app) {
   }
   const when = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); };
 
+  /* Filed jobs Matt took off the lists (run/hidden.mjs). `state.showHidden` shows them again, on Queue and Review. */
+  const jobHidden = (j) => isHidden(state.settings, j.ticket.jobId, state.ctl.statusOf(j).key);
+  const shownJobs = (jobs = state.ctl.jobs) => (state.showHidden ? jobs : jobs.filter((j) => !jobHidden(j)));
+  /** "Remove from list" on a filed job, or "Put back" on one already removed. */
+  function hideButton(j) {
+    if (!canHide(state.ctl.statusOf(j).key)) return '';
+    const gone = jobHidden(j);
+    return `<button class="btn press" data-act="${gone ? 'unhide-job' : 'hide-job'}" data-id="${esc(j.ticket.jobId)}" title="${gone ? 'Show this job on Queue and Review again' : 'Take this job off Queue and Review. The filed document is not touched.'}">${gone ? 'Put back on the list' : `${icon('x', { size: 16 })}Remove from list`}</button>`;
+  }
+  /** Above the job lists: clear every filed job at once, and see or hide the removed ones. */
+  function tidyRow() {
+    const filed = state.ctl.jobs.filter((j) => canHide(state.ctl.statusOf(j).key));
+    const gone = filed.filter(jobHidden).length, left = filed.length - gone;
+    if (!filed.length) return '';
+    return `<div class="qtidy">${left ? `<button class="btn press" data-act="hide-filed">Remove all filed (${left})</button>` : ''}${gone ? `<button class="btn press" data-act="toggle-hidden" aria-pressed="${!!state.showHidden}">${state.showHidden ? 'Hide removed' : `Show removed (${gone})`}</button>` : ''}</div>`;
+  }
+
   function queueView() {
     if (!state.ctl) {
       return `<h1 class="page-title">Queue</h1><div class="card placeholder"><p class="lede" style="margin:0">${state.desktop?.pty ? 'The queue opens once Claude Code, WorkWork and the outbox are set up.' : "This window can't open a terminal, so jobs can't run here. Copy the prompt from Create and run Claude Code yourself."}</p></div>`;
     }
     return `<div class="qhead"><h1 class="page-title">Queue</h1><div id="qbar"></div></div>
-      <div class="qgrid"><div class="qside"><ul class="qlist" id="qlist" aria-label="Jobs"></ul><section class="qsum card" id="qsum" aria-label="Queue progress"></section><div id="qruns"></div></div>
+      <div class="qgrid"><div class="qside"><div id="qtidy"></div><ul class="qlist" id="qlist" aria-label="Jobs"></ul><section class="qsum card" id="qsum" aria-label="Queue progress"></section><div id="qruns"></div></div>
         <section class="qdetail"><div id="qjob"></div><div id="qcrew"></div><div class="termwrap"><div id="term-slot"></div></div><div id="qfoot"></div></section></div>`;
   }
 
@@ -242,18 +265,19 @@ export function install(app) {
       return;
     }
     const c = state.ctl;
-    const jobs = c.jobs;
-    if (!state.viewJob || !jobs.some((j) => j.ticket.jobId === state.viewJob)) state.viewJob = c.running ?? jobs[0]?.ticket.jobId ?? null;
+    const jobs = c.jobs, listed = shownJobs();
+    if (!state.viewJob || !jobs.some((j) => j.ticket.jobId === state.viewJob)) state.viewJob = c.running ?? listed[0]?.ticket.jobId ?? null;
     const waiting = c.queue.order.length;
     const stopAt = c.queue.paused && c.queue.checkpoint ? c.jobs.find((x) => x.ticket.jobId === c.queue.checkpoint) : null;
     $('#qbar').innerHTML = `<span class="muted">${c.running ? 'One job running' : 'Nothing running'}${waiting ? ` · ${waiting} waiting` : ''}${c.queue.paused ? (stopAt ? ` · paused before ${esc(jobTitle(stopAt.ticket).title)} at a checkpoint` : ' · paused') : ''}</span>
       <button class="btn press" data-act="${c.queue.paused ? 'unpause' : 'pause'}">${c.queue.paused ? 'Resume the queue' : 'Pause the queue'}</button>`;
-    $('#qlist').innerHTML = jobs.length ? jobs.map((j) => {
+    $('#qtidy').innerHTML = tidyRow();
+    $('#qlist').innerHTML = listed.length ? listed.map((j) => {
       const st = c.statusOf(j), t = jobTitle(j.ticket), m = c.modelOf(j.ticket.jobId);
       return `<li><button class="qitem press" data-act="view-job" data-id="${j.ticket.jobId}" aria-current="${state.viewJob === j.ticket.jobId}">
         <span class="qt">${esc(t.title)}</span><span class="qw">${esc(t.where)} · ${esc(creatorName(c.queue.runs[j.ticket.jobId]?.provider, m))}</span>
         <span class="qs"><span class="st ${st.tone}"><i></i>${esc(st.label.split(' · ')[0])}</span><span class="muted">${esc(when(j.ticket.createdAt))}</span></span></button></li>`;
-    }).join('') : '<li class="qempty">No jobs yet. Choose a template and sections on Create, then press Generate.</li>';
+    }).join('') : `<li class="qempty">${jobs.length ? 'Nothing here now. The filed jobs you removed are still in the Library.' : 'No jobs yet. Choose a template and sections on Create, then press Generate.'}</li>`;
     $('#qsum').innerHTML = queueSummary(statusModel());
     if ($('#qruns')) $('#qruns').innerHTML = app.unitRunsHtml?.() ?? '';
     const j = jobs.find((x) => x.ticket.jobId === state.viewJob);
@@ -285,6 +309,7 @@ export function install(app) {
         ${a.stop ? btn('stop', 'Stop') : ''}
         ${a.done ? btn('done', 'I ran it myself – hand to File Butler') : ''}
         ${a.cancel ? btn('cancel', `${icon('x', { size: 16 })}Cancel`) : ''}
+        ${hideButton(j)}
         ${btn('copy-job-prompt', 'Copy prompt')}${btn('copy-command', `${icon('terminal', { size: 16 })}Copy command`)}${btn('open-folder', `${icon('folder', { size: 16 })}Open folder`)}
       </div>
       ${st.key === 'generating' ? '<div id="qprog"></div>' : ''}
@@ -312,7 +337,8 @@ export function install(app) {
   /** The queue as plain data: drawn under the job list here, and sent to the phone. */
   function statusModel() {
     const c = state.ctl;
-    const jobs = c.jobs.map((j) => {
+    // The jobs Matt removed are out of the counts and the phone's list too.
+    const jobs = c.jobs.filter((j) => !jobHidden(j)).map((j) => {
       const st = c.statusOf(j), t = jobTitle(j.ticket);
       return { jobId: j.ticket.jobId, title: t.title, where: t.where, key: st.key, label: st.label.split(' · ')[0], tone: st.tone, createdAt: j.ticket.createdAt };
     }).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, 200);
@@ -524,5 +550,5 @@ export function install(app) {
     if (c.running || c.jobs.slice(0, 20).some((j) => !c.statusOf(j).final)) c.refresh().catch(() => {});
   }, 4000);
 
-  Object.assign(app, { courseName, genButton, pickedModel, generate, generateButton, generateExam, jobTitle, mountTerminal, queueSummary, queueView, renderQueueParts, runGenerate, startControl, statusModel, when });
+  Object.assign(app, { courseName, earlierFor, earlierCopiesFor, jobHidden, shownJobs, hideButton, tidyRow, genButton, pickedModel, generate, generateButton, generateExam, jobTitle, mountTerminal, queueSummary, queueView, renderQueueParts, runGenerate, startControl, statusModel, when });
 }

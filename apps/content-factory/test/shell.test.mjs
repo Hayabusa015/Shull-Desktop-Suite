@@ -811,6 +811,25 @@ test('Review: pages side by side, the checks, your decision, then File asks File
   assert.match(await page.locator('.okline').first().textContent(), /Started from the review of job/);
   await page.locator('.tab[data-tab="queue"]').click();
   await page.locator('.qdetail .st.big', { hasText: 'Filed' }).waitFor();
+  // Remove a filed job: it leaves Queue and Review, its folder is untouched, and it can be put back.
+  const folder = (await fs.readdir(dir)).sort();
+  await page.locator('.qacts [data-act=hide-job]').click();
+  await page.locator('#qlist .qempty', { hasText: 'Nothing here now' }).waitFor();
+  assert.equal(await page.locator('#qlist .qitem').count(), 0);
+  assert.deepEqual(JSON.parse(readFileSync(join(settingsDir, 'settings.json'), 'utf8')).hiddenJobs, [jobId]);
+  assert.deepEqual((await fs.readdir(dir)).sort(), folder);
+  await shot(page, 'cf-queue-removed');
+  await page.locator('.tab[data-tab="review"]').click();
+  await page.locator('#rv .placeholder', { hasText: 'Nothing left to review' }).waitFor();
+  await page.locator('#rv [data-act=toggle-hidden]').click();
+  await page.locator('#rv .qitem').waitFor();
+  await page.locator('#rv [data-act=unhide-job]').click();
+  await page.locator('#rv [data-act=hide-job]').waitFor();
+  await shot(page, 'cf-review-remove');
+  assert.deepEqual(JSON.parse(readFileSync(join(settingsDir, 'settings.json'), 'utf8')).hiddenJobs, []);
+  await page.locator('.tab[data-tab="queue"]').click();
+  await page.locator('[data-act=hide-filed]', { hasText: 'Remove all filed (1)' }).click();
+  await page.locator('#qlist .qempty').waitFor();
   assert.deepEqual(errors, []);
   await page.close();
 });

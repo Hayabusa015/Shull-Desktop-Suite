@@ -9,6 +9,7 @@ import { templateFor, versionLetters } from '../content/templates.mjs';
 import { ticketHead, ticketOutput } from '../content/ticket.mjs';
 import { promptHead, promptTail, typeWords } from '../content/prompt.mjs';
 import { referenceLines } from './refs.mjs';
+import { earlierLines } from './earlier.mjs';
 import { wantsPictures, pictureJobLines, docPictureJobLines, studioJobLines, deckLook, pickedStyle } from '../run/pictures.mjs';
 import { defaultLook, startStyle, pictureStyles } from '../content/templates.mjs';
 
@@ -92,9 +93,10 @@ export function buildTicket({ plan, pack, course, unit, familyId, jobId, created
  * The prompt Claude Code is given: the job, pointers into WorkWork (never its rules pasted in), the
  * expected files and what done means. It starts at the Overseer, WorkWork's own rule for every
  * classroom deliverable (plan §7). `more` is extra lines before the tail (a whole unit says where the job sits).
+ * `earlier` are the filed documents it builds on (create/earlier.mjs).
  * `refs` are the reference documents Matt attached ({name}); a study guide is built from the test it prepares for.
  */
-export function buildPrompt({ family, course, unit, plan, notes = {}, options = {}, optionDefs = [], jobFolder, more = [], refs = [], sep = '/', pictureCap = null }) {
+export function buildPrompt({ family, course, unit, plan, notes = {}, options = {}, optionDefs = [], jobFolder, more = [], refs = [], earlier = [], sep = '/', pictureCap = null }) {
   const tpl = templateFor(family.id);
   // A slide deck's look (SHULL-CHG-0189): WorkWork's default look, or Matt's pick when it offers one. Read from
   // WorkWork's list, not from optionDefs, so a whole unit's deck (which passes no options) gets it too.
@@ -132,6 +134,7 @@ export function buildPrompt({ family, course, unit, plan, notes = {}, options = 
     for (const [s, n] of per) L.push(`- ${s.code} ${s.title}: ${n}`);
   }
   L.push(...referenceLines({ refs, use: tpl.type === 'Study_Guide' ? 'study-guide' : 'other', jobFolder, sep }));
+  L.push(...earlierLines({ docs: earlier, jobFolder, sep }));
   // Pictures by Codex (SHULL-CHG-0188): only when WorkWork's list allows it for this template and Matt picked it.
   if (codex && deck) L.push(...pictureJobLines({ jobFolder, sep, cap: pictureCap }));
   else if (docStyle) L.push(...docPictureJobLines({ jobFolder, sep, cap: pictureCap, style: docStyle }));

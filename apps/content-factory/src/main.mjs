@@ -9,6 +9,7 @@ import { loadCourses, courseList } from './core/workwork.mjs';
 import { checkConnection, statusLine, MIN_FILE_BUTLER } from './core/connect.mjs';
 import { loadSettings, saveSettings, saveReviews } from './core/settings.mjs';
 import { codexCommandLine, claudeCommandLine, shellQuote, cleanModel, FILES } from './run/runner.mjs';
+import { hide, unhide, canHide } from './run/hidden.mjs';
 import { fileState, writeFileRequest, replaceable, decide, canDecide, DECISIONS } from './review/review.mjs';
 import { CF_VERSION } from './create/job.mjs';
 import { BUILD } from './core/build-info.mjs';
@@ -120,6 +121,7 @@ import { install as installBoard } from './views/board.mjs';
   const renderQueueParts = (...a) => app.renderQueueParts(...a);
   const renderReviewParts = (...a) => app.renderReviewParts(...a);
   const rerenderReview = (...a) => app.rerenderReview(...a);
+  const pushStatus = (...a) => app.pushStatus(...a);
   const reviewView = (...a) => app.reviewView(...a);
   const reviseFromJob = (...a) => app.reviseFromJob(...a);
   const ring = (...a) => app.ring(...a);
@@ -602,6 +604,13 @@ import { install as installBoard } from './views/board.mjs';
     await saveSettings(state.sys, state.settings).catch(fail);
   }
 
+  /** Which filed jobs are off the lists. A failed save throws, so the page never says it worked when it didn't. */
+  async function saveHidden(patch) {
+    const next = { ...state.settings, ...patch };
+    await saveSettings(state.sys, next);
+    state.settings = next;
+  }
+
   // The most pictures Codex makes for one deck (Settings, run/pictures.mjs).
   document.addEventListener('change', (e) => {
     const s = e.target.closest?.('select[data-picture-cap]');
@@ -790,6 +799,22 @@ import { install as installBoard } from './views/board.mjs';
       } else if (act === 'open-queue-job') {
         state.viewJob = b.dataset.id; keep('viewJob', state.viewJob);
         $('.tab[data-tab="queue"]').click();
+      } else if (act === 'hide-job' || act === 'hide-filed') {
+        const gone = act === 'hide-job' ? [b.dataset.id]
+          : state.ctl.jobs.filter((j) => canHide(state.ctl.statusOf(j).key) && !app.jobHidden(j)).map((j) => j.ticket.jobId);
+        await saveHidden(hide(state.settings, gone));
+        state.showHidden = false; // so what was just removed really leaves the list
+        // The page moves on to the next job on the list.
+        for (const k of ['viewJob', 'reviewJob']) if (gone.includes(state[k])) { state[k] = null; keep(k, null); }
+        renderQueueParts(); rerenderReview(true); pushStatus();
+        toast(`${gone.length === 1 ? 'Removed' : `${gone.length} jobs removed`} from the list. Your filed ${gone.length === 1 ? 'document is' : 'documents are'} safe in the Library.`, { tone: 'ok' });
+      } else if (act === 'unhide-job') {
+        await saveHidden(unhide(state.settings, [b.dataset.id]));
+        if (!state.settings.hiddenJobs.length) state.showHidden = false;
+        renderQueueParts(); rerenderReview(true); pushStatus();
+      } else if (act === 'toggle-hidden') {
+        state.showHidden = !state.showHidden;
+        renderQueueParts(); rerenderReview(true);
       } else if (act === 'view-job') {
         state.viewJob = b.dataset.id; keep('viewJob', state.viewJob); renderQueueParts();
       } else if (act === 'finish-job') {

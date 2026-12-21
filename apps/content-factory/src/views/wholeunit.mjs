@@ -105,7 +105,7 @@ export function install(app) {
     const outbox = state.checks?.outbox?.dir ?? '';
     const notes = { overall: state.wuNotes[key(course, unit)] ?? '', sections: {} };
     const runInfo = { id: `unit-${course.slug}-${unit.number}-${Date.now().toString(36)}`, course: course.slug, unit: unit.number, title: `${course.name} Unit ${unit.number}` };
-    const before = [];
+    const before = [], made = [];
     const redraw = () => { if (state.tab === 'create') renderMain(); };
     for (const j of w.jobs) {
       let dir = null;
@@ -114,11 +114,14 @@ export function install(app) {
         done = await runGenerate(({ pulled, jobId, createdAt }) => {
           dir = state.sys.join(outbox, jobId);
           const ticket = buildTicket({ plan: j.plan, pack: state.pack, course, unit, familyId: j.familyId, jobId, createdAt, pulled, device: state.device });
+          // Filed before this run, and not being made again in it: the run's own documents are named below.
+          const earlier = app.earlierFor({ course, unit, codes: j.codes, type: j.type, made });
           const prompt = buildPrompt({
+            earlier, sep: state.sys?.sep ?? '/',
             family: familyFor(j.familyId), course, unit, plan: j.plan, notes, jobFolder: `${outbox}${state.sys?.sep ?? '/'}<job-id>`,
             more: unitPromptLines({ unit, run: { step: j.n, of: w.jobs.length, before: [...before] } }),
           });
-          return { ticket, prompt, hold: j.hold, run: runInfo };
+          return { ticket, prompt, copies: app.earlierCopiesFor(earlier), hold: j.hold, run: runInfo };
         }, redraw, 'wu-generate');
       } catch (e) {
         if (j.n > 1) throw new Error(`${j.n - 1} of ${w.jobs.length} jobs are in the queue; job ${j.n} couldn't be added: ${String(e?.message ?? e)}`);
@@ -126,6 +129,7 @@ export function install(app) {
       }
       if (!done) return; // WorkWork moved on before the first job: check the plan and press Generate again
       before.push({ line: jobLine(j, unit, nameOf(j.familyId)), dir });
+      made.push({ type: j.type, codes: j.codes });
     }
     toast(`${w.jobs.length} job${w.jobs.length === 1 ? '' : 's'} for ${runInfo.title} added to the queue${w.holds ? ', with a pause before the quiz' : ''}.`, { tone: 'ok' });
   }
@@ -137,7 +141,8 @@ export function install(app) {
     if (!runs.length) return '';
     const keyOf = (id) => { const j = c.jobs.find((x) => x.ticket.jobId === id); return j ? c.statusOf(j).key : null; };
     const shown = runs.map(([id, r]) => ({ id, r, p: runProgress(r, keyOf) }))
-      .filter((x) => x.p.gone < x.p.total)
+      // Every document filed and removed from the list: the run's card goes too.
+      .filter((x) => x.p.gone < x.p.total && (state.showHidden || !x.r.jobs.every((id) => { const j = c.jobs.find((y) => y.ticket.jobId === id); return !j || app.jobHidden(j); })))
       .sort((a, b) => String(b.r.createdAt).localeCompare(String(a.r.createdAt))).slice(0, 4);
     if (!shown.length) return '';
     return shown.map(({ id, r, p }) => {
