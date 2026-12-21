@@ -225,6 +225,16 @@ function fakePty() {
 }
 const until = async (fn, ms = 4000) => { const t = Date.now(); while (!(await fn())) { if (Date.now() - t > ms) throw new Error('timed out'); await new Promise((r) => setTimeout(r, 10)); } };
 
+/** The stand-in Claude Code saves nothing itself: the job's files are put there, as a finished build leaves them. */
+function leavesFiles(ctl) {
+  const { submit } = ctl;
+  ctl.submit = async (t, ...rest) => {
+    const dir = await submit(t, ...rest);
+    for (const o of t.resources.flatMap((r) => r.outputs)) writeFileSync(join(dir, o.expectedName), 'made');
+    return dir;
+  };
+}
+
 function setupStages({ platform = 'win32' } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'cf-stages-'));
   const outbox = join(root, 'outbox'), workwork = join(root, 'ww');
@@ -232,6 +242,7 @@ function setupStages({ platform = 'win32' } = {}) {
   const sys = { ...nodeSys({ home: root }), platform };
   const pty = fakePty();
   const ctl = createControl({ sys, pty, queue: emptyQueue(), where: () => ({ outbox, workwork, claude: 'claude' }), saveQueue: async () => {}, pollMs: 50, quietMs: 0 });
+  leavesFiles(ctl);
   return { root, outbox, sys, pty, ctl };
 }
 const deckTicket = () => ({ ...structuredClone(example), jobId: newJobId(Date.UTC(2026, 11, 14, 12)) });
@@ -785,6 +796,7 @@ function setupClock({ platform = 'win32' } = {}) {
   const pty = fakePty();
   const clock = { t: new Date(2026, 11, 15, 13, 0).getTime() };
   const ctl = createControl({ sys, pty, queue: emptyQueue(), where: () => ({ outbox, workwork, claude: 'claude' }), saveQueue: async () => {}, pollMs: 50, quietMs: 0, waitPollMs: 3600000, now: () => new Date(clock.t) });
+  leavesFiles(ctl);
   return { outbox, pty, ctl, clock };
 }
 /** Run a job with pictures through its build to the picture stage, with `n` pictures planned. */

@@ -54,6 +54,8 @@ async function open({ home, permission = 'granted', fake = {}, theme = 'dark', i
       case 'readdir': return (await fs.readdir(a, { withFileTypes: true })).map((d) => ({ name: d.name, isFile: d.isFile(), isDirectory: d.isDirectory(), isSymbolicLink: false }));
       case 'mkdir': writes.push(a); return fs.mkdir(a, { recursive: true });
       case 'exec': {
+        // The stand-in Claude Code records no template check, so WorkWork's answer to it is a stand-in too.
+        if (a.includes('check_factory_template')) return { stdout: 'Template check passed', stderr: '', code: 0, signal: null, truncated: false };
         for (const [re, r] of Object.entries(fake)) if (new RegExp(re).test(a)) return { stdout: '', stderr: '', code: 0, signal: null, truncated: false, ...r };
         return new Promise((ok) => execCb(a, { cwd: b?.cwd, timeout: 20000 }, (e, stdout, stderr) => ok({ stdout, stderr, code: e ? (typeof e.code === 'number' ? e.code : 1) : 0, signal: null, truncated: false })));
       }

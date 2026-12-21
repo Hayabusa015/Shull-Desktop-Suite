@@ -41,6 +41,10 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      # Content Factory's picture script, really run: colour in, copier-ready greyscale out (SHULL-CHG-0195).
+      - name: Greyscale pictures on Windows PowerShell
+        run: node --test apps/content-factory/test/greyscale.windows.test.mjs
+
       # Whether this run releases (ADR-0020). A release makes the private draft and publishes the
       # signed update that installed copies pick up:
       #   - a pushed tag file-butler-vX.Y.Z (must match the app version)

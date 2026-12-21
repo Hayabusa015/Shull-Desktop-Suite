@@ -244,6 +244,7 @@ test('the copy-prompt fallback: a job run by hand is handed over as completed', 
   await ctl.setPaused(true);
   const a = ticket();
   await ctl.submit(a, 'p');
+  for (const o of a.resources.flatMap((r) => r.outputs)) writeFileSync(join(outbox, a.jobId, o.expectedName), 'made');
   await ctl.done(a.jobId);
   const f = json(join(outbox, a.jobId, 'finished.json'));
   assert.equal(f.outcome, 'completed');
