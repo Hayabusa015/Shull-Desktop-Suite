@@ -4,7 +4,7 @@ import { Check, ChevronRight, Clock, Cloud, Copy, FolderSearch, GraduationCap, S
 import { glide } from '../lib/motion';
 import type { BackupStatus, Entry, ProfileSummary } from '@shull/shared-types';
 import { backupSummary } from '../lib/backup';
-import { api, isTauri, type SyncInfo } from '../api';
+import { api, isLive, type SyncInfo } from '../api';
 import { cached, load, onInvalidate, prefetch } from '../lib/cache';
 import { useSmoothScroll } from '../lib/smooth';
 import { CourseIcon, FileIcon } from './FileIcon';
@@ -122,7 +122,7 @@ export function Sidebar({ profiles, active, onSwitch, cwd, go, view, onView, dup
             </AnimatePresence>
           </SideLink>
           {active.kind === 'teaching' && <SideLink icon={Cloud} label="PC and Drive check" tip="PC and Drive check: what's only on this PC, or only in SHULL Science" on={view === 'drivecheck'} onClick={() => onView('drivecheck')} />}
-          {isTauri && <SideLink icon={Trash2} label="Recycle Bin" tip="Recycle Bin: everything removed can be restored" onClick={() => { api.openRecycleBin().catch(() => {}); }} />}
+          {isLive && <SideLink icon={Trash2} label="Recycle Bin" tip="Recycle Bin: everything removed can be restored" onClick={() => { api.openRecycleBin().catch(() => {}); }} />}
         </div>
       </div>
 

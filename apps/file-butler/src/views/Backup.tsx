@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import type { BackupView, NewerInBackup } from '@shull/shared-types';
-import { api, isTauri, pickFolder } from '../api';
+import { api, isLive, pickFolder } from '../api';
 import { AsyncButton } from '../components/AsyncButton';
 import { ConfirmDialog } from '../components/Dialogs';
 import { invalidate } from '../lib/cache';
@@ -59,7 +59,7 @@ export function Backup({ notify, onChanged }: { notify: (m: string) => void; onC
             ) : <p className="route-note">No Google Drive folder was found on this computer. Choose it below if it's somewhere else.</p>}
             <div className="field with-btn">
               <input type="text" aria-label="Google Drive folder" placeholder="G:\My Drive" value={root} onChange={(e) => setRoot(e.target.value)} />
-              {isTauri && <button className="btn press" onClick={async () => { const p = await pickFolder(); if (p) setRoot(p); }}>Choose…</button>}
+              {isLive && <button className="btn press" onClick={async () => { const p = await pickFolder(); if (p) setRoot(p); }}>Choose…</button>}
             </div>
             {root && <p className="route-note">Backups go to <span className="mono">{root.replace(/[\\/]$/, '')}\{v.folderName.replace('/', '\\')}</span></p>}
             <AsyncButton className="btn primary" disabled={!root.trim()} onRun={async () => { await api.backupUseFolder(root); notify('Backup is on. Files are being copied to your Google Drive folder.'); await load(); }}>

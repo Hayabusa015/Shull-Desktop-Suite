@@ -3,7 +3,7 @@ import { Activity, CloudUpload, FolderOpen, History, Inbox, ListChecks, Package,
 import { AnimatePresence, motion } from 'motion/react';
 import type { Icon } from '../lib/icons';
 import { glide } from '../lib/motion';
-import { isTauri, windowAction } from '../api';
+import { where, windowAction } from '../api';
 
 export type View = 'files' | 'inbox' | 'ready' | 'revisions' | 'backup' | 'activity' | 'rules' | 'settings' | 'favorites' | 'recent' | 'duplicates' | 'drivecheck';
 
@@ -21,13 +21,13 @@ const NAV: { id: View; label: string; icon: Icon }[] = [
 export function TitleBar({ view, onView, inbox, ready = 0, teaching = false, backupOn }: { view: View; onView: (v: View) => void; inbox: number; ready?: number; teaching?: boolean; backupOn: boolean }) {
   return (
     <header className="titlebar" data-tauri-drag-region>
-      <div className="brand" data-tauri-drag-region>
+      {where !== 'joined' && <div className="brand" data-tauri-drag-region>
         <div className="brand-tile" aria-hidden><img src={logo} alt="" width={40} height={40} /></div>
         <div data-tauri-drag-region>
           <div className="brand-name">Shull File Butler</div>
           <div className="brand-sub">Shull Desktop Suite</div>
         </div>
-      </div>
+      </div>}
       <nav className="topnav" aria-label="Main">
         {NAV.filter((n) => n.id !== 'ready' || teaching).map((n) => {
           const on = view === n.id;
@@ -52,7 +52,7 @@ export function TitleBar({ view, onView, inbox, ready = 0, teaching = false, bac
         })}
       </nav>
       <div className="drag-fill" data-tauri-drag-region />
-      {isTauri ? (
+      {where === 'own' ? (
         <div className="winctl">
           <button type="button" aria-label="Minimize" onClick={() => windowAction('minimize')}><Minus size={16} /></button>
           <button type="button" aria-label="Maximize" onClick={() => windowAction('toggleMaximize')}><Square size={13} /></button>

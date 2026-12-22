@@ -8,7 +8,7 @@
    Reopen it any time from Settings › Storage & sync to check that everything is still set up. */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { LibraryHealth, LinkFolder, ProfileSummary, SetupHealth, SetupIssue, UpdateStatus } from '@shull/shared-types';
-import { api, isTauri, pickFolder } from '../api';
+import { api, isLive, pickFolder } from '../api';
 import { AsyncButton } from '../components/AsyncButton';
 import { AlertTriangle, ArrowRight, Check, Cloud, FolderSearch, GraduationCap, Info, Link, RefreshCw, ShieldCheck, X } from '../lib/icons';
 
@@ -113,7 +113,7 @@ export function SyncWizard({ profiles, onProfiles, onClose, notify }: {
     await refresh();
   };
   const issues = (...steps: string[]) => (health?.issues ?? []).filter((i) => steps.includes(i.step));
-  const ask = async (label: string) => (isTauri ? pickFolder() : window.prompt(label));
+  const ask = async (label: string) => (isLive ? pickFolder() : window.prompt(label));
 
   const switchTo = cfLib && !onCf && (
     <div className="notice" data-testid="sw-switch">

@@ -1,6 +1,7 @@
-/* The one door to the Rust core. Inside Tauri every call is a typed `invoke`. Outside Tauri (a plain
- * browser, used for UI development and the Playwright tests) calls go to an in-memory preview backend
- * and the UI shows a "Preview data" banner, so preview content can never be mistaken for real files. */
+/* The one door to the Rust core. In File Butler's own window every call is a typed `invoke`; in Content
+ * Factory's window it goes through that window to the running File Butler (link.ts). In a plain browser (used for
+ * UI development and the Playwright tests) calls go to an in-memory preview backend and the UI shows a "Preview
+ * data" banner, so preview content can never be mistaken for real files. */
 import type {
   RulePackInfo, OutboxInfo, GenerationJob, JobFiling, FiledBadge, ShullScienceInfo,
   ActivityEvent, AppInfo, Catalog, DashboardStats, EngineEvent, Entry, FileTarget, InboxItem, IntakeStatus, IntegrityReport, Outcome,
@@ -13,8 +14,11 @@ import type {
   CleanupPlan, CleanupResult, KeepChoice,
   DriveCheck, DriveCopyRequest, DriveCopyOutcome, SetupHealth, LinkFolder,
 } from '@shull/shared-types';
+import { ask, fetchFile, hear, where } from './link';
 
-export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+export { where };
+/** Real files, not preview data. */
+export const isLive = where !== 'preview';
 
 export type FilingCounts = [total: number, pc: number, drive: number];
 type Call = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
@@ -22,9 +26,11 @@ type Call = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
 let backend: Call | null = null;
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   if (!backend) {
-    if (isTauri) {
+    if (where === 'own') {
       const { invoke } = await import('@tauri-apps/api/core');
       backend = invoke as Call;
+    } else if (where === 'joined') {
+      backend = ask;
     } else {
       const { mockCall } = await import('./dev/mockBackend');
       backend = mockCall as Call;
@@ -60,7 +66,8 @@ export const api = {
   jobsList: () => call<GenerationJob[]>('jobs_list'),
   filedBadge: (path: string) => call<FiledBadge | null>('filed_badge', { path }),
   jobsFile: async (jobId: string, report: (counts: FilingCounts) => void = () => {}) => {
-    if (!isTauri) return call<JobFiling>('jobs_file', { jobId, report });
+    if (where === 'preview') return call<JobFiling>('jobs_file', { jobId, report });
+    if (where === 'joined') return ask<JobFiling>('jobs_file', { jobId, onProgress: { channel: true } }, report);
     const { Channel } = await import('@tauri-apps/api/core');
     const onProgress = new Channel<FilingCounts>();
     onProgress.onmessage = report;
@@ -171,17 +178,32 @@ export const api = {
   oauthSet: (clientId: string, clientSecret: string | null) => call<void>('oauth_client_set', { clientId, clientSecret }),
 };
 
-export async function onImportProgress(cb: (p: ImportProgress) => void): Promise<() => void> {
-  if (!isTauri) {
-    const { onMockImport } = await import('./dev/mockBackend');
-    return onMockImport(cb);
-  }
+type PreviewData = typeof import('./dev/mockBackend');
+/** One of File Butler's events. In the preview, `preview` gives the same from the made-up data. */
+async function when<T>(event: string, cb: (payload: T) => void, preview?: (m: PreviewData) => (cb: (p: T) => void) => () => void): Promise<() => void> {
+  if (where === 'joined') return hear(event, cb);
+  if (where === 'preview') return preview ? preview(await import('./dev/mockBackend'))(cb) : () => {};
   const { listen } = await import('@tauri-apps/api/event');
-  return listen<ImportProgress>('import-progress', (e) => cb(e.payload));
+  return listen<T>(event, (e) => cb(e.payload));
 }
 
+export const onImportProgress = (cb: (p: ImportProgress) => void) => when('import-progress', cb, (m) => m.onMockImport);
+/** Background intake events (filed, needs a decision, duplicate...). */
+export const onIngest = (cb: (e: EngineEvent) => void) => when('ingest', cb, (m) => m.onMockIngest);
+/** The rules were reloaded from the WorkWork clone (an edit, a new commit, or Settings). */
+export const onRules = (cb: (r: RulePackInfo) => void) => when('rules', cb);
+export const onProfileChanged = (cb: () => void) => when('profile-changed', cb);
+/** A newer version was found by the daily check (announced once per version). */
+export const onUpdateAvailable = (cb: (u: AvailableUpdate) => void) => when('update-available', cb);
+/** Download progress while "Update now" runs. */
+export const onUpdateProgress = (cb: (p: UpdateProgress) => void) => when('update-progress', cb, (m) => m.onMockUpdateProgress);
+/** Progress while many Inbox files are filed at once, and while duplicates are cleaned up. */
+export const onInboxMany = (cb: (p: ManyProgress) => void) => when('inbox-many', cb, (m) => m.onMockInboxMany);
+export const onCleanupProgress = (cb: (p: ManyProgress) => void) => when('dup-cleanup', cb, (m) => m.onMockInboxMany);
+
 export async function pickFiles(): Promise<string[]> {
-  if (!isTauri) return [];
+  if (where === 'preview') return [];
+  if (where === 'joined') return ask<string[]>('pick_files');
   const { open } = await import('@tauri-apps/plugin-dialog');
   const r = await open({ multiple: true, directory: false });
   return Array.isArray(r) ? r : typeof r === 'string' ? [r] : [];
@@ -189,7 +211,7 @@ export async function pickFiles(): Promise<string[]> {
 
 /* Window controls for the custom title bar. */
 export async function windowAction(a: 'minimize' | 'toggleMaximize' | 'close') {
-  if (!isTauri) return;
+  if (where !== 'own') return;
   const { getCurrentWindow } = await import('@tauri-apps/api/window');
   const w = getCurrentWindow();
   if (a === 'minimize') await w.minimize();
@@ -198,9 +220,10 @@ export async function windowAction(a: 'minimize' | 'toggleMaximize' | 'close') {
 }
 
 export type ExternalDrop = { type: 'over'; x: number; y: number } | { type: 'drop'; x: number; y: number; paths: string[] } | { type: 'leave' };
-/** Files dragged in from Explorer (Tauri's native drop; HTML5 drop of OS files is not used). */
-export async function onExternalDrop(cb: (e: ExternalDrop) => void): Promise<() => void> {
-  if (!isTauri) return () => {};
+/** Files dragged in from Explorer: Tauri's native drop, or the page's own when joined (drop.ts). */
+export async function onExternalDrop(cb: (e: ExternalDrop) => void | Promise<void>, onError: (e: unknown) => void = () => {}): Promise<() => void> {
+  if (where === 'preview') return () => {};
+  if (where === 'joined') return (await import('./drop')).onPageDrop(cb, onError);
   const { getCurrentWebview } = await import('@tauri-apps/api/webview');
   return getCurrentWebview().onDragDropEvent((ev) => {
     const p = ev.payload as { type: string; position?: { x: number; y: number }; paths?: string[] };
@@ -212,77 +235,23 @@ export async function onExternalDrop(cb: (e: ExternalDrop) => void): Promise<() 
   });
 }
 
-/** Background intake events (filed, needs a decision, duplicate...). */
-export async function onIngest(cb: (e: EngineEvent) => void): Promise<() => void> {
-  if (!isTauri) {
-    const { onMockIngest } = await import('./dev/mockBackend');
-    return onMockIngest(cb);
+/** A URL for a picture or PDF inside the active library (asset protocol, scoped to that root by Rust). */
+export async function fileUrl(absPath: string): Promise<string | null> {
+  if (where === 'preview') return null;
+  if (where === 'joined') {
+    const file = await fetchFile(absPath);
+    return file && URL.createObjectURL(file);
   }
-  const { listen } = await import('@tauri-apps/api/event');
-  return listen<EngineEvent>('ingest', (e) => cb(e.payload));
-}
-
-/** A URL for an image inside the active library (asset protocol, scoped to that root by Rust). */
-export async function imageUrl(absPath: string): Promise<string | null> {
-  if (!isTauri) return null;
   const { convertFileSrc } = await import('@tauri-apps/api/core');
   return convertFileSrc(absPath);
 }
 
 export async function pickFolder(): Promise<string | null> {
-  if (!isTauri) return null;
+  if (where === 'preview') return null;
+  if (where === 'joined') return ask<string | null>('pick_folder');
   const { open } = await import('@tauri-apps/plugin-dialog');
   const r = await open({ directory: true, multiple: false });
   return typeof r === 'string' ? r : null;
-}
-
-/** The rules were reloaded from the WorkWork clone (an edit, a new commit, or Settings). */
-export async function onRules(cb: (r: RulePackInfo) => void): Promise<() => void> {
-  if (!isTauri) return () => {};
-  const { listen } = await import('@tauri-apps/api/event');
-  return listen<RulePackInfo>('rules', (e) => cb(e.payload));
-}
-
-export async function onProfileChanged(cb: () => void): Promise<() => void> {
-  if (!isTauri) return () => {};
-  const { listen } = await import('@tauri-apps/api/event');
-  return listen('profile-changed', cb);
-}
-
-/** A newer version was found by the daily check (announced once per version). */
-export async function onUpdateAvailable(cb: (u: AvailableUpdate) => void): Promise<() => void> {
-  if (!isTauri) return () => {};
-  const { listen } = await import('@tauri-apps/api/event');
-  return listen<AvailableUpdate>('update-available', (e) => cb(e.payload));
-}
-
-/** Download progress while "Update now" runs. */
-export async function onUpdateProgress(cb: (p: UpdateProgress) => void): Promise<() => void> {
-  if (!isTauri) {
-    const { onMockUpdateProgress } = await import('./dev/mockBackend');
-    return onMockUpdateProgress(cb);
-  }
-  const { listen } = await import('@tauri-apps/api/event');
-  return listen<UpdateProgress>('update-progress', (e) => cb(e.payload));
-}
-
-/** Progress while many Inbox files are filed at once. */
-export async function onCleanupProgress(cb: (p: ManyProgress) => void): Promise<() => void> {
-  if (!isTauri) {
-    const { onMockInboxMany } = await import('./dev/mockBackend');
-    return onMockInboxMany(cb);
-  }
-  const { listen } = await import('@tauri-apps/api/event');
-  return listen<ManyProgress>('dup-cleanup', (e) => cb(e.payload));
-}
-
-export async function onInboxMany(cb: (p: ManyProgress) => void): Promise<() => void> {
-  if (!isTauri) {
-    const { onMockInboxMany } = await import('./dev/mockBackend');
-    return onMockInboxMany(cb);
-  }
-  const { listen } = await import('@tauri-apps/api/event');
-  return listen<ManyProgress>('inbox-many', (e) => cb(e.payload));
 }
 
 /** Listen to an app event from a React effect: `useEffect(() => subscribe(onX(cb)), deps)`.

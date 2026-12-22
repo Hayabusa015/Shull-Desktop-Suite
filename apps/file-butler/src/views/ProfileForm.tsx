@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { CircleAlert, FolderSearch } from '../lib/icons';
 import type { ProfileKind } from '@shull/shared-types';
-import { api, isTauri, pickFolder } from '../api';
+import { api, isLive, pickFolder } from '../api';
 
 /* Add a profile. Nothing is saved until "Create profile" is clicked, so the form says so, and what
    was typed survives moving to another tab and back (0.6.4: Matt lost a Drive folder that way).
@@ -65,7 +65,7 @@ export function ProfileForm({ defaultKind, defaultName, onCreated, submitLabel =
         <label htmlFor="pf-root">Library folder</label>
         <div className="with-btn">
           <input id="pf-root" type="text" value={d.root} onChange={(e) => set({ root: e.target.value, rootTouched: true })} required />
-          {isTauri && <button type="button" className="btn" onClick={async () => { const p = await pickFolder(); if (p) set({ root: p, rootTouched: true }); }}><FolderSearch size={16} /> Browse</button>}
+          {isLive && <button type="button" className="btn" onClick={async () => { const p = await pickFolder(); if (p) set({ root: p, rootTouched: true }); }}><FolderSearch size={16} /> Browse</button>}
         </div>
         <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>Each profile keeps its own folder. Folders can't overlap between profiles. A Google Drive folder works: set it to Mirror files or Available offline first.</div>
       </div>

@@ -5,7 +5,7 @@ import {
   LayoutGrid, List, ListChecks, MoreHorizontal, PenLine, Plus, RefreshCw, Search, Trash2, X,
 } from '../lib/icons';
 import type { Entry, FolderSummary, IntakeStatus, ProfileSummary } from '@shull/shared-types';
-import { api, isTauri, pickFiles } from '../api';
+import { api, isLive, pickFiles } from '../api';
 import { cached, invalidate, load, onInvalidate, prefetch } from '../lib/cache';
 import { useDnd } from '../lib/dnd';
 import { useSmoothScroll } from '../lib/smooth';
@@ -207,7 +207,7 @@ export function Files({ profile, cwd, go, notify, onView, filterText, onImport }
   };
   const folderMenu = (x: number, y: number) => setMenu({ x, y, items: [
     { label: 'New folder…', icon: <FolderPlus size={16} />, onSelect: () => setDialog({ type: 'newFolder' }) },
-    { label: 'Add files…', icon: <Plus size={16} />, onSelect: addFiles, disabled: !isTauri },
+    { label: 'Add files…', icon: <Plus size={16} />, onSelect: addFiles, disabled: !isLive },
     { label: 'Find & import files…', icon: <Search size={16} />, onSelect: onImport },
     { label: 'Show in Explorer', icon: <FolderOpen size={16} />, onSelect: () => act(() => api.reveal(cwd)), disabled: !cwd },
     { label: 'Copy path', icon: <ClipboardCopy size={16} />, onSelect: () => act(async () => navigator.clipboard.writeText(await api.absolutePath(cwd)), 'Path copied') },
@@ -291,7 +291,7 @@ export function Files({ profile, cwd, go, notify, onView, filterText, onImport }
           {!cwd && intake && intake.watched === 0 && <div className="route-note">Not watching any folders yet. <button className="linkish" onClick={() => onView('settings')}>Watch Downloads</button> and new files will be organized as they arrive.</div>}
         </div>
         <div className="hero-actions">
-          <button className="btn primary press" onClick={addFiles} disabled={!isTauri} title={isTauri ? 'Copy files into this folder (or drag them in from Explorer)' : 'Available in the desktop app'}><Plus size={17} /> Add</button>
+          <button className="btn primary press" onClick={addFiles} disabled={!isLive} title={isLive ? 'Copy files into this folder (or drag them in from Explorer)' : 'Available in the desktop app'}><Plus size={17} /> Add</button>
           <button className="btn press" onClick={() => setDialog({ type: 'newFolder' })}><FolderPlus size={16} /> New folder</button>
           <button className="btn icon press" aria-label="Folder actions" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); folderMenu(r.right - 220, r.bottom + 6); }}><MoreHorizontal size={18} /></button>
         </div>
@@ -360,7 +360,7 @@ export function Files({ profile, cwd, go, notify, onView, filterText, onImport }
                     <div className="empty">
                       <FileIcon kind="folder" size={40} />
                       <div>{entries.length ? 'Nothing matches the filter.' : 'This folder is empty.'}</div>
-                      {!entries.length && <div style={{ fontSize: 12 }}>{isTauri ? 'Drag files here from Explorer, or use Add.' : 'Drag files here.'}</div>}
+                      {!entries.length && <div style={{ fontSize: 12 }}>{isLive ? 'Drag files here from Explorer, or use Add.' : 'Drag files here.'}</div>}
                       {!entries.length && !cwd && <button className="btn primary press" onClick={onImport} style={{ marginTop: 10 }}><Search size={16} /> Find &amp; import your existing files</button>}
                     </div>
                   ) : mode === 'list' ? (

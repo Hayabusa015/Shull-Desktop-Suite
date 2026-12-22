@@ -1,0 +1,167 @@
+/* The Files tab in a real browser: File Butler's own screens (the build that is published) in Content Factory's
+ * window, over a stand-in for `file-butler --bridge` that answers from the screens' made-up backend. */
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+import { join, resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = resolve(here, '../../..');
+const map = JSON.parse(readFileSync(join(here, '../publish.json'), 'utf8')).files;
+const TYPES = { woff2: 'font/woff2', svg: 'image/svg+xml', html: 'text/html', css: 'text/css', mjs: 'text/javascript' };
+const SHOT = process.env.SHOT_DIR;
+let server, browser, url;
+before(async () => {
+  server = createServer((req, res) => {
+    const want = decodeURIComponent(new URL(req.url, 'http://x').pathname.slice(1)) || 'index.html';
+    const f = map.find((m) => m.as === want);
+    if (!f) { res.writeHead(404).end(); return; }
+    res.writeHead(200, { 'content-type': TYPES[want.split('.').pop()] ?? 'text/plain' }).end(readFileSync(join(root, f.path)));
+  });
+  await new Promise((ok) => server.listen(0, ok));
+  url = `http://localhost:${server.address().port}/`;
+  browser = await createRequire(import.meta.url)('playwright').chromium.launch();
+});
+after(async () => { await browser?.close(); server?.closeAllConnections?.(); server?.close(); });
+
+const DATA = '/home/t/.local/share/org.shull.filebutler';
+const SET_UP = { [`${DATA}/bridge.json`]: JSON.stringify({ protocol: 1, version: '0.9.0', program: '/opt/file-butler', startedAt: 'one' }), '/opt/file-butler': '' };
+
+/** The window with a pretend computer: a File Butler that answers from its preview backend, and nothing else set up. */
+async function open({ files = SET_UP, theme = 'dark' } = {}) {
+  const page = await browser.newPage({ viewport: { width: 1360, height: 860 }, colorScheme: theme, deviceScaleFactor: SHOT ? 2 : 1 });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await page.addInitScript(({ files, data }) => {
+    if (window.parent !== window) return;
+    const pc = window.__pc = { files, running: true, runs: [], asked: [], bridges: [], removed: [] };
+    const there = (p) => p in pc.files || p === data || Object.keys(pc.files).some((f) => f.startsWith(`${p}/`));
+    const spawn = (program, args) => {
+      pc.runs.push(args.join(' '));
+      if (args.includes('--start')) pc.running = true;
+      const on = { data: [], close: [], exit: [], error: [] };
+      const say = (m) => on.data.forEach((f) => f(`${JSON.stringify(m)}\n`));
+      const end = () => on.close.forEach((f) => f(0, null));
+      const alive = pc.running;
+      if (!alive) setTimeout(end, 5);
+      pc.bridges.push({ say, end });
+      return {
+        pid: Promise.resolve(7), stdout: { on: (_, f) => on.data.push(f) }, stderr: { on() {} }, on: (e, f) => on[e].push(f), kill: async () => end(),
+        stdin: { end: async () => {}, write: async (l) => {
+          const { id, cmd, args: a } = JSON.parse(l);
+          pc.asked.push([cmd, a]);
+          if (!alive) return;
+          if (cmd === 'hello') return void say({ id, ok: { protocol: 1, version: '0.9.0', commands: [] } });
+          if (cmd === 'pick_files') return void say({ id, ok: ['/home/t/a.pdf'] });
+          const { mockCall } = await import('/files/mockBackend.mjs');
+          mockCall(cmd, a).then((ok) => say({ id, ok: ok ?? null }), (e) => say({ id, err: String(e?.message ?? e) }));
+        } },
+      };
+    };
+    const desktop = {
+      install: { state: async () => 'installed' },
+      permissions: { state: async () => 'granted', request: async () => ({ 'full-access': 'granted' }), manage: async () => {} },
+      os: { platform: async () => 'linux', homedir: async () => '/home/t', hostname: async () => 'T', tmpdir: async () => '/tmp' },
+      app: { dock: { setIcon: async () => {}, setBadge: async () => {} } },
+      window: { setOptions: async () => {}, hide: async () => {}, show: async () => {} },
+      notification: { show: async () => {} }, tray: { set: async () => {} },
+      fs: {
+        exists: async (p) => there(p), readFile: async (p) => { if (!(p in pc.files)) throw new Error('ENOENT'); return pc.files[p]; },
+        writeFile: async (p, t) => { pc.files[p] = t; }, rename: async (a, b) => { pc.files[b] = pc.files[a]; delete pc.files[a]; }, copyFile: async (a, b) => { pc.files[b] = pc.files[a]; },
+        readdir: async () => [], mkdir: async () => {}, rm: async (p, o) => { pc.removed.push([p, o]); for (const f of Object.keys(pc.files)) if (f.startsWith(`${p}/`)) delete pc.files[f]; },
+      },
+      childProcess: { exec: async (c) => ({ stdout: /claude/.test(c) ? '2.1.4 (Claude Code)' : /rev-parse/.test(c) ? 'abc1234' : '', stderr: '', code: 0, signal: null, truncated: false }), spawn },
+      shell: { openPath: async () => {} },
+    };
+    window.claude = { use: async (name) => (name === 'desktop' ? desktop : null) };
+  }, { files, data: DATA });
+  page.setDefaultTimeout(8000);
+  if (process.env.DEBUG_CF) page.on('console', (m) => console.log('[console]', m.type(), m.text().slice(0, 300)));
+  await page.goto(url);
+  return { page, errors, screens: page.frameLocator('iframe[name="shull-files"]') };
+}
+const shot = (page, name) => SHOT && page.screenshot({ path: join(SHOT, `${name}.png`) });
+const pc = (page, f) => page.evaluate(f);
+
+test("File Butler's screens open in the window, in its look, with its one title and status bar", async () => {
+  const { page, errors, screens } = await open();
+  await page.locator('.tab[data-tab="files"]').click();
+  await screens.locator('.app.joined').waitFor();
+  await screens.getByRole('treeitem').first().waitFor({ timeout: 10000 }).catch(() => {});
+  assert.equal(await screens.locator('.brand, .winctl, .statusbar').count(), 0, 'the window around it has these');
+  assert.equal(await screens.getByText('Preview data').count(), 0, 'these are the real files');
+  assert.equal(await page.locator('#body').isVisible(), false, 'the courses and the main area make room');
+  assert.equal(await screens.locator('html').getAttribute('data-theme'), 'dark');
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+  await screens.locator('html[data-theme="light"]').waitFor();
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+  await page.locator('.tab[data-tab="files"] .tabcount').waitFor();
+  await shot(page, 'cf-files');
+  // Another tab and back: the screens are still where they were.
+  await pc(page, () => { document.querySelector('iframe[name="shull-files"]').dataset.same = 'yes'; });
+  await page.locator('.tab[data-tab="settings"]').click();
+  assert.equal(await page.locator('#files').isVisible(), false);
+  assert.equal(await page.locator('#body').isVisible(), true);
+  await page.locator('.tab[data-tab="files"]').click();
+  assert.equal(await page.locator('iframe[data-same="yes"]').isVisible(), true);
+  assert.deepEqual(await pc(page, () => window.__pc.runs), ['--bridge --start'], 'one line to File Butler');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('a job File Butler could not file opens where it can be made again', async () => {
+  const { page, errors, screens } = await open();
+  await page.locator('.tab[data-tab="files"]').click();
+  await screens.getByRole('button', { name: /^Ready/ }).click();
+  await screens.getByRole('button', { name: 'Open the job' }).first().click();
+  await page.locator('.tab[data-tab="review"][aria-current="page"]').waitFor();
+  assert.equal(await page.locator('#files').isVisible(), false);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('files dropped on the screens are copied to a temp folder, imported from there, and the copies cleared away', async () => {
+  const { page, errors, screens } = await open();
+  await page.locator('.tab[data-tab="files"]').click();
+  await screens.locator('.app.joined').waitFor();
+  await screens.locator('body').evaluate(() => {
+    const d = new DataTransfer();
+    d.items.add(new File(['hello'], 'U3 notes.txt', { type: 'text/plain' }));
+    for (const type of ['dragover', 'drop']) window.dispatchEvent(new DragEvent(type, { dataTransfer: d, clientX: 400, clientY: 300, bubbles: true, cancelable: true }));
+  });
+  await page.waitForFunction(() => window.__pc.removed.length === 1);
+  const { asked, removed, files } = await pc(page, () => ({ asked: window.__pc.asked, removed: window.__pc.removed, files: Object.keys(window.__pc.files) }));
+  const [, args] = asked.find(([c]) => c === 'library_import');
+  assert.equal(args.sources?.length ?? args.paths?.length, 1);
+  const from = (args.sources ?? args.paths)[0];
+  assert.match(from, /^\/tmp\/shull-dropped-[0-9a-f-]{36}\/U3 notes\.txt$/);
+  assert.equal(removed[0][0], from.replace(/\/U3 notes\.txt$/, ''), 'only the folder it made');
+  assert.ok(!files.some((f) => f.includes('shull-dropped')));
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('File Butler closed or missing: it says so, and starts it when asked', async () => {
+  const { page, screens } = await open();
+  await page.locator('.tab[data-tab="files"]').click();
+  await screens.locator('.app.joined').waitFor();
+  await pc(page, () => { window.__pc.running = false; window.__pc.bridges.at(-1).end(); });
+  await page.getByRole('button', { name: 'Start File Butler' }).waitFor({ timeout: 15000 });
+  assert.equal(await page.locator('iframe[name="shull-files"]').isVisible(), false);
+  await shot(page, 'cf-files-closed');
+  await page.getByRole('button', { name: 'Start File Butler' }).click();
+  await screens.locator('.app.joined').waitFor();
+  assert.equal(await page.locator('#files-note').count(), 0);
+  await page.close();
+
+  const { [`${DATA}/bridge.json`]: _gone, ...older } = SET_UP;
+  const old = await open({ files: older });
+  await old.page.locator('.tab[data-tab="files"]').click();
+  await old.page.getByText('File Butler needs an update').waitFor();
+  assert.deepEqual(await pc(old.page, () => window.__pc.runs), []);
+  await shot(old.page, 'cf-files-old');
+  await old.page.close();
+});

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { ProfileSummary } from '@shull/shared-types';
-import { api, isTauri, pickFolder, type SyncInfo, type SyncMove } from '../api';
+import { api, isLive, pickFolder, type SyncInfo, type SyncMove } from '../api';
 import { AsyncButton } from '../components/AsyncButton';
 import { ArrowRight, Link, RefreshCw } from '../lib/icons';
 
@@ -42,7 +42,7 @@ export function LinkedLibrary({active,sync,onSync,notify}:{active: ProfileSummar
   const [choice,setChoice]=useState<{path:string; create:boolean} | null>(null);
   const [requested,setRequested]=useState<string>();
   const select = async (create:boolean) => {
-    const path = isTauri ? await pickFolder() : window.prompt('Drive for Desktop folder');
+    const path = isLive ? await pickFolder() : window.prompt('Drive for Desktop folder');
     if (path) setChoice({path,create});
   };
   const r=sync?.report;

@@ -46,7 +46,7 @@ svg.i { flex: 0 0 auto; }
 .tab .badge { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--selected); font-size: 11.5px; font-weight: 700; display: inline-grid; place-items: center; }
 .tab-glow { position: absolute; z-index: 0; top: 0; left: 0; height: 40px; border-radius: 8px; background: var(--selected); border: 1px solid var(--hairline-strong); transition: transform var(--dur-navigation) var(--spring), width var(--dur-navigation) var(--spring); pointer-events: none; }
 
-.body { display: grid; grid-template-columns: var(--sidebar) minmax(0, 1fr); min-height: 0; transition: grid-template-columns var(--dur-expansion) var(--ease); }
+.body { grid-row: 2; display: grid; grid-template-columns: var(--sidebar) minmax(0, 1fr); min-height: 0; transition: grid-template-columns var(--dur-expansion) var(--ease); }
 .body.rail { grid-template-columns: var(--rail) minmax(0, 1fr); }
 .sidebar { display: flex; flex-direction: column; padding: 14px 10px 14px 14px; min-height: 0; }
 .side-card { border-radius: var(--r-lg); border: 1px solid var(--hairline); background: var(--glass); }
@@ -68,6 +68,13 @@ svg.i { flex: 0 0 auto; }
 .body.rail .side-title { justify-content: center; padding: 0 0 6px; }
 .body.rail .tree-row { justify-content: center; padding: 0; }
 
+/* File Butler's screens (src/views/files.mjs): a page of their own, in place of the sidebar and the main area. */
+.files { grid-row: 2; position: relative; min-height: 0; }
+.files iframe { width: 100%; height: 100%; border: 0; display: block; }
+.files-note { position: absolute; inset: 0; display: grid; place-items: center; padding: 22px; }
+.files-note .card { max-width: 520px; text-align: center; }
+.files-ico { color: var(--accent); }
+.body[hidden], .files[hidden], .files iframe[hidden] { display: none; }
 .main { overflow: auto; padding: 22px var(--page-inset) 40px; outline: none; }
 .loading { color: var(--text-muted); }
 .page-title { margin: 4px 0 6px; }
@@ -855,11 +862,15 @@ td.drop.dropping { background: color-mix(in srgb, var(--course, var(--accent)) 1
   .card { padding: 14px; }
   .main .submit { min-width: 0; max-width: 100%; }
 }
+@media (min-width: 1151px) and (max-width: 1560px) {
+  .tab { gap: 6px; padding-inline: 6px; }
+}
 @media (min-width: 901px) and (max-width: 1150px) {
   .titlebar { gap: 10px; padding-inline: 12px; }
   .brand { gap: 8px; }
   .brand-name { font-size: 14px; }
   .tab { gap: 4px; padding-inline: 4px; font-size: 13px; }
+  .tab svg { display: none; } /* eleven words fit; eleven words and pictures don't */
 }
 @media (max-width: 760px) {
   .titlebar { gap: 6px; padding-inline: 8px; }
@@ -1115,7 +1126,7 @@ td.drop.dropping { background: color-mix(in srgb, var(--course, var(--accent)) 1
 .bterm { border-radius: var(--r-lg); border: 1px solid var(--hairline); background: var(--glass); padding: 10px; margin-bottom: 10px; }
 .bterm-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .bterm-head .st { flex: 1; }
-@media (max-width: 400px) { .tab { padding-inline: 2px; } }
+@media (max-width: 400px) { .tab { padding-inline: 1px; } }
 
 .output-meter { display:grid; grid-template-columns:48px minmax(0,1fr); gap:14px; align-items:center; padding:14px 16px; background:var(--surface); border-radius:var(--r-lg); border:1px solid var(--border); }
 .output-meter .dial { width:48px; height:48px; }

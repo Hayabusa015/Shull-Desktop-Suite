@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Undo2 } from './lib/icons';
 import type { BackupStatus, Preferences, ProfileSummary, RulePackInfo } from '@shull/shared-types';
 import { backupSummary } from './lib/backup';
-import { api, type SyncInfo, isTauri, onExternalDrop, onIngest, onProfileChanged, onRules, onUpdateAvailable, onlySearchIndex, subscribe } from './api';
+import { api, type SyncInfo, isLive, where, onExternalDrop, onIngest, onProfileChanged, onRules, onUpdateAvailable, onlySearchIndex, subscribe } from './api';
+import { hear, tell } from './link';
 import { MotionConfig, AnimatePresence, motion } from 'motion/react';
 import { DndProvider, useDnd, type DragPayload } from './lib/dnd';
 import { invalidate } from './lib/cache';
@@ -68,7 +69,7 @@ function ExternalDropLayer({ enabled, cwd, cwdName, notify }: { enabled: boolean
         const ok = r.filter((x) => x.dest && !x.alreadyThere).length, same = r.filter((x) => x.alreadyThere).length, bad = r.filter((x) => x.error);
         notify(`${ok} item${ok === 1 ? '' : 's'} copied into ${target ? target.split('/').pop() : 'the library'}${same ? ` · ${same} already there (skipped)` : ''}${bad.length ? ` · ${bad.length} skipped (${bad[0].error})` : ''}`);
       }
-    }));
+    }, (e) => live.current.notify(e instanceof Error ? e.message : String(e))));
   }, [enabled]);
   if (over === undefined || over !== null) return null; // a specific folder is highlighted instead
   return <div className="external-drop" aria-hidden>Drop to copy into {cwdName}</div>;
@@ -102,6 +103,8 @@ export function App() {
   useEffect(() => { reload(); }, [reload]);
   useEffect(() => subscribe(onProfileChanged(() => { invalidate(); reload(); })), [reload]);
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
+  // In Content Factory's window, that window's look applies.
+  useEffect(() => (where === 'joined' ? hear<Theme>('window:theme', setTheme) : undefined), []);
   useEffect(() => writePref('view2', view), [view]);
   useEffect(() => writePref('sidebarCollapsed', collapsed), [collapsed]);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), toast.undo ? 7000 : 3800); return () => clearTimeout(t); }, [toast]);
@@ -179,6 +182,10 @@ export function App() {
     return () => window.removeEventListener('keydown', k);
   }, []);
 
+  // Joined, the window around this page has the one status bar, and the counts are on its Files tab.
+  useEffect(() => tell('status', { ok: health.ok, text: health.msg, waiting: inbox + ready, update: updateVersion }), [health, inbox, ready, updateVersion]);
+  useEffect(() => (where === 'joined' ? hear<View>('window:open', setView) : undefined), []);
+
   const go = useCallback((p: string) => { setCwd(p); setView('files'); }, []);
   const chooseTheme = (t: Theme) => { setTheme(t); writePref('theme', t); };
   const switchProfile = async (id: string, path = '', file = false) => {
@@ -233,8 +240,8 @@ export function App() {
   return (
     <MotionConfig reducedMotion="user">
     <DndProvider onDrop={onDrop}>
-      <div className="app">
-        {!isTauri && <div className="preview-banner" role="note">Preview data: running outside the desktop app</div>}
+      <div className={where === 'joined' ? 'app joined' : 'app'}>
+        {!isLive && <div className="preview-banner" role="note">Preview data: running outside the desktop app</div>}
         <TitleBar view={view} onView={setView} inbox={inbox} ready={ready} teaching={active.kind === 'teaching'} backupOn={backupSummary(backup).complete} />
         <div className={`body${collapsed ? ' collapsed' : ''}`}>
           <Sidebar key={active.id} sync={sync} onSync={() => { if (!sync?.folder) setSyncWizard(true); else openSettings('storage'); }} onSearch={() => setPalette(true)} profiles={profiles} active={active} onSwitch={switchProfile} cwd={view === 'files' ? cwd : '\u0000'} go={go} view={view} onView={setView} duplicates={dupes} onImport={() => setImporting(true)} rail={collapsed} onToggleRail={() => setCollapsed((c) => !c)} backup={backup} />
@@ -260,7 +267,7 @@ export function App() {
             {view !== 'files' && <ExternalDropLayer enabled={false} cwd={cwd} cwdName={cwdName} notify={notify} />}
           </main>
         </div>
-        <StatusBar ok={health.ok} message={health.msg} profile={active.name} files={files} inbox={inbox} backup={backup} rules={rules} onRules={() => openSettings('rules')} update={updateVersion} onUpdate={() => openSettings('support')} />
+        {where !== 'joined' && <StatusBar ok={health.ok} message={health.msg} profile={active.name} files={files} inbox={inbox} backup={backup} rules={rules} onRules={() => openSettings('rules')} update={updateVersion} onUpdate={() => openSettings('support')} />}
       </div>
       {prefs && !prefs.setupDone && !importing && <SetupAssistant active={active} onProfilesChanged={reload} onDone={finishSetup} />}
       {syncWizard && <SyncWizard profiles={profiles} onProfiles={reload} notify={notify} onClose={() => { setSyncWizard(false); setSetupStamp((n) => n + 1); api.syncStatus().then(setSync).catch(() => {}); refreshStatus(); }} />}

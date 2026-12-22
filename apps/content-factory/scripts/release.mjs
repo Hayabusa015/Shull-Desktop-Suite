@@ -13,9 +13,11 @@
  * The publish tool refuses files under /tmp, links and files with more than one hard link (pnpm links
  * node_modules files), so the stamp and every such file are staged as plain copies in a folder under
  * the home directory.
+ * File Butler's screens (the Files tab) are built first, into apps/file-butler/dist-files, which isn't committed;
+ * every file of that build has to be in publish.json too.
  * The printed JSON is what a Claude session passes to the artifact publish tool: slug, title, label
  * and files ({ as, path }). */
-import { readFileSync, existsSync, mkdirSync, writeFileSync, lstatSync, copyFileSync, rmSync } from 'node:fs';
+import { readFileSync, existsSync, mkdirSync, writeFileSync, lstatSync, copyFileSync, rmSync, readdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { dirname, join, resolve, posix } from 'node:path';
@@ -24,6 +26,8 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 export const ROOT = resolve(here, '../../..');
 export const BUILD_INFO_AS = 'src/core/build-info.mjs';
+/** File Butler's screens, as built for the Files tab. */
+export const FILES_DIR = 'apps/file-butler/dist-files';
 
 export const readMap = (root = ROOT) => JSON.parse(readFileSync(join(root, 'apps/content-factory/publish.json'), 'utf8'));
 
@@ -35,6 +39,10 @@ export function checkMap(map, root = ROOT) {
   const served = new Set(map.files.map((f) => f.as));
   if (!map.artifact) problems.push('publish.json has no "artifact" slug, so a publish could make a second app');
   if (!served.has(BUILD_INFO_AS)) problems.push(`${BUILD_INFO_AS} is not published`);
+  const listed = new Set(map.files.map((f) => f.path));
+  for (const n of existsSync(join(root, FILES_DIR)) ? readdirSync(join(root, FILES_DIR)) : []) {
+    if (!listed.has(`${FILES_DIR}/${n}`)) problems.push(`${FILES_DIR}/${n} was built but isn't in publish.json`);
+  }
   for (const f of map.files) {
     const abs = join(root, f.path);
     if (!existsSync(abs)) { problems.push(`${f.path} (served as ${f.as}) doesn't exist`); continue; }
@@ -79,6 +87,9 @@ function git(args, root) { return execFileSync('git', args, { cwd: root, encodin
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   const fail = (m) => { console.error(`Not ready to publish Content Factory: ${m}`); process.exit(1); };
   const map = readMap();
+  try {
+    execFileSync('pnpm', ['--filter', '@shull/file-butler', 'build:files'], { cwd: ROOT, stdio: ['ignore', 'ignore', 'pipe'], encoding: 'utf8' });
+  } catch (e) { fail(`File Butler's screens didn't build: ${e.stderr?.trim() || e.message}`); }
   const problems = checkMap(map);
   if (problems.length) fail(`\n- ${problems.join('\n- ')}`);
   if (process.argv.includes('--check')) { console.log(`publish.json is complete (${map.files.length} files).`); process.exit(0); }

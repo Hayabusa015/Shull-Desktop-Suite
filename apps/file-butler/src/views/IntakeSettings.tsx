@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { FolderInput, FolderPlus, Trash2 } from '../lib/icons';
 import type { ProfileSummary, Thresholds, UserRule, WatchedFolder } from '@shull/shared-types';
-import { api, isTauri, pickFolder } from '../api';
+import { api, isLive, pickFolder } from '../api';
 
 const COURSES = [['', 'Any course'], ['chemistry', 'Chemistry'], ['physics', 'Physics'], ['geology', 'Geology']] as const;
 const KIND_LABEL: Record<string, string> = { downloads: 'Downloads', 'ai-output': 'AI output', custom: 'Other' };
@@ -59,7 +59,7 @@ export function IntakeSettings({ profile, notify }: { profile: ProfileSummary; n
         <select aria-label="Folder kind" value={kind} onChange={(e) => setKind(e.target.value)}>
           <option value="downloads">Downloads</option><option value="ai-output">AI output</option><option value="custom">Other</option>
         </select>
-        {isTauri ? (
+        {isLive ? (
           <button className="btn" onClick={async () => { const p = await pickFolder(); if (p) add(p); }}><FolderPlus size={16} /> Add folder…</button>
         ) : (
           <>

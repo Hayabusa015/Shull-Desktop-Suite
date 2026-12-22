@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import type { Preferences, ProfileSummary } from '@shull/shared-types';
-import { api, isTauri, pickFolder } from '../api';
+import { api, isLive, pickFolder } from '../api';
 import { AsyncButton } from '../components/AsyncButton';
 import { ArrowRight, Check, Cloud, FolderOpen, FolderSearch, GraduationCap, Inbox, ShieldCheck } from '../lib/icons';
 import { soft } from '../lib/motion';
@@ -82,7 +82,7 @@ export function SetupAssistant({ active, onProfilesChanged, onDone }: {
                   <label htmlFor="setup-root">Library folder</label>
                   <div className="with-btn">
                     <input id="setup-root" type="text" value={root} onChange={(e) => setRoot(e.target.value)} />
-                    {isTauri && <button type="button" className="btn press" onClick={async () => { const p = await pickFolder(); if (p) setRoot(p); }}><FolderSearch size={16} /> Browse</button>}
+                    {isLive && <button type="button" className="btn press" onClick={async () => { const p = await pickFolder(); if (p) setRoot(p); }}><FolderSearch size={16} /> Browse</button>}
                   </div>
                 </div>
                 <footer className="wiz-foot">
@@ -131,7 +131,7 @@ export function SetupAssistant({ active, onProfilesChanged, onDone }: {
                 {!backupSet && (
                   <div className="field with-btn">
                     <input type="text" aria-label="Google Drive folder" value={drive} onChange={(e) => setDrive(e.target.value)} placeholder="G:\My Drive" />
-                    {isTauri && <button className="btn press" onClick={async () => { const p = await pickFolder(); if (p) setDrive(p); }}>Choose…</button>}
+                    {isLive && <button className="btn press" onClick={async () => { const p = await pickFolder(); if (p) setDrive(p); }}>Choose…</button>}
                   </div>
                 )}
                 <footer className="wiz-foot">

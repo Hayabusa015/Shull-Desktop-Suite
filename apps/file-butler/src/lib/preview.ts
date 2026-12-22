@@ -1,7 +1,7 @@
 /* Previews: images through the scoped asset protocol, the first page of PDFs through pdf.js, and for
  * Office files the embedded thumbnail, the Windows Shell thumbnail, or a LibreOffice PDF. Cached per path. */
 import type { Entry } from '@shull/shared-types';
-import { api, imageUrl, isTauri } from '../api';
+import { api, fileUrl, isLive } from '../api';
 import { joinPath } from './format';
 
 const cache = new Map<string, Promise<string | null>>();
@@ -32,20 +32,20 @@ async function pdfFirstPage(url: string, width: number): Promise<string | null> 
 
 /** A preview image URL for an entry, or null when there is none to show. */
 export function previewFor(entry: Entry, root: string, width = 200): Promise<string | null> {
-  if (!isTauri) return Promise.resolve(null);
+  if (!isLive) return Promise.resolve(null);
   const key = `${entry.path}|${entry.modified}|${width > 240 ? 'l' : 's'}`;
   let p = cache.get(key);
   if (!p) {
     const abs = joinPath(root, entry.path);
     p = (async () => {
       try {
-        if (entry.kind === 'image') return await imageUrl(abs);
-        if (entry.kind === 'pdf') { const u = await imageUrl(abs); return u ? await pdfFirstPage(u, width) : null; }
+        if (entry.kind === 'image') return await fileUrl(abs);
+        if (entry.kind === 'pdf') { const u = await fileUrl(abs); return u ? await pdfFirstPage(u, width) : null; }
         if (entry.kind === 'presentation' || entry.kind === 'document' || entry.kind === 'spreadsheet') {
           // Office's own thumbnail, else Windows Explorer's, else a LibreOffice PDF (if installed).
           const pv = await api.officePreview(entry.path, width > 240 ? 512 : 256);
           if (pv.kind === 'image') return pv.url;
-          if (pv.kind === 'pdf') { const u = await imageUrl(joinPath(root, pv.path)); return u ? await pdfFirstPage(u, width) : null; }
+          if (pv.kind === 'pdf') { const u = await fileUrl(joinPath(root, pv.path)); return u ? await pdfFirstPage(u, width) : null; }
           return null;
         }
       } catch { /* a broken or locked file simply has no preview */ }

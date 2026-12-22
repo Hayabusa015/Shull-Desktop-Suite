@@ -35,6 +35,9 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
 
 /* ---------- shell ---------- */
 .app { display: grid; grid-template-rows: 64px 1fr 40px; height: 100%; }
+/* In Content Factory's window, which has the name, the window buttons and the status bar. */
+.app.joined { grid-template-rows: 52px 1fr; }
+.app.joined .titlebar { padding-left: 10px; }
 .preview-banner { position: fixed; top: 0; left: 50%; transform: translateX(-50%); z-index: 90; font-size: 11px; padding: 2px 12px; border-radius: 0 0 8px 8px; background: var(--ok-fill); color: var(--text); }
 
 .titlebar { display: flex; align-items: center; gap: 18px; padding: 0 0 0 16px; border-bottom: 1px solid var(--hairline); background: color-mix(in srgb, var(--bg) 70%, transparent); }

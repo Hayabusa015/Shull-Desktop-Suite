@@ -1581,15 +1581,18 @@ dependencies = [
 
 [[package]]
 name = "file-butler"
-version = "0.8.9"
+version = "0.9.0"
 dependencies = [
+ "base64 0.22.1",
  "classify",
  "drive-api",
  "drive-provider",
+ "engine-link",
  "file-registry",
  "ingest",
  "live-rules",
  "ocr",
+ "raw-window-handle",
  "serde",
  "serde_json",
  "settings",
@@ -1604,6 +1607,7 @@ dependencies = [
  "tempfile",
  "ts-rs",
  "ulid",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

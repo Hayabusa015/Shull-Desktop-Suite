@@ -1,5 +1,6 @@
 mod backup_cmds;
 mod backup_worker;
+mod bridge;
 mod commands;
 mod diagnostics_cmds;
 mod drive_check_cmds;
@@ -53,15 +54,22 @@ fn mark<R: tauri::Runtime>(stage: &'static str) -> tauri::plugin::TauriPlugin<R>
 }
 
 pub fn run() {
+    if bridge::asked() {
+        return;
+    }
     let _ = std::fs::remove_file(std::env::temp_dir().join("shull-file-butler-startup.log"));
     trace(&format!("start {}", env!("CARGO_PKG_VERSION")));
     std::panic::set_hook(Box::new(|info| trace(&format!("PANIC {info}"))));
     trace("building");
     tauri::Builder::default()
+        .channel_interceptor(|_, channel, _, body| bridge::progress(channel.0, body))
         // A second launch focuses the running instance instead of starting another core.
         .plugin(mark("plugins: start"))
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            tray::show_main(app)
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            // Unless Content Factory's window started it, and this one was quicker.
+            if !args.iter().any(|a| a == bridge::ENGINE) {
+                tray::show_main(app)
+            }
         }))
         .plugin(mark("single-instance ready"))
         .plugin(tauri_plugin_opener::init())
@@ -102,7 +110,8 @@ pub fn run() {
             app.manage(prefs::Prefs(std::sync::RwLock::new(loaded)));
             // Started by Windows at sign-in: stay in the tray if that's the preference.
             let by_windows = std::env::args().any(|a| a == "--minimized");
-            let hidden = by_windows && prefs::load(&state.store).start_hidden;
+            let hidden = (by_windows && prefs::load(&state.store).start_hidden)
+                || std::env::args().any(|a| a == bridge::ENGINE);
 
             commands::allow_assets(app.handle(), &state);
             app.manage(Mutex::new(state));
@@ -128,6 +137,13 @@ pub fn run() {
                 let _ = w;
             }
             trace("window created");
+            bridge::serve(app.handle().clone());
+            if let Err(e) = bridge::announce(
+                &app.path().app_data_dir()?,
+                &app.package_info().version.to_string(),
+            ) {
+                trace(&format!("bridge.json: {e}"));
+            }
             Ok(())
         })
         .on_window_event(|window, event| {

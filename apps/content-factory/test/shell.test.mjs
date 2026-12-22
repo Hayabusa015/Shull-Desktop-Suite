@@ -16,7 +16,7 @@ import { writeSession } from './fixtures/crewlog.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../..');
 const map = JSON.parse(readFileSync(join(here, '../publish.json'), 'utf8')).files;
-const TYPES = { svg: 'image/svg+xml', html: 'text/html', css: 'text/css', mjs: 'text/javascript' };
+const TYPES = { woff2: 'font/woff2', svg: 'image/svg+xml', html: 'text/html', css: 'text/css', mjs: 'text/javascript' };
 const ww = workworkDir();
 const SHOT = process.env.SHOT_DIR;
 let server, browser, url;
@@ -79,6 +79,7 @@ async function open({ home, permission = 'granted', fake = {}, theme = 'dark', i
     return true;
   });
   await page.addInitScript(({ home, permission, installed }) => {
+    if (window.parent !== window) return; // the Files tab's own page has no desktop API
     const n = (...a) => window.__node(...a);
     let perm = permission;
     const desktop = !installed ? { install: { state: async () => 'available', request: async () => 'installed' } } : {

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Check, CircleCheck, Cloud, Copy, Download, FolderOpen, FolderSearch, History, Inbox, Library, Usb, X } from '../lib/icons';
 import type { ImportPlan, ImportReport, ImportSource, PlanItem, ProfileSummary, ScanRoot } from '@shull/shared-types';
-import { api, isTauri, onImportProgress, subscribe, pickFolder } from '../api';
+import { api, isLive, onImportProgress, subscribe, pickFolder } from '../api';
 import { invalidate } from '../lib/cache';
 import { bytes, when } from '../lib/format';
 import { useSmoothScroll } from '../lib/smooth';
@@ -45,7 +45,7 @@ export function ImportWizard({ profile, onClose, onView, go }: { profile: Profil
 
   const toggleSource = (s: ScanRoot) => setChosen((c) => (c.some((x) => x.path === s.path) ? c.filter((x) => x.path !== s.path) : [...c, s]));
   const addFolder = async () => {
-    const p = isTauri ? await pickFolder() : typed.trim();
+    const p = isLive ? await pickFolder() : typed.trim();
     if (p && !chosen.some((c) => c.path === p)) { setChosen((c) => [...c, { path: p, kind: 'folder' }]); setTyped(''); }
   };
   const scan = async () => {
@@ -127,7 +127,7 @@ export function ImportWizard({ profile, onClose, onView, go }: { profile: Profil
                   <span className="check on"><Check size={12} strokeWidth={3} /></span>
                 </button>
               ))}
-              {isTauri ? (
+              {isLive ? (
                 <button type="button" className="src add press" onClick={addFolder}>
                   <span className="src-icon k-folder"><FolderSearch size={22} /></span>
                   <span className="src-text"><b>Choose another folder…</b><span>Any folder on this computer</span></span>

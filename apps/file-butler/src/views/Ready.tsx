@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { GenerationJob, JobLine } from '@shull/shared-types';
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import { Check, CircleAlert, Clock, Package } from '../lib/icons';
-import { api, onIngest, subscribe, type FilingCounts } from '../api';
+import { api, onIngest, subscribe, where, type FilingCounts } from '../api';
+import { tell } from '../link';
 import { whenIso } from '../lib/format';
 import { glide, soft } from '../lib/motion';
 
@@ -93,7 +94,8 @@ function Card({ job, onFile }: { job: GenerationJob; onFile: FileJob }) {
         {groups(job).map((g, i) => <div key={i} className="ready-group">{g.map((l) => <Pill key={l.line} l={l} />)}</div>)}
       </div>
       {fileable && (busy || bad || resume || state === 'done') && <CopyRoute job={job} counts={counts} busy={busy} />}
-      {bad && !busy && <div className="notice"><CircleAlert size={16} aria-hidden /><span>{err?.message ?? 'Not everything was filed.'}{!fileable && ' Make it again in Content Factory.'}</span></div>}
+      {bad && !busy && <div className="notice"><CircleAlert size={16} aria-hidden /><span>{err?.message ?? 'Not everything was filed.'}{!fileable && ' Make it again in Content Factory.'}</span>
+        {!fileable && where === 'joined' && <button type="button" className="btn press" onClick={() => tell('job', job.jobId)}>Open the job</button>}</div>}
     </motion.li>
   );
 }

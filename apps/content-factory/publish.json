@@ -80,6 +80,10 @@
       "path": "apps/content-factory/src/views/board.mjs"
     },
     {
+      "as": "src/views/files.mjs",
+      "path": "apps/content-factory/src/views/files.mjs"
+    },
+    {
       "as": "src/core/host.mjs",
       "path": "apps/content-factory/src/core/host.mjs"
     },
@@ -264,6 +268,10 @@
       "path": "apps/content-factory/src/planner/plannerextras.mjs"
     },
     {
+      "as": "src/files/engine.mjs",
+      "path": "apps/content-factory/src/files/engine.mjs"
+    },
+    {
       "as": "src/curriculum/board.mjs",
       "path": "apps/content-factory/src/curriculum/board.mjs"
     },
@@ -274,6 +282,86 @@
     {
       "as": "src/curriculum/apply.mjs",
       "path": "apps/content-factory/src/curriculum/apply.mjs"
+    },
+    {
+      "as": "files/app.mjs",
+      "path": "apps/file-butler/dist-files/app.mjs"
+    },
+    {
+      "as": "files/archivo-latin-ext-wght-normal.woff2",
+      "path": "apps/file-butler/dist-files/archivo-latin-ext-wght-normal.woff2"
+    },
+    {
+      "as": "files/archivo-latin-wght-normal.woff2",
+      "path": "apps/file-butler/dist-files/archivo-latin-wght-normal.woff2"
+    },
+    {
+      "as": "files/archivo-narrow-latin-ext-wght-normal.woff2",
+      "path": "apps/file-butler/dist-files/archivo-narrow-latin-ext-wght-normal.woff2"
+    },
+    {
+      "as": "files/archivo-narrow-latin-wght-normal.woff2",
+      "path": "apps/file-butler/dist-files/archivo-narrow-latin-wght-normal.woff2"
+    },
+    {
+      "as": "files/archivo-narrow-vietnamese-wght-normal.woff2",
+      "path": "apps/file-butler/dist-files/archivo-narrow-vietnamese-wght-normal.woff2"
+    },
+    {
+      "as": "files/archivo-vietnamese-wght-normal.woff2",
+      "path": "apps/file-butler/dist-files/archivo-vietnamese-wght-normal.woff2"
+    },
+    {
+      "as": "files/core.mjs",
+      "path": "apps/file-butler/dist-files/core.mjs"
+    },
+    {
+      "as": "files/dist-js.mjs",
+      "path": "apps/file-butler/dist-files/dist-js.mjs"
+    },
+    {
+      "as": "files/drop.mjs",
+      "path": "apps/file-butler/dist-files/drop.mjs"
+    },
+    {
+      "as": "files/event.mjs",
+      "path": "apps/file-butler/dist-files/event.mjs"
+    },
+    {
+      "as": "files/index.css",
+      "path": "apps/file-butler/dist-files/index.css"
+    },
+    {
+      "as": "files/index.html",
+      "path": "apps/file-butler/dist-files/index.html"
+    },
+    {
+      "as": "files/logo.svg",
+      "path": "apps/file-butler/dist-files/logo.svg"
+    },
+    {
+      "as": "files/mockBackend.mjs",
+      "path": "apps/file-butler/dist-files/mockBackend.mjs"
+    },
+    {
+      "as": "files/pdf.mjs",
+      "path": "apps/file-butler/dist-files/pdf.mjs"
+    },
+    {
+      "as": "files/pdf.worker.min.mjs",
+      "path": "apps/file-butler/dist-files/pdf.worker.min.mjs"
+    },
+    {
+      "as": "files/pdf2.worker.min.mjs",
+      "path": "apps/file-butler/dist-files/pdf2.worker.min.mjs"
+    },
+    {
+      "as": "files/webview.mjs",
+      "path": "apps/file-butler/dist-files/webview.mjs"
+    },
+    {
+      "as": "files/window.mjs",
+      "path": "apps/file-butler/dist-files/window.mjs"
     }
   ]
 }

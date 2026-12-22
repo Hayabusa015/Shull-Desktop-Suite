@@ -101,22 +101,33 @@ impl Progress {
     }
 }
 
-/// Where the answer to one request goes. It can be used from any thread, now or later.
+/// Where the answer to one request goes. It can be used from any thread, now or later. One that is dropped
+/// without an answer says so, or the window would wait for ever.
 pub struct Reply {
     id: Value,
     to: Out,
+    answered: bool,
 }
 
 impl Reply {
     pub fn progress(&self) -> Progress {
         Progress { id: self.id.clone(), to: self.to.clone() }
     }
-    pub fn send(self, answer: Result<Value, Value>) {
+    pub fn send(mut self, answer: Result<Value, Value>) {
+        self.answered = true;
         // The window may be gone by now; then nobody is waiting for the answer.
         self.to.send(&match answer {
             Ok(v) => json!({ "id": self.id, "ok": v }),
             Err(e) => json!({ "id": self.id, "err": e }),
         });
+    }
+}
+
+impl Drop for Reply {
+    fn drop(&mut self) {
+        if !self.answered {
+            self.to.send(&json!({ "id": self.id, "err": "File Butler stopped before it finished that." }));
+        }
     }
 }
 
@@ -213,7 +224,7 @@ fn read_requests(stream: &Stream, out: &Out, call: &impl Fn(String, Value, Reply
             out.send(&json!({ "id": null, "err": "not JSON" }));
             continue;
         };
-        let reply = Reply { id: m["id"].take(), to: out.clone() };
+        let reply = Reply { id: m["id"].take(), to: out.clone(), answered: false };
         match m["cmd"].as_str().map(str::to_owned) {
             Some(cmd) => call(cmd, m["args"].take(), reply),
             None => reply.send(Err("no command".into())),

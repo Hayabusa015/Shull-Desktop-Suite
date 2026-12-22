@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { OutboxInfo, ProfileSummary, ShullScienceInfo } from '@shull/shared-types';
 import { Check, AlertTriangle, HardDrive, RefreshCw } from '../lib/icons';
-import { api, isTauri, pickFolder } from '../api';
+import { api, isLive, pickFolder } from '../api';
 import { AsyncButton } from '../components/AsyncButton';
 
 type Props = { profile: ProfileSummary; onView: (view: 'ready' | 'drivecheck') => void };
@@ -35,7 +35,7 @@ export function ContentFactorySettings({ profile, onView }: Props) {
     return () => { live = false; };
   }, [revision]);
 
-  const ask = async (label: string) => isTauri ? pickFolder() : window.prompt(label);
+  const ask = async (label: string) => isLive ? pickFolder() : window.prompt(label);
   const chooseDrive = async () => {
     const dir = await ask('SHULL Science folder');
     if (dir) { await api.shullScienceSet(dir); refresh(); }

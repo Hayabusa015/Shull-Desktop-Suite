@@ -32,6 +32,7 @@ import { install as installGallery } from './views/gallery.mjs';
 import { install as installRules } from './views/rules.mjs';
 import { install as installPhone } from './views/phone.mjs';
 import { install as installPlanner } from './views/planner.mjs';
+import { install as installFiles } from './views/files.mjs';
 import { install as installBoard } from './views/board.mjs';
 import { install as installToday } from './views/today.mjs';
 {
@@ -54,6 +55,7 @@ import { install as installToday } from './views/today.mjs';
     { id: 'queue', label: 'Queue', icon: 'queue' },
     { id: 'review', label: 'Review', icon: 'review' },
     { id: 'library', label: 'Library', icon: 'library' },
+    { id: 'files', label: 'Files', icon: 'folder' },
     { id: 'rules', label: 'Rules', icon: 'rules' },
     { id: 'settings', label: 'Settings', icon: 'settings' },
   ];
@@ -183,7 +185,7 @@ import { install as installToday } from './views/today.mjs';
     const nav = $('#tabs');
     nav.querySelectorAll('.tab').forEach((b) => b.remove());
     nav.insertAdjacentHTML('beforeend', shownTabs().map((t) =>
-      `<button type="button" class="tab press" data-tab="${t.id}" aria-label="${t.label}" title="${t.label}" ${state.tab === t.id ? 'aria-current="page"' : ''}>${icon(t.icon, { duo: state.tab === t.id })}<span>${t.label}</span>${t.id === 'queue' && state.asking ? '<b class="tabcount ask" aria-label="Waiting for your answer">!</b>' : ''}${t.id === 'review' && state.reviewCount ? `<b class="tabcount" aria-label="${state.reviewCount} to review">${state.reviewCount}</b>` : ''}</button>`).join(''));
+      `<button type="button" class="tab press" data-tab="${t.id}" aria-label="${t.label}" title="${t.label}" ${state.tab === t.id ? 'aria-current="page"' : ''}>${icon(t.icon, { duo: state.tab === t.id })}<span>${t.label}</span>${t.id === 'queue' && state.asking ? '<b class="tabcount ask" aria-label="Waiting for your answer">!</b>' : ''}${t.id === 'review' && state.reviewCount ? `<b class="tabcount" aria-label="${state.reviewCount} to review">${state.reviewCount}</b>` : ''}${t.id === 'files' && state.filesWaiting ? `<b class="tabcount" aria-label="${state.filesWaiting} waiting in File Butler">${state.filesWaiting}</b>` : ''}</button>`).join(''));
     requestAnimationFrame(moveGlow);
   }
   const PHONE_TABS = new Set(['create', 'planner', 'queue']);
@@ -278,7 +280,7 @@ import { install as installToday } from './views/today.mjs';
     if (c) {
       parts.push(`<span class="status-codex"><i class="dot ${c.codex?.ok ? 'ok' : 'warn'}"></i>${c.codex?.ok ? 'Codex · ChatGPT' : 'Codex · check sign-in in Settings'}</span>`);
       parts.push(`<span class="status-claude"><i class="dot ${c.claude?.ok ? 'ok' : 'warn'}"></i>${c.claude?.ok ? esc(c.claude.detail) : 'Claude Code not found'}</span>`);
-      const fbs = state.connection ? statusLine(state.connection) : { tone: c.outbox?.watched ? 'ok' : c.outbox?.ok ? '' : 'warn', text: `File Butler: ${c.outbox?.watched ? 'library index found' : c.outbox?.ok ? 'not watching yet' : 'no outbox'}` };
+      const fbs = app.filesStatus() ?? (state.connection ? statusLine(state.connection) : { tone: c.outbox?.watched ? 'ok' : c.outbox?.ok ? '' : 'warn', text: `File Butler: ${c.outbox?.watched ? 'library index found' : c.outbox?.ok ? 'not watching yet' : 'no outbox'}` });
       parts.push(`<span><i class="dot ${fbs.tone}"></i>${esc(fbs.text)}</span>`);
     }
     if (state.mode !== 'browser' && state.mode !== 'phone') parts.push(`<span><i class="dot ${state.remote.store ? 'ok' : ''}"></i>${state.remote.store ? 'Phone jobs: on' : 'Sync: not set up yet'}</span>`);
@@ -293,6 +295,10 @@ import { install as installToday } from './views/today.mjs';
     document.documentElement.dataset.creator = creating && ['ready', 'phone'].includes(state.mode)
       ? (state.settings.provider === 'codex' ? 'codex' : 'claude') : '';
     const m = $('#main');
+    // The files are there whether or not WorkWork and the rest are set up.
+    const files = state.tab === 'files' && ['ready', 'setup'].includes(state.mode);
+    app.showFiles(files);
+    if (files) return;
     if (state.mode === 'opening') { m.innerHTML = '<p class="loading">Opening Content Factory…</p>'; return; }
     // The Planner opens anywhere, a plain browser included (plan §10): it needs no desktop access.
     if (state.tab === 'planner') { m.innerHTML = plannerView(); return; }
@@ -517,6 +523,8 @@ import { install as installToday } from './views/today.mjs';
 
   installBoard(app);
 
+  installFiles(app);
+
   /* ---------- actions ---------- */
   const busy = async (key, fn) => {
     state.busy[key] = true; renderMain();
@@ -656,6 +664,7 @@ import { install as installToday } from './views/today.mjs';
     }
     try {
       if (await app.todayAct(act, b)) return;
+      if (app.filesAct(act)) return;
       if (await plannerAct(act, b)) return;
       if (await phoneAct(act, b)) return;
       if (act?.startsWith('zoom-') && zoomAct(act, b)) return;

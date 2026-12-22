@@ -1,6 +1,6 @@
 [package]
 name = "file-butler"
-version = "0.8.9"
+version = "0.9.0"
 description = "Shull File Butler"
 edition.workspace = true
 license.workspace = true
@@ -33,6 +33,12 @@ ingest.workspace = true
 drive-provider.workspace = true
 drive-api.workspace = true
 ulid.workspace = true
+engine-link = { path = "../../../crates/engine-link" }
+base64 = "=0.22.1"
+
+[target.'cfg(windows)'.dependencies]
+raw-window-handle = "0.6"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
 tempfile.workspace = true

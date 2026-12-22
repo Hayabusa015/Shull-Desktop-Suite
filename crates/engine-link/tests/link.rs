@@ -26,6 +26,7 @@ fn engine(name: &str) -> Engine {
             });
         }
         "size" => reply.send(Ok(json!(args["text"].as_str().map(str::len)))),
+        "forget" => drop(reply),
         "count" => {
             let news = reply.progress();
             for i in 1..=args.as_u64().unwrap() {
@@ -262,6 +263,17 @@ fn news_about_a_request_comes_before_its_answer() {
         assert_eq!(w.next(), json!({ "id": "a", "progress": [i, 3] }));
     }
     assert_eq!(w.next(), json!({ "id": "a", "ok": "done" }));
+}
+
+#[test]
+fn a_request_that_is_dropped_is_still_answered() {
+    let n = name("dropped");
+    let _e = engine(&n);
+    let mut w = Window::open(&n);
+    w.send(json!({ "id": 5, "cmd": "forget", "args": null }));
+    let a = w.next();
+    assert_eq!(a["id"], json!(5));
+    assert!(a["err"].is_string());
 }
 
 #[test]

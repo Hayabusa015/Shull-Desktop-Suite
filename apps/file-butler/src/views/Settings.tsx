@@ -4,7 +4,7 @@ import { whenIso } from '../lib/format';
 import { HardDrive, FolderInput, BookOpen, User, Settings as Gear, Cloud, Moon, ShieldCheck, Sun, TriangleAlert } from '../lib/icons';
 import type { BackupStatus, AppInfo, IntegrityReport, OAuthInfo, Preferences, ProfileSummary } from '@shull/shared-types';
 import { LinkedLibrary } from './LinkedLibrary';
-import { api, type SyncInfo, isTauri, onlySearchIndex, onRules, pickFolder, subscribe } from '../api';
+import { api, type SyncInfo, isLive, where, onlySearchIndex, onRules, pickFolder, subscribe } from '../api';
 import { rulesLabel } from '../lib/rules';
 import { ProfileForm } from './ProfileForm';
 import { IntakeSettings } from './IntakeSettings';
@@ -78,7 +78,7 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify, page, 
   const setRules = (r: AppInfo['rulePack']) => setInfo((i) => (i ? { ...i, rulePack: r } : i));
   const chooseClone = async () => {
     // The preview backend has no folder picker: it asks for the path instead.
-    const dir = isTauri ? await pickFolder() : window.prompt('WorkWork folder');
+    const dir = isLive ? await pickFolder() : window.prompt('WorkWork folder');
     if (!dir) return;
     try { const r = await api.rulesSetClone(dir); setRules(r); notify(rulesLabel(r)); } catch (x) { notify(String(x)); }
   };
@@ -153,10 +153,10 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify, page, 
         </div>
         <section hidden={page !== 'general'} className="card" aria-labelledby="s-look">
           <h2 className="section" id="s-look" style={{ marginTop: 0 }}>Appearance</h2>
-          <div className="radio-row">
+          {where === 'joined' ? <p className="hint">These screens follow Content Factory's look, dark or light.</p> : <div className="radio-row">
             <label><input type="radio" name="theme" checked={theme === 'dark'} onChange={() => setTheme('dark')} /> <Moon size={16} aria-hidden /> Dark</label>
             <label><input type="radio" name="theme" checked={theme === 'light'} onChange={() => setTheme('light')} /> <Sun size={16} aria-hidden /> Light</label>
-          </div>
+          </div>}
 
           <h2 className="section">Preferences</h2>
           {prefs && (

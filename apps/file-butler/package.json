@@ -1,11 +1,12 @@
 {
   "name": "@shull/file-butler",
-  "version": "0.8.9",
+  "version": "0.9.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:files": "vite build --config vite.files.config.ts",
     "preview": "vite preview --port 1421 --strictPort",
     "typecheck": "tsc --noEmit",
     "test": "node --test e2e/*.test.mjs",
