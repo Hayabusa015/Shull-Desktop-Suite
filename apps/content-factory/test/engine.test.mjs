@@ -55,6 +55,18 @@ test('it connects once, however many ask, and answers find their question', asyn
   await assert.rejects(engine.ask('bad'), (e) => e === 'That name is taken.');
 });
 
+test('a look starts nothing, and asking for the files while it is going on still starts File Butler', async () => {
+  const { pc, engine } = computer({ running: false });
+  assert.equal(await engine.look(), false);
+  assert.equal(engine.status().state, 'off');
+  assert.deepEqual(pc.runs, ['--bridge']);
+  const look = engine.look(), opens = [engine.open(), engine.open()];
+  assert.equal(await look, false);
+  assert.deepEqual(await Promise.all(opens), [true, true]);
+  assert.equal(engine.status().state, 'ready');
+  assert.deepEqual(pc.runs, ['--bridge', '--bridge', '--bridge --start']);
+});
+
 test('events reach everyone who listens', async () => {
   const { pc, engine } = computer();
   await engine.open();

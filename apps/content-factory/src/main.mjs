@@ -405,7 +405,7 @@ import { install as installToday } from './views/today.mjs';
     const rows = ROWS.map(([k, name, why]) => {
       const r = c?.[k];
       const cls = !r ? 'wait' : r.ok ? 'ok' : NEEDED.has(k) ? 'bad' : 'soft';
-      const joined = k === 'fileButler' && r?.ok && (app.filesStatus()?.tone === 'ok' || state.connection?.connected);
+      const joined = k === 'fileButler' && r?.ok && (app.filesEngine().status().state === 'ready' || state.connection?.connected);
       const det = r?.ok ? [r.detail, r.note, joined && 'connected'].filter(Boolean).join(' · ') : (r?.problem ?? why);
       const acts = [];
       if (k === 'claude') acts.push(`<button type="button" class="btn press" data-edit="claude">Choose where claude is…</button>`);

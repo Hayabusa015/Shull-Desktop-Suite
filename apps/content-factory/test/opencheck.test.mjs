@@ -43,12 +43,21 @@ test('missing unit folders can be made, and a PC that has not moved yet is shown
   assert.equal(two[0].act[0], 'check-home');
 });
 
+test('a PC without a library is shown the way to set it up, and a personal library back to the teaching one', () => {
+  const error = 'No profile is open. Create one in Settings.';
+  const none = lines(ready, null, { error, library: 'none' }), own = lines(ready, null, { error, library: 'personal' });
+  assert.deepEqual([states(none), none[0].act[0]], ['todo', 'check-setup']);
+  assert.deepEqual([states(own), own[0].act[0]], ['todo', 'check-teaching']);
+  assert.ok(![none, own].flat().some((l) => l.more.includes('profile')), 'nothing about profiles');
+});
+
 test('File Butler slow or gone: waits, then says it has not answered', () => {
   assert.equal(states(lines({ state: 'starting' }, null)), 'wait');
   assert.equal(states(lines({ state: 'starting' }, null, { late: true })), 'bad');
   assert.equal(states(lines(ready, null)), 'wait');
   assert.equal(states(lines(ready, null, { late: true })), 'bad');
   const l = lines({ state: 'closed', title: 'File Butler is closed', text: '' }, null);
-  assert.equal(l[0].act[0], 'files-open');
+  assert.deepEqual(l[0].act, ['files-open', 'Start File Butler']);
+  assert.deepEqual(lines({ state: 'old', title: 'File Butler needs an update', text: '' }, null)[0].act, ['files-open', 'Try again'], 'it runs already');
   assert.match(lines(ready, null, { error: 'SHULL Science holds teaching documents.' })[0].more, /teaching/);
 });

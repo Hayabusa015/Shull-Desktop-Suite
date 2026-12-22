@@ -11,12 +11,15 @@ const many = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 const names = (list) => list.slice(0, 4).map((p) => p.split('/').pop()).concat(list.length > 4 ? [`and ${list.length - 4} more`] : []);
 
 /** What the check says, a line each. `state`: ok, wait (still busy), bad, or todo (with `act`, the button for it).
- * `late`: the time is up, so whatever hasn't answered by now is said to be so. */
-export function lines(files, home, { late = false, error = '' } = {}) {
+ * `late`: the time is up, so whatever hasn't answered by now is said to be so. `library`: 'none' when this PC has no
+ * library yet, 'personal' when that one is open. */
+export function lines(files, home, { late = false, error = '', library = null } = {}) {
   if (files.state !== 'ready') {
     const busy = ['off', 'starting', 'updating'].includes(files.state) && !late;
-    return [busy ? { state: 'wait', text: 'Starting File Butler…' } : { state: 'bad', text: files.state === 'starting' ? 'File Butler hasn’t answered yet' : files.title, more: files.text, act: ['files-open', 'Start File Butler'] }];
+    return [busy ? { state: 'wait', text: 'Starting File Butler…' } : { state: 'bad', text: files.state === 'starting' ? 'File Butler hasn’t answered yet' : files.title, more: files.text, act: ['files-open', ['off', 'closed'].includes(files.state) ? 'Start File Butler' : 'Try again'] }];
   }
+  if (library === 'none') return [{ state: 'todo', text: 'Files aren’t set up on this PC yet', more: 'Choose SHULL Science in Google Drive once, and every document you have is on this PC too.', act: ['check-setup', 'Set it up'] }];
+  if (library === 'personal') return [{ state: 'todo', text: 'Your personal library is open', more: 'SHULL Science is checked when your teaching library is open.', act: ['check-teaching', 'Open my teaching library'] }];
   if (error) return [{ state: 'bad', text: 'Google Drive couldn’t be checked', more: error }];
   if (!home) return [{ state: late ? 'bad' : 'wait', text: late ? 'File Butler hasn’t answered yet' : 'Looking at Google Drive…' }];
   if (!home.oneHome) return [{ state: 'todo', text: 'Your documents are still in two places', more: 'On this PC, and in SHULL Science in Google Drive. Bring them together once, and every PC opens the same folder.', act: ['check-home', 'Show me'] }];
@@ -40,7 +43,7 @@ export function install(app) {
   const box = $('#opencheck');
   let error = '', begun = 0, drawn = '';
   const late = () => Date.now() - begun >= LIMIT;
-  const now = () => lines(app.filesEngine().status(), state.home, { late: late(), error });
+  const now = () => lines(app.filesEngine().status(), state.home, { late: late(), error, library: state.library });
   const MARK = { ok: () => icon('check', { size: 15 }), wait: () => '<i class="dotwait"></i>', bad: () => icon('warn', { size: 17 }), todo: () => icon('folder', { size: 17 }) };
 
   function draw() {
@@ -75,8 +78,7 @@ export function install(app) {
     if (!document.querySelector('dialog[open]')) box.showModal();
     draw();
     const stop = files.onStatus(draw);
-    // The first look for a running File Butler may still be going on; it starts nothing.
-    if (!(await files.open()) && files.status().state === 'off') await files.open();
+    await files.open();
     await watch();
     stop();
   }
@@ -84,6 +86,11 @@ export function install(app) {
   async function checkAct(act) {
     if (act === 'check-close') box.close();
     else if (act === 'check-home') { box.close(); app.show('onehome'); }
+    else if (act === 'check-setup') { box.close(); app.show('files'); }
+    else if (act === 'check-teaching') {
+      try { await app.openTeaching(); error = ''; } catch (e) { error = String(e?.message ?? e); }
+      draw();
+    }
     else if (act === 'check-folders') {
       try { await app.askFiles('home_make_folders'); await app.checkHome(); } catch (e) { error = String(e?.message ?? e); }
       draw();

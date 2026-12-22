@@ -133,6 +133,9 @@ pub fn sync_connect(
         .transpose()
         .map_err(|e| e.to_string())?;
     if let Some(dir) = &folder {
+        if p.library.is_in_drive() {
+            return Err("This library is SHULL Science, the same folder on every PC. It needs no sync folder.".into());
+        }
         if let Some(reason) = crate::ingest_cmds::denied(&app, dir) {
             return Err(reason);
         }

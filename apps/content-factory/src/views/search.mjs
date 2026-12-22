@@ -50,7 +50,8 @@ export function install(app) {
     const done = new Set(reviewable(state.ctl?.jobs ?? []).map((j) => j.ticket.jobId));
     return (state.ctl?.jobs ?? []).map((j) => { const t = app.jobTitle(j.ticket), id = j.ticket.jobId; return { id, title: t.title, where: t.where, review: done.has(id) }; });
   };
-  const connected = () => app.filesStatus()?.tone === 'ok';
+  // Google Drive closed or a document waiting is no reason not to look: what's in the files is kept on this PC.
+  const connected = () => app.filesEngine().status().state === 'ready';
   /** Without File Butler: the filed documents it left a list of, to revise. */
   const filed = (q) => listResources(state.library?.resources ?? [], { text: q }).slice(0, 12)
     .map((r) => ({ group: 'Filed documents', id: `r-${r.resourceId}`, label: r.title, sub: 'Revise', icon: 'file', run: { revise: r.resourceId } }));

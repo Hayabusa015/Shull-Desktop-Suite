@@ -35,7 +35,7 @@ export function install(app) {
     engine.onStatus((s) => {
       // The screens start afresh with a File Butler that came back: what they show may have changed meanwhile.
       if (s.state === 'ready' && frame && was !== 'ready') { line = null; frame.src = PAGE; }
-      if (s.state === 'ready') { checkFolders(); checkHome(); } else { filesTold({}); state.home = null; }
+      if (s.state === 'ready') { checkFolders(); checkHome(); } else { filesTold({}); state.home = state.library = null; }
       was = s.state;
       draw();
       app.renderStatus();
@@ -110,17 +110,32 @@ export function install(app) {
     if (state.tab === 'today') app.renderMain();
   }
 
-  /** How SHULL Science in Google Drive is (ADR-0029): from File Butler's screens while they are open, else asked for here. */
-  function homeIs(home) {
-    if (JSON.stringify(home) === JSON.stringify(state.home)) return;
+  /** How SHULL Science in Google Drive is (ADR-0029): from File Butler's screens while they are open, else asked for here.
+   * `library`: why it can't be told, when that is no fault: 'none' on a PC without a library, 'personal' with that one open. */
+  function homeIs(home, library = null) {
+    if (JSON.stringify([home, library]) === JSON.stringify([state.home, state.library ?? null])) return;
     const moved = state.home?.oneHome !== home?.oneHome;
     state.home = home;
-    if (moved) app.renderTabs();
+    state.library = library;
+    // Backup is a screen of a library on this PC only.
+    if (home?.oneHome && state.tab === 'backup') app.show('filesettings'); else if (moved) app.renderTabs();
     app.renderStatus();
   }
   /** Ask now. Says why it couldn't be told, or nothing. */
   async function checkHome() {
-    try { homeIs(await engine.ask('home_status')); return ''; } catch (e) { homeIs(null); return String(e?.message ?? e); }
+    try { homeIs(await engine.ask('home_status')); return ''; } catch (e) {
+      const all = await engine.ask('list_profiles').catch(() => null);
+      homeIs(null, !all ? null : !all.length ? 'none' : all.find((p) => p.active)?.kind === 'personal' ? 'personal' : null);
+      return String(e?.message ?? e);
+    }
+  }
+  /** Back to the teaching library, from a personal one. */
+  async function openTeaching() {
+    const t = (await engine.ask('list_profiles')).find((p) => p.kind === 'teaching');
+    if (!t) { app.show('files'); return; }
+    await engine.ask('switch_profile', { id: t.id });
+    if (frame) { line = null; frame.src = PAGE; } // its screens start afresh with that library
+    await checkHome();
   }
   setInterval(() => { if (engine?.status().state === 'ready' && !line) checkHome(); }, 30_000);
 
@@ -220,6 +235,7 @@ export function install(app) {
     if (s?.state === 'closed') return { tone: 'warn', text: "File Butler is closed, so nothing is saved", screen: 'files' };
     if (s?.state !== 'ready') return null;
     if (foldersDiffer()) return { tone: 'warn', text: 'File Butler uses another folder', screen: 'settings' };
+    if (state.library === 'none') return { tone: 'warn', text: 'Files aren’t set up on this PC', screen: 'files' };
     const h = state.home, some = (n) => `${n} document${n === 1 ? '' : 's'}`;
     if (h && !h.oneHome) return { tone: 'warn', text: 'Your documents are in two places', screen: 'onehome' };
     if (h && !h.open) return { tone: 'warn', text: h.waiting.length ? `Open Google Drive: ${some(h.waiting.length)} waiting to be saved` : "Google Drive isn't open", screen: 'onehome' };
@@ -231,5 +247,5 @@ export function install(app) {
   /** One request to File Butler, for the search. Rejects when it isn't connected. */
   const askFiles = (cmd, args) => (engine ? engine.ask(cmd, args) : Promise.reject(new Error('File Butler is not connected.')));
 
-  Object.assign(app, { showFiles, filesAct, filesStatus, foldersDiffer, lookForFiles, openInFiles, askFiles, checkHome, filesEngine: theEngine });
+  Object.assign(app, { showFiles, filesAct, filesStatus, foldersDiffer, lookForFiles, openInFiles, askFiles, checkHome, openTeaching, filesEngine: theEngine });
 }

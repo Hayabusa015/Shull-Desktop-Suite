@@ -29,7 +29,7 @@ const WORDS = {
  * @param {(ms: number) => Promise<void>} [o.wait]
  */
 export function makeEngine({ sys, spawn, dataDir, wait = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
-  let state = 'off', detail = '', version = null, line = null, opening = null, last = 0, updating = false, looking = false, tried;
+  let state = 'off', detail = '', version = null, line = null, opening = null, peek = null, last = 0, updating = false, looking = false, tried;
   const waiting = new Map(), hearing = new Set(), watching = new Set();
 
   const set = (s, why = '') => {
@@ -164,6 +164,7 @@ export function makeEngine({ sys, spawn, dataDir, wait = (ms) => new Promise((r)
     /** Connect, and start File Butler if it isn't running. Safe to call again and again. */
     open() {
       if (line) return Promise.resolve(true);
+      if (peek) return peek.then((ok) => ok || api.open()); // a look starts nothing
       return (opening ??= (async () => {
         set('starting');
         const ok = await connect(['--start']);
@@ -174,8 +175,8 @@ export function makeEngine({ sys, spawn, dataDir, wait = (ms) => new Promise((r)
     },
     /** Connect only if File Butler is running already, without a word when it isn't. */
     look() {
-      if (line || opening || state !== 'off') return Promise.resolve(!!line);
-      return (opening = connect([]).then((ok) => { if (!ok) set('off'); return ok; }).finally(() => { opening = null; }));
+      if (line || opening || peek || state !== 'off') return Promise.resolve(!!line);
+      return (peek = connect([]).then((ok) => { if (!ok) set('off'); return ok; }).finally(() => { peek = null; }));
     },
     /** One request. `progress` hears about it until the answer comes. */
     ask: (cmd, args, progress) => (line ? ask(line, cmd, args, progress) : Promise.reject(status().title)),
