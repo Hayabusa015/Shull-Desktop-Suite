@@ -560,7 +560,7 @@ mod tests {
         let t = s.create_profile_in_drive("Teaching", &drive, &pack).unwrap();
         assert!(t.in_drive && t.active);
         let p = s.open_profile(&t.id, &pack).unwrap();
-        assert!(p.library.own_dir().starts_with(d.path().canonicalize().unwrap()));
+        assert!(p.library.own_dir().starts_with(file_registry::paths::canonical(d.path()).unwrap()));
         assert_eq!(std::fs::read_dir(&drive).unwrap().count(), 0);
     }
 
