@@ -1,0 +1,58 @@
+name: workwork-today
+
+# The other checks use the WorkWork commit the rule pack was built from, so a build can be repeated. The apps read
+# WorkWork live. This one builds the rules from WorkWork's newest main and runs everything that depends on them, so
+# a change there that breaks an app shows up here instead of on Matt's PC. It never changes a file.
+on:
+  push:
+    branches: ["**"]
+  schedule:
+    - cron: "23 9 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workwork-today-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check out WorkWork's newest main
+        uses: actions/checkout@v7
+        with:
+          repository: Hayabusa015/WorkWork
+          ref: main
+          path: .workwork
+          fetch-depth: 1
+          token: ${{ secrets.WORKWORK_READ_TOKEN || github.token }}
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: pnpm install --frozen-lockfile
+
+      - name: Build the rules from it
+        run: |
+          node packages/rule-pack/compile.mjs --workwork .workwork
+          echo "WorkWork $(git -C .workwork log -1 --format='%h %cs %s')" >> "$GITHUB_STEP_SUMMARY"
+          git diff --stat -- packages/rule-pack >> "$GITHUB_STEP_SUMMARY"
+      - name: Names, folders and filing (Rust)
+        run: cargo test --locked -p classify -p file-registry -p live-rules -p ingest
+      - name: Free disk space for the browser download
+        run: rm -rf target
+      - name: Content Factory
+        env:
+          WORKWORK_DIR: ${{ github.workspace }}/.workwork
+        run: |
+          npm install -g playwright@1.63.0
+          npx playwright install --with-deps chromium
+          NODE_PATH="$(npm root -g)" pnpm --filter @shull/content-factory test
