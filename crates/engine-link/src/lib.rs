@@ -82,6 +82,7 @@ pub struct Engine {
     windows: Arc<Mutex<Vec<Out>>>,
     name: String,
     closing: Arc<AtomicBool>,
+    listening: Option<std::thread::JoinHandle<()>>,
 }
 
 impl Engine {
@@ -91,7 +92,7 @@ impl Engine {
         let windows: Arc<Mutex<Vec<Out>>> = Arc::default();
         let closing = Arc::new(AtomicBool::new(false));
         let (call, all, stop) = (Arc::new(call), windows.clone(), closing.clone());
-        std::thread::spawn(move || {
+        let listening = std::thread::spawn(move || {
             for stream in listener.incoming() {
                 if stop.load(Ordering::SeqCst) {
                     return;
@@ -101,7 +102,7 @@ impl Engine {
                 std::thread::spawn(move || read_requests(&stream, &out, &*call));
             }
         });
-        Ok(Engine { windows, name: name.to_owned(), closing })
+        Ok(Engine { windows, name: name.to_owned(), closing, listening: Some(listening) })
     }
 
     /// Tell every open window that something happened.
@@ -120,9 +121,13 @@ impl Engine {
 impl Drop for Engine {
     fn drop(&mut self) {
         self.closing.store(true, Ordering::SeqCst);
-        // The listener is waiting for a connection: give it one, so it sees the flag.
-        if let Ok(n) = pipe_name(&self.name) {
-            let _ = Stream::connect(n);
+        // The listener is waiting for a connection: give it one, so it sees the flag. Keep it open until the
+        // listener has ended: on Windows, one that is already closed when the listener looks is skipped, and it
+        // would wait on, holding the name.
+        if let Ok(_knock) = pipe_name(&self.name).and_then(Stream::connect) {
+            if let Some(l) = self.listening.take() {
+                let _ = l.join();
+            }
         }
     }
 }

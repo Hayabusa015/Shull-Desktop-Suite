@@ -205,7 +205,10 @@ fn without_an_engine_the_bridge_says_so_and_there_is_only_ever_one_engine() {
     let first = engine(&n);
     assert!(Engine::start(&n, |_, _, _| {}).is_err(), "a second engine can't take the name");
     drop(first);
-    wait_for("the name is free again", || Engine::start(&n, |_, _, _| {}).is_ok());
+    // Started and stopped at once, over and over: the name is free as soon as the engine has stopped.
+    for _ in 0..50 {
+        wait_for("the name is free again", || Engine::start(&n, |_, _, _| {}).is_ok());
+    }
 }
 
 #[test]
