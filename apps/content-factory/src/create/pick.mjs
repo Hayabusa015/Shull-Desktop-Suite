@@ -82,7 +82,7 @@ export const validCodes = (unit, codes) => allCodes(unit).filter((c) => (codes ?
 export const documentCount = (split, n) => (n === 0 ? 0 : split === 'combined' ? 1 : n);
 
 export const summary = ({ template, course, unit, codes, split }) => {
-  if (!template || !course || !unit) return null;
+  if (!template || !course || unit == null) return null; // Unit 0 is a unit
   const n = codes.length;
   const docs = documentCount(split, n);
   return { sections: n, documents: docs, text: n ? `${template} · ${course} Unit ${unit} · ${codes.join(', ')} → ${docs} document${docs === 1 ? '' : 's'}` : `${template} · ${course} Unit ${unit} · no sections chosen` };

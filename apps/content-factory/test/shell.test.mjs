@@ -86,7 +86,9 @@ async function open({ home, permission = 'granted', fake = {}, theme = 'dark', i
       permissions: { state: async () => perm, request: async () => { perm = 'granted'; return { 'full-access': perm }; }, manage: async () => {} },
       os: { platform: async () => 'linux', homedir: async () => home, hostname: async () => 'SHULL-TEST' },
       app: { dock: { setIcon: async (d) => { window.__icon = d; return { written: true }; } } },
-      window: { setOptions: async () => ({ applied: 'now' }) },
+      window: { setOptions: async () => ({ applied: 'now' }), hide: async () => { window.__hidden = true; }, show: async () => { window.__hidden = false; } },
+      notification: { show: async ({ body }) => { (window.__told ??= []).push(body); } },
+      tray: { set: async (o) => { window.__tray = o; return true; } },
       fs: {
         exists: (p) => n('exists', p), readFile: (p, enc) => n('read', p, enc), writeFile: (p, t) => n('write', p, t), rename: (a, b) => n('rename', a, b), copyFile: (a, b) => n('copy', a, b),
         readdir: (p) => n('readdir', p), mkdir: (p) => n('mkdir', p),
@@ -492,6 +494,12 @@ test('Generate: the ticket is written, Claude Code runs in the terminal, Finishe
   assert.ok(existsSync(join(dir, 'P1.2 Practice Set - Acceleration.docx')));
   assert.equal(existsSync(join(dir, 'finished.json')), false);
   assert.match(await page.locator('.qdetail .st.big').textContent(), /Generating/);
+  // The tray icon says what is being made, so the window can be hidden while the job runs.
+  assert.match(await page.evaluate(() => window.__tray.toolTip), /^Making Practice Set \(Physics · Unit 1 · Section 1\.2\)/);
+  await page.getByRole('button', { name: 'Hide and keep working' }).click();
+  assert.equal(await page.evaluate(() => window.__hidden), true);
+  await page.evaluate(() => { window.__tray.click(); window.__told = []; document.hasFocus = () => false; });
+  assert.equal(await page.evaluate(() => window.__hidden), false);
   // The progress bar: an estimate, labelled so, that moves once the files exist.
   await page.locator('#qprog .prog .pseg').waitFor();
   assert.match(await page.locator('#qprog').textContent(), /so far/);
@@ -522,6 +530,16 @@ test('Generate: the ticket is written, Claude Code runs in the terminal, Finishe
   assert.equal(await page.evaluate(() => window.__badge), '1');
   await page.waitForTimeout(300);
   await shot(page, 'cf-queue-running');
+  // The creator stops to ask: the Queue says so, the tab is marked, and an alert goes out while another window is in front.
+  const id = await page.evaluate(() => window.__ptyLast.id);
+  await page.evaluate((i) => window.__ptyEvent(i, 'data', '\r\n\u001b[1mBash command\u001b[0m\r\nDo you want to proceed?\r\n\u001b[36m❯\u001b[1C1.\u001b[1CYes\u001b[0m\r\n  2. No, and tell Claude what to do differently (esc)\r\n'), id);
+  await page.locator('.qasking').waitFor({ timeout: 12000 });
+  assert.match(await page.locator('.qasking').textContent(), /Claude is waiting for your answer\. Do you want to proceed\?/);
+  assert.equal(await page.locator('.tab[data-tab="queue"] .tabcount.ask').count(), 1);
+  assert.deepEqual(await page.evaluate(() => window.__told), ['Practice Set (Physics · Unit 1 · Section 1.2) is waiting for your answer: Do you want to proceed?']);
+  assert.match(await page.evaluate(() => window.__tray.toolTip), /^Waiting for your answer/);
+  await shot(page, 'cf-queue-asking');
+  await page.evaluate(() => { window.__told = []; });
   await page.getByRole('button', { name: /Finished – hand to File Butler/ }).click();
   await page.locator('.qdetail .st.big', { hasText: 'waiting for File Butler' }).waitFor();
   const fin = JSON.parse(readFileSync(join(dir, 'finished.json'), 'utf8'));
@@ -530,6 +548,7 @@ test('Generate: the ticket is written, Claude Code runs in the terminal, Finishe
   const sha = (await import('node:crypto')).createHash('sha256').update(readFileSync(join(dir, 'job.json'))).digest('hex');
   await fs.writeFile(join(dir, 'receipt.json'), JSON.stringify({ schema: 'shull.generation/1', kind: 'receipt', jobId, ticketSha256: sha, writtenAt: new Date(Date.now() + 2000).toISOString(), state: 'ready', problems: [], outputs: [], unexpected: [] }));
   await page.locator('.qdetail .st.big', { hasText: 'ready to file' }).waitFor({ timeout: 10000 });
+  assert.deepEqual(await page.evaluate(() => window.__told), ['Practice Set (Physics · Unit 1 · Section 1.2) is ready to review. Nothing else is waiting in the queue.'], 'told once, while the window was not in front');
   assert.match(await page.locator('#qsum .qsum-legend').textContent(), /Ready for review1/);
   assert.equal(await page.locator('#qsum .qsum-now').count(), 0, 'nothing running: no Now block');
   assert.equal(await page.evaluate(() => window.__badge), '');
@@ -658,11 +677,13 @@ test('Whole unit: every document a unit needs, in build order, queued as one job
   assert.equal(await page.locator('.kcard.on', { has: page.locator('[data-act=wu-tick][data-fam=slide]') }).locator('.xsec[aria-pressed=true]').count(), sections - 1);
   await page.locator('.kcard.on', { has: page.locator('[data-act=wu-tick][data-fam=slide]') }).locator('.xsec').last().click();
   await page.locator('input[data-wucheck="study"]').check();
-  await page.locator('#wuplan .wuhold').waitFor();
+  await page.locator('#wuplan .wuhold').first().waitFor();
   await page.locator('[data-wunote]').fill('Use the cart track lab.');
-  const expected = sections * 2 + 2; // a deck and a practice set per section, one set of notes, one study guide
-  assert.match(await page.locator('#wuplan .okline').textContent(), new RegExp(`${expected} jobs`));
-  assert.match(await page.locator('.pickbar').textContent(), /pauses once/);
+  // WorkWork decides which documents a unit needs, so the counts come from the plan on the page, not from here.
+  const expected = Number((await page.locator('#wuplan .okline').textContent()).match(/(\d+) jobs/)[1]);
+  const pauses = await page.locator('#wuplan .wuhold').count();
+  assert.ok(expected >= sections + 3, `${expected} jobs: at least a deck, notes, a practice set per section and a study guide`);
+  assert.match(await page.locator('.pickbar').textContent(), pauses === 1 ? /pauses once/ : new RegExp(`pauses ${pauses} times`));
   await shot(page, 'cf-whole-unit');
   await page.locator('.pickbar [data-act=wu-generate]').click();
   await page.waitForFunction((n) => document.querySelectorAll('.qitem').length >= n, expected, { timeout: 30000 });
@@ -675,14 +696,18 @@ test('Whole unit: every document a unit needs, in build order, queued as one job
   assert.deepEqual([...ids].sort(), (await fs.readdir(outbox)).filter((n) => /^[0-9A-Z]{26}$/.test(n)).sort());
   const tickets = ids.map((id) => JSON.parse(readFileSync(join(outbox, id, 'job.json'), 'utf8')));
   const types = tickets.map((t) => t.type);
-  assert.deepEqual(types, [...Array(sections).fill('Slides'), 'Guided_Notes', ...Array(sections).fill('Practice_Set'), 'Study_Guide']);
+  const first = (x) => types.indexOf(x), last = (x) => types.lastIndexOf(x);
+  assert.ok(['Slides', 'Guided_Notes', 'Practice_Set', 'Study_Guide'].every((x) => first(x) >= 0), types.join(', '));
+  assert.ok(last('Slides') < first('Guided_Notes') && last('Guided_Notes') < first('Practice_Set') && last('Practice_Set') < first('Study_Guide'), `in build order: ${types.join(', ')}`);
+  assert.equal(types.filter((x) => x === 'Practice_Set').length, sections, 'a practice set per section');
   assert.ok(tickets.every((t) => t.course === 'physics' && t.unit === 1));
   const prompt2 = readFileSync(join(outbox, ids[1], 'prompt.md'), 'utf8');
   assert.match(prompt2, new RegExp(`This is job 2 of ${expected} for Unit 1`));
   assert.ok(prompt2.includes(ids[0]), 'it names the job folder of the document made before it');
   assert.match(prompt2, /Use the cart track lab\./);
-  // The checkpoint is on the study guide, the last job.
-  assert.deepEqual(Object.keys(q.holds), [ids.at(-1)]);
+  // One checkpoint is on the study guide, and the queue holds as many as the plan showed.
+  assert.ok(q.holds[ids[first('Study_Guide')]]);
+  assert.equal(Object.keys(q.holds).length, pauses);
   await page.locator('#qruns .wurun').waitFor();
   assert.match(await page.locator('#qruns .wurun').textContent(), /Physics Unit 1 · whole unit/);
   await shot(page, 'cf-whole-unit-queue');
@@ -1334,8 +1359,12 @@ test('Planner on the desktop: sections come from WorkWork, Make it opens Create,
   await page.locator('.lcard', { hasText: code }).click();
   await page.locator('.plpop').getByRole('button', { name: 'Edit' }).click();
   await shot(page, 'planner-card');
+  await page.locator('form[data-form="pl-lesson"] [name="f:topic"]').fill('Naming acids from their anions');
   await page.getByRole('button', { name: 'Make it' }).click();
   await page.locator('.tab[data-tab="create"][aria-current="page"]').waitFor();
+  // What the lesson says goes along, even before it is saved.
+  await page.locator('.tcard', { hasText: 'Worksheet / practice set' }).getByRole('button', { name: 'Choose' }).click();
+  assert.equal(await page.locator(`textarea[data-note="${code}"]`).inputValue(), 'This lesson is about: Naming acids from their anions.');
   await page.locator('.tab[data-tab="map"]').click();
   await page.locator('.dcard.today').waitFor();
   assert.match(await page.locator('.dcard.today').textContent(), /Chemistry – Period 2/);

@@ -17,9 +17,10 @@ import { endedState, findSessionDir, readCrew, settleCrew, shortCount, shortTime
 import { pictureStatus } from '../run/pictures.mjs';
 import { earlierDocuments, earlierCopies } from '../create/earlier.mjs';
 import { isHidden, canHide } from '../run/hidden.mjs';
+import { jobNews, askingIn, trayTip } from '../run/alerts.mjs';
 
 export function install(app) {
-  const { $, XTERM, currentUnit, esc, icon, keep, readCourses, renderMain, state, toast } = app;
+  const { $, XTERM, currentUnit, drawIcon, esc, icon, keep, readCourses, renderMain, renderTabs, state, toast } = app;
   // From other parts of the page, looked up when called.
   const chosenFamily = (...a) => app.chosenFamily(...a);
   const currentExams = (...a) => app.currentExams(...a);
@@ -55,7 +56,7 @@ export function install(app) {
       size: () => term.size(),
       autoFinish: () => state.settings.autoFinish !== false,
       standing: (ticket) => standingFor(state.settings, ticket),
-      onChange: () => { renderQueueParts(); badge(); renderReviewParts(); refreshMap(); pushStatus(); },
+      onChange: () => { alerts(); renderQueueParts(); badge(); renderReviewParts(); refreshMap(); pushStatus(); },
       onData: (id, d) => { if (state.viewJob === id) term.write(d); },
     });
     await state.ctl.refresh().catch(fail);
@@ -68,6 +69,63 @@ export function install(app) {
     if (!c) return;
     const n = c.queue.order.length + (c.running ? 1 : 0);
     state.desktop?.app?.dock?.setBadge?.(n ? String(n) : '').catch(() => {});
+  }
+
+  /* ---------- alerts: what to say when Matt isn't looking (run/alerts.mjs) ---------- */
+  let seenKeys = null, trayText = '';
+  const looking = () => !document.hidden && document.hasFocus();
+  const alertsOn = () => state.settings.alerts !== false;
+  const jobName = (t) => { const x = jobTitle(t); return `${x.title} (${x.where})`; };
+  /** A Windows notification when the window isn't in front; a message in the window when it is. */
+  function tell(body, tone, tabs) {
+    if (looking()) { if (!tabs.includes(state.tab)) toast(body, { tone: tone || 'info' }); return; }
+    if (alertsOn()) state.desktop?.notification?.show?.({ body: body.slice(0, 300) })?.catch?.(() => {});
+  }
+  function alerts() {
+    const c = state.ctl;
+    if (!c) return;
+    const jobs = c.jobs.map((j) => ({ id: j.ticket.jobId, name: jobName(j.ticket), key: c.statusOf(j).key }));
+    const r = jobNews(seenKeys, jobs, { left: c.queue.order.length + (c.running ? 1 : 0) });
+    seenKeys = r.seen;
+    for (const n of r.news) tell(n.body, n.tone, ['queue', 'review']);
+    tray();
+  }
+  /** The tray icon: what is going on, and one press brings the window back. It is what makes hiding the window safe. */
+  async function tray() {
+    const c = state.ctl, d = state.desktop;
+    if (!d?.tray?.set) return;
+    const run = c.running && c.jobs.find((x) => x.ticket.jobId === c.running);
+    const text = trayTip({ running: run ? jobName(run.ticket) : '', waiting: c.queue.order.length, review: state.reviewCount || 0, asking: !!state.asking });
+    if (text === trayText) return;
+    trayText = text;
+    const was = state.trayUp;
+    try { state.trayUp = await d.tray.set({ icon: drawIcon(64), iconIsTemplate: false, toolTip: text, click: () => d.window.show().catch(() => {}) }) === true; } catch { state.trayUp = false; trayText = ''; }
+    if (was !== state.trayUp) renderQueueParts();
+  }
+  /** A creator that asked something waits until it is answered: say so once its terminal has been quiet for 6 seconds. */
+  function watchForQuestions() {
+    const c = state.ctl, id = c?.running ?? null;
+    if (!id) { setAsking(null); return; }
+    if (Date.now() - c.heard < 6000 && state.asking?.id !== id) return;
+    const q = askingIn(c.output(id));
+    setAsking(q ? { id, q } : null);
+  }
+  function setAsking(a) {
+    if ((state.asking?.q ?? '') === (a?.q ?? '') && state.asking?.id === a?.id) return;
+    state.asking = a;
+    if (a) {
+      const j = state.ctl.jobs.find((x) => x.ticket.jobId === a.id);
+      tell(`${j ? jobName(j.ticket) : 'The job'} is waiting for your answer: ${a.q}`, '', ['queue']);
+    }
+    renderTabs(); renderQueueParts(); tray();
+  }
+  setInterval(() => { try { watchForQuestions(); } catch { /* the next look tries again */ } }, 1500);
+
+  /** Hide the window and keep working: only once the tray icon that brings it back is up. */
+  async function hideWindow() {
+    if (!state.trayUp) { toast('The tray icon isn\'t up, so the window would be hard to get back. Minimize it instead: the job keeps running.'); return; }
+    await state.desktop.window.hide();
+    state.desktop.notification?.show?.({ body: 'Content Factory is still working. Click its icon by the clock to bring it back.' })?.catch?.(() => {});
   }
 
   /* ---------- the Claude model each job runs with ---------- */
@@ -272,7 +330,7 @@ export function install(app) {
     const waiting = c.queue.order.length;
     const stopAt = c.queue.paused && c.queue.checkpoint ? c.jobs.find((x) => x.ticket.jobId === c.queue.checkpoint) : null;
     $('#qbar').innerHTML = `<span class="muted">${c.running ? 'One job running' : 'Nothing running'}${waiting ? ` · ${waiting} waiting` : ''}${c.queue.paused ? (stopAt ? ` · paused before ${esc(jobTitle(stopAt.ticket).title)} at a checkpoint` : ' · paused') : ''}</span>
-      <button class="btn press" data-act="${c.queue.paused ? 'unpause' : 'pause'}">${c.queue.paused ? 'Resume the queue' : 'Pause the queue'}</button>`;
+      ${c.running && state.trayUp ? '<button class="btn press" data-act="hide-window" title="The job keeps running. Click the icon by the clock to bring the window back.">Hide and keep working</button>' : ''}<button class="btn press" data-act="${c.queue.paused ? 'unpause' : 'pause'}">${c.queue.paused ? 'Resume the queue' : 'Pause the queue'}</button>`;
     $('#qtidy').innerHTML = tidyRow();
     $('#qlist').innerHTML = listed.length ? listed.map((j) => {
       const st = c.statusOf(j), t = jobTitle(j.ticket), m = c.modelOf(j.ticket.jobId);
@@ -304,7 +362,7 @@ export function install(app) {
       ${pictureStatus(c.picturesOf?.(j.ticket.jobId)) ? `<p class="muted qpics">${esc(pictureStatus(c.picturesOf(j.ticket.jobId)).replaceAll('Claude Code', codex ? 'Codex' : 'Claude Code'))}</p>` : ''}
       ${switcher}${modelLine}
       <div class="qacts">
-        ${st.key === 'generating' && c.stage !== 'pictures' ? btn('finish-job', `${icon('check', { size: 16 })}Finished – hand to File Butler`, 'primary') : ''}
+        ${st.key === 'generating' && c.stage !== 'pictures' ? btn('finish-job', `${icon('check', { size: 16 })}Finished – hand to File Butler`, state.settings.autoFinish === false ? 'primary' : '') : ''}
         ${a.resume ? btn('resume', st.key === 'waiting-pictures' ? 'Make the rest now' : 'Resume', st.key === 'interrupted' ? 'primary' : '') : ''}
         ${a.finishPictures ? btn('finish-pictures', 'Finish without them') : ''}
         ${a.retry ? btn('retry', a.resume ? 'Start again' : 'Start') : ''}
@@ -314,13 +372,14 @@ export function install(app) {
         ${hideButton(j)}
         ${btn('copy-job-prompt', 'Copy prompt')}${btn('copy-command', `${icon('terminal', { size: 16 })}Copy command`)}${btn('open-folder', `${icon('folder', { size: 16 })}Open folder`)}
       </div>
+      ${state.asking?.id === j.ticket.jobId ? `<div class="notice qasking" role="status">${icon('warn')}<span><strong>${codex ? 'Codex' : 'Claude'} is waiting for your answer.</strong> ${esc(state.asking.q)} Click in the terminal below and choose one.</span></div>` : ''}
       ${st.key === 'generating' ? '<div id="qprog"></div>' : ''}
       ${run?.startError && (a.retry || a.resume) ? `<div class="notice">${icon('warn')}<span>${esc(run.startError.message)}</span></div>` : ''}
       ${st.key === 'waiting-pictures' ? `<div class="notice">${icon('info')}<span>Codex reached your ChatGPT limit before every picture was made. The ${c.picturesOf(j.ticket.jobId)?.doc ? 'document' : 'deck'} is already built. This job waits here and makes the rest ${c.picturesOf(j.ticket.jobId)?.resetAt ? 'by itself once the limit resets, then finishes as usual' : 'when you press <strong>Make the rest now</strong> after the limit resets'}, even if you close Content Factory and open it later. <strong>Finish without them</strong> places the pictures already made and hands the job to File Butler now; <strong>Stop</strong> ends it without them. Nothing is ever bought.</span></div>` : ''}
       ${st.key === 'interrupted' ? '<div class="notice">' + icon('warn') + '<span>This run stopped when the window closed. <strong>Resume</strong> ' + (codex ? 'continues from saved files in a new Codex session' : 'picks up the same Claude Code conversation') + '; <strong>Start again</strong> begins a fresh one; <strong>Stop</strong> hands what was made to File Butler as cancelled.</span></div>' : ''}
       ${['mismatch', 'rejected', 'partly-filed', 'filing-failed'].includes(st.key) && j.receipt?.problems?.length ? `<div class="notice">${icon('warn')}<span>${j.receipt.problems.map((p) => esc(p.message)).join(' ')}</span></div>` : ''}`;
     $('#qfoot').innerHTML = st.key === 'generating'
-      ? '<p class="muted">The selected creator runs in the terminal above. You can type to it. When it says it\'s done, press <strong>Finished</strong> (or type <code>/exit</code>) and File Butler checks the files.</p>'
+      ? `<p class="muted">The selected creator runs in the terminal above. You can type to it. ${state.settings.autoFinish === false ? 'When it says it\'s done, press <strong>Finished</strong> (or type <code>/exit</code>) and File Butler checks the files.' : 'It closes by itself when it\'s done, and File Butler checks the files. Press <strong>Finished</strong> only if it gets stuck.'}</p>`
       : `<p class="muted">${c.output(j.ticket.jobId) ? 'What the terminal showed in this window.' : 'No terminal output from this window.'} Files: <code>${esc(j.dir)}</code></p>`;
     showTerm(j.ticket.jobId);
     drawProgress();
@@ -552,5 +611,5 @@ export function install(app) {
     if (c.running || c.jobs.slice(0, 20).some((j) => !c.statusOf(j).final)) c.refresh().catch(() => {});
   }, 4000);
 
-  Object.assign(app, { courseName, earlierFor, earlierCopiesFor, jobHidden, shownJobs, hideButton, tidyRow, genButton, pickedModel, generate, generateButton, generateExam, jobTitle, mountTerminal, queueSummary, queueView, renderQueueParts, runGenerate, startControl, statusModel, when });
+  Object.assign(app, { courseName, earlierFor, earlierCopiesFor, jobHidden, shownJobs, hideButton, hideWindow, tidyRow, genButton, pickedModel, generate, generateButton, generateExam, jobTitle, mountTerminal, queueSummary, queueView, renderQueueParts, runGenerate, startControl, statusModel, when });
 }

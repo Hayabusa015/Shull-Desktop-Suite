@@ -181,7 +181,7 @@ import { install as installBoard } from './views/board.mjs';
     const nav = $('#tabs');
     nav.querySelectorAll('.tab').forEach((b) => b.remove());
     nav.insertAdjacentHTML('beforeend', shownTabs().map((t) =>
-      `<button type="button" class="tab press" data-tab="${t.id}" aria-label="${t.label}" title="${t.label}" ${state.tab === t.id ? 'aria-current="page"' : ''}>${icon(t.icon, { duo: state.tab === t.id })}<span>${t.label}</span>${t.id === 'review' && state.reviewCount ? `<b class="tabcount" aria-label="${state.reviewCount} to review">${state.reviewCount}</b>` : ''}</button>`).join(''));
+      `<button type="button" class="tab press" data-tab="${t.id}" aria-label="${t.label}" title="${t.label}" ${state.tab === t.id ? 'aria-current="page"' : ''}>${icon(t.icon, { duo: state.tab === t.id })}<span>${t.label}</span>${t.id === 'queue' && state.asking ? '<b class="tabcount ask" aria-label="Waiting for your answer">!</b>' : ''}${t.id === 'review' && state.reviewCount ? `<b class="tabcount" aria-label="${state.reviewCount} to review">${state.reviewCount}</b>` : ''}</button>`).join(''));
     requestAnimationFrame(moveGlow);
   }
   const PHONE_TABS = new Set(['create', 'planner', 'queue']);
@@ -359,6 +359,9 @@ import { install as installBoard } from './views/board.mjs';
       <div class="jobrow"><div><div class="name">Finish jobs by themselves</div>
         <div class="det">${on ? 'When the creator says the job is done, Content Factory closes it and File Butler checks the files. You only press Finished if a job gets stuck.' : 'You press Finished when the creator says the job is done.'}</div></div>
         <div class="seg" role="group" aria-label="Finish jobs by themselves">${[['on', 'On'], ['off', 'Off']].map(([v, l]) => `<button type="button" data-act="auto-finish" data-v="${v}" aria-pressed="${(v === 'on') === on}">${l}</button>`).join('')}</div></div>
+      <div class="jobrow"><div><div class="name">Windows alerts</div>
+        <div class="det">When Content Factory isn't in front: a job is ready to review, a job needs you, or the creator stopped to ask a question.</div></div>
+        <div class="seg" role="group" aria-label="Windows alerts">${[['on', 'On'], ['off', 'Off']].map(([v, l]) => `<button type="button" data-act="alerts" data-v="${v}" aria-pressed="${(v === 'on') === (state.settings.alerts !== false)}">${l}</button>`).join('')}</div></div>
       <div class="jobrow"><div><div class="name">Document creator</div>
         <div class="det">Changing the creator beside Generate also saves it here. Queued jobs keep their selection. Use /status in Codex or /usage in Claude Code to check limits. Account credits or extra usage may apply.</div></div>
         ${providerTabs(state.settings.provider)}</div>
@@ -464,7 +467,7 @@ import { install as installBoard } from './views/board.mjs';
   }
 
   /* ---------- the page's parts (src/views): each installs its functions on `app` ---------- */
-  Object.assign(app, { $, COURSE_ICON, PDFJS, XTERM, currentUnit, esc, icon, keep, readCourses, renderMain, renderStatus, renderTabs, renderTree, state, toast, whyNoPack });
+  Object.assign(app, { $, COURSE_ICON, PDFJS, XTERM, currentUnit, drawIcon, esc, icon, keep, readCourses, renderMain, renderStatus, renderTabs, renderTree, state, toast, whyNoPack });
   installCreate(app);
   installWholeUnit(app);
 
@@ -652,6 +655,8 @@ import { install as installBoard } from './views/board.mjs';
       if (await plannerAct(act, b)) return;
       if (await phoneAct(act, b)) return;
       if (act?.startsWith('zoom-') && zoomAct(act, b)) return;
+      if (act === 'alerts') { await save({ alerts: b.dataset.v === 'on' }); renderMain(); if (b.dataset.v === 'on') await state.desktop?.permissions?.request?.(['notifications'])?.catch?.(() => {}); return; }
+      if (act === 'hide-window') { await app.hideWindow(); return; }
       if (act === 'auto-finish') { await save({ autoFinish: b.dataset.v === 'on' }); renderMain(); return; }
       if (act === 'step-models-reset') { const { stepModels: _gone, ...rest } = state.settings; state.settings = rest; await saveSettings(state.sys, state.settings).catch(fail); renderMain(); toast('Every helper is back on its recommended model.', { tone: 'ok' }); return; }
       if (act === 'pages-size') { state.pageSize = b.dataset.v; keep('pageSize', state.pageSize); rerenderReview(true); return; }

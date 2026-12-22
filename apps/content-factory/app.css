@@ -111,6 +111,11 @@ svg.i { flex: 0 0 auto; }
 .jobset .jobrow { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 .jobset .jobrow .seg { margin: 0; }
 .jobset > p.det { margin: 10px 0 0; }
+.jobset .jobrow { padding: 14px 0; }
+.jobset .jobrow + .jobrow { border-top: 1px solid var(--hairline); }
+.jobset .jobrow > div:first-child { flex: 1 1 320px; min-width: 0; }
+.jobset .name { font-weight: 650; }
+.jobset .det { margin-top: 2px; max-width: 62ch; color: var(--text-muted); font-size: 13.5px; }
 .connect.ok { border-color: var(--ok); }
 .csteps { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
 .cstep { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 10px; align-items: start; }
@@ -228,7 +233,7 @@ svg.i { flex: 0 0 auto; }
 .opt { display: grid; gap: 6px; margin: 0; padding: 0; border: 0; min-width: 0; }
 .opt > span, .opt > legend { font-weight: 650; font-size: 13.5px; padding: 0; }
 .opt.wide { margin-top: 10px; }
-.opt textarea, .opt input[type="text"], .opt select, .prompt { width: 100%; font: inherit; color: var(--text); background: var(--glass-2); border: 1px solid var(--hairline-strong); border-radius: 8px; padding: 10px 12px; resize: vertical; }
+.opt textarea, .opt input[type="text"], .opt input[type="search"], .jobset [data-codex-model], .opt select, .prompt { width: 100%; font: inherit; color: var(--text); background: var(--glass-2); border: 1px solid var(--hairline-strong); border-radius: 8px; padding: 10px 12px; resize: vertical; }
 .opt select { height: 40px; padding: 0 10px; }
 .opt textarea:focus-visible, .opt input:focus-visible, .opt select:focus-visible, .prompt:focus-visible { outline: 2px solid var(--course); outline-offset: 1px; }
 .secnotes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 12px; margin-top: 12px; }
@@ -329,6 +334,9 @@ svg.i { flex: 0 0 auto; }
 
 /* ---------- review (C6) ---------- */
 .tabcount { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; margin-left: 6px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 11px; font-weight: 750; }
+.tabcount.ask { background: var(--warn); }
+.qasking { margin: 14px 0; border-color: var(--warn); }
+.qasking span, .qasking strong { color: var(--text); }
 .rvdetail { display: grid; gap: 14px; min-width: 0; }
 .rvdetail .sub { margin: 6px 0 0; }
 .checkscard { padding: 14px 16px; }

@@ -60,6 +60,8 @@ test('one document or one per section: the template\'s default until Matt choose
   assert.equal(summary({ template: 'Worksheet', course: 'Chemistry', unit: 2, codes: ['2.1', '2.3'], split: 'each' }).text, 'Worksheet · Chemistry Unit 2 · 2.1, 2.3 → 2 documents');
   assert.equal(summary({ template: 'Worksheet', course: 'Chemistry', unit: 2, codes: [], split: 'each' }).documents, 0);
   assert.equal(summary({ template: null, course: 'x', unit: 1, codes: [], split: 'each' }), null);
+  assert.match(summary({ template: 'Worksheet', course: 'Chemistry', unit: 0, codes: ['0.1'], split: 'each' }).text, /Chemistry Unit 0/, 'Unit 0 is a unit');
+  assert.equal(summary({ template: 'Worksheet', course: 'x', unit: undefined, codes: [], split: 'each' }), null);
 });
 
 test('revision requires a fresh response from linked File Butler', async () => {

@@ -1,7 +1,7 @@
 /* Review tab: the rendered pages, the checks, your decision, then File (playbook C6).
  * Part of the page: main.mjs calls install(app) where this code used to stand, so it runs in the same order as
  * before. `app` holds the page's shared state and helpers, and the functions every part of the page offers. */
-import { documents, pdfPairs, runChecks as autoChecks, fileState, filedBadge, replaceable, canDecide, needsReview, reviewable, DECISIONS } from '../review/review.mjs';
+import { documents, pdfPairs, runChecks as autoChecks, fileState, filedBadge, replaceable, canDecide, needsReview, reviewable, reviewStatus, DECISIONS } from '../review/review.mjs';
 import { renderPdf } from '../review/pdfview.mjs';
 import { sendBackState, sentBackFrom, recordSentBack, redoJob } from '../review/sendback.mjs';
 import { saveReviews } from '../core/settings.mjs';
@@ -109,10 +109,10 @@ export function install(app) {
     if (!job) return `<div id="rv">${tidy}<div class="card placeholder"><p class="lede" style="margin:0">Nothing left to review. The filed jobs you removed are still in the Library.</p></div></div>`;
     state.reviewJob = job.ticket.jobId;
     const list = jobs.map((j) => {
-      const st = state.ctl.statusOf(j), t = jobTitle(j.ticket), d = state.reviews[j.ticket.jobId];
+      const st = reviewStatus(state.ctl.statusOf(j), state.reviews[j.ticket.jobId]), t = jobTitle(j.ticket);
       return `<li><button class="qitem press" data-act="view-review" data-id="${j.ticket.jobId}" aria-current="${j.ticket.jobId === job.ticket.jobId}">
         <span class="qt">${esc(t.title)}</span><span class="qw">${esc(t.where)}</span>
-        <span class="qs"><span class="st ${st.tone}"><i></i>${esc(d?.sentBackAs ? 'Sent back' : d ? DECISIONS[d.state] : st.label.split(' · ')[0])}</span><span class="muted">${esc(when(j.ticket.createdAt))}</span></span></button></li>`;
+        <span class="qs"><span class="st ${st.tone}"><i></i>${esc(st.short)}</span><span class="muted">${esc(when(j.ticket.createdAt))}</span></span></button></li>`;
     }).join('');
     return `<div id="rv" class="qgrid"><div class="qside">${tidy}<ul class="qlist" aria-label="Jobs to review">${list}</ul></div><section class="rvdetail">${reviewDetail(job)}</section></div>`;
   }
@@ -207,7 +207,7 @@ export function install(app) {
   }
 
   function reviewDetail(job) {
-    const c = state.ctl, st = c.statusOf(job), t = jobTitle(job.ticket);
+    const c = state.ctl, st = reviewStatus(c.statusOf(job), state.reviews[job.ticket.jobId]), t = jobTitle(job.ticket);
     const checks = autoChecks(job, pdfStatus(job));
     const docs = documents(job);
     const fs = fileState(job);

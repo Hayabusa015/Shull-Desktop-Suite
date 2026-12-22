@@ -120,6 +120,18 @@ export function partsFromText(text) {
 }
 export const partsToText = (parts) => (Array.isArray(parts) ? parts : []).map((p) => (p.kind && p.kind !== 'Other' ? `${p.kind}: ${p.text}` : p.text)).join('\n');
 
+/**
+ * What a lesson says about the document it needs, as a note for the job: its topic, and its I can statement once
+ * Matt has checked it (a drafted one is left out). '' when the lesson says neither. The date stays out, so it can't
+ * end up printed on a page.
+ */
+export function lessonNote(lesson) {
+  const f = lesson?.fields ?? {};
+  const clean = (x) => String(x ?? '').replace(/\s+/g, ' ').trim();
+  const topic = clean(f.topic), ican = lesson?.drafts?.includes('ican') ? '' : clean(f.ican);
+  return [topic && `This lesson is about: ${topic}${/[.!?]$/.test(topic) ? '' : '.'}`, ican && `Aim it at: ${ican}${/[.!?]$/.test(ican) ? '' : '.'}`].filter(Boolean).join(' ');
+}
+
 /** The starting template (plan §10, "Lesson card fields"). */
 export function defaultTemplate(id = 'standard') {
   return {

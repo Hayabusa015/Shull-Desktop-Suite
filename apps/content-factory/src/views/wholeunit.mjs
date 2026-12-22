@@ -131,7 +131,7 @@ export function install(app) {
       before.push({ line: jobLine(j, unit, nameOf(j.familyId)), dir });
       made.push({ type: j.type, codes: j.codes });
     }
-    toast(`${w.jobs.length} job${w.jobs.length === 1 ? '' : 's'} for ${runInfo.title} added to the queue${w.holds ? ', with a pause before the quiz' : ''}.`, { tone: 'ok' });
+    toast(`${w.jobs.length} job${w.jobs.length === 1 ? '' : 's'} for ${runInfo.title} added to the queue${w.holds ? `, with ${w.holds === 1 ? 'a pause' : `${w.holds} pauses`} for you to check what's done` : ''}.`, { tone: 'ok' });
   }
 
   /* ---------- on the Queue tab: each whole-unit run, how far it has got, and what can be done with it ---------- */

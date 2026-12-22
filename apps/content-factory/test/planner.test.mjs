@@ -209,3 +209,12 @@ test('stored data from a newer Content Factory is refused, not guessed at', () =
   const y = world().y;
   assert.equal(upgrade(y), y);
 });
+
+test('a lesson\'s note for its document: topic and a checked I can statement, never a draft or a date', async () => {
+  const { lessonNote } = await import('../src/planner/planner.mjs');
+  const l = { date: '2027-01-08', fields: { topic: 'Naming  acids', ican: 'I can name an acid from its anion.' }, drafts: [] };
+  assert.equal(lessonNote(l), 'This lesson is about: Naming acids. Aim it at: I can name an acid from its anion.');
+  assert.equal(lessonNote({ ...l, drafts: ['ican'] }), 'This lesson is about: Naming acids.');
+  assert.equal(lessonNote({ fields: {} }), '');
+  assert.equal(lessonNote(null), '');
+});

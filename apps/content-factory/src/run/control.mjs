@@ -727,6 +727,8 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     /** What the picture step did for a job, from its run record. */
     picturesOf: (jobId) => q.runs[jobId]?.pictures ?? null,
     output: (id) => out.get(id) ?? '',
+    /** When the running job's terminal last said anything (ms), or null. */
+    get heard() { return run?.heard ?? null; },
     statusOf,
     actionsOf: (job) => jobActions(statusOf(job).key),
   };

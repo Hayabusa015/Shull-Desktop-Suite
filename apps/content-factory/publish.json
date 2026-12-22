@@ -32,6 +32,10 @@
       "path": "apps/content-factory/src/views/wholeunit.mjs"
     },
     {
+      "as": "src/run/alerts.mjs",
+      "path": "apps/content-factory/src/run/alerts.mjs"
+    },
+    {
       "as": "src/views/queue.mjs",
       "path": "apps/content-factory/src/views/queue.mjs"
     },

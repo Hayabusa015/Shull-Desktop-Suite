@@ -11,7 +11,7 @@ import { talkInstructions, readTalk, readTalkForm, talkLessons } from '../planne
 import { printModel, pdfBytes, scopeRange } from '../planner/planpdf.mjs';
 import { icsFile, readIcsDaysOff, googlePlan, sendToGoogle, googleProblem, calendarsOf, GOOGLE } from '../planner/plancal.mjs';
 import { talkHtml, outHtml, icsDaysHtml, templateHtml } from '../planner/plannerextras.mjs';
-import { mondayOf } from '../planner/planner.mjs';
+import { mondayOf, lessonNote } from '../planner/planner.mjs';
 
 export function install(app) {
   const { $, PDFJS, esc, icon, keep, renderMain, renderTree, state, toast } = app;
@@ -450,6 +450,12 @@ export function install(app) {
       if (!sec?.code || !state.pack || state.mode !== 'ready') { toast('Make it needs the desktop app with WorkWork set up.'); return true; }
       state.sel = { course: sec.course, unit: sec.unit }; keep('sel', state.sel);
       state.codes = { ...state.codes, [`${sec.course}:${sec.unit}`]: [sec.code] }; keep('codes', state.codes);
+      // The lesson's topic and checked I can statement go along as that section's note. A note already typed there stays.
+      const form = document.querySelector('form[data-form="pl-lesson"]');
+      const typed = form ? readEditor(new FormData(form), { lesson: P.editing, year: S.state.year }) : {};
+      const said = lessonNote({ ...P.editing, ...typed });
+      const nk = `${sec.course}:${sec.unit}`, cur = state.notes[nk] ?? { overall: '', sections: {} };
+      if (said && !cur.sections?.[sec.code]?.trim()) { state.notes = { ...state.notes, [nk]: { ...cur, sections: { ...cur.sections, [sec.code]: said } } }; keep('notes', state.notes); }
       renderTree(); $('.tab[data-tab="create"]').click(); return true;
     }
     plRedraw();

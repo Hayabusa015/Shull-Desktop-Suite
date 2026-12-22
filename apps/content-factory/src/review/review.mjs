@@ -12,6 +12,20 @@ export const DECISIONS = {
   'ready-for-class': 'Ready for class',
 };
 
+/**
+ * How a job reads on the Review tab: File Butler's state and your decision as one status, so the list and the
+ * heading can't disagree ("Approved" beside "Needs review").
+ * @param {{key: string, label: string, tone: string}} st the job's status (run/runner.mjs jobStatus)
+ * @param {{state: string, sentBackAs?: string}} [d] your decision
+ * @returns {{short: string, label: string, tone: string}}
+ */
+export function reviewStatus(st, d) {
+  if (d?.sentBackAs) return { short: 'Sent back', label: 'Sent back for revision', tone: 'off' };
+  if (st.key !== 'needs-review' || !DECISIONS[d?.state]) return { short: st.label.split(' · ')[0], label: st.label, tone: st.tone };
+  if (d.state === 'needs-revision') return { short: DECISIONS[d.state], label: `${DECISIONS[d.state]} · not filed`, tone: 'wait' };
+  return { short: DECISIONS[d.state], label: `${DECISIONS[d.state]} · ready to file`, tone: 'ok' };
+}
+
 const ULID_CHARS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 export function newRequestId(now = Date.now(), random = (n) => crypto.getRandomValues(new Uint8Array(n))) {
   let t = now, time = '';
