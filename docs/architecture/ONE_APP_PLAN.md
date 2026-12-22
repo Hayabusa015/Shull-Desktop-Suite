@@ -14,11 +14,11 @@ Combine them. One window, six places, and File Butler running quietly behind it.
 A prototype joined the two for real: the page started the File Butler engine, showed File Butler's own screens in a Files tab, made a document, had it checked, approved it and filed it to the PC and SHULL Science. No File Butler command was rewritten: the engine passes each request through the same permission list its own window uses. 20 different commands were used, a request took about a fifth of a millisecond, and there were no page errors. The code is in `one-app/prototype.patch` and `one-app/prototype-client.mjs`.
 
 ### What was not tested
-- **Windows.** The prototype ran on Linux with a Unix socket. Windows needs a named pipe. This is the first thing to test on Matt's PC.
+- **The two apps joined on Windows.** The prototype ran on Linux with a Unix socket. The Windows connection now exists on its own (`crates/engine-link`, a named pipe) and its tests pass on a Windows build machine: a program without a console, requests and events in both directions at once, long messages, closing and reopening the window, a stuck window, and access for the signed-in user only. File Butler and Content Factory don't use it yet. Joining them is the first thing to test on Matt's PC.
 - The folder picker, dragging files in from Explorer, and image previews inside the one window.
 - Jobs run by the engine instead of the window (stage 3).
 
-If the pipe can't work on Matt's PC, the fallback is the folder of small files the two apps already use to talk. It is slower and it works today.
+If it doesn't work on Matt's PC, the fallback is the folder of small files the two apps already use to talk. It is slower and it works today.
 
 ### Rejected
 - **Keep two apps.** Most File Butler 0.8 releases repaired the gap between the apps or between the PCs. That cost continues for as long as there are two.
@@ -46,7 +46,7 @@ If the pipe can't work on Matt's PC, the fallback is the folder of small files t
 | The plan and the documents don't meet | A lesson didn't say which documents it still needs, or pass its topic on. | Today and "Make it" (done on the branch); attaching the filed document to the lesson is stage 4 |
 | No print step | The last step before class is by hand. | Print pack, stage 4 |
 | Review and Unit map are per PC | A decision at school isn't seen at home. | Sync them like the Planner, stage 2 |
-| Automatic checks use old rules | The build checks read WorkWork as it was on 2026-12-09, 152 commits ago. | Add a second check against today's WorkWork, day 1 |
+| Old built-in rules | The build checks, and File Butler when it can't read WorkWork, used WorkWork as it was on 2026-12-09, 152 commits ago. | Rebuilt from today's WorkWork, with a second check against its newest main on every push, and daily once merged (done on the branch) |
 
 ## 4. Fixed overnight (development branch)
 
@@ -78,7 +78,7 @@ Merge the overnight work, update Content Factory, release File Butler 0.8.9.
 **Done when:** Unit 0 makes a document on Matt's PC, and an alert appears when it finishes.
 
 ### Stage 1: one window
-- Engine: the bridge over a Windows named pipe that only the signed-in user can open, with a version number, a short list of allowed commands, and the current permission list behind it.
+- Engine: `crates/engine-link` wired into File Butler as `file-butler.exe --bridge`, with a version number, a short list of allowed commands, and the current permission list behind it.
 - Page: a Files tab showing File Butler's screens; the engine is started if it isn't running; one clear message if it isn't installed or is too old.
 - Native folder picker, Explorer drag-in and previews checked one by one.
 - **Done when:** a day's work on Matt's PC needs only one window, and closing it doesn't stop filing.
@@ -124,7 +124,7 @@ Student names and records stay out of all of it.
 
 | Day | Build | Needed from Matt |
 |---|---|---|
-| **1, Tue Dec 22** | Stage 0. Checks against today's WorkWork. Bridge written, with a Windows test build. | Yes to merge and release. Install the update, run the cleanup script. |
+| **1, Tue Dec 22** | Stage 0. File Butler and Content Factory joined through the Windows connection, with a test build. | Yes to merge and release. Install the update, run the cleanup script. |
 | **2, Wed Dec 23** | Stage 1: Files inside the one window. | One short test on his PC |
 | **3, Thu Dec 24** | Stage 2: six places, one Settings. Print pack. | Look at the new layout |
 | **4, Fri Dec 25** | Stage 3 started: the engine runs a job with the window closed. "How did it go?" and attached documents. | nothing |
