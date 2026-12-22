@@ -29,6 +29,14 @@ test('a missing file, an unpublished import and a missing artifact slug are each
   assert.ok(!p.some((m) => /a\.mjs isn't/.test(m)));
 });
 
+test('a title that is not the name on the page is reported: publishing under it would rename the installed app', () => {
+  const root = mkdtempSync(join(tmpdir(), 'cf-title-'));
+  writeFileSync(join(root, 'index.html'), '<!doctype html>\n<title>Fenix</title>\n');
+  const about = (title) => checkMap({ title, files: [{ as: 'index.html', path: 'index.html' }] }, root).filter((m) => /title/.test(m));
+  assert.deepEqual(about('Fenix'), []);
+  assert.deepEqual(about('Shull Content Factory'), [`publish.json's title is "Shull Content Factory", but the page is called "Fenix"`]);
+});
+
 test('only a clean checkout of origin/main is published', () => {
   const main = 'a'.repeat(40);
   assert.equal(refuse({ dirty: [], head: main, originMain: main }), null);

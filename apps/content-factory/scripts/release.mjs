@@ -7,8 +7,9 @@
  *   node apps/content-factory/scripts/release.mjs --check   only checks the publish map (also run by the tests)
  *
  * Checks: the working tree is clean and HEAD is origin/main (a publish from a branch would overwrite
- * other merged work in the installed app), every file in publish.json exists, and every module a
- * published file imports is published too. The stamp (version, commit, date) goes into a copy of
+ * other merged work in the installed app), every file in publish.json exists, every module a
+ * published file imports is published too, and the title is the page's own (a publish under another
+ * title renames the installed app). The stamp (version, commit, date) goes into a copy of
  * src/core/build-info.mjs outside the repository, so the repository's copy stays the unstamped one.
  * The publish tool refuses files under /tmp, links and files with more than one hard link (pnpm links
  * node_modules files), so the stamp and every such file are staged as plain copies in a folder under
@@ -39,6 +40,9 @@ export function checkMap(map, root = ROOT) {
   const served = new Set(map.files.map((f) => f.as));
   if (!map.artifact) problems.push('publish.json has no "artifact" slug, so a publish could make a second app');
   if (!served.has(BUILD_INFO_AS)) problems.push(`${BUILD_INFO_AS} is not published`);
+  const page = map.files.find((f) => f.as === 'index.html');
+  const title = page && existsSync(join(root, page.path)) ? readFileSync(join(root, page.path), 'utf8').match(/<title>([^<]*)<\/title>/)?.[1] : null;
+  if (page && title !== map.title) problems.push(`publish.json's title is "${map.title}", but the page is called "${title}"`);
   const listed = new Set(map.files.map((f) => f.path));
   for (const n of existsSync(join(root, FILES_DIR)) ? readdirSync(join(root, FILES_DIR)) : []) {
     if (!listed.has(`${FILES_DIR}/${n}`)) problems.push(`${FILES_DIR}/${n} was built but isn't in publish.json`);
