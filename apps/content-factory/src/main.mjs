@@ -740,7 +740,7 @@ import { install as installToday } from './views/today.mjs';
         if (!f.can) throw new Error(f.why);
         await writeFileRequest(state.sys, job, { version: CF_VERSION });
         await state.ctl.refresh();
-        toast('Asked File Butler to file it. It needs to be open.');
+        toast('Asked File Butler to save it. It needs to be open.');
       } else if (act === 'replace-older') {
         const job = state.ctl.jobs.find((j) => j.ticket.jobId === b.dataset.id);
         const f = fileState(job);

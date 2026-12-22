@@ -15,6 +15,14 @@ test('nothing is Approved because a file exists: only a decision says so', () =>
   assert.equal(fromJob('generated', 'approved'), 'generated', 'a decision means nothing before the files are checked');
 });
 
+test('approved is not saved: only a saved document counts as saved, or as finished', () => {
+  const grid = (statusKey, library = []) => unitGrid({ course: { slug: 'physics' }, unit: { number: 1, sections: [{ code: '1.2', title: 'A' }] }, columns: [{ type: 'Practice_Set' }], jobs: [job('J1', {}, statusKey)], library, reviews: { J1: { state: 'approved' } } }).flatMap((r) => r.cells);
+  const waiting = grid('needs-review');
+  assert.deepEqual([waiting[0].key, waiting[0].saved, progress(waiting).done], ['approved', false, 0]);
+  const saved = grid('filed');
+  assert.deepEqual([saved[0].key, saved[0].saved, progress(saved).done], ['approved', true, 1]);
+});
+
 test('every job state maps to a status the legend has, and a cancelled job says nothing', () => {
   const keys = ['queued', 'generating', 'not-started', 'interrupted', 'generated', 'file-requested', 'filing', 'needs-review', 'filed', 'mismatch', 'rejected', 'filing-failed', 'partly-filed', 'failed', 'cancelled'];
   const known = new Set(STATUSES.map((s) => s.key));
@@ -24,8 +32,8 @@ test('every job state maps to a status the legend has, and a cancelled job says 
 });
 
 test('a square: the newest job decides; else the library; else Not started', () => {
-  assert.deepEqual(cellStatus({ ...base, jobs: [], library: [] }), { key: 'not-started', jobId: null, resourceId: null });
-  assert.deepEqual(cellStatus({ ...base, jobs: [], library: [res] }), { key: 'filed', jobId: null, resourceId: 'R1' });
+  assert.deepEqual(cellStatus({ ...base, jobs: [], library: [] }), { key: 'not-started', saved: false, jobId: null, resourceId: null });
+  assert.deepEqual(cellStatus({ ...base, jobs: [], library: [res] }), { key: 'filed', saved: true, jobId: null, resourceId: 'R1' });
   const newest = job('J2', {}, 'needs-review'), older = job('J1', {}, 'filed');
   assert.equal(cellStatus({ ...base, jobs: [newest, older], library: [res], reviews: { J1: { state: 'approved' } } }).key, 'needs-review', 'a new revision in review beats the old approval');
   assert.equal(cellStatus({ ...base, jobs: [job('J3', {}, 'cancelled'), older], library: [res], reviews: { J1: { state: 'approved' } } }).key, 'approved', 'a cancelled job is skipped');

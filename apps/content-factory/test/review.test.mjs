@@ -171,12 +171,12 @@ test('unsuccessful generations cannot be approved or filed even with an old Read
 
 test('one status per job on the Review tab: your decision and File Butler\'s state never disagree', async () => {
   const { reviewStatus } = await import('../src/review/review.mjs');
-  const ready = { key: 'needs-review', label: 'Needs review · File Butler: ready to file', tone: 'ok' };
+  const ready = { key: 'needs-review', label: 'Needs review · ready to save', tone: 'ok' };
   const filed = { key: 'filed', label: 'Saved', tone: 'ok' };
   assert.deepEqual(reviewStatus(ready, undefined), { short: 'Needs review', label: ready.label, tone: 'ok' });
-  assert.equal(reviewStatus(ready, { state: 'approved' }).label, 'Approved · ready to file');
+  assert.equal(reviewStatus(ready, { state: 'approved' }).label, 'Approved · ready to save');
   assert.equal(reviewStatus(ready, { state: 'ready-for-class' }).short, 'Ready for class');
-  assert.deepEqual(reviewStatus(ready, { state: 'needs-revision' }), { short: 'Needs revision', label: 'Needs revision · not filed', tone: 'wait' });
+  assert.deepEqual(reviewStatus(ready, { state: 'needs-revision' }), { short: 'Needs revision', label: 'Needs revision · not saved', tone: 'wait' });
   assert.equal(reviewStatus(filed, { state: 'approved' }).short, 'Saved');
   assert.equal(reviewStatus(ready, { state: 'needs-revision', sentBackAs: 'x' }).short, 'Sent back');
 });

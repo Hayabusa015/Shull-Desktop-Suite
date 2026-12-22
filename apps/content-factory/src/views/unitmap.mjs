@@ -65,10 +65,9 @@ export function install(app) {
     const gaps = missing(grid);
     const head = cols.map((c) => `<th scope="col">${esc(c.label)}</th>`).join('');
     const segOf = (k) => (['approved', 'ready-for-class'].includes(k) ? 'on' : ['generated', 'needs-review', 'filed', 'generating'].includes(k) ? 'part' : ['attention', 'needs-revision'].includes(k) ? 'bad' : '');
-    // Reached a stage = at it or past it, in the app's own order (Generated, Needs review, Filed, Approved).
-    const RANK = { generating: 0, generated: 1, attention: 1, 'needs-review': 2, 'needs-revision': 2, filed: 3, approved: 4, 'ready-for-class': 4 };
-    const cellsAll = grid.flatMap((r) => r.cells), reached = (n) => cellsAll.filter((c) => (RANK[c.key] ?? -1) >= n).length;
-    const stages = [['Generated', 1], ['Reviewed', 2], ['Saved', 3], ['Approved', 4]].map(([label, n]) => ({ label, n: reached(n), state: reached(n) ? 'done' : '' }));
+    const cellsAll = grid.flatMap((r) => r.cells), count = (test) => cellsAll.filter(test).length;
+    const stages = [['Made', count((c) => !['not-started', 'generating'].includes(c.key))], ['Approved', count((c) => statusInfo(c.key).done)], ['Saved', count((c) => c.saved)]]
+      .map(([label, n]) => ({ label, n, state: n ? 'done' : '' }));
     const rows = grid.map((r) => `<tr><th scope="row"><b>${esc(r.code)}</b><span>${esc(r.title)}</span>${segments(r.cells.map((c) => segOf(c.key)), `${r.code} approved`, 'mini')}</th>${r.cells.map((c) => {
       const st = statusInfo(c.key);
       return `<td><button class="mcell ${c.key} ${st.tone}" data-act="map-cell" data-code="${esc(r.code)}" data-type="${esc(c.type)}" data-job="${esc(c.jobId ?? '')}" data-res="${esc(c.resourceId ?? '')}" data-key="${c.key}" title="${esc(`${r.code} ${typeLabel(c.type)}: ${st.label}`)}" aria-label="${esc(`${r.code} ${typeLabel(c.type)}: ${st.label}`)}"><i></i><span>${esc(st.label)}</span></button></td>`;

@@ -542,10 +542,10 @@ test('Generate: the ticket is written, Claude Code runs in the terminal, Finishe
   await page.locator('.qdetail .st.big', { hasText: 'waiting for File Butler' }).waitFor();
   const fin = JSON.parse(readFileSync(join(dir, 'finished.json'), 'utf8'));
   assert.deepEqual([fin.outcome, fin.claudeExitCode, fin.attempt], ['completed', 0, 1]);
-  // File Butler writes its receipt: the job shows as ready to file.
+  // File Butler writes its receipt: the job shows as ready to save.
   const sha = (await import('node:crypto')).createHash('sha256').update(readFileSync(join(dir, 'job.json'))).digest('hex');
   await fs.writeFile(join(dir, 'receipt.json'), JSON.stringify({ schema: 'shull.generation/1', kind: 'receipt', jobId, ticketSha256: sha, writtenAt: new Date(Date.now() + 2000).toISOString(), state: 'ready', problems: [], outputs: [], unexpected: [] }));
-  await page.locator('.qdetail .st.big', { hasText: 'ready to file' }).waitFor({ timeout: 10000 });
+  await page.locator('.qdetail .st.big', { hasText: 'ready to save' }).waitFor({ timeout: 10000 });
   assert.deepEqual(await page.evaluate(() => window.__told), ['Practice Set (Physics · Unit 1 · Section 1.2) is ready to review. Nothing else is waiting in the queue.'], 'told once, while the window was not in front');
   assert.match(await page.locator('#qsum .qsum-legend').textContent(), /Ready for review1/);
   assert.equal(await page.locator('#qsum .qsum-now').count(), 0, 'nothing running: no Now block');

@@ -41,17 +41,18 @@ export function fromJob(key, decision) {
 /**
  * One square. `jobs` are the job records (newest first) with their status keys already worked out.
  * The newest job that says something about the document decides; with no job, a filed library resource
- * means Filed; with neither, Not started.
- * @returns {{key: string, jobId: string|null, resourceId: string|null}}
+ * means Saved; with neither, Not started. `saved` is a fact of its own: approving a document doesn't
+ * save it.
+ * @returns {{key: string, saved: boolean, jobId: string|null, resourceId: string|null}}
  */
 export function cellStatus({ course, unit, code, type, jobs, library = [], reviews = {} }) {
   const resource = library.find((r) => r.course === course && r.unit === unit && r.type === type && (r.sections ?? []).includes(code)) ?? null;
   const mine = jobs.filter((j) => j.ticket.course === course && j.ticket.unit === unit && j.ticket.type === type && j.ticket.resources.some((r) => (r.sections ?? []).includes(code)));
   for (const j of mine) {
     const key = fromJob(j.statusKey, reviews[j.ticket.jobId]?.state);
-    if (key) return { key, jobId: j.ticket.jobId, resourceId: resource?.resourceId ?? null };
+    if (key) return { key, saved: !!resource || j.statusKey === 'filed', jobId: j.ticket.jobId, resourceId: resource?.resourceId ?? null };
   }
-  return { key: resource ? 'filed' : 'not-started', jobId: null, resourceId: resource?.resourceId ?? null };
+  return { key: resource ? 'filed' : 'not-started', saved: !!resource, jobId: null, resourceId: resource?.resourceId ?? null };
 }
 
 /** The whole grid for a unit: one row per section, one square per column. */
@@ -62,13 +63,13 @@ export function unitGrid({ course, unit, columns = currentColumns(), jobs, libra
   }));
 }
 
-/** Counts for a set of squares: how many exist, how many are in each status, how many are finished. */
+/** Counts for a set of squares: how many exist, how many are in each status, how many are finished (approved and saved). */
 export function progress(cells) {
   const by = Object.fromEntries(STATUSES.map((s) => [s.key, 0]));
   for (const c of cells) by[c.key] += 1;
   const total = cells.length;
   const started = total - by['not-started'];
-  const done = STATUSES.filter((s) => s.done).reduce((n, s) => n + by[s.key], 0);
+  const done = cells.filter((c) => c.saved && statusInfo(c.key).done).length;
   return { total, started, done, by };
 }
 

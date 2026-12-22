@@ -175,10 +175,10 @@ export function jobStatus(job, { running = false, queued = false, started = fals
     return { key: 'generated', label: 'Generated · waiting for File Butler', tone: 'wait', final: false };
   }
   if (['ready', 'partly-filed', 'failed'].includes(r.state) && job.fileRequest && job.fileRequest.requestId !== r.fileRequestId) {
-    return { key: 'file-requested', label: 'Asked File Butler to file · waiting for it', tone: 'run', final: false };
+    return { key: 'file-requested', label: 'Asked File Butler to save it · waiting for it', tone: 'run', final: false };
   }
   switch (r.state) {
-    case 'ready': return { key: 'needs-review', label: 'Needs review · File Butler: ready to file', tone: 'ok', final: false };
+    case 'ready': return { key: 'needs-review', label: 'Needs review · ready to save', tone: 'ok', final: false };
     case 'mismatch': return { key: 'mismatch', label: "File Butler: the files don't match the ticket", tone: 'bad', final: false };
     case 'rejected': return { key: 'rejected', label: 'File Butler refused the ticket', tone: 'bad', final: false };
     case 'filing': return { key: 'filing', label: 'Saving', tone: 'run', final: false };

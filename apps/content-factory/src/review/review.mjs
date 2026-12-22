@@ -22,8 +22,8 @@ export const DECISIONS = {
 export function reviewStatus(st, d) {
   if (d?.sentBackAs) return { short: 'Sent back', label: 'Sent back for revision', tone: 'off' };
   if (st.key !== 'needs-review' || !DECISIONS[d?.state]) return { short: st.label.split(' · ')[0], label: st.label, tone: st.tone };
-  if (d.state === 'needs-revision') return { short: DECISIONS[d.state], label: `${DECISIONS[d.state]} · not filed`, tone: 'wait' };
-  return { short: DECISIONS[d.state], label: `${DECISIONS[d.state]} · ready to file`, tone: 'ok' };
+  if (d.state === 'needs-revision') return { short: DECISIONS[d.state], label: `${DECISIONS[d.state]} · not saved`, tone: 'wait' };
+  return { short: DECISIONS[d.state], label: `${DECISIONS[d.state]} · ready to save`, tone: 'ok' };
 }
 
 const ULID_CHARS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
