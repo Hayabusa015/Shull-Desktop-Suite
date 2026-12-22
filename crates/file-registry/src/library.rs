@@ -242,10 +242,21 @@ impl Library {
                 break;
             }
         }
-        if probe.exists() && !crate::paths::canonical(&probe)?.starts_with(base) {
+        if probe.exists() && !crate::paths::canonical(&probe)?.starts_with(self.real(base)) {
             return Err(LibraryError::OutsideRoot(rel));
         }
         Ok(out)
+    }
+
+    /// `base` as Windows spells it now. A Google Drive folder that wasn't there when the library
+    /// opened couldn't be looked up then (a short name, a link), so it is once it's there.
+    fn real(&self, base: &Path) -> PathBuf {
+        if self.in_drive {
+            if let Ok(c) = crate::paths::canonical(base) {
+                return c;
+            }
+        }
+        base.to_path_buf()
     }
 
     fn rel_of(&self, abs: &Path) -> String {
@@ -316,6 +327,7 @@ impl Library {
             return Err(LibraryError::NotFound(rel.into()));
         }
         let mut out = Vec::new();
+        let root = self.real(&self.root);
         for e in fs::read_dir(&abs)? {
             let e = e?;
             let name = e.file_name().to_string_lossy().to_string();
@@ -324,7 +336,7 @@ impl Library {
             }
             // A child symlink pointing outside the root is skipped, not followed.
             if let Ok(c) = crate::paths::canonical(&e.path()) {
-                if !c.starts_with(&self.root) {
+                if !c.starts_with(&root) {
                     continue;
                 }
             }
@@ -575,6 +587,25 @@ mod tests {
         fs::create_dir_all(l.own_dir().join("versions")).unwrap();
         assert_eq!(l.place(".butler/versions"), l.own_dir().join("versions"));
         assert!(!drive.join(".butler").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn drive_opening_later_under_another_spelling_of_its_folder_still_works() {
+        let d = tempfile::tempdir().unwrap();
+        fs::create_dir_all(d.path().join("real")).unwrap();
+        std::os::unix::fs::symlink(d.path().join("real"), d.path().join("link")).unwrap();
+        let drive = d.path().join("link/SHULL Science");
+        let l = Library::in_drive(&drive, d.path().join("own")).unwrap();
+        fs::create_dir_all(drive.join("Physics")).unwrap();
+        fs::write(drive.join("Physics/a.pdf"), b"x").unwrap();
+        assert_eq!(l.list_dir("").unwrap()[0].path, "Physics");
+        assert_eq!(l.list_dir("Physics").unwrap()[0].path, "Physics/a.pdf");
+        assert!(l.resolve("Physics/new.pdf").is_ok());
+        // Still nothing outside the library.
+        std::os::unix::fs::symlink(d.path().join("own"), drive.join("out")).unwrap();
+        assert!(matches!(l.resolve("out/x.pdf"), Err(LibraryError::OutsideRoot(_))));
+        assert!(l.list_dir("").unwrap().iter().all(|e| e.name != "out"));
     }
 
     #[test]

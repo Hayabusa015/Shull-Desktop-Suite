@@ -139,7 +139,7 @@ jobs:
       - name: Rust tests on Windows
         env:
           REQUIRE_OCR: ${{ steps.ocrcap.outputs.required }}
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked --no-fail-fast
 
       # Signed only when a certificate is configured (secrets WINDOWS_CERT_PFX, WINDOWS_CERT_PASSWORD;
       # ADR-0019). Without it the build is unsigned, exactly as before.
