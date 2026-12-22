@@ -16,7 +16,7 @@ const URL_ = `http://localhost:${PORT}/`;
 let server, browser;
 
 before(async () => {
-  server = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort'], { cwd, stdio: 'ignore' });
+  server = spawn(process.execPath, [fileURLToPath(new URL('../node_modules/vite/bin/vite.js', import.meta.url)), 'preview', '--port', String(PORT), '--strictPort'], { cwd, stdio: 'ignore' });
   const end = Date.now() + 20000;
   for (;;) {
     try { if ((await fetch(URL_)).ok) break; } catch {}

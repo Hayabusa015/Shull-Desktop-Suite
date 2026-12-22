@@ -61,9 +61,9 @@ or copied. It takes no id and can only open the library that is already open. A 
 - A document deleted or renamed in the app is deleted or renamed in SHULL Science, on every PC. Deleting goes to the bin,
   where it can be put back for 30 days. Filing itself still never deletes, moves or renames anything there, and replaces
   only a document it filed itself.
-- **WorkWork needs a matching change.** `standards/DRIVE_ARCHITECTURE.md` (SHULL-CHG-0149) says File Butler files "on the
-  PC and in `SHULL Science/`", "verifies both copies", and never moves or renames anything there. It should say one copy,
-  and that Matt can move, rename or bin a document from the app. That is Matt's decision, recorded by the Secretary.
+- **WorkWork says the same** since 2026-12-22 (SHULL-CHG-0203, on Matt's yes): `standards/DRIVE_ARCHITECTURE.md` §8 item 8
+  has one copy in `SHULL Science/`, and Matt can move, rename or bin a document from the app. Before that it asked for a
+  copy on the PC too (SHULL-CHG-0149).
 - Not tested yet: a real Drive for desktop folder on Windows, including the upload mark in point 4.
 
 ## Code
