@@ -24,7 +24,7 @@ test('written files are real progress and override the clock', () => {
   assert.ok(one.left >= 30 && one.left <= 130, 'what is left follows how long the first file took');
   const both = estimate({ elapsed: 400, files: 2, done: 2, perFile: 200 });
   assert.equal(both.percent, 95, 'the last 5% waits for the run to really end');
-  assert.equal(both.stage, 'Saving the last touches');
+  assert.equal(both.stage, 'Checking and finishing');
 });
 
 test('history comes from this computer\'s finished runs: the median seconds per file, recent first', () => {

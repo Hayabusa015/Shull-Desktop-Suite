@@ -87,6 +87,14 @@ export function toMake(days) {
   return [...out.values()];
 }
 
+/** What to say when some documents couldn't be queued: which ones and why, and that the rest are fine. */
+export function notMade(failed, done) {
+  const why = new Map();
+  for (const f of failed) why.set(f.why, [...(why.get(f.why) ?? []), `${f.label} ${f.code}`]);
+  const rest = done ? ` ${done === 1 ? 'The other document is' : `The other ${done} documents are`} in the queue.` : '';
+  return `${[...why].map(([reason, names]) => `${names.join(', ')} couldn't be made: ${reason}`).join(' ')}${rest}`;
+}
+
 /**
  * Lessons after those days and within `days` calendar days of today that still miss a document, each document
  * once with the first day it is needed.

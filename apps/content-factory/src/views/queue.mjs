@@ -477,8 +477,10 @@ export function install(app) {
           <p class="muted progfoot" role="status">${unavailable ? 'Folder unavailable · last count ' : ''}${done} of ${files} file${files === 1 ? '' : 's'} written.</p>
         </div></div>`;
     }
-    el.querySelector('.progtop b').textContent = unavailable ? 'Checking the job folder' : e.stage;
-    el.querySelector('.progtop span').textContent = clock(elapsed) + ' so far' + (e.note && !unavailable ? ' · ' + e.note : '');
+    // A creator that asked something isn't working: no stage and no time left until it is answered.
+    const asked = state.asking?.id === c.running;
+    el.querySelector('.progtop b').textContent = asked ? 'Waiting for your answer' : unavailable ? 'Checking the job folder' : e.stage;
+    el.querySelector('.progtop span').textContent = clock(elapsed) + ' so far' + (e.note && !unavailable && !asked ? ' · ' + e.note : '');
   }
   setInterval(() => {
     if (state.tab !== 'queue') return;

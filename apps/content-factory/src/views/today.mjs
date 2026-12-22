@@ -1,7 +1,7 @@
 /* The Today screen: what is waiting on Matt, and what the next two teaching days still need
  * (today/today.mjs works it out). install(app) puts todayView, todayAct and today's data on `app`. */
 import { courseList } from '../core/workwork.mjs';
-import { nextDays, toMake, comingUp, waitingOn, fileToOpen } from '../today/today.mjs';
+import { nextDays, toMake, comingUp, waitingOn, fileToOpen, notMade } from '../today/today.mjs';
 import { lessonTitle } from '../planner/plannerview.mjs';
 import { lessonNote } from '../planner/planner.mjs';
 import { statusInfo } from '../review/unitmap.mjs';
@@ -100,8 +100,9 @@ export function install(app) {
   /** Put these documents in the queue, one job each, named and built exactly as Create does it. */
   async function makeAll(list) {
     const outbox = state.checks?.outbox?.dir ?? '', sep = state.sys?.sep ?? '/';
+    const failed = [];
     let done = 0;
-    for (const x of list) {
+    for (const x of list) try {
       const course = courseList(state.pack).find((c) => c.slug === x.course), unit = course?.units.find((u) => u.number === x.unit);
       if (!unit?.sections.some((s) => s.code === x.code)) throw new Error(`${x.code} isn't in WorkWork's ${x.course} units any more. Fix the lesson in the Planner.`);
       const f = state.gallery?.families?.find((g) => g.id === x.family), family = { id: x.family, name: f?.name ?? templateLabel(x.family), folder: f?.folder ?? x.family };
@@ -118,7 +119,10 @@ export function install(app) {
       }, () => { if (state.tab === 'today') renderMain(); }, 'td-make-all');
       if (!ok) return; // WorkWork moved on: the message says to check and press again
       done += 1;
+    } catch (e) { // one that can't be made doesn't hold up the rest
+      failed.push({ label: x.label, code: x.code, why: String(e?.message ?? e) });
     }
+    if (failed.length) throw new Error(notMade(failed, done));
     if (done > 1) toast(`${done} documents are in the queue.`, { tone: 'ok' });
   }
 

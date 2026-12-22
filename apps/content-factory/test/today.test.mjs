@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { newYear, newClass, addClass, newLesson, addDaysOff } from '../src/planner/planner.mjs';
-import { nextDays, toMake, comingUp, waitingOn, lessonNeeds, fileToOpen } from '../src/today/today.mjs';
+import { nextDays, toMake, comingUp, waitingOn, lessonNeeds, fileToOpen, notMade } from '../src/today/today.mjs';
 
 const NOW = '2026-08-01T12:00:00.000Z';
 const S64 = { course: 'chemistry', unit: 6, code: '6.4' }, S63 = { course: 'chemistry', unit: 6, code: '6.3' };
@@ -72,4 +72,11 @@ test('the file to open is the PDF, and the key only when asked for', () => {
   assert.equal(fileToOpen(r, 'key').path, 'k.docx');
   assert.equal(fileToOpen({ files: [] }, 'key'), null);
   assert.equal(fileToOpen(null), null);
+});
+
+test('documents that could not be queued are named with the reason, and the rest are said to be fine', () => {
+  const a = { label: 'Practice set', code: '6.4', why: 'The topic is too long.' }, b = { label: 'Lab', code: '5.2', why: 'The topic is too long.' };
+  assert.equal(notMade([a], 0), "Practice set 6.4 couldn't be made: The topic is too long.");
+  assert.equal(notMade([a, b], 1), "Practice set 6.4, Lab 5.2 couldn't be made: The topic is too long. The other document is in the queue.");
+  assert.equal(notMade([a, { ...b, why: '5.2 is gone.' }], 3), "Practice set 6.4 couldn't be made: The topic is too long. Lab 5.2 couldn't be made: 5.2 is gone. The other 3 documents are in the queue.");
 });

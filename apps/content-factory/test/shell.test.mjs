@@ -503,7 +503,7 @@ test('Generate: the ticket is written, Claude Code runs in the terminal, Finishe
   // The progress bar: an estimate, labelled so, that moves once the files exist.
   await page.locator('#qprog .prog .pseg').waitFor();
   assert.match(await page.locator('#qprog').textContent(), /so far/);
-  await page.waitForFunction(() => /Saving the last touches/.test(document.querySelector('#qprog')?.textContent ?? ''), null, { timeout: 15000 });
+  await page.waitForFunction(() => /Checking and finishing/.test(document.querySelector('#qprog')?.textContent ?? ''), null, { timeout: 15000 });
   // Only counted files show as progress (Matt, 2026-12-07: no invented percentages).
   assert.match(await page.locator('#qprog').textContent(), /2 of 2 files written/);
   assert.equal(await page.locator('#qprog .pseg i.on').count(), 2);
@@ -535,6 +535,7 @@ test('Generate: the ticket is written, Claude Code runs in the terminal, Finishe
   await page.evaluate((i) => window.__ptyEvent(i, 'data', '\r\n\u001b[1mBash command\u001b[0m\r\nDo you want to proceed?\r\n\u001b[36m❯\u001b[1C1.\u001b[1CYes\u001b[0m\r\n  2. No, and tell Claude what to do differently (esc)\r\n'), id);
   await page.locator('.qasking').waitFor({ timeout: 12000 });
   assert.match(await page.locator('.qasking').textContent(), /Claude is waiting for your answer\. Do you want to proceed\?/);
+  await page.waitForFunction(() => document.querySelector('#qprog .progtop b')?.textContent === 'Waiting for your answer', null, { timeout: 5000 });
   assert.equal(await page.locator('.tab[data-tab="queue"] .tabcount.ask').count(), 1);
   assert.deepEqual(await page.evaluate(() => window.__told), ['Practice Set (Physics · Unit 1 · Section 1.2) is waiting for your answer: Do you want to proceed?']);
   assert.match(await page.evaluate(() => window.__tray.toolTip), /^Waiting for your answer/);
@@ -1480,7 +1481,24 @@ test('Today: what the next two teaching days need, one press makes what is missi
   // The app opens on Today once there is a plan.
   assert.equal(await page.evaluate(() => localStorage.getItem('cf.hasPlan')), 'true');
   assert.deepEqual(errors, []);
+  // The same plan with one more lesson, for a section WorkWork no longer has: it is named, and the rest is still made.
+  const seed = Object.fromEntries(await page.evaluate(() => [...window.__db.docs]));
   await page.close();
+  const [key, lesson] = Object.entries(seed).find(([k, d]) => k.includes('/lessons/') && /Naming acids/.test(JSON.stringify(d)));
+  seed[key.replace(/[^/]+$/, 'GONE')] = { ...lesson, order: (lesson.order ?? 0) - 1, section: { ...lesson.section, code: '6.99' } };
+  await fs.rm(outbox, { recursive: true }); mkdirSync(outbox, { recursive: true });
+  const again = await open({ home, planner: true, seed, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git (fetch|merge --ff-only)': { stdout: 'Already up to date.' } } });
+  await again.page.locator('#tree .tree-row').first().waitFor({ timeout: 60000 });
+  await again.page.locator('.tab[data-tab="today"]').click();
+  await again.page.getByRole('button', { name: /^Make the \d missing documents/ }).first().click();
+  const said = again.page.locator('.toast', { hasText: "couldn't be made" });
+  await said.waitFor({ timeout: 20000 });
+  assert.match(await said.textContent(), /Practice set 6\.99 couldn't be made: 6\.99 isn't in WorkWork's chemistry units any more\..*in the queue\./);
+  await again.page.locator('.tab[data-tab="queue"]').click();
+  await again.page.locator('.qitem', { hasText: 'Section 6.4' }).first().waitFor();
+  assert.ok((await fs.readdir(outbox)).filter((x) => /^[0-9A-Z]{26}$/.test(x)).length >= 1);
+  assert.deepEqual(again.errors, []);
+  await again.page.close();
 });
 
 /* ---------- small windows: nothing spills out of its card ---------- */
