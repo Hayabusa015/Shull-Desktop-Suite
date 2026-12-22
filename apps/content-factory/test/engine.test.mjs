@@ -78,6 +78,21 @@ test('without File Butler, or with one that is too old or too new, it says so an
   }
 });
 
+test('a File Butler that is updated, or still in its first start, is noticed without pressing anything', async () => {
+  for (const before of [null, { protocol: 0, program: '/fb', startedAt: 'zero' }]) {
+    const { pc, engine, seen } = computer({ about: before });
+    pc.onWait = (n) => {
+      if (n < 6) assert.deepEqual(pc.runs, [], 'nothing is run until it says that it is there');
+      if (n === 6) pc.about = { protocol: PROTOCOL, version: '0.9.0', program: '/fb', startedAt: 'one' };
+    };
+    assert.equal(await engine.open(), false);
+    assert.equal(engine.status().state, 'old');
+    while (engine.status().state !== 'ready') await tick();
+    assert.deepEqual(seen, ['starting', 'old', 'starting', 'ready']);
+    assert.deepEqual(pc.runs, ['--bridge --start']);
+  }
+});
+
 test('a program that has moved is missing; one that will not start says why, and can be tried again', async () => {
   const a = computer();
   a.pc.about = { ...a.pc.about, program: '/gone' };

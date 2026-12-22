@@ -29,7 +29,7 @@ const WORDS = {
  * @param {(ms: number) => Promise<void>} [o.wait]
  */
 export function makeEngine({ sys, spawn, dataDir, wait = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
-  let state = 'off', detail = '', version = null, line = null, opening = null, last = 0, updating = false;
+  let state = 'off', detail = '', version = null, line = null, opening = null, last = 0, updating = false, looking = false, tried;
   const waiting = new Map(), hearing = new Set(), watching = new Set();
 
   const set = (s, why = '') => {
@@ -126,8 +126,22 @@ export function makeEngine({ sys, spawn, dataDir, wait = (ms) => new Promise((r)
     return false;
   }
 
+  /** There is no File Butler here that this window can use. One that is being installed or updated, or that starts for
+   *  the first time, says so only once it is up: look for that for an hour, and run nothing until then. */
+  async function keepLooking() {
+    if (looking) return;
+    looking = true;
+    for (let i = 0; i < 1200 && !line; i++) {
+      await wait(3000);
+      const now = await about();
+      if (now?.startedAt && now.startedAt !== tried) await api.open();
+    }
+    looking = false;
+  }
+
   async function connect(args) {
     const a = await about();
+    tried = a?.startedAt;
     if (!a?.program) { set(await dataDir() ? 'old' : 'missing'); return false; }
     if (a.protocol !== PROTOCOL) { set(a.protocol > PROTOCOL ? 'newer' : 'old'); return false; }
     if (!(await sys.exists(a.program))) { set('missing'); return false; }
@@ -139,7 +153,7 @@ export function makeEngine({ sys, spawn, dataDir, wait = (ms) => new Promise((r)
     return true;
   }
 
-  return {
+  const api = {
     status,
     /** A File Butler this window can work with is on this computer. Runs nothing. */
     async here() {
@@ -154,6 +168,7 @@ export function makeEngine({ sys, spawn, dataDir, wait = (ms) => new Promise((r)
         set('starting');
         const ok = await connect(['--start']);
         if (!ok && state === 'starting') set('failed', detail);
+        if (state === 'old' || state === 'missing') keepLooking();
         return ok;
       })().finally(() => { opening = null; }));
     },
@@ -167,4 +182,5 @@ export function makeEngine({ sys, spawn, dataDir, wait = (ms) => new Promise((r)
     onEvent(f) { hearing.add(f); return () => hearing.delete(f); },
     onStatus(f) { watching.add(f); return () => watching.delete(f); },
   };
+  return api;
 }

@@ -4,8 +4,9 @@
  *
  *   node scripts/bridge-smoke.mjs <File Butler's data folder> <process id of the running File Butler>
  *
- * It connects, stops that File Butler, starts one through the bridge, then ends the bridge and everything it
- * started, as the Claude desktop app does when its window closes: File Butler has to go on running. */
+ * It connects, however early in File Butler's first start that is, stops that File Butler, starts one through the
+ * bridge, then ends the bridge and everything it started, as the Claude desktop app does when its window closes:
+ * File Butler has to go on running. */
 import { spawn, execFileSync } from 'node:child_process';
 import { existsSync, promises as fs } from 'node:fs';
 import { join } from 'node:path';
@@ -32,7 +33,8 @@ engine.onStatus((s) => say(s.state, s.detail));
 const until = async (state) => { while (engine.status().state !== state) await new Promise((r) => setTimeout(r, 50)); };
 const about = async () => JSON.parse(await fs.readFile(join(data, 'bridge.json'), 'utf8'));
 
-need(await engine.open(), 'the running File Butler answers');
+if (!(await engine.open())) await until('ready');
+need(true, 'the running File Butler answers');
 need((await engine.ask('app_info')).dataDir, 'it answers a question');
 need(await engine.ask('list_profiles').then(Array.isArray), 'and another');
 const first = await about();
