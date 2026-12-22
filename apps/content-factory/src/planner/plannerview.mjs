@@ -571,7 +571,7 @@ export function readEditor(form, { lesson, year }) {
   const kinds = Object.fromEntries((tpl?.fields ?? []).map((f) => [f.id, f.kind]));
   const fields = { ...lesson.fields };
   for (const [k, v] of form) if (k.startsWith('f:')) fields[k.slice(2)] = kinds[k.slice(2)] === 'parts' ? partsFromText(v) : String(v);
-  // A drafted I can statement stays a draft until Matt ticks that he checked it, or clears it.
+  // A drafted I can statement stays a draft until Matt ticks it as checked, or clears it.
   let drafts = [...(lesson.drafts ?? [])];
   if (drafts.includes('ican') && (form.get('ican-ok') === 'on' || !String(fields.ican ?? '').trim())) drafts = drafts.filter((d) => d !== 'ican');
   const unit = form.get('unit') ? Number(form.get('unit')) : null;

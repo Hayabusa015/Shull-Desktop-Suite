@@ -1,5 +1,5 @@
 /* Talk to plan (plan §10, playbook D3): Matt says the lesson out loud, or types it, and Claude writes it
- * up as lesson cards for him to check before anything is saved.
+ * up as lesson cards to check before anything is saved.
  *
  *   - Dictation: the artifact's `dictation` capability where the window has it; Windows voice typing
  *     (Win+H) into the same box everywhere else.

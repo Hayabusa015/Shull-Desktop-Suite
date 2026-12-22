@@ -203,6 +203,9 @@ async fn with_provider<T: Send + 'static>(
         let st = app.state::<Mutex<AppState>>();
         let s = st.lock().unwrap_or_else(|p| p.into_inner());
         let p = s.active()?;
+        if p.library.is_in_drive() {
+            return Err("This library is in Google Drive, which is its backup.".into());
+        }
         let dest = backup::destination(&p.db)?.ok_or("Backup isn't set up for this profile.")?;
         let provider = provider_for(&dest, &p.id, oauth_client(&s.store).as_ref())?;
         let pack = (p.kind == ProfileKind::Teaching).then_some(&s.pack);

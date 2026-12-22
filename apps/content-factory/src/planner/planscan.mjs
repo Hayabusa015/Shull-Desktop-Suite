@@ -1,5 +1,5 @@
-/* Scan a week (Matt, 2026-12-07): he fills in his Weekly Class Planner by hand, scans or photographs
- * it, and the Planner turns it into that week's lessons.
+/* Scan a week (Matt, 2026-12-07): the Weekly Class Planner is filled in by hand, scanned or photographed
+ * and the Planner turns it into that week's lessons.
  *
  * Claude reads the page (the artifact's `sample` capability, with the scan as images) and answers in
  * the JSON shape below. Everything Claude says is checked here before Matt sees it:

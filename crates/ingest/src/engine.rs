@@ -422,3 +422,23 @@ pub fn start(setup: EngineSetup, notify_ui: Notify) -> Engine {
         handle: Some(handle),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_waiting_save_is_tried_less_and_less_often_but_never_given_up() {
+        let mut r = Retries::default();
+        let start = Instant::now();
+        let mut tried = vec![];
+        for s in 0..7 * 3600 {
+            if r.due("job", start + Duration::from_secs(s)) {
+                tried.push(s);
+            }
+        }
+        assert_eq!(tried[..7], [0, 30, 90, 210, 450, 930, 1890]);
+        assert!(tried[7..].windows(2).all(|w| w[1] - w[0] == RETRY_LONGEST.as_secs()), "{tried:?}");
+        assert!(r.due("another job", start), "each job has its own turn");
+    }
+}

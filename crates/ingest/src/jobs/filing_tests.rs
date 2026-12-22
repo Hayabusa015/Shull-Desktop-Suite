@@ -18,7 +18,8 @@ const TICKET_COMPANION: &str =
 /// A stand-in Drive for Desktop SHULL Science folder: `_Brand` and the three course folders.
 pub(in crate::jobs) fn drive(e: &Env) -> PathBuf {
     let d = e.d.path().join("My Drive").join(SHULL_SCIENCE);
-    for f in ["_Brand", "Chemistry", "Physics", "Geology"] {
+    // Each course shows its units, as it does once Google Drive has loaded it.
+    for f in ["_Brand", "Chemistry/Unit 12 - Review", "Physics/Unit 12 - Review", "Geology/Unit 12 - Review"] {
         fs::create_dir_all(d.join(f)).unwrap();
     }
     d

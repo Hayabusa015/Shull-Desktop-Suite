@@ -146,6 +146,38 @@ fn a_document_taken_out_and_made_again_goes_back() {
     assert!(d.join(&rel).is_file());
 }
 
+/// A new PC signs in to Google Drive and the first save comes before the unit folder is shown: it
+/// waits, goes on by itself, and the unit is never there twice.
+#[test]
+fn a_save_waits_while_google_drive_is_still_loading_its_folders() {
+    let (e, d) = one_home();
+    let t = ticket();
+    let dir = job_with(&e, &t, "first version");
+    e.intake(&dir);
+    let unit = d.join("Physics/Unit 01 - Motion");
+    drive_save::settle::meanwhile({
+        let unit = unit.clone();
+        move || fs::create_dir_all(unit).unwrap()
+    });
+    let f = save(&e, &job_id(&t));
+    let first = f.outputs[0].error.as_ref().unwrap();
+    assert_eq!(first.code, "drive-folder-missing");
+    assert!(first.message.contains("saves it by itself"), "{}", first.message);
+    assert!(f.settled(), "nothing for Matt to do");
+    for f in waiting(&e) {
+        assert_eq!(f.state, "filed", "{f:#?}");
+    }
+    let units: Vec<String> = fs::read_dir(d.join("Physics"))
+        .unwrap()
+        .flatten()
+        .map(|f| f.file_name().to_string_lossy().to_string())
+        .filter(|n| n.starts_with("Unit 01"))
+        .collect();
+    assert_eq!(units, ["Unit 01 - Motion"]);
+    assert_eq!(docs(&e, "SELECT COUNT(*) FROM resource_files"), 8);
+    assert_eq!(receipt(&dir)["state"], "filed");
+}
+
 #[test]
 fn with_drive_closed_nothing_is_lost_or_made_and_the_save_finishes_when_it_opens() {
     let (e, d) = one_home();

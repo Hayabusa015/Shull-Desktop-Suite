@@ -7,7 +7,7 @@
  *            Claude Code itself), then .done.json.
  *   pictures Content Factory checks that list, keeps at most Matt's cap, writes pictures/plan.json and
  *            its own PowerShell script, and runs it: `codex exec` once per picture, signed in with
- *            his ChatGPT plan only. The script writes pictures/results.json.
+ *            Matt's ChatGPT plan only. The script writes pictures/results.json.
  *   place    Content Factory checks each file itself (a real PNG, JPEG or WebP, big enough), writes
  *            pictures/checked.json and pictures/place.md, and resumes the same Claude Code session to
  *            have the Auditor check them and place the ones that pass.
@@ -523,7 +523,7 @@ export function studioJobLines({ jobFolder, sep = '/' }) {
     '- The Studio look has no worked-example or must-write layouts. If this section, or any section of a whole-unit deck, needs worked examples with their solution slides, or the guided notes need must-write blocks, build the whole deck in the classic twelve layouts (`templates/slide/`) instead, skip the rest of this section, and say why in your final report.',
     '- Give each slide a picture and a background with a `subject`, and give every picture that shows a real structure, reaction or piece of apparatus (a crystal, a lattice, a flame) a `check` line saying what must be true of it. Nothing a student reads as science (a label, number, formula or diagram) goes in a picture; it is built, as always.',
     `- Keep the spec as \`${[pics, FILES.spec].join(sep)}\`, and build it with \`--pictures ${made}\`. The pictures don't exist yet, so the deck has the plain dark ground for now.`,
-    `- Then save the ChatGPT prompts for Matt: \`python3 scripts/image_prompts.py ${[pics, FILES.spec].join(sep)} --pictures ${made}\`, saved as \`${[pics, 'chatgpt-prompts.txt'].join(sep)}\` (use \`python\` where \`python3\` is not found). He makes the pictures in ChatGPT, saves them in \`${made}\` and builds again.`,
+    `- Then save the ChatGPT prompts for Matt: \`python3 scripts/image_prompts.py ${[pics, FILES.spec].join(sep)} --pictures ${made}\`, saved as \`${[pics, 'chatgpt-prompts.txt'].join(sep)}\` (use \`python\` where \`python3\` is not found). Matt makes the pictures in ChatGPT, saves them in \`${made}\` and builds again.`,
     '- Do not make, draw or download any picture yourself.',
   ];
 }
@@ -546,7 +546,7 @@ export function pictureJobLines({ jobFolder, sep = '/', cap }) {
 
 /**
  * The prompt section any document but a deck gets when Matt picks Codex pictures (SHULL-CHG-0190).
- * `style` is {name, hint} of the picture style he picked.
+ * `style` is {name, hint} of the picture style Matt picked.
  */
 export function docPictureJobLines({ jobFolder, sep = '/', cap, style }) {
   const pics = [jobFolder, DIR].join(sep);

@@ -92,6 +92,9 @@ fn upsert(db: &ProfileDb, lib: &Library, rel: &str, st: &mut IndexStats) -> rusq
     if lib.is_in_drive() && crate::drive_save::waiting(db, rel) {
         return Ok(()); // being saved right now, or cut off: read once it's whole
     }
+    if !lib.holds_documents(rel) {
+        return Ok(());
+    }
     let p = lib.root().join(rel);
     let Ok(md) = fs::metadata(&p) else {
         return Ok(());

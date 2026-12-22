@@ -1,16 +1,18 @@
 //! The ingestion pipeline for one stable file (PHASE0_PLAN §3.4, stages 3-12), and the Inbox actions.
 //!
-//! The source is never removed until its destination is written and verified (txn). A file is only
+//! The source is never removed until its destination is written and verified (`txn`; `drive_save` for a
+//! library in Google Drive). A file is only
 //! filed automatically when the evidence clears the auto threshold *and* WorkWork's routing rules give
 //! a destination without asking. Everything else waits in the Inbox, untouched, in its download folder.
 
 use crate::docprops;
+use crate::drive_save::{self, SaveFail};
 use crate::index;
 use crate::resources::{self, Incoming, Known, Match, Order, Provenance, Revs};
 use crate::rules::{self, RuleMatch};
 use crate::txn::{self, Options, Release, TxnError};
 use classify::{classify, Classification, Evidence, FileFacts, RulePack, Status, Thresholds};
-use file_registry::library::sha256_file;
+use file_registry::library::{sha256_file, BUTLER_DIR};
 use file_registry::{route, Library, Placement, ProfileDb, Route};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -307,9 +309,11 @@ fn quarantine(
     let dst = unique_path(&qdir, &file_name(src));
     txn::move_file(ctx.db, src, &dst, sha, Some(item_id), ctx.release, ctx.opts)
         .map_err(|e| e.to_string())?;
+    // `.butler/…`, wherever File Butler's own folder is (`Library::place`).
+    let kept = format!("{BUTLER_DIR}/quarantine/{day}/{}", file_name(&dst));
     ctx.db
         .conn
-        .execute("UPDATE ingest_items SET status='duplicate', stage='done', dest_path=?1, updated_at=?2 WHERE id=?3", params![index::rel_path(ctx.lib, &dst), now(), item_id])
+        .execute("UPDATE ingest_items SET status='duplicate', stage='done', dest_path=?1, updated_at=?2 WHERE id=?3", params![kept, now(), item_id])
         .map_err(|e| e.to_string())?;
     log(
         ctx.db,
@@ -353,6 +357,16 @@ fn file_to(
     decided_by: &str,
 ) -> Result<Outcome, String> {
     let folder_abs = ctx.lib.resolve(&p.folder).map_err(|e| e.to_string())?;
+    // Images go to _Brand/Image Library (NAMING §3): saved there, and not followed like a document.
+    let document = ctx.lib.holds_documents(&p.folder);
+    let image = proposal
+        .classification
+        .as_ref()
+        .is_some_and(|c| c.scope.as_deref() == Some("image"));
+    if !document && !image {
+        return Err(crate::library_ops::IN_A_COURSE.into());
+    }
+    drive_save::finish(ctx.db, ctx.lib); // this document, when it was cut off on an earlier try
     let dst = folder_abs.join(&p.file_name);
     let rel = index::rel_path(ctx.lib, &dst);
     let r = revs(ctx);
@@ -463,27 +477,52 @@ fn file_to(
             .map(|_| rel.clone());
         return review(format!("A different document is already at {rel}. File Butler never overwrites a file it can't identify as an earlier version."), tracked);
     }
-    match txn::move_file(ctx.db, src, &dst, sha, Some(item_id), ctx.release, ctx.opts) {
-        Ok(_) => {}
-        Err(TxnError::Collision(_)) => {
-            return Err(format!(
-                "{rel} appeared while filing; nothing was overwritten"
-            ))
+    let taken = || format!("{rel} appeared while filing; nothing was overwritten");
+    let saved = if ctx.lib.is_in_drive() {
+        match drive_save::save(ctx.db, ctx.lib, &rel, src, sha, None) {
+            Ok(s) => Some(s),
+            Err(SaveFail::Taken) => return Err(taken()),
+            Err(e) => return Err(e.message(&rel)),
         }
-        Err(e) => return Err(e.to_string()),
+    } else {
+        match txn::move_file(ctx.db, src, &dst, sha, Some(item_id), ctx.release, ctx.opts) {
+            Ok(_) => None,
+            Err(TxnError::Collision(_)) => return Err(taken()),
+            Err(e) => return Err(e.to_string()),
+        }
+    };
+    if document {
+        if let Err(e) = resources::register(&r, &rel, sha, &id, attach.as_deref(), stamp, false) {
+            log(
+                ctx.db,
+                "resource.warning",
+                &format!("Filed {rel}, but couldn't start its version history: {e}"),
+                Some(item_id),
+            );
+        }
+    }
+    let copied = saved.is_some();
+    if let Some(s) = saved {
+        s.done();
     }
     let _ = index::add(ctx.db, ctx.lib, &rel);
     ctx.db
         .conn
         .execute("UPDATE ingest_items SET status='filed', stage='done', dest_path=?1, proposal_json=?2, updated_at=?3 WHERE id=?4", params![rel, serde_json::to_string(proposal).unwrap(), now(), item_id])
         .map_err(|e| e.to_string())?;
-    if let Err(e) = resources::register(&r, &rel, sha, &id, attach.as_deref(), stamp, false) {
-        log(
-            ctx.db,
-            "resource.warning",
-            &format!("Filed {rel}, but couldn't start its version history: {e}"),
-            Some(item_id),
-        );
+    // It is whole in Google Drive; only now does the download go (recoverably).
+    if copied {
+        if let Err(e) = ctx.release.release(src) {
+            log(
+                ctx.db,
+                "ingest.warning",
+                &format!(
+                    "Filed {rel}, but {} couldn't be moved to the Recycle Bin: {e}",
+                    file_name(src)
+                ),
+                Some(item_id),
+            );
+        }
     }
     record_decision(ctx, sha, p, proposal, decided_by);
     let orig = file_name(src);

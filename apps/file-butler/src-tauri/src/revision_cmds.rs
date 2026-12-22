@@ -116,7 +116,7 @@ pub async fn duplicates_cleanup_plan(app: tauri::AppHandle) -> Cmd<CleanupPlan> 
         let s = state.lock().unwrap_or_else(|p| p.into_inner());
         let p = s.active()?;
         let _ = ingest::index::refresh(&p.db, &p.library);
-        duplicates::cleanup_plan(&p.db)
+        duplicates::cleanup_plan(&p.db, &p.library)
     })
     .await
     .map_err(|e| e.to_string())?

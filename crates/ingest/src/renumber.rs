@@ -646,7 +646,7 @@ fn last(p: &str) -> &str {
 /// Recompute the identity of every teaching resource with a file at or under `prefix`.
 pub(crate) fn refresh_identities(db: &ProfileDb, pack: Option<&RulePack>, prefix: &str) {
     let Ok(mut st) = db.conn.prepare(
-        "SELECT v.resource_id, f.current_path FROM resource_files f JOIN variants v ON v.id=f.variant_id WHERE f.current_path = ?1 OR f.current_path LIKE ?1 || '/%'",
+        "SELECT v.resource_id, f.current_path FROM resource_files f JOIN variants v ON v.id=f.variant_id WHERE f.current_path = ?1 OR substr(f.current_path, 1, length(?1) + 1) = ?1 || '/'",
     ) else {
         return;
     };

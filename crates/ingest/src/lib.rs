@@ -30,3 +30,6 @@ pub use pipeline::{
     file_item, ignore_item, inbox, preview, process, Ctx, FileTarget, InboxItem, Outcome, Proposal,
     WatchedFolder,
 };
+
+#[cfg(test)]
+mod in_drive_tests;

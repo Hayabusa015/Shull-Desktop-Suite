@@ -11,6 +11,7 @@ use crate::txn::explain_io;
 use file_registry::library::sha256_file;
 use file_registry::{Library, ProfileDb};
 use rusqlite::{params, OptionalExtension};
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -21,6 +22,10 @@ const OP: &str = "drive-save";
 /// How every message about a save that was cut off ends.
 pub const FINISHES: &str = "File Butler finishes it by itself.";
 
+/// Said when a folder would be made while Google Drive is still loading.
+pub const LOADING: &str =
+    "Google Drive is still loading SHULL Science, so nothing was changed. Try again in a minute.";
+
 /// One save at a time in this program, so `finish` never touches one that's being made.
 static SAVING: Mutex<()> = Mutex::new(());
 
@@ -30,6 +35,8 @@ pub enum SaveFail {
     Taken,
     /// The document isn't what it was when the save started (the other PC changed it).
     Changed,
+    /// Google Drive is still loading its folders, so what isn't there can't be told yet.
+    Loading,
     /// Nothing was written.
     NotStarted(io::Error),
     /// The write was cut off. It is noted, and `finish` completes it.
@@ -45,6 +52,7 @@ impl SaveFail {
             SaveFail::Changed => format!(
                 "SHULL Science/{rel} was changed on another PC while this was saving; nothing was replaced."
             ),
+            SaveFail::Loading => LOADING.into(),
             SaveFail::NotStarted(e) => {
                 format!("Couldn't save into SHULL Science: {}", explain_io(e))
             }
@@ -101,6 +109,32 @@ pub fn waiting_all(db: &ProfileDb) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// Make a folder in SHULL Science, and the ones it's in. One that Google Drive hasn't shown yet would
+/// then be there twice, so none is made in a course that shows nothing at all, or while what Drive
+/// shows is still changing. A course folder itself is never made.
+pub(crate) fn make_folder(lib: &Library, dir: &Path) -> Result<(), SaveFail> {
+    if dir.is_dir() {
+        return Ok(());
+    }
+    let there = dir
+        .ancestors()
+        .find(|p| p.is_dir())
+        .filter(|p| p.starts_with(lib.root()) && *p != lib.root())
+        .ok_or(SaveFail::Loading)?;
+    let shown = || -> io::Result<BTreeSet<_>> {
+        fs::read_dir(there)?.map(|e| Ok(e?.file_name())).collect()
+    };
+    let before = shown().map_err(SaveFail::NotStarted)?;
+    if before.is_empty() && there.parent() == Some(lib.root()) {
+        return Err(SaveFail::Loading);
+    }
+    settle::wait();
+    if shown().map_err(SaveFail::NotStarted)? != before {
+        return Err(SaveFail::Loading);
+    }
+    fs::create_dir_all(dir).map_err(SaveFail::NotStarted)
+}
+
 /// Write `src` (bytes `sha`) into the library in Google Drive as `rel`. `over` is the hash of the
 /// document it replaces; None means the name must be free.
 pub fn save<'a>(
@@ -148,16 +182,16 @@ pub fn save<'a>(
         },
         None => dst
             .parent()
-            .map_or(Ok(()), fs::create_dir_all)
+            .map_or(Ok(()), |d| make_folder(lib, d))
             .and_then(|()| {
                 fs::OpenOptions::new()
                     .write(true)
                     .create_new(true)
                     .open(&dst)
-            })
-            .map_err(|e| match e.kind() {
-                io::ErrorKind::AlreadyExists => SaveFail::Taken,
-                _ => SaveFail::NotStarted(e),
+                    .map_err(|e| match e.kind() {
+                        io::ErrorKind::AlreadyExists => SaveFail::Taken,
+                        _ => SaveFail::NotStarted(e),
+                    })
             }),
     };
     let out = match started {
@@ -297,16 +331,19 @@ pub fn finish(db: &ProfileDb, lib: &Library) -> Vec<String> {
         }
         let mut to = fs::OpenOptions::new();
         to.write(true);
-        let again = if there {
+        if there {
             to.truncate(true);
-            Ok(())
         } else {
-            to.create_new(true); // Drive closed before it had any of it
-            dst.parent().map_or(Ok(()), fs::create_dir_all)
+            // Drive closed before it had any of it.
+            to.create_new(true);
+            if dst.parent().is_some_and(|d| make_folder(lib, d).is_err()) {
+                continue;
+            }
         }
-        .and_then(|()| to.open(&dst))
-        .and_then(|f| write_all(&kept, f))
-        .and_then(|()| check(&dst, &sha));
+        let again = to
+            .open(&dst)
+            .and_then(|f| write_all(&kept, f))
+            .and_then(|()| check(&dst, &sha));
         if again.is_err() {
             continue; // tried again at the next check
         }
@@ -319,6 +356,29 @@ pub fn finish(db: &ProfileDb, lib: &Library) -> Vec<String> {
         close(db, &id, "done", &kept);
     }
     finished
+}
+
+/// The moment Google Drive gets to show folders it was still loading.
+pub(crate) mod settle {
+    #[cfg(not(test))]
+    pub(crate) fn wait() {
+        std::thread::sleep(std::time::Duration::from_secs(3));
+    }
+    /// Tests don't wait: they say what Drive shows meanwhile.
+    #[cfg(test)]
+    pub(crate) fn wait() {
+        if let Some(f) = MEANWHILE.with(|c| c.borrow_mut().take()) {
+            f();
+        }
+    }
+    #[cfg(test)]
+    type Meanwhile = std::cell::RefCell<Option<Box<dyn FnOnce()>>>;
+    #[cfg(test)]
+    thread_local! { static MEANWHILE: Meanwhile = const { std::cell::RefCell::new(None) }; }
+    #[cfg(test)]
+    pub(crate) fn meanwhile(f: impl FnOnce() + 'static) {
+        MEANWHILE.with(|c| *c.borrow_mut() = Some(Box::new(f)));
+    }
 }
 
 /// Tests stop a write half way, as a power cut would.
@@ -368,7 +428,7 @@ mod tests {
     fn env(bytes: &[u8]) -> Env {
         let d = tempfile::tempdir().unwrap();
         let db = open_profile_db(&d.path().join("p.db")).unwrap();
-        fs::create_dir_all(d.path().join("SHULL Science")).unwrap();
+        fs::create_dir_all(d.path().join("SHULL Science/Physics/Unit 02 - Forces")).unwrap();
         let lib = Library::in_drive(d.path().join("SHULL Science"), d.path().join("own")).unwrap();
         let src = d.path().join("job.docx");
         fs::write(&src, bytes).unwrap();
@@ -396,6 +456,37 @@ mod tests {
         // The name is taken now; nothing is replaced by accident.
         assert!(matches!(save(&e.db, &e.lib, REL, &e.src, &e.sha, None), Err(SaveFail::Taken)));
         assert_eq!(kept(&e), 0);
+    }
+
+    /// A new PC signs in to Google Drive, which shows the folders bit by bit: a unit folder that
+    /// isn't shown yet is never made a second time.
+    #[test]
+    fn no_folder_is_made_while_google_drive_is_still_loading() {
+        let e = env(b"the lab");
+        let physics = e.lib.root().join("Physics");
+        let real = physics.join("Unit 01 - Motion in One Dimension");
+        settle::meanwhile({
+            let real = real.clone();
+            move || fs::create_dir_all(real).unwrap()
+        });
+        let save_it = || save(&e.db, &e.lib, REL, &e.src, &e.sha, None).map(Saved::done);
+        let shown = |d: &Path| fs::read_dir(d).unwrap().count();
+        assert!(matches!(save_it(), Err(SaveFail::Loading)));
+        assert_eq!((shown(&physics), shown(&real)), (2, 0));
+        // A course that shows nothing at all, or isn't there, hasn't loaded either.
+        for d in [&real, &physics.join("Unit 02 - Forces")] {
+            fs::remove_dir(d).unwrap();
+        }
+        assert!(matches!(save_it(), Err(SaveFail::Loading)));
+        assert_eq!(shown(&physics), 0);
+        fs::remove_dir(&physics).unwrap();
+        assert!(matches!(save_it(), Err(SaveFail::Loading)));
+        assert_eq!(shown(e.lib.root()), 0);
+        assert_eq!((kept(&e), waiting_all(&e.db).len()), (0, 0));
+        // Loaded, and the folder really isn't there: it's made.
+        fs::create_dir_all(physics.join("Unit 02 - Forces")).unwrap();
+        save_it().unwrap_or_else(|f| panic!("{f:?}"));
+        assert_eq!(files(&e), ["1.1 Lab.docx"]);
     }
 
     #[cfg(unix)]

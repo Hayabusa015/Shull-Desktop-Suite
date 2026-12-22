@@ -5,9 +5,9 @@
  *     Each lesson keeps the same UID, so importing again updates rather than duplicates where the app
  *     supports it.
  *   - Days off read from the district's calendar file (.ics), offered for Matt to tick, like the common
- *     days off. Nothing is added until he does.
+ *     days off. Nothing is added until Matt does.
  *   - Send to Google Calendar, through Matt's own Google Calendar connector in Claude (the artifact's
- *     `mcp` capability). Claude asks him to allow it the first time; the page never sees his password
+ *     `mcp` capability). Claude asks Matt to allow it the first time; the page never sees a password
  *     or token. Each lesson is one all-day event; which event belongs to which lesson is remembered, so
  *     sending again changes those events instead of making new ones, and a lesson taken out of the plan
  *     has its event removed. Only events this app made are ever changed or removed.

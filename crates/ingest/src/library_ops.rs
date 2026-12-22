@@ -1,8 +1,10 @@
 //! Manual library operations that change files: drag-and-drop moves inside the library, and imports
-//! dropped in from outside it. Both go through the journaled, verified transaction (ADR-0006).
-//! Nothing is ever overwritten: a name already taken gets " (2)", " (3)"..., like Explorer's
-//! "keep both". Imports are verified copies; the original is left where it was.
+//! dropped in from outside it. Both go through the journaled, verified transaction (ADR-0006) or, for
+//! a library in Google Drive, one write or one rename (ADR-0029). Nothing is ever overwritten: a name
+//! already taken gets " (2)", " (3)"..., like Explorer's "keep both". Imports are verified copies;
+//! the original is left where it was.
 
+use crate::drive_save;
 use crate::index;
 use crate::txn::{self, Options, Release};
 use file_registry::library::{sha256_file, validate_name, BUTLER_DIR};
@@ -59,7 +61,49 @@ fn now() -> String {
     file_registry::time::now_rfc3339()
 }
 
-/// Rename a directory without ever replacing anything, journaled.
+/// The library folder documents are dropped on. In SHULL Science nothing is kept loose at the top.
+fn destination(lib: &Library, rel: &str) -> Result<PathBuf, String> {
+    let dir = lib.resolve(rel).map_err(|e| e.to_string())?;
+    if lib.is_in_drive() && dir == lib.root() {
+        return Err(IN_A_COURSE.into());
+    }
+    if !dir.is_dir() {
+        return Err(format!("{rel} isn't a folder"));
+    }
+    Ok(dir)
+}
+
+/// Said when a document would go beside the course folders in SHULL Science.
+pub(crate) const IN_A_COURSE: &str =
+    "SHULL Science keeps documents in its course folders. Choose one of them.";
+
+/// Copy a file from outside to `dst`, a free name in the library, checked against the original, which
+/// stays where it is. Returns its library path.
+pub(crate) fn copy_in(
+    db: &ProfileDb,
+    lib: &Library,
+    src: &Path,
+    dst: &Path,
+    sha: &str,
+) -> Result<String, String> {
+    let rel = index::rel_path(lib, dst);
+    if lib.is_in_drive() {
+        drive_save::save(db, lib, &rel, src, sha, None)
+            .map_err(|e| e.message(&rel))?
+            .done();
+    } else {
+        let o = Options {
+            force_copy: true,
+            ..Default::default()
+        };
+        txn::move_file(db, src, dst, sha, None, &KeepSource, o).map_err(|e| e.to_string())?;
+    }
+    let _ = index::add(db, lib, &rel);
+    Ok(rel)
+}
+
+/// Rename a folder, or a document in Google Drive (one rename keeps Google's link to it), without ever
+/// replacing anything, journaled.
 fn move_dir(db: &ProfileDb, src: &Path, dst: &Path) -> Result<(), String> {
     let id = ulid::Ulid::new().to_string();
     db.conn
@@ -71,7 +115,7 @@ fn move_dir(db: &ProfileDb, src: &Path, dst: &Path) -> Result<(), String> {
     let r = if dst.exists() {
         Err(format!("{} already exists", dst.display()))
     } else {
-        fs::rename(src, dst).map_err(|e| e.to_string())
+        fs::rename(src, dst).map_err(|e| txn::explain_io(&e))
     };
     let state = if r.is_ok() { "done" } else { "rolled-back" };
     let _ = db.conn.execute(
@@ -84,7 +128,7 @@ fn move_dir(db: &ProfileDb, src: &Path, dst: &Path) -> Result<(), String> {
 pub fn reindex_prefix(db: &ProfileDb, old: &str, new: &str) {
     crate::resources::on_moved(db, old, new);
     let _ = db.conn.execute(
-        "UPDATE library_files SET path = ?2 || substr(path, length(?1) + 1) WHERE path = ?1 OR path LIKE ?1 || '/%'",
+        "UPDATE library_files SET path = ?2 || substr(path, length(?1) + 1) WHERE path = ?1 OR substr(path, 1, length(?1) + 1) = ?1 || '/'",
         params![old, new],
     );
 }
@@ -98,21 +142,22 @@ pub fn move_entries(
     release: &dyn Release,
 ) -> Vec<OpResult> {
     let mut out = Vec::new();
-    let dest = match lib.resolve(dest_rel) {
-        Ok(d) if d.is_dir() => d,
-        _ => {
+    let dest = match destination(lib, dest_rel) {
+        Ok(d) => d,
+        Err(e) => {
             return paths
                 .iter()
                 .map(|p| OpResult {
                     source: p.clone(),
                     dest: None,
-                    error: Some(format!("{dest_rel} isn't a folder")),
+                    error: Some(e.clone()),
                     renamed: false,
                     already_there: false,
                 })
                 .collect()
         }
     };
+    drive_save::finish(db, lib); // a document that was cut off is made whole before it's moved
     for rel in paths {
         let res = (|| -> Result<(String, bool), String> {
             let src = lib.resolve(rel).map_err(|e| e.to_string())?;
@@ -132,7 +177,7 @@ pub fn move_entries(
                 .to_string();
             let (dst, renamed) = unique_path(&dest, &name);
             let new_rel = index::rel_path(lib, &dst);
-            if src.is_dir() {
+            if src.is_dir() || lib.is_in_drive() {
                 move_dir(db, &src, &dst)?;
                 reindex_prefix(db, rel, &new_rel);
             } else {
@@ -169,15 +214,15 @@ const IMPORT_CAP: usize = 5000;
 /// Copy files or folders from outside the library into a library folder (verified; source untouched).
 pub fn import(db: &ProfileDb, lib: &Library, sources: &[PathBuf], dest_rel: &str) -> Vec<OpResult> {
     let mut out = Vec::new();
-    let dest = match lib.resolve(dest_rel) {
-        Ok(d) if d.is_dir() => d,
-        _ => {
+    let dest = match destination(lib, dest_rel) {
+        Ok(d) => d,
+        Err(e) => {
             return sources
                 .iter()
                 .map(|p| OpResult {
                     source: p.display().to_string(),
                     dest: None,
-                    error: Some(format!("{dest_rel} isn't a folder")),
+                    error: Some(e.clone()),
                     renamed: false,
                     already_there: false,
                 })
@@ -296,26 +341,10 @@ fn import_one(
     }
     let res = sha
         .ok_or_else(|| "can't read file".to_string())
-        .and_then(|sha| {
-            txn::move_file(
-                db,
-                src,
-                &dst,
-                &sha,
-                None,
-                &KeepSource,
-                Options {
-                    force_copy: true,
-                    ..Default::default()
-                },
-            )
-            .map_err(|e| e.to_string())
-        });
+        .and_then(|sha| copy_in(db, lib, src, &dst, &sha));
     *budget -= 1;
     match res {
-        Ok(_) => {
-            let rel = index::rel_path(lib, &dst);
-            let _ = index::add(db, lib, &rel);
+        Ok(rel) => {
             if top {
                 let _ = db.log_activity(
                     "library.imported",

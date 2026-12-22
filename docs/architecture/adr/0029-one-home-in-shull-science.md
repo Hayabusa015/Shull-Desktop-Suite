@@ -21,7 +21,8 @@ behind. Nothing had failed loudly. More copies hid the gap instead of closing it
    beside it and swapped in, so Google keeps the document's link and earlier versions, and then read back. The bytes are
    kept on the PC and noted in a journal first, so a save cut off by a crash or by Drive closing is finished later.
 3. **Google Drive closed: nothing is lost and nothing is claimed.** The save waits, the app says so, and it goes in by
-   itself when Drive is open. A different drive letter is found again.
+   itself when Drive is open. A different drive letter is found again. While Drive is still loading its folders (a course
+   shows none, or what is shown is still changing) no folder is made, because the unit would then be there twice.
 4. **"Reached Google" is only said when Drive says so.** Drive for desktop keeps each file's Drive id in the stream
    `user.drive.id`. A value that starts with `local` has not been uploaded. When the stream can't be read, the app says
    nothing about uploads. It is only looked at for documents from the last two weeks, and proves new files, not new
@@ -35,6 +36,10 @@ behind. Nothing had failed loudly. More copies hid the gap instead of closing it
    and section folder there. It closes by itself when all is well, can always be skipped, and stays only for something a
    person has to do. Afterwards the one status line goes on answering the same question.
 8. **Folders come from WorkWork.** "Make them" makes the unit and section folders its rules name, and no others.
+9. **Everything that adds a document saves the same way:** Downloads, drag and drop, Find & Import and the Inbox.
+   Documents go in a course folder, never loose beside them (images go to `_Brand/Image Library`). What still needs a
+   decision waits on the PC, in `Imported - To Sort` beside File Butler's own files, and goes to Drive when it is filed. A
+   move is one rename, so Google keeps the link. Clearing copies never removes a unit or section folder.
 
 ## What was removed
 The PC and Drive check, the sync wizard, and their commands. For a teaching library in SHULL Science also the Backup

@@ -89,7 +89,7 @@
           "description": "revision and variant: the resource being changed (its ID is kept). companion: the parent the new resource is linked to.",
           "properties": {
             "resourceId": {"$ref": "#/$defs/ulid"},
-            "revisionId": {"$ref": "#/$defs/ulid", "description": "The revision Content Factory started from. If File Butler's current revision differs, the job goes to the Inbox as a conflict instead of filing."},
+            "revisionId": {"$ref": "#/$defs/ulid", "description": "The revision Content Factory started from. If the document has changed since, it isn't saved over (revision-conflict) unless the file request names it in replace."},
             "path": {"type": "string", "description": "Where the file was when the job started, for display only."}
           }
         },

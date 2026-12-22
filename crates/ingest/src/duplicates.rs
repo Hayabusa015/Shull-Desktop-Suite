@@ -80,7 +80,7 @@ pub fn list(db: &ProfileDb, lib: &Library) -> Result<Duplicates, String> {
     let mut quarantined = Vec::new();
     for (id, name, src, dest, at, sha, size) in rows {
         let Some(dest) = dest else { continue };
-        if !lib.root().join(&dest).exists() {
+        if !lib.place(&dest).exists() {
             continue;
         }
         let copy_of = match sha {
@@ -145,7 +145,7 @@ pub fn put_back(
         .optional()
         .map_err(e2s)?
         .ok_or("That copy is no longer in quarantine")?;
-    let from = lib.root().join(&dest);
+    let from = lib.place(&dest);
     let orig = PathBuf::from(&src);
     let dir = orig.parent().ok_or("unknown folder")?;
     fs::create_dir_all(dir).map_err(e2s)?;
@@ -209,7 +209,7 @@ pub fn recycle(
             .map_err(e2s)?
             .flatten();
         let Some(dest) = dest else { continue };
-        let p = lib.root().join(&dest);
+        let p = lib.place(&dest);
         if p.exists() {
             release.release(&p).map_err(|e| format!("{dest}: {e}"))?;
         }
@@ -359,7 +359,7 @@ fn why(keep: &str, others: &[String]) -> String {
 }
 
 /// The plan for every identical group in the library (`index::refresh` first for a current view).
-pub fn cleanup_plan(db: &ProfileDb) -> Result<CleanupPlan, String> {
+pub fn cleanup_plan(db: &ProfileDb, lib: &Library) -> Result<CleanupPlan, String> {
     let mut q = db.conn.prepare("SELECT sha256, size, group_concat(path, char(31)) FROM library_files GROUP BY sha256 HAVING COUNT(*) > 1 ORDER BY size DESC").map_err(e2s)?;
     let rows: Vec<(String, i64, String)> = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(e2s)?.collect::<Result<_, _>>().map_err(e2s)?;
     let mut groups = Vec::new();
@@ -375,7 +375,8 @@ pub fn cleanup_plan(db: &ProfileDb) -> Result<CleanupPlan, String> {
         let why = why(&keep, &paths);
         groups.push(PlannedGroup { sha256: sha, size, keep, remove: paths, why });
     }
-    let empty_folders = folders_left_empty(db, &removed)?;
+    // SHULL Science keeps its unit and section folders, empty or not.
+    let empty_folders = if lib.is_in_drive() { vec![] } else { folders_left_empty(db, &removed)? };
     Ok(CleanupPlan { groups, files, bytes, empty_folders })
 }
 
@@ -435,7 +436,8 @@ pub struct CleanupResult {
 }
 
 /// Apply the plan: for each group keep the chosen copy and release the others (each re-hashed
-/// first, so a file that changed is never removed), then release folders left with no files.
+/// first, so a file that changed is never removed), then release folders left with no files, except in
+/// SHULL Science, whose unit and section folders stay.
 pub fn cleanup_apply(db: &ProfileDb, lib: &Library, choices: &[KeepChoice], release: &dyn Release, mut progress: impl FnMut(u32, u32)) -> CleanupResult {
     let mut r = CleanupResult::default();
     let total = choices.len() as u32;
@@ -447,7 +449,7 @@ pub fn cleanup_apply(db: &ProfileDb, lib: &Library, choices: &[KeepChoice], rele
             Ok(n) => {
                 r.removed += n;
                 r.bytes += size * n as i64;
-                for p in before.iter().filter(|p| **p != c.keep) {
+                for p in before.iter().filter(|p| **p != c.keep && !lib.is_in_drive()) {
                     if let Some(parent) = lib.root().join(p).parent() {
                         emptied_candidates.push(parent.to_path_buf());
                     }
@@ -555,7 +557,7 @@ mod cleanup_tests {
         w("Physics/Unit 02/1.4 Notes.docx", b"two");
         crate::index::refresh(&db, &lib).unwrap();
 
-        let plan = cleanup_plan(&db).unwrap();
+        let plan = cleanup_plan(&db, &lib).unwrap();
         assert_eq!(plan.files, 6, "{plan:#?}");
         assert_eq!(plan.bytes, (5 + 8) * 2 + 3 + 4);
         let keeps: Vec<&str> = plan.groups.iter().map(|g| g.keep.as_str()).collect();
@@ -593,7 +595,7 @@ mod cleanup_tests {
         fs::write(lib.root().join("A/x.docx"), b"same").unwrap();
         fs::write(lib.root().join("A/x (2).docx"), b"same").unwrap();
         crate::index::refresh(&db, &lib).unwrap();
-        let plan = cleanup_plan(&db).unwrap();
+        let plan = cleanup_plan(&db, &lib).unwrap();
         fs::write(lib.root().join("A/x (2).docx"), b"edited since").unwrap();
         let bin = Bin(d.path().join("bin"));
         let r = cleanup_apply(&db, &lib, &[KeepChoice { sha256: plan.groups[0].sha256.clone(), keep: plan.groups[0].keep.clone() }], &bin, |_, _| {});

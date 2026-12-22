@@ -1,6 +1,7 @@
-//! The File command for a Content Factory job (playbook A4; ADR-0022 §4, ADR-0023 Part 1).
+//! The File command for a Content Factory job (playbook A4; ADR-0022 §4, ADR-0023 Part 1, ADR-0029).
 //!
-//! Pressing File on a Ready job puts every output in two places:
+//! A library that is SHULL Science in Google Drive has one copy of a document, saved there once
+//! (`drive_save`). For a library kept on this PC, filing a Ready job puts every output in two places:
 //! - **the library on this PC**, under the WorkWork routing rules, with its resource identity:
 //!   `new` makes a new resource, `companion` a new resource linked `companion-of` the one it goes
 //!   with, `variant` adds variants to the existing resource, and `revision` makes a new revision of
@@ -125,6 +126,11 @@ fn save_err(e: &crate::drive_save::SaveFail, rel: &str) -> OutputError {
     use crate::drive_save::SaveFail;
     match e {
         SaveFail::NotStarted(io) => io_err(io, "Couldn't save into SHULL Science"),
+        SaveFail::Loading => err(
+            "drive-folder-missing",
+            "Google Drive is still loading SHULL Science, so nothing is saved yet. File Butler saves it by itself once it has.",
+            true,
+        ),
         SaveFail::Taken => err("name-taken", e.message(rel), true),
         SaveFail::CutOff(_) => err(CUT_OFF, e.message(rel), true),
         SaveFail::Changed => err("other", e.message(rel), true),
@@ -1201,13 +1207,9 @@ impl Job<'_> {
             }
         }
 
-        for c in &p.create {
-            let abs = self
-                .ctx
-                .lib
-                .resolve(c)
-                .map_err(|e| err("other", e.to_string(), false))?;
-            fs::create_dir_all(&abs).map_err(|e| io_err(&e, "Can't make the folder"))?;
+        if !one {
+            // In Google Drive the save itself makes it.
+            fs::create_dir_all(&folder).map_err(|e| io_err(&e, "Can't make the folder"))?;
         }
 
         let mut tracked =
@@ -1653,8 +1655,12 @@ impl Job<'_> {
                             ),
                             Some(&self.job_id),
                         );
-                        fs::create_dir_all(&abs)
-                            .map_err(|e| io_err(&e, "Can't make the SHULL Science folder"))?;
+                        crate::drive_save::make_folder(dl, &abs).map_err(|e| match e {
+                            crate::drive_save::SaveFail::NotStarted(io) => {
+                                io_err(&io, "Can't make the SHULL Science folder")
+                            }
+                            e => err("drive-folder-missing", e.message(c), true),
+                        })?;
                     }
                 }
                 if p.folder.is_empty() {

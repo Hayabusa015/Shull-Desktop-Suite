@@ -14,7 +14,7 @@ type Tab = 'ready' | 'needs' | 'duplicate' | 'older' | 'in-library';
 const KIND_ICON: Record<string, JSX.Element> = { downloads: <Download size={22} />, drive: <Usb size={22} />, 'google-drive': <Cloud size={22} />, folder: <FolderOpen size={22} /> };
 const TABS: { id: Tab; label: string; hint: string }[] = [
   { id: 'ready', label: 'Ready to file', hint: 'Recognized: WorkWork name and folder are known.' },
-  { id: 'needs', label: 'Needs you', hint: 'Copied to "Imported - To Sort" and listed in the Inbox for you to identify.' },
+  { id: 'needs', label: 'Needs you', hint: 'Copied in and listed in the Inbox for you to identify.' },
   { id: 'duplicate', label: 'Exact copies', hint: 'Same content as another file in this import: only one is brought in.' },
   { id: 'older', label: 'Older versions', hint: 'A newer copy in the same folder is imported instead.' },
   { id: 'in-library', label: 'Already in library', hint: 'You already have this exact file.' },
@@ -205,10 +205,10 @@ export function ImportWizard({ profile, onClose, onView, go }: { profile: Profil
               </div>
             </section>
             <div className="wiz-options panel">
-              <div className="seg" role="group" aria-label="How to import">
+              {!profile.inDrive && <div className="seg" role="group" aria-label="How to import">
                 <button type="button" aria-pressed={mode === 'organize'} disabled={profile.kind !== 'teaching'} onClick={() => setMode('organize')}><Library size={15} /> Organize with WorkWork names</button>
                 <button type="button" aria-pressed={mode === 'as-is'} onClick={() => setMode('as-is')}><Copy size={15} /> Keep my folders as they are</button>
-              </div>
+              </div>}
               {mode === 'as-is' && (
                 <label className="switch" title="For a folder that's already organized the way you want, like SHULL Science in Google Drive">
                   <input type="checkbox" checked={merge} onChange={(e) => { setMerge(e.target.checked); setTarget(e.target.checked ? '' : 'Imported'); }} /><span className="track" aria-hidden />

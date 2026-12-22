@@ -6,6 +6,7 @@ Finished documents now live in one place, the SHULL Science folder in Google Dri
 
 - Saving puts a document straight into its unit and section folder, once, and reads it back to be sure. There is no second copy on the PC.
 - If the PC goes to sleep or Google Drive closes in the middle of a save, the document is kept and the save is finished by itself.
+- Downloads, imports and files you drag in are saved the same way. What still needs a decision waits in the Inbox on this PC, and goes to Google Drive once you file it.
 - Teaching documents no longer use Backup or Home and school sync. Google Drive does that job, and keeps earlier versions for 30 days.
 - Moving, renaming or deleting a document in the app does the same in SHULL Science, on both PCs. A deleted document can be put back from the bin for 30 days.
 

@@ -129,6 +129,60 @@ fn the_move_lists_only_what_this_pc_alone_has_and_leaves_old_copies_out() {
     assert!(!of("10.4 Practice Set.md").suggested);
 }
 
+/// Two units can each have a "Study Guide.docx". One must never replace the other.
+#[test]
+fn a_name_alone_never_makes_two_documents_one() {
+    let e = env();
+    let (pc, dr) = (e.lib.root().to_path_buf(), e.drive.clone());
+    let old = |root: &Path, rel: &str, bytes: &[u8]| {
+        put(root, rel, bytes);
+        aged(root, rel, 5);
+    };
+    // Another unit, another section, last year's exam: other documents, and nothing is replaced.
+    put(&pc, "Chemistry/Unit 02 - Atoms/Study Guide.docx", b"unit two");
+    old(&dr, "Chemistry/Unit 01 - Matter/Study Guide.docx", b"unit one");
+    put(&pc, "Physics/Unit 01 - Motion/Section 01.3 - Graphs/Exit Ticket.docx", b"1.3");
+    old(&dr, "Physics/Unit 01 - Motion/Section 01.2 - Speed/Exit Ticket.docx", b"1.2");
+    put(&pc, "Geology/Exams/2026-27 Midterm/Exam.docx", b"this year");
+    old(&dr, "Geology/Exams/2025-26 Midterm/Exam.docx", b"last year");
+    // The same unit and no section to tell them apart: one document in two versions.
+    put(&pc, "Physics/Unit 02 - Forces/Notes.docx", b"newer");
+    old(&dr, "Physics/Unit 2/Worksheets/Notes.docx", b"older");
+    // The name says the unit itself, wherever it lies.
+    put(&pc, "Physics/P1.2 Lab.docx", b"newer lab");
+    old(&dr, "Physics/Unit 01 - Motion/Labs/P1.2 Lab.docx", b"older lab");
+    let p = e.plan();
+    let of = |n: &str| p.items.iter().find(|i| i.path.contains(n)).unwrap_or_else(|| panic!("{n}: {p:#?}"));
+    for n in ["Study Guide", "Exit Ticket", "Exam.docx"] {
+        assert!(of(n).kind == MoveKind::New && of(n).over.is_none(), "{:#?}", of(n));
+    }
+    for (n, to) in [
+        ("Notes", "Physics/Unit 2/Worksheets/Notes.docx"),
+        ("P1.2 Lab", "Physics/Unit 01 - Motion/Labs/P1.2 Lab.docx"),
+    ] {
+        assert!(of(n).kind == MoveKind::Differs && of(n).to == to, "{:#?}", of(n));
+    }
+}
+
+#[test]
+fn two_on_this_pc_for_one_place_are_not_both_suggested() {
+    let e = env();
+    let (pc, dr) = (e.lib.root().to_path_buf(), e.drive.clone());
+    let name = "P1.2 Practice Set - Acceleration.docx";
+    put(&pc, NEW, b"newest");
+    put(&pc, &format!("Physics/Old/{name}"), b"older copy");
+    aged(&pc, &format!("Physics/Old/{name}"), 9);
+    put(&dr, "Physics/Unit 02 - Forces/P2.1 Lab.docx", b"there");
+    let p = e.plan();
+    assert_eq!(p.items.len(), 2, "{p:#?}");
+    assert_eq!(p.items[0].to, p.items[1].to);
+    let chosen = picks(&p);
+    assert_eq!(chosen.len(), 1);
+    assert_eq!(chosen[0].path, NEW);
+    assert!(carry(&e.db, &e.lib, &e.pack, &chosen, &|_| {}).unwrap().is_empty());
+    assert_eq!(fs::read(e.drive.join(&chosen[0].to)).unwrap(), b"newest");
+}
+
 #[test]
 fn after_the_move_the_library_is_shull_science_and_the_old_folder_is_untouched() {
     let e = env();
@@ -227,6 +281,14 @@ fn the_opening_check_tells_what_reached_google_and_makes_missing_unit_folders() 
     fs::create_dir_all(e.drive.join("Chemistry/Unit 03 - The Periodic Table")).unwrap();
     let st = status_with(&e.db, &lib, &e.pack, &|_| None);
     assert!(st.missing_folders.iter().any(|f| f.starts_with("Chemistry/Unit 01")));
+    // Google Drive shows another unit while the folders are about to be made: not now.
+    let later = e.drive.join("Chemistry/Unit 01 - Chemistry & Measurement");
+    drive_save::settle::meanwhile({
+        let later = later.clone();
+        move || fs::create_dir_all(later).unwrap()
+    });
+    assert_eq!(make_folders(&e.db, &lib, &e.pack), Err(drive_save::LOADING.to_string()));
+    fs::remove_dir(&later).unwrap();
     let before = scan(&e.drive);
     let made = make_folders(&e.db, &lib, &e.pack).unwrap();
     assert_eq!(made, st.missing_folders);

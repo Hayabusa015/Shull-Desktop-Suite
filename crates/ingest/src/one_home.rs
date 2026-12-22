@@ -16,7 +16,7 @@ use file_registry::{Library, ProfileDb};
 use regex::Regex;
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 use std::sync::OnceLock;
@@ -71,6 +71,24 @@ fn norm_dir(name: &str) -> String {
 /// A path as compared: every part through `norm_dir`.
 fn norm_path(rel: &str) -> String {
     rel.split('/').map(norm_dir).collect::<Vec<_>>().join("/")
+}
+
+/// A document's path as compared: its folder through `norm_path`, its own name without case.
+fn norm_file(rel: &str) -> String {
+    let (folder, name) = rel.rsplit_once('/').unwrap_or(("", rel));
+    format!("{}/{}", norm_path(folder), name.to_lowercase())
+}
+
+/// Are these two documents of one name in the same unit, and not in two different sections of it?
+fn same_unit(a: &str, b: &str) -> bool {
+    let place = |rel: &str| {
+        let parts: Vec<String> = rel.split('/').map(norm_dir).collect();
+        let folders = parts.split_last().map_or(&[][..], |(_, f)| f);
+        let unit = folders.get(1).filter(|u| u.starts_with("unit ")).cloned();
+        (unit, folders.iter().find(|f| f.starts_with("section ")).cloned())
+    };
+    let ((ua, sa), (ub, sb)) = (place(a), place(b));
+    ua.is_some() && ua == ub && (sa.is_none() || sb.is_none() || sa == sb)
 }
 
 fn skipped(name: &str) -> bool {
@@ -270,8 +288,22 @@ fn target_on(dirs: &HashMap<String, String>, rel: &str) -> String {
     }
 }
 
-/// Where WorkWork's rules put this document in SHULL Science; else the same place it has here.
-fn destination(drive: &Library, pack: &RulePack, dirs: &HashMap<String, String>, f: &Found, course: &str) -> (String, bool) {
+struct Destination {
+    to: String,
+    /// The name itself says which unit it's for.
+    known: bool,
+    /// Why WorkWork's rules can't place it. `to` is then the same place it has here.
+    why: Option<&'static str>,
+}
+
+/// Where WorkWork's rules put this document in SHULL Science.
+fn destination(
+    drive: &Library,
+    pack: &RulePack,
+    dirs: &HashMap<String, String>,
+    f: &Found,
+    course: &str,
+) -> Destination {
     let slug = pack
         .courses
         .values()
@@ -286,9 +318,22 @@ fn destination(drive: &Library, pack: &RulePack, dirs: &HashMap<String, String>,
         pack,
         Thresholds::default(),
     );
+    let known = c.unit.is_some() || c.section.is_some();
     match routing::route(drive, pack, &c, &f.name) {
-        Route::Place(p) if !p.folder.is_empty() => (format!("{}/{}", p.folder, f.name), true),
-        _ => (target_on(dirs, &f.rel), false),
+        Route::Place(p) if !p.folder.is_empty() => Destination {
+            to: format!("{}/{}", p.folder, f.name),
+            known: true,
+            why: None,
+        },
+        _ => Destination {
+            to: target_on(dirs, &f.rel),
+            known,
+            why: Some(if known {
+                "WorkWork's rules can't tell which folder it goes in."
+            } else {
+                "Its name doesn't say which unit it belongs to."
+            }),
+        },
     }
 }
 
@@ -356,6 +401,8 @@ pub fn plan(db: &ProfileDb, lib: &Library, pack: &RulePack) -> MovePlan {
     // Drive's documents by course and size: only the ones that could be the same are opened.
     let mut by_size: HashMap<(String, u64), Vec<&Found>> = HashMap::new();
     let mut by_name: HashMap<(String, String), Vec<&Found>> = HashMap::new();
+    let by_path: HashMap<String, &Found> =
+        dr.files.iter().map(|f| (norm_file(&f.rel), f)).collect();
     for f in &dr.files {
         let c = course_of(&f.rel, &courses);
         by_size.entry((c.clone(), f.size)).or_default().push(f);
@@ -385,14 +432,17 @@ pub fn plan(db: &ProfileDb, lib: &Library, pack: &RulePack) -> MovePlan {
             out.same += 1;
             continue;
         }
-        // The same name in the same course is the same document in another version. The one in the
-        // matching folder, when there are several.
+        // The same document in another version: the one by its name in the same folder, where the
+        // rules put it, or in the same unit. In another unit only when the name itself says which
+        // unit it's for: two units can both have a "Study Guide.docx".
+        let there = destination(&drive_lib, pack, &dirs, f, &course);
         let named = by_name.get(&(course.clone(), f.name.to_lowercase()));
-        let other = named.and_then(|v| {
-            v.iter()
-                .find(|d| norm_path(&d.rel) == norm_path(&f.rel))
-                .or(v.first())
-        });
+        let named = named.map_or(&[][..], |v| v.as_slice());
+        let other = by_path
+            .get(&norm_file(&f.rel))
+            .or_else(|| by_path.get(&norm_file(&there.to)))
+            .or_else(|| named.iter().find(|d| same_unit(&d.rel, &f.rel)))
+            .or_else(|| named.first().filter(|_| there.known && named.len() == 1));
         let mut item = MoveItem {
             kind: MoveKind::New,
             name: f.name.clone(),
@@ -416,8 +466,7 @@ pub fn plan(db: &ProfileDb, lib: &Library, pack: &RulePack) -> MovePlan {
             item.suggested = f.modified > d.modified;
             item.why = (!item.suggested).then(|| "The one in SHULL Science is newer.".into());
         } else {
-            let (to, known) = destination(&drive_lib, pack, &dirs, f, &course);
-            item.to = to;
+            item.to = there.to;
             item.why = if second_copy(&f.name) {
                 Some("It looks like a second copy.".into())
             } else if !f
@@ -428,15 +477,27 @@ pub fn plan(db: &ProfileDb, lib: &Library, pack: &RulePack) -> MovePlan {
                 Some("It isn't a Word, PowerPoint, Excel or PDF document.".into())
             } else if taken_out(db, &f.rel) {
                 Some("It was in SHULL Science before and was taken out.".into())
-            } else if !known {
-                Some("Its name doesn't say which unit it belongs to.".into())
             } else {
-                None
+                there.why.map(String::from)
             };
             item.suggested = item.why.is_none();
         }
         item.unit = item.to.split('/').nth(1).unwrap_or_default().to_string();
         out.items.push(item);
+    }
+    // Two on this PC for one place in SHULL Science: the newest.
+    let mut newest: HashMap<String, Option<i64>> = HashMap::new();
+    for i in out.items.iter().filter(|i| i.suggested) {
+        let n = newest.entry(i.to.to_lowercase()).or_default();
+        *n = (*n).max(i.pc_modified);
+    }
+    let mut chosen: HashSet<String> = HashSet::new();
+    for i in out.items.iter_mut().filter(|i| i.suggested) {
+        let place = i.to.to_lowercase();
+        if newest[&place] != i.pc_modified || !chosen.insert(place) {
+            i.suggested = false;
+            i.why = Some("Another one on this PC goes to the same place.".into());
+        }
     }
     matched.sort_unstable();
     matched.dedup();
@@ -453,8 +514,7 @@ pub fn plan(db: &ProfileDb, lib: &Library, pack: &RulePack) -> MovePlan {
 
 /// SHULL Science as the library will be, with File Butler's own files kept where they are now.
 fn drive_library(root: &Path, lib: &Library, pack: &RulePack) -> Result<Library, String> {
-    let own = lib.own_dir().parent().map(Path::to_path_buf).unwrap_or_default();
-    Library::in_drive(root, own)
+    Library::in_drive(root, lib.on_this_pc())
         .map(|l| {
             l.with_courses(
                 pack.courses
@@ -643,6 +703,12 @@ pub fn make_folders(db: &ProfileDb, lib: &Library, pack: &RulePack) -> Result<Ve
         return Err(file_registry::library::LibraryError::DriveClosed.to_string());
     }
     let missing = routing::missing_folders(lib, pack);
+    if !missing.is_empty() {
+        drive_save::settle::wait();
+        if routing::missing_folders(lib, pack) != missing {
+            return Err(drive_save::LOADING.into());
+        }
+    }
     for rel in &missing {
         let _ = db.log_activity(
             "drive.folder",

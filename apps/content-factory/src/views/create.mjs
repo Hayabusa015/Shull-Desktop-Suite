@@ -344,7 +344,7 @@ export function install(app) {
     const optionDefs = optionsFor(family.id);
     const pictureCap = cleanCap(state.settings?.pictureCap);
     // Pictures by Codex: only when WorkWork's list allows it for this template and Matt picked it. A deck's are
-    // in the Studio look; any other document's in the picture style he picked (its words go to Codex).
+    // in the Studio look; any other document's in the picture style they picked (its words go to Codex).
     const deck = templateFor(family.id)?.type === 'Slides';
     const style = deck ? null : jobPictureStyle(family.id, options);
     const pictures = wantsPictures(options) && optionDefs.some((d) => d.id === 'pictures') && (deck || style)

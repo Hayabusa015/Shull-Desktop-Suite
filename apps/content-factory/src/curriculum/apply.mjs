@@ -3,7 +3,7 @@
  * Content Factory never writes to WorkWork's courses/. Apply makes a change folder on this computer and
  * runs Claude Code in the WorkWork clone, where WorkWork's own Secretary writes one PENDING change record
  * (§1a step 1). Matt then approves or rejects that record here, in their own words; a second run records
- * his decision and, when approved, the Secretary implements and verifies it (§1a steps 2–4). File
+ * the decision and, when approved, the Secretary implements and verifies it (§1a steps 2–4). File
  * Butler follows the changed codes on its own, as a preview Matt approves (§1a step 5).
  *
  * The prompts point to WorkWork's rules and never restate them. Each run ends by writing one small
@@ -100,7 +100,7 @@ export function decisionPrompt(change, dir, { changeId, path, approve, words, at
   return `# Curriculum change from Content Factory: Matt's decision on ${changeId}
 
 Matt ${approve ? 'approved' : 'rejected'} ${changeId} in Content Factory (\`governance/CHANGE_CONTROL.md\` §1a step 2).
-His words, typed in Content Factory on ${at}, verbatim: ${say(words)}
+Matt's words, typed in Content Factory on ${at}, verbatim: ${say(words)}
 
 The change folder is \`${dir}\` (\`${CHANGE_FILES.change}\` and \`${CHANGE_FILES.proposed}\`, as before).
 

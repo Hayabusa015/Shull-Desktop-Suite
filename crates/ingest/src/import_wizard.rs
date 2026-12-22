@@ -10,14 +10,14 @@
 //!      merely because their filenames are similar");
 //!    - files already in the library (by content) are skipped.
 //! 3. **Plan**: each kept file is classified (teaching profile) and routed like an automatic intake:
-//!    *ready* (name and folder known) or *needs you* (copied to a "to sort" folder and put in the Inbox).
-//!    "As-is" mode copies everything keeping its folder structure instead.
+//!    *ready* (name and folder known) or *needs you* (copied to a "to sort" folder on this PC and put
+//!    in the Inbox). "As-is" mode copies everything keeping its folder structure instead.
 //! 4. **Execute**: verified copies (journaled, never overwriting). Sources are only read, except the
 //!    optional Downloads cleanup, which sends redundant copies to the Recycle Bin, and only once their
 //!    content is safely in the library.
 
 use crate::index;
-use crate::library_ops::{unique_path, KeepSource};
+use crate::library_ops::{self, unique_path, KeepSource};
 use crate::pipeline::Proposal;
 use crate::txn::{self, Options, Release};
 use classify::parse::strip_decorations;
@@ -322,6 +322,11 @@ pub fn plan(
             ));
             continue;
         }
+        if let Some(at) = waits_in_inbox(db, lib, &f.sha) {
+            let why = "Already waiting in the Inbox".into();
+            items.push(mk(id, f, Bucket::InLibrary, why, Some(at)));
+            continue;
+        }
         let name = f.path.file_name().unwrap().to_string_lossy().to_string();
         let mut item = mk(id, f, Bucket::Needs, String::new(), None);
         let Some(pack) = pack else {
@@ -430,30 +435,50 @@ fn copy_in(
     sha: &str,
     folder_rel: &str,
     name: &str,
-) -> Result<String, String> {
+) -> Result<(), String> {
+    if !lib.holds_documents(folder_rel) {
+        return Err(library_ops::IN_A_COURSE.into());
+    }
     let folder = lib.resolve(folder_rel).map_err(|e| e.to_string())?;
-    fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
     let target = folder.join(name);
     if target.exists() && sha256_file(&target).map(|h| h == sha).unwrap_or(false) {
-        return Ok(index::rel_path(lib, &target)); // identical file already there
+        return Ok(()); // identical file already there
     }
-    let (dst, _) = unique_path(&folder, name);
-    txn::move_file(
-        db,
-        src,
-        &dst,
-        sha,
-        None,
-        &KeepSource,
-        Options {
-            force_copy: true,
-            ..Default::default()
-        },
-    )
-    .map_err(|e| e.to_string())?;
-    let rel = index::rel_path(lib, &dst);
-    let _ = index::add(db, lib, &rel);
-    Ok(rel)
+    library_ops::copy_in(db, lib, src, &unique_path(&folder, name).0, sha).map(|_| ())
+}
+
+/// Copy a file that needs a decision to the "to sort" folder. It waits there, on this PC, until it's
+/// filed from the Inbox: nothing undecided goes into Google Drive.
+fn copy_to_sort(
+    db: &ProfileDb,
+    lib: &Library,
+    src: &Path,
+    sha: &str,
+    day: &str,
+    name: &str,
+) -> Result<PathBuf, String> {
+    let (dst, _) = unique_path(&lib.on_this_pc().join(TO_SORT).join(day), name);
+    let copy = Options {
+        force_copy: true,
+        ..Default::default()
+    };
+    txn::move_file(db, src, &dst, sha, None, &KeepSource, copy).map_err(|e| e.to_string())?;
+    if !lib.is_in_drive() {
+        let _ = index::add(db, lib, &index::rel_path(lib, &dst));
+    }
+    Ok(dst)
+}
+
+/// This content already waits in the Inbox from an earlier import, on this PC.
+fn waits_in_inbox(db: &ProfileDb, lib: &Library, sha: &str) -> Option<String> {
+    let to_sort = lib.on_this_pc().join(TO_SORT);
+    let mut q = db
+        .conn
+        .prepare("SELECT src_path FROM ingest_items WHERE sha256=?1 AND status='review'")
+        .ok()?;
+    let at: Vec<String> = q.query_map([sha], |r| r.get(0)).ok()?.flatten().collect();
+    at.into_iter()
+        .find(|p| Path::new(p).starts_with(&to_sort) && Path::new(p).exists())
 }
 
 /// Carry out a plan. `progress(done, total)` is called per file.
@@ -475,6 +500,7 @@ pub fn execute(
     for it in plan.items.iter().filter(|i| i.bucket == Bucket::InLibrary) {
         safe.insert(it.sha.clone());
     }
+    crate::drive_save::finish(db, lib); // documents cut off on an earlier try
     let mut done = 0;
     for it in plan
         .items
@@ -529,14 +555,7 @@ pub fn execute(
                 )?;
                 rep.filed += 1;
             } else {
-                let rel = copy_in(
-                    db,
-                    lib,
-                    &src,
-                    &it.sha,
-                    &format!("{TO_SORT}/{day}"),
-                    &it.file_name,
-                )?;
+                let abs = copy_to_sort(db, lib, &src, &it.sha, day, &it.file_name)?;
                 // The copy waits in the Inbox, where it can be identified and filed like any download.
                 let mut p = it.proposal.clone().unwrap_or(Proposal {
                     classification: None,
@@ -554,7 +573,6 @@ pub fn execute(
                         .unwrap_or_default(),
                     it.reason
                 );
-                let abs = lib.root().join(&rel);
                 db.conn
                     .execute(
                         "INSERT INTO ingest_items (id, watched_folder_id, src_path, stage, sha256, status, updated_at, original_name, size, mtime_ms, proposal_json, created_at)

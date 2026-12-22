@@ -177,8 +177,17 @@ impl Library {
         self.in_drive
     }
 
+    /// Is this path among the documents? In Google Drive only the course folders hold them: the brand
+    /// files and upload inbox beside them aren't documents, and nothing is kept loose at the top.
+    pub fn holds_documents(&self, rel: &str) -> bool {
+        let top = rel.trim_start_matches('/').split('/').next().unwrap_or("");
+        !self.in_drive
+            || self.courses.is_empty()
+            || self.courses.iter().any(|(c, _)| c.eq_ignore_ascii_case(top))
+    }
+
     /// The folders documents are looked for in: the whole library or, in Google Drive, only the
-    /// course folders that are there (the brand files and upload inbox beside them aren't documents).
+    /// course folders that are there.
     pub fn document_folders(&self) -> Vec<PathBuf> {
         if !self.in_drive || self.courses.is_empty() {
             return vec![self.root.clone()];
@@ -188,8 +197,7 @@ impl Library {
             .flatten()
             .flatten()
             .filter(|e| {
-                let n = e.file_name().to_string_lossy().to_string();
-                self.courses.iter().any(|(c, _)| c.eq_ignore_ascii_case(&n)) && e.path().is_dir()
+                self.holds_documents(&e.file_name().to_string_lossy()) && e.path().is_dir()
             })
             .map(|e| e.path())
             .collect()
@@ -199,6 +207,12 @@ impl Library {
     /// reach: its documents are then unknown, not gone.
     pub fn reachable(&self) -> bool {
         !self.in_drive || self.root.is_dir()
+    }
+
+    /// The folder on this PC File Butler's own files are in: the library itself, or for one in Google
+    /// Drive the folder beside it on this PC.
+    pub fn on_this_pc(&self) -> &Path {
+        &self.own
     }
 
     /// File Butler's own folder (`.butler`): earlier versions, previews, quarantine.

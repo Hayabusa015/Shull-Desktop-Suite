@@ -1349,7 +1349,7 @@ pub fn set_pinned(db: &ProfileDb, revision_id: &str, pinned: bool) -> Result<(),
 /// and counts the move so a linked PC can tell that this is the newest location (sync).
 pub fn on_moved(db: &ProfileDb, old: &str, new: &str) {
     let _ = db.conn.execute(
-        "UPDATE resource_files SET current_path = ?2 || substr(current_path, length(?1) + 1), location_seq = location_seq + 1 WHERE current_path = ?1 OR current_path LIKE ?1 || '/%'",
+        "UPDATE resource_files SET current_path = ?2 || substr(current_path, length(?1) + 1), location_seq = location_seq + 1 WHERE current_path = ?1 OR substr(current_path, 1, length(?1) + 1) = ?1 || '/'",
         params![old, new],
     );
 }
@@ -1357,7 +1357,7 @@ pub fn on_moved(db: &ProfileDb, old: &str, new: &str) {
 /// A library file or folder went to the Recycle Bin: its resources are archived (history stays).
 pub fn on_recycled(db: &ProfileDb, rel: &str) {
     let _ = db.conn.execute(
-        "UPDATE resources SET archived=1 WHERE id IN (SELECT v.resource_id FROM resource_files f JOIN variants v ON v.id=f.variant_id WHERE f.current_path = ?1 OR f.current_path LIKE ?1 || '/%')",
+        "UPDATE resources SET archived=1 WHERE id IN (SELECT v.resource_id FROM resource_files f JOIN variants v ON v.id=f.variant_id WHERE f.current_path = ?1 OR substr(f.current_path, 1, length(?1) + 1) = ?1 || '/')",
         [rel],
     );
 }
