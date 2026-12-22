@@ -79,6 +79,7 @@ test('the details of a document show at every window size, beside or under a lis
   await toUnit7(page);
   await check('chem_u07_s7.1_avogadro.png', beside); // a unit, which has two tabs above the list
   await enter(page, 'Worksheets');
+  await panel.waitFor({ state: 'detached' }); // nothing is chosen in the folder that opened, so the details go
   await check('7.2 Practice Set.docx', beside);
   assert.deepEqual(errors, []);
   await page.close();
