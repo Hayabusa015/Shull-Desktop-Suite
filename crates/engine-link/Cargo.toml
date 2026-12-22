@@ -11,3 +11,4 @@ serde_json.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 widestring = "1"
+windows-sys = { version = "0.61", features = ["Win32_Foundation"] }

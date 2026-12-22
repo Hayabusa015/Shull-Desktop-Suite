@@ -26,6 +26,13 @@ fn engine(name: &str) -> Engine {
             });
         }
         "size" => reply.send(Ok(json!(args["text"].as_str().map(str::len)))),
+        "count" => {
+            let news = reply.progress();
+            for i in 1..=args.as_u64().unwrap() {
+                news.send(json!([i, args]));
+            }
+            reply.send(Ok(json!("done")));
+        }
         "big" => reply.send(Ok(json!("é".repeat(args.as_u64().unwrap() as usize)))),
         _ => reply.send(Err(json!("not allowed"))),
     })
@@ -40,8 +47,11 @@ struct Window {
 
 impl Window {
     fn open(name: &str) -> Window {
+        Self::run(&[name])
+    }
+    fn run(args: &[&str]) -> Window {
         let mut child = Command::new(env!("CARGO_BIN_EXE_engine-link-probe"))
-            .arg(name)
+            .args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -240,4 +250,59 @@ fn only_the_signed_in_user_may_open_the_pipe() {
     who.sort_unstable();
     // S-1-3-4: the pipe's owner. S-1-5-18: SYSTEM.
     assert_eq!(who, ["S-1-3-4", "S-1-5-18"], "{}", String::from_utf8_lossy(&out.stderr));
+}
+
+#[test]
+fn news_about_a_request_comes_before_its_answer() {
+    let n = name("news");
+    let _e = engine(&n);
+    let mut w = Window::open(&n);
+    w.send(json!({ "id": "a", "cmd": "count", "args": 3 }));
+    for i in 1..=3 {
+        assert_eq!(w.next(), json!({ "id": "a", "progress": [i, 3] }));
+    }
+    assert_eq!(w.next(), json!({ "id": "a", "ok": "done" }));
+}
+
+#[test]
+fn what_reaches_the_window_is_plain_ascii() {
+    let n = name("ascii");
+    let _e = engine(&n);
+    let mut c = Command::new(env!("CARGO_BIN_EXE_engine-link-probe")).arg(&n).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    let said = "Señal → 25 °C, Δv 🧪 \u{2028} \"quoted\"";
+    writeln!(c.stdin.as_mut().unwrap(), "{}", json!({ "id": 1, "cmd": "echo", "args": said })).unwrap();
+    let mut line = Vec::new();
+    BufReader::new(c.stdout.take().unwrap()).read_until(b'\n', &mut line).unwrap();
+    let _ = (c.kill(), c.wait());
+    assert!(line.is_ascii(), "{}", String::from_utf8_lossy(&line));
+    assert_eq!(serde_json::from_slice::<Value>(&line).unwrap()["ok"], json!(said));
+}
+
+/// End a program and everything it started, as the desktop app does when its window closes.
+fn end_with_all_it_started(c: &mut Child) {
+    #[cfg(windows)]
+    assert!(Command::new("taskkill").args(["/T", "/F", "/PID", &c.id().to_string()]).status().unwrap().success());
+    #[cfg(not(windows))]
+    c.kill().unwrap();
+    c.wait().unwrap();
+}
+
+#[test]
+fn the_bridge_starts_the_engine_and_closing_the_window_leaves_it_running() {
+    let n = name("start");
+    let mut first = Window::run(&["or-start", &n]);
+    assert_eq!(first.next(), json!({ "event": "engine-starting", "payload": null }));
+    first.send(json!({ "id": 1, "cmd": "pid", "args": null }));
+    let pid = first.next()["ok"].clone();
+    assert!(pid.is_number() && pid != json!(first.child.id()));
+    end_with_all_it_started(&mut first.child);
+    // The engine must not hold the first window's output open: the window would never hear that the bridge ended.
+    assert!(matches!(first.lines.recv_timeout(SOON), Err(std::sync::mpsc::RecvTimeoutError::Disconnected)), "the output is closed");
+
+    // A second window finds the same engine, and nothing is started again.
+    let mut second = Window::run(&["or-start", &n]);
+    second.send(json!({ "id": 2, "cmd": "pid", "args": null }));
+    assert_eq!(second.next(), json!({ "id": 2, "ok": pid }));
+    second.send(json!({ "id": 3, "cmd": "quit", "args": null }));
+    second.ends();
 }
