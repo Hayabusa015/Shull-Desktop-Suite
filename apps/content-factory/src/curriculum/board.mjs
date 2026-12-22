@@ -13,6 +13,7 @@
  * move up one. When a section leaves a unit (moved or removed), its old code is either retired ("never
  * reused", as Chemistry already does) or the gap is closed, as Matt chooses on the board. A retired code
  * is never given to another section. */
+import { APP } from '../core/name.mjs';
 
 const lf = (t) => String(t).replace(/\r\n?/g, '\n');
 
@@ -124,8 +125,8 @@ export function readRoadmap(cur, course, text) {
     const same = off && raw && !off.warning && !raw.warning
       && live.length === off.sections.length
       && live.every((p, k) => `${b.number}.${p.slot}` === off.sections[k].code && sameTitle(off.sections[k].title, p.title, k === live.length - 1) && p.ext === !!off.sections[k].ext);
-    if (!shapeName) { unit.locked = true; unit.why = "Its heading is written in a way Content Factory can't rewrite yet."; }
-    else if (!same) { unit.locked = true; unit.why = off?.warning ?? raw?.warning ?? "Content Factory reads this unit's list differently from WorkWork, so it won't rewrite it."; }
+    if (!shapeName) { unit.locked = true; unit.why = `Its heading is written in a way ${APP} can't rewrite yet.`; }
+    else if (!same) { unit.locked = true; unit.why = off?.warning ?? raw?.warning ?? `${APP} reads this unit's list differently from WorkWork, so it won't rewrite it.`; }
     return unit;
   });
   return { course, eol, lines, range, blocks, units, problem: null };

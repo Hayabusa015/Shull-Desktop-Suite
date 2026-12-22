@@ -8,6 +8,7 @@
 import { REFERENCE, refName } from '../create/refs.mjs';
 import { EARLIER } from '../create/earlier.mjs';
 import { CHECK_RESULT } from './doccheck.mjs';
+import { APP } from '../core/name.mjs';
 
 export const FILES = { ticket: 'job.json', prompt: 'prompt.md', finished: 'finished.json', receipt: 'receipt.json' };
 const ULID = /^[0-9A-HJKMNP-TV-Z]{26}$/;
@@ -69,7 +70,7 @@ export async function createJobFolder(sys, outboxDir, ticket, prompt, { copies =
     refNames.add(r.name.toLowerCase());
     if (!(r.bytes instanceof Uint8Array) || !r.bytes.length) throw new Error(`${r.name} couldn't be read. Attach it again.`);
   }
-  if (references.length && !sys.writeBytes) throw new Error('This version of Content Factory can\'t save attached files. Update it and try again.');
+  if (references.length && !sys.writeBytes) throw new Error(`This version of ${APP} can't save attached files. Update it and try again.`);
   await sys.mkdir(dir);
   const text = ticketText(ticket);
   await writeAtomic(sys, dir, FILES.ticket, text);

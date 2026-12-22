@@ -223,7 +223,7 @@ pub fn act(
     record(ctx, &job_id, id, None, None)?;
     let _ = ctx.db.log_activity(
         "job.file-request",
-        &format!("Content Factory asked to save job {}", short(&job_id)),
+        &format!("Fenix asked to save job {}", short(&job_id)),
         Some(&job_id),
     );
     let replace = req.replace.clone();
@@ -313,7 +313,7 @@ fn refuse(
     let _ = ctx.db.log_activity(
         "job.file-request",
         &format!(
-            "Content Factory asked to save job {}; it wasn't: {reason}",
+            "Fenix asked to save job {}; it wasn't: {reason}",
             short(job_id)
         ),
         Some(job_id),

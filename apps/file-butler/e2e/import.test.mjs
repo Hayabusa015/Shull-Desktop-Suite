@@ -25,11 +25,11 @@ before(async () => {
 });
 after(async () => { await browser?.close(); server?.kill(); });
 
-async function openWizard() {
+async function openWizard(query = '') {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
-  await page.goto(URL_);
+  await page.goto(URL_ + query);
   await page.locator('.import-cta').click();
   await page.locator('.src', { hasText: 'Downloads' }).waitFor();
   return { page, errors };
@@ -70,8 +70,18 @@ test('review groups repeated downloads and imports the chosen files', async () =
   await page.close();
 });
 
-test('keep-my-folders mode and leaving Downloads untouched', async () => {
-  const { page } = await openWizard();
+test('into SHULL Science every document goes where WorkWork says: there is no other way to choose', async () => {
+  const { page, errors } = await openWizard();
+  await page.getByRole('button', { name: /Find documents/ }).click();
+  await page.locator('.bucket').first().waitFor();
+  assert.equal(await page.getByRole('group', { name: 'How to import' }).count(), 0);
+  assert.equal(await page.getByLabel('Into library folder').count(), 0);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('a library on this PC: keep-my-folders mode and leaving Downloads untouched', async () => {
+  const { page } = await openWizard('?two');
   await page.getByRole('button', { name: /Find documents/ }).click();
   await page.locator('.bucket').first().waitFor();
   await page.getByRole('button', { name: /Keep my folders as they are/ }).click();

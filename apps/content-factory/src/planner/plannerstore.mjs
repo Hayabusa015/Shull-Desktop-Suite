@@ -17,6 +17,7 @@
  * since this page loaded it (another computer), the save is refused and reported as a conflict.
  * Nothing here deletes a lesson; removing one is a decision the page shows first (D2). */
 import { upgrade } from './planner.mjs';
+import { APP } from '../core/name.mjs';
 
 const MAX_BYTES = 256 * 1024;
 
@@ -47,7 +48,7 @@ export function plannerStore(db, uid) {
     const msg = {
       quota_exceeded: "The planner's storage is full. Older years need compacting before more can be saved.",
       resource_exhausted: 'Too many saves at once. Wait a moment and try again.',
-      revoked: 'This window lost access to your plans. Reopen Content Factory.',
+      revoked: `This window lost access to your plans. Reopen ${APP}.`,
       invalid_argument: "That couldn't be saved (it may be too large, or this view can't write).",
     }[code] ?? "Your plans couldn't be reached just now. Try again in a moment.";
     return Object.assign(new Error(msg), { code });

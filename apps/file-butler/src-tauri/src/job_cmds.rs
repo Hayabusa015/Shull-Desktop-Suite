@@ -48,7 +48,7 @@ pub fn outbox_check(state: S) -> Cmd<String> {
         let s = lock(&state);
         let p = s.active()?;
         let Some((path, true)) = ingest::jobs::outbox(&p.db) else {
-            return Err("Choose the same outbox as Content Factory.".into());
+            return Err("Choose the same outbox as Fenix.".into());
         };
         if p.kind != ProfileKind::Teaching || !s.watching(&p.id) {
             return Err("Open a Teaching profile with file watching enabled.".into());
@@ -71,7 +71,7 @@ pub fn outbox_set(app: AppHandle, state: S, path: Option<String>) -> Cmd<OutboxI
         )
     };
     if !teaching {
-        return Err("Content Factory jobs are filed by a teaching profile.".into());
+        return Err("Fenix jobs are filed by a teaching profile.".into());
     }
     if let Some(p) = &path {
         let dir = std::path::Path::new(p);
@@ -160,7 +160,7 @@ pub fn shull_science_set(state: S, path: Option<String>) -> Cmd<ShullScienceInfo
         let s = lock(&state);
         let p = s.active()?;
         if p.kind != ProfileKind::Teaching {
-            return Err("Content Factory jobs are filed by a teaching profile.".into());
+            return Err("Fenix jobs are filed by a teaching profile.".into());
         }
         if let Some(d) = &path {
             filing::check_shull_science(std::path::Path::new(d), &s.pack)?;

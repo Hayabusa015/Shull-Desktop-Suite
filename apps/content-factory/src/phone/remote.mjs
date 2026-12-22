@@ -19,6 +19,7 @@
 import { FORMS } from '../content/catalog.mjs';
 import { templateFor, optionsFor } from '../content/templates.mjs';
 import { COURSES } from '../build.mjs';
+import { APP } from '../core/name.mjs';
 
 const MAX_BYTES = 200 * 1024;
 const NOTE_MAX = 4000;
@@ -100,9 +101,9 @@ export function remoteStore(db, uid) {
   const words = (e) => {
     const code = e?.code ?? 'unavailable';
     const msg = {
-      quota_exceeded: 'Your Content Factory storage is full.',
+      quota_exceeded: `Your ${APP} storage is full.`,
       resource_exhausted: 'Too many saves at once. Wait a moment and try again.',
-      revoked: 'This window lost access to your storage. Reopen Content Factory.',
+      revoked: `This window lost access to your storage. Reopen ${APP}.`,
       invalid_argument: "That couldn't be saved (it may be too large).",
     }[code] ?? "Your storage couldn't be reached just now. Try again in a moment.";
     return Object.assign(new Error(msg), { code });

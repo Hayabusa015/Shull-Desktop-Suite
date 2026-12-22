@@ -50,11 +50,11 @@ export function ContentFactorySettings({ profile, onView }: Props) {
   return (
     <section className={`card connection${checksPass ? ' connected' : ''}`} aria-labelledby="s-cf">
       <div className="settings-heading">
-        <h2 className="section" id="s-cf">{where === 'joined' ? 'Where finished documents go' : 'Content Factory'}</h2>
+        <h2 className="section" id="s-cf">{where === 'joined' ? 'Where finished documents go' : 'Fenix'}</h2>
         <button className="btn" onClick={refresh}><RefreshCw size={16} /> Check again</button>
       </div>
       {/* Joined, the window has the folder of finished documents and sees to it that both use the same one. */}
-      {where !== 'joined' && <p className="route-note">Choose the same outbox in both apps. Keep File Butler open while saving from Content Factory.</p>}
+      {where !== 'joined' && <p className="route-note">Choose the same outbox in both apps. Keep File Butler open while saving from Fenix.</p>}
       {where !== 'joined' && <div className="storage-step">
         <span className={`step-icon${index && !error ? ' ok' : ''}`}>{index && !error ? <Check size={17} /> : error || outbox ? <AlertTriangle size={17} /> : '1'}</span>
         <div>

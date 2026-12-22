@@ -205,7 +205,7 @@ test('Roll over into a shorter year: what doesn\'t fit is copied unscheduled, no
 });
 
 test('stored data from a newer Content Factory is refused, not guessed at', () => {
-  assert.throws(() => upgrade({ v: 99 }), /newer Content Factory/);
+  assert.throws(() => upgrade({ v: 99 }), /newer Fenix/);
   const y = world().y;
   assert.equal(upgrade(y), y);
 });

@@ -1,9 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Shull">
-  <!-- The suite's mark (ADR-0028): an orbit and a waveform in near-black on the orange tile. -->
-  <rect x="4" y="4" width="248" height="248" rx="60" fill="#FF6B2C"/>
-  <g fill="none" stroke="#080809" stroke-linecap="round" stroke-linejoin="round">
-    <circle cx="128" cy="128" r="84" stroke-width="11" stroke-opacity=".34"/>
-    <path d="M30 134 H76 L95 96 L116 174 L140 62 L163 174 L182 100 L200 134 H226" stroke-width="16"/>
-  </g>
-  <circle cx="187" cy="69" r="13" fill="#080809"/><circle cx="69" cy="187" r="13" fill="#080809"/>
-</svg>

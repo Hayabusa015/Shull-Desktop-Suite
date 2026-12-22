@@ -1,5 +1,7 @@
 # Shull File Butler 0.9.0
 
+The app this belongs to is now called **Fenix** (it was Content Factory), with a new logo. File Butler is the part of it that runs near the clock.
+
 ## One place for every document: SHULL Science
 
 Finished documents now live in one place, the SHULL Science folder in Google Drive. Both PCs open that same folder, so there is nothing to keep matched.

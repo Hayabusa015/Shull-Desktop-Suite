@@ -235,9 +235,9 @@ test('rules: the status bar and Settings say where the rules come from; a non-cl
   await page.close();
 });
 
-test('Content Factory: Settings shows the outbox and the SHULL Science folder; a folder that isn\'t SHULL Science is refused', async () => {
+test('Fenix: Settings shows the outbox and the SHULL Science folder; a folder that isn\'t SHULL Science is refused', async () => {
   const { page, errors } = await open('Settings', '?two'); // before the move to SHULL Science, the folder can be chosen
-  const card = page.locator('section', { hasText: 'Content Factory' }).filter({ has: page.locator('#s-cf') });
+  const card = page.locator('section', { hasText: 'Fenix' }).filter({ has: page.locator('#s-cf') });
   await card.getByText('G:\\My Drive\\SHULL Science').waitFor();
   assert.match(await card.textContent(), /Content Factory Outbox/);
   page.once('dialog', (d) => d.accept('C:\\Users\\Preview\\Desktop'));

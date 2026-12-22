@@ -12,6 +12,7 @@ import { recordParts } from './board.mjs';
 import { knockOnText } from './knockon.mjs';
 import { settingsPath } from '../core/settings.mjs';
 import { newJobId } from '../content/ticket.mjs';
+import { APP } from '../core/name.mjs';
 
 export const CHANGE_SCHEMA = 'shull.curriculum-change/1';
 export const CHANGE_FILES = { change: 'change.json', proposed: 'DECISIONS.proposed.md', prompt: 'record-prompt.md', record: 'record.json', decide: 'decision-prompt.md', decision: 'decision.json' };
@@ -157,7 +158,7 @@ export async function readChange(sys, dir) {
   const change = await readJson(sys, sys.join(dir, CHANGE_FILES.change));
   if (!change || change.schema !== CHANGE_SCHEMA) return null;
   let record = await readJson(sys, sys.join(dir, CHANGE_FILES.record));
-  if (record && record.ok && (!CHG.test(record.changeId ?? '') || !/^governance\/proposals\/[^/\\]+\.md$/.test(record.path ?? ''))) record = { ok: false, problem: 'The record step wrote an answer Content Factory can\'t read.' };
+  if (record && record.ok && (!CHG.test(record.changeId ?? '') || !/^governance\/proposals\/[^/\\]+\.md$/.test(record.path ?? ''))) record = { ok: false, problem: `The record step wrote an answer ${APP} can't read.` };
   let decision = await readJson(sys, sys.join(dir, CHANGE_FILES.decision));
   if (decision && record?.ok && decision.changeId !== record.changeId) decision = null;
   return { dir, change, record, decision, stage: stageOf({ record, decision }) };
@@ -208,7 +209,7 @@ export async function recordStatus(sys, workworkDir, path) {
 /** Is it safe to run Claude Code on the clone for a change now? */
 export function canRun({ jobRunning, changeRunning, localChanges }) {
   if (changeRunning) return { can: false, why: 'A curriculum change is already running.' };
-  if (jobRunning) return { can: false, why: 'A Content Factory job is running on WorkWork. Apply once it finishes.' };
+  if (jobRunning) return { can: false, why: 'A job is running on WorkWork. Apply once it finishes.' };
   if (localChanges) return { can: false, why: 'Your WorkWork folder has changes that aren\'t committed. Sort those out first, so the change record starts clean.' };
   return { can: true, why: null };
 }

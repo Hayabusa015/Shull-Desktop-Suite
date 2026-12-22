@@ -68,7 +68,7 @@ fn a_request_for_unsuccessful_generation_cannot_file_or_replay_on_retry() {
         fs::write(&path, serde_json::to_vec(&marker).unwrap()).unwrap();
         ask(&dir, &id(&t), &sha(&dir), A);
         assert_eq!(e.intake(&dir).state, "mismatch");
-        let expected = format!("Generation {outcome}. Retry in Content Factory before filing.");
+        let expected = format!("Generation {outcome}. Retry in Fenix before filing.");
         assert_eq!(receipt(&dir)["problems"][0]["message"], expected);
         assert!(matches!(
             act_on(&e, &dir, &d),

@@ -1,4 +1,4 @@
-import logo from '@shull/design-system/logo.svg';
+import logo from '@shull/design-system/logo.png';
 import { Activity, CloudUpload, FolderOpen, History, Inbox, ListChecks, Package, Minus, Settings, Square, X, Check } from '../lib/icons';
 import { AnimatePresence, motion } from 'motion/react';
 import type { Icon } from '../lib/icons';

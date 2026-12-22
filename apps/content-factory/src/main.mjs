@@ -167,22 +167,18 @@ import { install as installToday } from './views/today.mjs';
 
   installRipple();
 
-  /* ---------- app icon: drawn, never a stock tile ---------- */
-  /* The suite's mark (packages/design-system/logo.svg), drawn here because the host wants a data URL
-   * synchronously. Same shapes, same colours as the SVG. */
-  function drawIcon(px = 256) {
+  /** The app's icon: the logo (packages/design-system/logo.png), as the picture data the host wants. */
+  async function appIcon(px = 256) {
+    const img = new Image();
+    img.src = 'logo.png';
+    await img.decode();
     const c = document.createElement('canvas');
     c.width = c.height = px;
-    const g = c.getContext('2d'), ink = '#080809';
-    g.scale(px / 256, px / 256);
-    g.beginPath(); g.roundRect(4, 4, 248, 248, 60); g.fillStyle = '#FF6B2C'; g.fill();
-    g.strokeStyle = g.fillStyle = ink; g.lineJoin = g.lineCap = 'round';
-    g.globalAlpha = 0.34; g.lineWidth = 11; g.beginPath(); g.arc(128, 128, 84, 0, Math.PI * 2); g.stroke(); g.globalAlpha = 1;
-    for (const [x, y] of [[187, 69], [69, 187]]) { g.beginPath(); g.arc(x, y, 13, 0, Math.PI * 2); g.fill(); }
-    g.lineWidth = 16; g.stroke(new Path2D('M30 134 H76 L95 96 L116 174 L140 62 L163 174 L182 100 L200 134 H226'));
+    const g = c.getContext('2d');
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(img, 0, 0, px, px);
     return c.toDataURL('image/png');
   }
-  $('#brand-tile').innerHTML = '<img src="logo.svg" alt="" width="32" height="32">';
   $('#find-open').innerHTML = `${icon('search', { size: 16 })}<span>Search everything</span><span class="kbd">Ctrl K</span>`;
 
   /* ---------- tabs ---------- */
@@ -458,7 +454,7 @@ import { install as installToday } from './views/today.mjs';
   }
 
   /* ---------- the page's parts (src/views): each installs its functions on `app` ---------- */
-  Object.assign(app, { $, COURSE_ICON, PDFJS, XTERM, currentUnit, drawIcon, esc, icon, keep, readCourses, renderMain, renderStatus, renderTabs, show, showing, places, state, toast, whyNoPack });
+  Object.assign(app, { $, COURSE_ICON, PDFJS, XTERM, appIcon, currentUnit, esc, icon, keep, readCourses, renderMain, renderStatus, renderTabs, show, showing, places, state, toast, whyNoPack });
   installCreate(app);
   installWholeUnit(app);
 
@@ -931,7 +927,7 @@ import { install as installToday } from './views/today.mjs';
       renderMain(); renderStatus();
       return;
     }
-    desktop.app.dock.setIcon(drawIcon()).catch(() => {});
+    appIcon().then((png) => desktop.app.dock.setIcon(png)).catch(() => {});
     desktop.window.setOptions({ width: 1320, height: 860, minWidth: 980, minHeight: 640 }).catch(() => {});
     await startDesktop();
   })().catch((e) => { $('#main').innerHTML = `<div class="notice">${icon('warn')}<span>${esc(String(e?.message ?? e))}</span></div>`; });

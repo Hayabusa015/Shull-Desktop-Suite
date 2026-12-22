@@ -14,6 +14,7 @@
  * Pure functions: the page does the calls. */
 import { addDays, isDate, dayOff, weekday, partsToText } from './planner.mjs';
 import { lessonTitle } from './plannerview.mjs';
+import { APP } from '../core/name.mjs';
 
 export const GOOGLE = 'Google Calendar';
 
@@ -47,7 +48,7 @@ export function lessonEvent(year, l, courses = []) {
     const v = f.kind === 'parts' ? partsToText(l.fields?.[f.id]) : String(l.fields?.[f.id] ?? '').trim();
     if (v) lines.push(`${f.label}:\n${v}`);
   }
-  lines.push('From the Shull Content Factory planner.');
+  lines.push(`From the ${APP} planner.`);
   return { date: l.date, summary, description: lines.join('\n\n') };
 }
 
@@ -221,9 +222,9 @@ export function googleProblem(e) {
   const code = e?.code;
   if (code === 'needs_reauth') return 'Your Google Calendar connection has run out. Reconnect Google Calendar in Claude (Settings, Connectors), then send again.';
   if (code === 'server_not_connected' || code === 'selection_required') return "Google Calendar isn't connected to your Claude account. Connect it in Claude (Settings, Connectors), then send again.";
-  if (code === 'not_in_manifest' || code === 'approval_required' || code === 'consent_required') return 'Content Factory needs your OK to use your Google Calendar. Send again and allow it when Claude asks.';
-  if (code === 'blocked_by_policy') return "Google Calendar isn't available to Content Factory for your account.";
+  if (code === 'not_in_manifest' || code === 'approval_required' || code === 'consent_required') return `${APP} needs your OK to use your Google Calendar. Send again and allow it when Claude asks.`;
+  if (code === 'blocked_by_policy') return `Google Calendar isn't available to ${APP} for your account.`;
   if (code === 'server_unavailable' || code === 'upstream_error') return 'Google Calendar didn\'t answer just now. Some events may have gone out: send again in a minute and it carries on without making copies.';
-  if (code === 'not_granted' || code === 'capability_disabled' || code === 'capability_removed' || code === 'held_export') return "This copy of Content Factory can't reach your connectors. Use Download a calendar file instead.";
+  if (code === 'not_granted' || code === 'capability_disabled' || code === 'capability_removed' || code === 'held_export') return `This copy of ${APP} can't reach your connectors. Use Download a calendar file instead.`;
   return `Google Calendar said: ${String(e?.message ?? e).slice(0, 200)}`;
 }

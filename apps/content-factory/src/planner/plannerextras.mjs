@@ -5,6 +5,7 @@ import { FIELD_KINDS, partsToText } from './planner.mjs';
 import { dayLabel } from './plannerview.mjs';
 import { TALK_FIELDS } from './plantalk.mjs';
 import { SCOPES } from './planpdf.mjs';
+import { APP } from '../core/name.mjs';
 
 const COURSE_NAME = { chemistry: 'Chemistry', physics: 'Physics', geology: 'Geology' };
 
@@ -110,7 +111,7 @@ export function outHtml(h, { out, year, lessons = [], courses = [], date, can = 
       <label>Unit <select name="unit" ${units.length ? '' : 'disabled'}>${units.map((u) => `<option value="${h.esc(`${u.course}|${u.unit}`)}" ${out.unit === `${u.course}|${u.unit}` ? 'selected' : ''}>${h.esc(u.label)}</option>`).join('') || '<option value="">No unit has lessons yet</option>'}</select></label>
       ${classes('classes')}
       <button type="submit" class="btn primary press">Save as PDF</button>
-      <p class="muted cnote">${can.downloads ? 'Day, week and month print the lessons around the date you pick; a unit prints every lesson in it.' : can.desktop ? 'Saved in your Downloads folder.' : "This window can't save files. Open Content Factory in the Claude app to save a PDF."}</p>
+      <p class="muted cnote">${can.downloads ? 'Day, week and month print the lessons around the date you pick; a unit prints every lesson in it.' : can.desktop ? 'Saved in your Downloads folder.' : `This window can't save files. Open ${APP} in the Claude app to save a PDF.`}</p>
     </form>`;
   const ics = `<h3>Calendar file</h3>
     <form data-form="pl-ics" class="plform pout">
@@ -123,12 +124,12 @@ export function outHtml(h, { out, year, lessons = [], courses = [], date, can = 
     </form>`;
   const g = out.google ?? {};
   let google;
-  if (!can.mcp) google = `<h3>Google Calendar</h3><p class="muted">Sending straight to Google Calendar needs Content Factory opened in the Claude app or on claude.ai. The calendar file above works everywhere.</p>`;
+  if (!can.mcp) google = `<h3>Google Calendar</h3><p class="muted">Sending straight to Google Calendar needs ${APP} opened in the Claude app or on claude.ai. The calendar file above works everywhere.</p>`;
   else {
     const cals = g.calendars?.length ? `<label>Calendar <select name="calendar">${g.calendars.map((c) => `<option value="${h.esc(c.id)}" ${c.id === g.calendarId ? 'selected' : ''}>${h.esc(c.name)}${c.primary ? ' (main)' : ''}</option>`).join('')}</select></label>` : '';
     const plan = g.plan ? `<div class="notice" role="status">${h.icon('info')}<span>${[g.plan.create.length ? `${g.plan.create.length} new event${g.plan.create.length === 1 ? '' : 's'}` : '', g.plan.update.length ? `${g.plan.update.length} changed` : '', g.plan.remove.length ? `${g.plan.remove.length} removed (lessons no longer in the plan)` : ''].filter(Boolean).join(', ') || 'Nothing to change: Google Calendar already matches.'}${g.plan.same ? ` ${g.plan.same} already up to date.` : ''} ${g.plan.create.length + g.plan.update.length + g.plan.remove.length ? '<button type="button" class="btn primary press" data-act="pl-gcal-send">Send to Google Calendar</button>' : ''}</span></div>` : '';
     google = `<h3>Google Calendar</h3>
-      <p class="muted">Puts each lesson on your Google Calendar as an all-day event, through the Google Calendar connector in your Claude account. Claude asks you to allow it the first time. Sending again updates the same events, and only events Content Factory made are ever changed.</p>
+      <p class="muted">Puts each lesson on your Google Calendar as an all-day event, through the Google Calendar connector in your Claude account. Claude asks you to allow it the first time. Sending again updates the same events, and only events ${APP} made are ever changed.</p>
       <form data-form="pl-gcal-plan" class="plform pout">
         ${cals || '<button type="button" class="btn press" data-act="pl-gcal-cals">Choose a calendar</button>'}
         <label>From <input type="date" name="from" value="${h.esc(g.from ?? out.from ?? year.start)}" min="${year.start}" max="${year.end}" required></label>

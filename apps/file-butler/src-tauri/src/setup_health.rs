@@ -227,7 +227,7 @@ pub fn diagnose(snap: &Snapshot) -> SetupHealth {
         if cf.id != active.id {
             add("other-library-open", "advice",
                 format!("You're looking at the {} library", active.name),
-                format!("Content Factory files into the {} library. Settings here are for the library that is open, so switch to {} to set it up.", cf.name, cf.name),
+                format!("Fenix files into the {} library. Settings here are for the library that is open, so switch to {} to set it up.", cf.name, cf.name),
                 Some(&cf.id), "library");
         }
     }
@@ -241,16 +241,16 @@ pub fn diagnose(snap: &Snapshot) -> SetupHealth {
             .find(|l| l.outbox.as_deref().is_some_and(|o| same(o, &cf.outbox)));
         watched_by = watcher.map(|l| l.id.clone());
         if !cf.installed {
-            add("cf-not-opened", "advice", "Content Factory hasn't been opened on this PC".into(),
-                format!("File Butler expects its outbox at {}. Open Content Factory once, then check again.", s(&cf.outbox)),
+            add("cf-not-opened", "advice", "Fenix hasn't been opened on this PC".into(),
+                format!("File Butler expects its outbox at {}. Open Fenix once, then check again.", s(&cf.outbox)),
                 None, "content-factory");
         } else if !cf.outbox_exists {
             add(
                 "cf-no-outbox",
                 "problem",
-                "Content Factory's outbox isn't made yet".into(),
+                "Fenix's outbox isn't made yet".into(),
                 format!(
-                    "In Content Factory, open Settings and choose Make the outbox ({}).",
+                    "In Fenix, open Settings and choose Make the outbox ({}).",
                     s(&cf.outbox)
                 ),
                 None,
@@ -263,20 +263,20 @@ pub fn diagnose(snap: &Snapshot) -> SetupHealth {
                 if let Some(i) = &cf.index_library {
                     if !same(i, &w.root) {
                         add("index-other-library", "advice", "The outbox still describes another library".into(),
-                            format!("Content Factory reads {} from the outbox, but {} watches it. File Butler rewrites it after its next scan of {}.", s(i), w.name, w.name),
+                            format!("Fenix reads {} from the outbox, but {} watches it. File Butler rewrites it after its next scan of {}.", s(i), w.name, w.name),
                             Some(&w.id), "outbox");
                     }
                 }
             }
             (None, Some(lib)) => {
                 let (code, detail) = match &lib.outbox {
-                    Some(o) => ("outbox-mismatch", format!("Content Factory leaves finished documents in {}, but the {} library watches {}. Choose the same folder in both apps.", s(&cf.outbox), lib.name, s(o))),
-                    None => ("outbox-unwatched", format!("Content Factory leaves finished documents in {}, but no library watches it, so nothing gets filed.", s(&cf.outbox))),
+                    Some(o) => ("outbox-mismatch", format!("Fenix leaves finished documents in {}, but the {} library watches {}. Choose the same folder in both apps.", s(&cf.outbox), lib.name, s(o))),
+                    None => ("outbox-unwatched", format!("Fenix leaves finished documents in {}, but no library watches it, so nothing gets filed.", s(&cf.outbox))),
                 };
                 add(
                     code,
                     "problem",
-                    "File Butler isn't watching Content Factory's outbox".into(),
+                    "File Butler isn't watching Fenix's outbox".into(),
                     detail,
                     Some(&lib.id),
                     "outbox",

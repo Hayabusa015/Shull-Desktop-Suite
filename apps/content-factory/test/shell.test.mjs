@@ -163,7 +163,7 @@ test('with WorkWork there: setup finishes and the course tree is real', { skip: 
   const { page, errors, writes } = await open({ home, fake: CLAUDE });
   await page.locator('.check[data-row="claude"].ok').waitFor();
   await page.getByRole('button', { name: 'Make the outbox' }).click();
-  await page.getByRole('button', { name: 'Open Cortex' }).click();
+  await page.getByRole('button', { name: 'Open Fenix' }).click();
   assert.ok(writes.some((w) => w.endsWith('Content Factory Outbox')), 'the outbox was made');
   assert.ok(writes.every((w) => w.startsWith(home)), 'nothing written outside the home folder');
   // The tree: three courses, with WorkWork's real units.
@@ -1371,7 +1371,7 @@ test('Talk to plan, Print or send, Google Calendar and the lesson template (play
 test('Planner without its storage says why, and the other tabs still say install', async () => {
   const { page, errors } = await open({ home: freshHome(), installed: false });
   await go(page, 'planner');
-  await page.getByText(/isn't switched on in this copy of Cortex yet/).waitFor();
+  await page.getByText(/isn't switched on in this copy of Fenix yet/).waitFor();
   await go(page, 'create');
   await page.getByRole('button', { name: 'Install as app' }).waitFor();
   assert.deepEqual(errors, []);
@@ -1755,7 +1755,7 @@ const phoneDocs = (page) => page.evaluate((root) => Object.fromEntries([...windo
 
 test('Phone mode: before the PC has shared its courses, it says to open Content Factory there', async () => {
   const { page, errors } = await open({ home: freshHome(), installed: false, planner: true, viewport: { width: 390, height: 844 } });
-  await page.getByText(/Open Cortex on your PC once/).waitFor();
+  await page.getByText(/Open Fenix on your PC once/).waitFor();
   assert.deepEqual(await page.locator('.tab').allTextContents(), ['Create', 'Planner', 'Queue']);
   await go(page, 'queue');
   await page.getByText(/Your PC hasn't reported yet/).waitFor();
@@ -1825,7 +1825,7 @@ test('The PC builds a job sent from the phone, holds one whose section is gone, 
   assert.ok(cat.templates.some((t) => t.id === 'worksheet'));
   await page.waitForFunction((root) => window.__db.docs.get(`${root}/status/pc`)?.jobs?.length === 1, PHONE_ROOT, { timeout: 10000 });
   await go(page, 'making');
-  assert.match(await page.locator('.jobrow[data-row=phone]').textContent(), /On\. Open Cortex/);
+  assert.match(await page.locator('.jobrow[data-row=phone]').textContent(), /On\. Open Fenix/);
   // Hand the running job over so its terminal ends with the test.
   await go(page, 'queue');
   await page.getByRole('button', { name: /Finished – hand to File Butler/ }).click();

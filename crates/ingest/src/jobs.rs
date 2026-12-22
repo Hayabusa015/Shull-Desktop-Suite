@@ -192,7 +192,7 @@ pub struct Problem {
 }
 
 fn generation_stopped_reason(outcome: &str) -> String {
-    format!("Generation {outcome}. Retry in Content Factory before filing.")
+    format!("Generation {outcome}. Retry in Fenix before filing.")
 }
 
 fn problem(code: &str, line: Option<&str>, file: Option<&str>, message: String) -> Problem {
@@ -414,13 +414,13 @@ pub fn intake(ctx: &Ctx, dir: &Path) -> Result<Option<Intake>, String> {
     let written = write_receipt(ctx, dir, &job_id, receipt)?;
     if written && state_now.as_deref() != Some(state) {
         let msg = match state {
-            "ready" => format!("Content Factory job {} is ready to save", short(&job_id)),
+            "ready" => format!("Fenix job {} is ready to save", short(&job_id)),
             "waiting" => format!(
-                "Content Factory job {} is waiting for its documents",
+                "Fenix job {} is waiting for its documents",
                 short(&job_id)
             ),
             _ => format!(
-                "Content Factory job {} needs a look: {}",
+                "Fenix job {} needs a look: {}",
                 short(&job_id),
                 problems.first().map(|p| p.message.as_str()).unwrap_or("")
             ),
@@ -532,7 +532,7 @@ fn check_ticket(ctx: &Ctx, t: &Ticket, problems: &mut Vec<Problem>) {
             "other",
             None,
             None,
-            "Content Factory jobs are filed by a teaching profile; this one isn't.".into(),
+            "Fenix jobs are filed by a teaching profile; this one isn't.".into(),
         ));
         return;
     };
@@ -1074,11 +1074,11 @@ fn to_inbox(ctx: &Ctx, job_id: &str, p: &Path, name: &str, sha: &str) -> Result<
         route: None,
         rule: None,
         reason: format!(
-            "Made by Content Factory job {}, but it isn't on the job's ticket. Check it, then file it yourself or leave it.",
+            "Made by Fenix job {}, but it isn't on the job's ticket. Check it, then file it yourself or leave it.",
             short(job_id)
         ),
         revision_of: None,
-        origin: Some(format!("Content Factory job {}", short(job_id))),
+        origin: Some(format!("Fenix job {}", short(job_id))),
     };
     let size = fs::metadata(p).map(|m| m.len() as i64).unwrap_or(0);
     let t = now();

@@ -8,6 +8,7 @@
  * Lesson plans hold no student names or records (plan §10, Privacy). */
 import { addDays, mondayOf, weekday, dayOff, isSchoolDay, daysBetween, sequence, partsToText } from './planner.mjs';
 import { dayLabel, lessonTitle } from './plannerview.mjs';
+import { APP } from '../core/name.mjs';
 
 export const SCOPES = [['day', 'Day'], ['week', 'Week'], ['month', 'Month'], ['unit', 'Unit']];
 const MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -224,7 +225,7 @@ export function pdfBytes(model, { made = '' } = {}) {
   pages.forEach((p, i) => {
     const foot = winAnsi(`Page ${i + 1} of ${pages.length}`);
     p.push(`${MUTED.map(n2).join(' ')} rg BT /F1 8 Tf ${n2(PAGE.w - PAGE.m - width(foot, 'F1', 8))} ${n2(PAGE.m - 18)} Td ${pdfStr(foot)} Tj ET`);
-    if (made) p.push(`${MUTED.map(n2).join(' ')} rg BT /F1 8 Tf ${n2(PAGE.m)} ${n2(PAGE.m - 18)} Td ${pdfStr(winAnsi(`Made with Shull Content Factory · ${made}`))} Tj ET`);
+    if (made) p.push(`${MUTED.map(n2).join(' ')} rg BT /F1 8 Tf ${n2(PAGE.m)} ${n2(PAGE.m - 18)} Td ${pdfStr(winAnsi(`Made with ${APP} · ${made}`))} Tj ET`);
   });
 
   // Objects: 1 catalog, 2 pages, 3 Helvetica, 4 Helvetica-Bold, 5 info, then a page and its content each.
@@ -234,7 +235,7 @@ export function pdfBytes(model, { made = '' } = {}) {
   objs[2] = `<< /Type /Pages /Kids [${kids}] /Count ${pages.length} >>`;
   objs[3] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>';
   objs[4] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>';
-  objs[5] = `<< /Title ${pdfStr(winAnsi(model.title))} /Creator (Shull Content Factory) >>`;
+  objs[5] = `<< /Title ${pdfStr(winAnsi(model.title))} /Creator (${APP}) >>`;
   pages.forEach((p, i) => {
     const content = p.join('\n');
     objs[6 + i * 2] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE.w} ${PAGE.h}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${7 + i * 2} 0 R >>`;

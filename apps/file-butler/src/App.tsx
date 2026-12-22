@@ -289,7 +289,8 @@ export function App() {
         </div>
         {where !== 'joined' && <StatusBar ok={health.ok} message={health.msg} profile={active.name} files={files} inbox={inbox} backup={backup} home={active.inDrive ? home : undefined} rules={rules} onRules={() => openSettings('rules')} update={updateVersion} onUpdate={() => openSettings('support')} />}
       </div>
-      {prefs && !prefs.setupDone && !importing && <SetupAssistant active={active} onProfilesChanged={reload} onDone={finishSetup} />}
+      {/* Moving to SHULL Science comes first; what is left of the set-up follows on the next screen. */}
+      {prefs && !prefs.setupDone && !importing && view !== 'onehome' && <SetupAssistant active={active} onProfilesChanged={reload} onDone={finishSetup} />}
       {importing && <ImportWizard profile={active} onClose={() => { setImporting(false); invalidate(); refreshStatus(); }} onView={setView} go={go} />}
       {palette && <CommandPalette key={active.id} jump={switchProfile} onClose={() => setPalette(false)} go={go} onView={setView} teaching={active.kind === 'teaching'} inDrive={active.inDrive} onImport={() => setImporting(true)}
         openFile={(p) => switchProfile(active.id,p,true)} />}

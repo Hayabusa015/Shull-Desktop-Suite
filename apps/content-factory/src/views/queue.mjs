@@ -21,7 +21,7 @@ import { isHidden, canHide } from '../run/hidden.mjs';
 import { jobNews, askingIn, trayTip } from '../run/alerts.mjs';
 
 export function install(app) {
-  const { $, XTERM, currentUnit, drawIcon, esc, icon, keep, readCourses, renderMain, renderTabs, state, toast } = app;
+  const { $, XTERM, appIcon, currentUnit, esc, icon, keep, readCourses, renderMain, renderTabs, state, toast } = app;
   // From other parts of the page, looked up when called.
   const chosenFamily = (...a) => app.chosenFamily(...a);
   const currentExams = (...a) => app.currentExams(...a);
@@ -101,7 +101,7 @@ export function install(app) {
     if (text === trayText) return;
     trayText = text;
     const was = state.trayUp;
-    try { state.trayUp = await d.tray.set({ icon: drawIcon(64), iconIsTemplate: false, toolTip: text, click: () => d.window.show().catch(() => {}) }) === true; } catch { state.trayUp = false; trayText = ''; }
+    try { state.trayUp = await d.tray.set({ icon: await appIcon(64), iconIsTemplate: false, toolTip: text, click: () => d.window.show().catch(() => {}) }) === true; } catch { state.trayUp = false; trayText = ''; }
     if (was !== state.trayUp) renderQueueParts();
   }
   /** A creator that asked something waits until it is answered: say so once its terminal has been quiet for 6 seconds. */

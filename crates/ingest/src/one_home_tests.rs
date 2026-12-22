@@ -248,6 +248,35 @@ fn a_document_taken_out_of_shull_science_is_not_suggested_again() {
     assert!(p.items[0].why.as_ref().unwrap().contains("taken out"));
 }
 
+/// Imported to this PC from SHULL Science, then changed there: put in the bin, or replaced. What this PC
+/// still has is an old copy, whatever its date says. One that was worked on here since goes along.
+#[test]
+fn an_old_copy_that_came_from_shull_science_is_not_suggested() {
+    let e = env();
+    let at = |n: &str| NEW.replace("P1.2 Practice Set - Acceleration", n);
+    let (binned, replaced, edited) = (at("P1.2 Lab - Binned"), at("P1.2 Lab - Replaced"), at("P1.2 Lab - Edited"));
+    for (rel, was, now) in [(&binned, "old", "old"), (&replaced, "old too", "old too"), (&edited, "as it was", "changed here since")] {
+        put(e.lib.root(), rel, was.as_bytes());
+        let sha = sha256_file(&e.lib.root().join(rel)).unwrap();
+        put(e.lib.root(), rel, now.as_bytes());
+        // As an import notes it, with the way Windows writes the folder.
+        let src = format!("G:\\My Drive\\SHULL Science\\{}", rel.replace('/', "\\"));
+        e.db.conn
+            .execute(
+                "INSERT INTO fs_journal (id, op, src, dst, expected_sha256, state, created_at) VALUES (?1,'move',?2,?3,?4,'done','2026-12-01T00:00:00Z')",
+                [rel, &src, &e.lib.root().join(rel).to_string_lossy().to_string(), &sha],
+            )
+            .unwrap();
+    }
+    put(&e.drive, &replaced, b"the one that took its place");
+    aged(&e.drive, &replaced, 30);
+    let p = e.plan();
+    let of = |rel: &str| p.items.iter().find(|i| i.path == rel).unwrap();
+    assert!(!of(&binned).suggested && of(&binned).why.as_ref().unwrap().contains("taken out"));
+    assert!(!of(&replaced).suggested && of(&replaced).why.as_ref().unwrap().contains("newer"));
+    assert!(of(&edited).suggested, "{:?}", of(&edited).why);
+}
+
 #[test]
 fn without_google_drive_the_move_waits_and_says_why() {
     let e = env();

@@ -244,12 +244,7 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
 .skel.block { height: 100%; min-height: 120px; }
 @keyframes lg-breathe { from { opacity: .55; } to { opacity: 1; } }
 .lg-loader { display: inline-grid; place-items: center; gap: 10px; color: var(--text-2); font-size: 13px; }
-.lg-loader svg { width: 56px; height: 56px; }
-.lg-loader .ring { fill: none; stroke: var(--support); stroke-width: 9; opacity: .9; }
-.lg-loader .node { fill: var(--support); }
-.lg-loader .wave { fill: none; stroke: var(--accent); stroke-width: 12; stroke-linejoin: round; stroke-linecap: round; stroke-dasharray: 520; stroke-dashoffset: 520; animation: lg-wave 1.6s var(--ease) infinite; }
-.lg-loader .orbit { transform-origin: 128px 128px; animation: lg-spin 2.4s linear infinite; }
-@keyframes lg-wave { 0% { stroke-dashoffset: 520; } 55% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: -520; } }
+.lg-loader img { animation: lg-breathe 1.4s var(--ease) infinite alternate; }
 @keyframes lg-spin { to { transform: rotate(360deg); } }
 @keyframes lg-draw { to { stroke-dashoffset: 0; } }
 
@@ -266,8 +261,7 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
 @media (prefers-reduced-motion: reduce) {
   :root, [data-theme] { --dur-press: 1ms; --dur-hover: 1ms; --dur-selection: 1ms; --dur-navigation: 1ms; --dur-expansion: 1ms; --dur-progress: 1ms; --dur-completion: 1ms; }
   .pind::before, .submit .submit-ind::before { animation: none; left: 0; width: 100%; opacity: .55; }
-  .lg-loader .wave { animation: none; stroke-dashoffset: 0; } .lg-loader .orbit { animation: none; }
-  .skel { animation: none; }
+  .skel, .lg-loader img { animation: none; }
   .tcard:hover, .ucard:hover, .sec:hover, .dcard:hover, .mcell:hover, .lcard:hover { transform: none; }
 }
 

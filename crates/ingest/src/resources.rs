@@ -1778,10 +1778,10 @@ pub fn history(r: &Revs, rel: &str) -> Result<Option<FileHistory>, String> {
                 let short = &j[j.len().saturating_sub(6)..];
                 match commit.as_deref().filter(|c| !c.is_empty()) {
                     Some(c) => format!(
-                        "Content Factory job {short}, WorkWork commit {}",
+                        "Fenix job {short}, WorkWork commit {}",
                         &c[..7.min(c.len())]
                     ),
-                    None => format!("Content Factory job {short}"),
+                    None => format!("Fenix job {short}"),
                 }
             });
             Ok((

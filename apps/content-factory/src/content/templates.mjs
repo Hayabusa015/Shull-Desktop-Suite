@@ -30,6 +30,7 @@
  * Create offers a Look choice; without it, decks are built as before, in the classic twelve layouts. */
 import { TEMPLATES, OPTIONS, DEFAULT_OPTIONS, FORMS } from './catalog.mjs';
 import { PICTURES_OPTION, LOOK_CHOICES, lookOption, STYLE_LIST, checkStyles, pictureStyleOption } from '../run/pictures.mjs';
+import { APP } from '../core/name.mjs';
 
 export const TEMPLATE_LIST = 'templates/content-factory.json';
 export const TEMPLATE_SCHEMA = 'shull.templates/1';
@@ -148,7 +149,7 @@ export function checkTemplateList(json, { types = null, styles = null } = {}) {
     }
     table[id] = { type: t.type, skill: t.skill, formats: [...new Set(t.formats)], ...(t.split === 'combined' ? { split: 'combined' } : {}), ...(t.noKey ? { noKey: true } : {}), ...(t.descriptor ? { descriptor: t.descriptor } : {}), ...(pictures ? { pictures: ['codex'], ...(t.type !== 'Slides' ? { pictureStyle: t.pictureStyle } : {}) } : {}), ...(t.look ? { look: t.look } : {}) };
   }
-  if (!Object.keys(table).length) return { table: null, problems: [...problems, `${TEMPLATE_LIST} lists no template Content Factory can use, so the built-in list is used.`] };
+  if (!Object.keys(table).length) return { table: null, problems: [...problems, `${TEMPLATE_LIST} lists no template ${APP} can use, so the built-in list is used.`] };
   return { table, problems };
 }
 

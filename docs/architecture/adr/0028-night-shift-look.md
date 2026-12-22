@@ -25,4 +25,5 @@ This is the look of the app on a screen. It changes nothing about printed docume
 ## Consequences
 - `laboratory-graphite.css` is now `suite-look.css`.
 - File Butler's own window gets the same colours and keeps its row of tabs until that window is retired.
-- File Butler's Windows icon still shows the old mark until a release changes it.
+- The app is called **Fenix** and its logo is Matt's phoenix, `packages/design-system/logo.png` (Matt, 2026-12-22):
+  in the window, on its icons and on File Butler's Windows icons.

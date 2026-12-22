@@ -358,13 +358,36 @@ fn taken_out(db: &ProfileDb, rel: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// The contents that were imported to this PC from SHULL Science. One that is still the same here has
+/// nothing new in it: where SHULL Science doesn't have it any more, or has another, that is on purpose.
+fn from_shull_science(db: &ProfileDb, lib: &Library) -> HashSet<String> {
+    let plain = |p: &str| p.replace('\\', "/").to_lowercase();
+    let inside = plain(&format!("/{}/", filing::SHULL_SCIENCE));
+    let library = plain(&format!("{}/", lib.root().to_string_lossy()));
+    let rows = db
+        .conn
+        .prepare("SELECT src, expected_sha256 FROM fs_journal WHERE op='move' AND state='done' AND expected_sha256 IS NOT NULL")
+        .and_then(|mut q| {
+            q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+                .collect::<Result<Vec<_>, _>>()
+        });
+    rows.unwrap_or_default()
+        .into_iter()
+        .filter(|(src, _)| {
+            let src = plain(src);
+            src.contains(&inside) && !src.starts_with(&library)
+        })
+        .map(|(_, sha)| sha)
+        .collect()
+}
+
 pub fn plan(db: &ProfileDb, lib: &Library, pack: &RulePack) -> MovePlan {
     let mut out = MovePlan {
         from: lib.root().to_string_lossy().to_string(),
         ..Default::default()
     };
     let Some(root) = filing::shull_science_in_use(db, pack) else {
-        out.problem = Some("The SHULL Science folder isn't on this PC yet. Open Google Drive and sign in to your school account, then check again.".into());
+        out.problem = Some("The SHULL Science folder isn't on this PC yet. Open Google Drive and sign in to the account that has SHULL Science, then check again.".into());
         return out;
     };
     out.shull_science = Some(root.to_string_lossy().to_string());
@@ -415,6 +438,7 @@ pub fn plan(db: &ProfileDb, lib: &Library, pack: &RulePack) -> MovePlan {
             .or_insert_with(|| sha256_file(&root.join(&f.rel)).ok())
             .clone()
     };
+    let imported = from_shull_science(db, lib);
     let mut matched: Vec<&str> = vec![];
     for f in &pc.files {
         if is_google(&f.name) {
@@ -432,6 +456,7 @@ pub fn plan(db: &ProfileDb, lib: &Library, pack: &RulePack) -> MovePlan {
             out.same += 1;
             continue;
         }
+        let untouched = mine.is_some_and(|h| imported.contains(&h));
         // The same document in another version: the one by its name in the same folder, where the
         // rules put it, or in the same unit. In another unit only when the name itself says which
         // unit it's for: two units can both have a "Study Guide.docx".
@@ -463,7 +488,7 @@ pub fn plan(db: &ProfileDb, lib: &Library, pack: &RulePack) -> MovePlan {
             item.to = d.rel.clone();
             item.over = hash(d);
             item.drive_modified = d.modified;
-            item.suggested = f.modified > d.modified;
+            item.suggested = f.modified > d.modified && !untouched;
             item.why = (!item.suggested).then(|| "The one in SHULL Science is newer.".into());
         } else {
             item.to = there.to;
@@ -475,7 +500,7 @@ pub fn plan(db: &ProfileDb, lib: &Library, pack: &RulePack) -> MovePlan {
                 .is_some_and(|(_, e)| CLASSROOM.contains(&e.to_lowercase().as_str()))
             {
                 Some("It isn't a Word, PowerPoint, Excel or PDF document.".into())
-            } else if taken_out(db, &f.rel) {
+            } else if untouched || taken_out(db, &f.rel) {
                 Some("It was in SHULL Science before and was taken out.".into())
             } else {
                 there.why.map(String::from)

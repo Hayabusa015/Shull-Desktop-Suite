@@ -31,6 +31,8 @@ const trees: Record<string, Node> = {
 
 /** `?fresh` in the URL: a first run with no profile yet (for the setup assistant). */
 const FRESH = typeof location !== 'undefined' && location.search.includes('fresh');
+/** `?unfinished`: there is a library, but the set-up was never gone through to the end. */
+const UNFINISHED = typeof location !== 'undefined' && location.search.includes('unfinished');
 let renumberDone = false;
 let renumberUndoPending = false;
 let renumberUndoFailed = false;
@@ -218,7 +220,7 @@ function makePlan(roots: { path: string; kind: string }[]): ImportPlan {
 
 let stamping = true;
 let lastFolderFiling: { name: string; folder: string } | null = null;
-let prefs = { launchAtStartup: false, startHidden: true, notifyReview: true, notifyFiled: false, notifyBackup: true, setupDone: !FRESH, checkUpdates: true, readScans: true };
+let prefs = { launchAtStartup: false, startHidden: true, notifyReview: true, notifyFiled: false, notifyBackup: true, setupDone: !FRESH && !UNFINISHED, checkUpdates: true, readScans: true };
 // Preview: ?update shows a newer version waiting.
 const UPDATE = typeof location !== 'undefined' && new URLSearchParams(location.search).has('update');
 let updateState: { current: string; available: { version: string; notes: string | null; date: string | null } | null; checkedAt: string | null; error: string | null } = { current: '0.6.0', available: UPDATE ? { version: '0.6.1', notes: 'Faster search.\nFixes a rare backup retry.', date: '2026-12-01' } : null, checkedAt: UPDATE ? new Date().toISOString() : null, error: null };
@@ -416,8 +418,8 @@ function setupHealthMock() {
   const home = (id: string) => profiles.find((p) => p.id === id)!.inDrive;
   for (const l of libs) if (l.isShullScience && !home(l.id)) add('library-is-shull-science', 'problem', `The ${l.name} library was set up on SHULL Science the old way`, `File Butler keeps its own working files inside ${l.root}. Nothing has been moved.`, l.id, 'home');
   const open = libs.find((l) => l.active);
-  if (cf && open && cf.id !== open.id) add('other-library-open', 'advice', `You're looking at the ${open.name} library`, `Content Factory files into the ${cf.name} library.`, cf.id, 'library');
-  if (!watcher && cf) add(cf.outbox ? 'outbox-mismatch' : 'outbox-unwatched', 'problem', "File Butler isn't watching Content Factory's outbox", `Content Factory leaves finished documents in ${CF_OUTBOX}.`, cf.id, 'outbox');
+  if (cf && open && cf.id !== open.id) add('other-library-open', 'advice', `You're looking at the ${open.name} library`, `Fenix files into the ${cf.name} library.`, cf.id, 'library');
+  if (!watcher && cf) add(cf.outbox ? 'outbox-mismatch' : 'outbox-unwatched', 'problem', "File Butler isn't watching Fenix's outbox", `Fenix leaves finished documents in ${CF_OUTBOX}.`, cf.id, 'outbox');
   if (cf && !home(cf.id)) add('two-homes', 'problem', 'Your documents are kept in two places', `${cf.root} on this PC, and SHULL Science in Google Drive. Move to SHULL Science once, and every PC has the same documents from then on.`, cf.id, 'home');
   return {
     libraries: libs, contentFactory: { outbox: CF_OUTBOX, installed: true, outboxExists: true, indexLibrary: watcher?.root ?? null, watchedBy: watcher?.id ?? null },

@@ -15,7 +15,7 @@ import { ConfirmDialog } from '../components/Dialogs';
 import { UpdatesCard } from '../components/UpdatesCard';
 
 const pages = [
-  ['storage', HardDrive, 'Storage & sync', 'Content Factory, Drive, backup'],
+  ['storage', HardDrive, 'Storage & sync', 'Fenix, Drive, backup'],
   ['folders', FolderInput, 'Watched folders', 'Downloads and filing rules'],
   ['rules', BookOpen, 'WorkWork', 'Curriculum and file names'],
   ['general', Gear, 'General', 'Theme, scans, alerts and versions'],
@@ -98,7 +98,7 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify, page, 
             <button key={key} aria-current={(page === 'google' ? 'storage' : page) === key ? 'page' : undefined} aria-label={label}
               onClick={() => select(key)}>
               <Icon size={20} weight={page === key ? 'duotone' : 'regular'} aria-hidden />
-              <span>{label}<small>{key === 'storage' && active?.kind !== 'teaching' ? 'Library and backup' : where === 'joined' ? hint.replace('Content Factory, ', '').replace('Theme, scans', 'Scans') : hint}</small></span>
+              <span>{label}<small>{key === 'storage' && active?.kind !== 'teaching' ? 'Library and backup' : where === 'joined' ? hint.replace('Fenix, ', '').replace('Theme, scans', 'Scans') : hint}</small></span>
             </button>
           ))}
         </nav>
@@ -110,7 +110,7 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify, page, 
             <ContentFactorySettings key={active.id} profile={active} onView={onView} /> :
             <section className="card"><h2 className="section">Personal library</h2>
               <div className="mono">{active.rootPath}</div>
-              <p className="route-note">Select Teaching in Files to use Content Factory.</p>
+              <p className="route-note">Select Teaching in Files to use Fenix.</p>
             </section>}
           {!active.inDrive && <section className="card" aria-label="Library backup">
             <div className="settings-heading">
@@ -133,7 +133,7 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify, page, 
         <div hidden={page !== 'profiles'}>
         <section className="card" aria-labelledby="s-profiles">
           <h2 className="section" id="s-profiles" style={{ marginTop: 0 }}>Libraries</h2>
-          <p className="route-note">All libraries appear in Files. Teaching uses WorkWork rules. Personal is optional and stays outside Content Factory.</p>
+          <p className="route-note">All libraries appear in Files. Teaching uses WorkWork rules. Personal is optional and stays outside Fenix.</p>
           {profiles.map((p) => (
             <div key={p.id} className="profile-row">
               <span className={`kind-dot ${p.kind}`} aria-hidden />

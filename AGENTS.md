@@ -40,7 +40,8 @@ Start from the latest `main`: the window, the menu and the way documents are sav
   them to find their files and updates.
 - **Look.** Colour and motion values are in `packages/design-system/suite-tokens.json`. After a change
   run `packages/design-system/gen-tokens.mjs` with WorkWork checked out at the pinned commit, as
-  `ci.yml` does. Shapes, type and shared styles are in `packages/design-system/suite-look.css`. The mark is `logo.svg` in the same folder.
+  `ci.yml` does. Shapes, type and shared styles are in `packages/design-system/suite-look.css`. The logo is `logo.png` in the same
+  folder, made from Matt's picture `logo-art.webp`; `apps/file-butler/src-tauri/icons` holds the same one for Windows.
   Course colours come from WorkWork and stay.
 - **Every file the page loads** must be in `apps/content-factory/publish.json`, or the app stops at
   its loading line.

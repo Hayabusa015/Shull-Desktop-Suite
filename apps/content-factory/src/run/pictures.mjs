@@ -19,6 +19,7 @@
  *
  * Everything here is plain functions over `sys` (see core/host.mjs), so the tests hand it a fake.
  * Nothing here deletes a file. pictures/ is a sub-folder, which File Butler never files. */
+import { APP } from '../core/name.mjs';
 
 export const CODEX_CHOICE = 'Codex makes them';
 export const PICTURES_OPTION = { id: 'pictures', label: 'Pictures', kind: 'choice', choices: ['', CODEX_CHOICE] };
@@ -53,7 +54,7 @@ export function checkStyles(json) {
     if (why) { problems.push(`${STYLE_LIST}: "${id}" is left out because ${why}.`); continue; }
     styles[id] = { name, hint: String(st?.hint ?? '').trim().slice(0, 160), text: id === 'studio' ? null : text, greyscale: id !== 'studio' && st?.print === 'greyscale' };
   }
-  return Object.keys(styles).length ? { styles, problems } : { styles: null, problems: [...problems, `${STYLE_LIST} has no style Content Factory can use.`] };
+  return Object.keys(styles).length ? { styles, problems } : { styles: null, problems: [...problems, `${STYLE_LIST} has no style ${APP} can use.`] };
 }
 
 /** The Picture style choice for a document, the template's starting style first. Studio is the deck look, never offered here. */
@@ -372,9 +373,9 @@ foreach ($p in @($plan.pictures)) {
     # Content Factory reads when the limit resets from Codex's own words, kept here, and waits for it.
     $line = [string]$limitHit.Line; if ($line.Length -gt 1200) { $line = $line.Substring(0, 1200) }
     $state.limit = [ordered]@{ text = $line; at = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }
-    Stop-Here 'Codex reported a usage limit. Content Factory waits for it to reset, then makes the rest; nothing was bought.'
+    Stop-Here 'Codex reported a usage limit. ${APP} waits for it to reset, then makes the rest; nothing was bought.'
   }
-  if ($failedInARow -ge 2) { Stop-Here 'Two pictures in a row were not made, so Content Factory stopped asking. The rest keep the plain dark ground.' }
+  if ($failedInARow -ge 2) { Stop-Here 'Two pictures in a row were not made, so ${APP} stopped asking. The rest keep the plain dark ground.' }
 }
 Save-Results
 Write-Host ''

@@ -284,7 +284,7 @@ fn an_interrupted_save_goes_on_by_itself() {
         e.intake(&dir);
         CRASH_AT.with(|c| *c.borrow_mut() = Some("after-pc"));
         assert!(file_job(&e.ctx(true), Some(&d), &job_id(&t)).is_err());
-        assert_eq!(receipt(&dir)["state"], "filing", "what Content Factory shows as Saving");
+        assert_eq!(receipt(&dir)["state"], "filing", "what Fenix shows as Saving");
         let go_on = || file_waiting(&e.ctx(true), || Some(d.clone()), |_| true);
         // Not while it really is being saved, and not before its next try is due.
         let busy = Claim::take(&format!("{}|{}", e.db.path.display(), job_id(&t))).unwrap();

@@ -145,6 +145,24 @@ test('a new PC: set-up offers SHULL Science, and skips backup and bringing files
   await page.close();
 });
 
+test('the set-up never finished: moving to SHULL Science comes first, and the rest of it after', async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await page.addInitScript(() => localStorage.setItem('fb.view2', '"onehome"')); // where "Show me" in the opening check leads
+  await page.goto(URL_ + '?two&unfinished');
+  await region(page, 'Move to SHULL Science').getByRole('button', { name: /use SHULL Science$/ }).click();
+  await page.getByTestId('home-moved').waitFor();
+  const d = page.getByRole('dialog', { name: 'Set up File Butler' });
+  assert.equal(await d.count(), 0, 'nothing in front of the move');
+  await page.locator('.topnav .tab', { hasText: 'Files' }).click();
+  await d.waitFor();
+  assert.deepEqual(await d.locator('.wiz-steps li').evaluateAll((l) => l.map((x) => x.textContent.replace(/^\d/, ''))), ['Library', 'Downloads', 'Finish']);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('a new PC without Google Drive is told, not set up in the wrong place quietly', async () => {
   const { page, errors } = await openApp('?fresh&drive=none');
   await page.getByTestId('setup-no-drive').filter({ hasText: 'SHULL Science wasn’t found on this PC.' }).waitFor();

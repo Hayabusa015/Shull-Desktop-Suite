@@ -290,7 +290,7 @@ test('Print or send: PDF, calendar file, and Google only where the window can re
   const noMcp = outHtml(h, { ...base, can: { downloads: {} } });
   assert.match(noMcp, /data-form="pl-pdf"/);
   assert.match(noMcp, /data-form="pl-ics"/);
-  assert.match(noMcp, /needs Content Factory opened in the Claude app/);
+  assert.match(noMcp, /needs Fenix opened in the Claude app/);
   assert.doesNotMatch(noMcp, /pl-gcal-plan/);
   const g = outHtml(h, { ...base, out: { ...base.out, google: { calendars: [{ id: 'c1', name: 'Lessons <1>', primary: false }], calendarId: 'c1', plan: { create: [1, 2], update: [], remove: [3], same: 4 } } }, can: { mcp: {} } });
   assert.match(g, /Lessons &lt;1&gt;/);

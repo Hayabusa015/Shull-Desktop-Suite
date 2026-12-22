@@ -15,6 +15,7 @@
  * Dates are 'YYYY-MM-DD' strings handled in UTC, so a time zone can never shift a day. */
 
 import { sectionTitle } from '../build.mjs';
+import { APP } from '../core/name.mjs';
 
 export const PLANNER_VERSION = 1;
 
@@ -641,6 +642,6 @@ export function carryClasses(oldYear, next, { makeId = () => newId() } = {}) {
 export function upgrade(doc) {
   if (!doc || typeof doc !== 'object') throw new Error('Not a planner document.');
   if (doc.v === PLANNER_VERSION) return doc;
-  if (typeof doc.v === 'number' && doc.v > PLANNER_VERSION) throw new Error(`This planner data was saved by a newer Content Factory (version ${doc.v}). Update Content Factory to open it.`);
+  if (typeof doc.v === 'number' && doc.v > PLANNER_VERSION) throw new Error(`This planner data was saved by a newer ${APP} (version ${doc.v}). Update ${APP} to open it.`);
   throw new Error(`Not a planner document this version can read (version ${doc.v}).`);
 }

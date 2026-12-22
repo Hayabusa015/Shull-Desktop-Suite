@@ -109,7 +109,7 @@ pub fn remove_profile(app: AppHandle, state: S, id: String) -> Cmd<Vec<ProfileSu
             );
         }
         if s.sole_outbox(&id).is_some() {
-            return Err("This library watches Content Factory's outbox. Open the library Content Factory should use, set the outbox there in Settings, then remove this one.".into());
+            return Err("This library watches Fenix's outbox. Open the library Fenix should use, set the outbox there in Settings, then remove this one.".into());
         }
         let removed = s.store.remove_profile(&id).map_err(|e| e.to_string())?;
         let workers = s.forget_profile(&removed.id);

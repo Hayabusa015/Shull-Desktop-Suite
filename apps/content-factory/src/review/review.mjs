@@ -116,7 +116,7 @@ export function runChecks(job, pdf = {}) {
     const c = job.docCheck, stops = (c?.found ?? []).filter((p) => p.level === 'stop'), looks = (c?.found ?? []).filter((p) => p.level !== 'stop');
     const list = (ps) => ps.map((p) => `${p.file}: ${p.words}`).join(' ');
     add('inside', 'The fonts and text inside the files', !c || c.error ? 'info' : stops.length ? 'fail' : 'pass',
-      !c ? 'Not checked: this job finished before Content Factory had this check.'
+      !c ? 'Not checked: this job finished before this check was added.'
         : c.error ? `Couldn't be checked on this computer: ${c.error}.${/missing (pymupdf|fitz)/i.test(c.error) ? ' To add it, run: py -3 -m pip install pymupdf' : ''}`
         : stops.length || looks.length ? `${list(stops)}${stops.length && looks.length ? ' ' : ''}${looks.length ? `Worth a look: ${list(looks)}` : ''}`
         : `${c.looked} file${c.looked === 1 ? '' : 's'} read: the right fonts, no answer key or leftover notes on a student page, nothing off the page, and each PDF matches its source.`);

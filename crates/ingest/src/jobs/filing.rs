@@ -579,7 +579,7 @@ pub(super) fn file_with_request(
 ) -> Result<Filing, String> {
     let pack = ctx
         .pack
-        .ok_or("Content Factory jobs are filed by a teaching profile; this one isn't.")?;
+        .ok_or("Fenix jobs are filed by a teaching profile; this one isn't.")?;
     let _claim = Claim::take(&format!("{}|{job_id}", ctx.db.path.display()))
         .ok_or("This job is already being saved.")?;
     let (folder, state, ticket_sha): (String, String, Option<String>) = ctx
@@ -853,7 +853,7 @@ impl Job<'_> {
         let n = filing.len();
         let msg = match state {
             "filed" => format!(
-                "Saved Content Factory job {}: {n} document{} {}",
+                "Saved Fenix job {}: {n} document{} {}",
                 short(&self.job_id),
                 if n == 1 { "" } else { "s" },
                 if self.ctx.lib.is_in_drive() {
@@ -863,7 +863,7 @@ impl Job<'_> {
                 }
             ),
             _ => format!(
-                "Content Factory job {} {}: {}",
+                "Fenix job {} {}: {}",
                 short(&self.job_id),
                 if state == "failed" {
                     "couldn't be saved"
@@ -1585,7 +1585,7 @@ impl Job<'_> {
         })?;
         let _ = self.ctx.db.log_activity(
             "drive.replace-older",
-            &format!("Keeping the older SHULL Science/{drive_rel} in the document's history, then moving it to the Recycle Bin, as asked (Content Factory job {})", short(&self.job_id)),
+            &format!("Keeping the older SHULL Science/{drive_rel} in the document's history, then moving it to the Recycle Bin, as asked (Fenix job {})", short(&self.job_id)),
             Some(&self.job_id),
         );
         resources::keep_as_history(&self.revs(), fid, dst, cur).map_err(|e| {
@@ -1659,7 +1659,7 @@ impl Job<'_> {
                         let _ = db.log_activity(
                             "drive.folder",
                             &format!(
-                                "Making the folder SHULL Science/{c} (Content Factory job {})",
+                                "Making the folder SHULL Science/{c} (Fenix job {})",
                                 short(&self.job_id)
                             ),
                             Some(&self.job_id),
@@ -1761,7 +1761,7 @@ impl Job<'_> {
                     };
                     let _ = db.log_activity(
                     "drive.replace",
-                    &format!("Replacing SHULL Science/{drive_rel} with the new version (Content Factory job {}, WorkWork commit {})", short(&self.job_id), &self.ticket.workwork.commit[..7.min(self.ticket.workwork.commit.len())]),
+                    &format!("Replacing SHULL Science/{drive_rel} with the new version (Fenix job {}, WorkWork commit {})", short(&self.job_id), &self.ticket.workwork.commit[..7.min(self.ticket.workwork.commit.len())]),
                     Some(&self.job_id),
                 );
                     record("pending", previous.as_deref())?;
@@ -1779,7 +1779,7 @@ impl Job<'_> {
         if fresh {
             let _ = db.log_activity(
                 "drive.write",
-                &format!("Copying {} into SHULL Science/{drive_rel} (Content Factory job {}, WorkWork commit {})", o.expected_name, short(&self.job_id), &self.ticket.workwork.commit[..7.min(self.ticket.workwork.commit.len())]),
+                &format!("Copying {} into SHULL Science/{drive_rel} (Fenix job {}, WorkWork commit {})", o.expected_name, short(&self.job_id), &self.ticket.workwork.commit[..7.min(self.ticket.workwork.commit.len())]),
                 Some(&self.job_id),
             );
             record("pending", None)?;

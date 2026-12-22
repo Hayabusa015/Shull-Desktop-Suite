@@ -73,10 +73,8 @@ export function dial(done, total, label) {
   return `<svg class="dial" viewBox="0 0 44 44" role="img" aria-label="${esc(label)}: ${done} of ${total}"><circle class="track" cx="22" cy="22" r="${r}"/><circle class="val" cx="22" cy="22" r="${r}" stroke-dasharray="${c.toFixed(2)}" stroke-dashoffset="${(c * (1 - f)).toFixed(2)}"/><text x="22" y="26" text-anchor="middle">${done}</text></svg>`;
 }
 
-/** The logo loader: the orbit turns and the waveform draws while real loading is under way. */
-export const loader = (text) => `<div class="lg-loader" role="status"><svg viewBox="0 0 256 256" aria-hidden="true">
-  <g class="orbit"><circle class="ring" cx="128" cy="128" r="88"/><circle class="node" cx="189" cy="65" r="12"/><circle class="node" cx="67" cy="191" r="12"/></g>
-  <path class="wave" d="M16 134 H74 L94 94 L116 178 L140 54 L164 178 L186 94 L206 134 H240"/></svg><span>${esc(text)}</span></div>`;
+/** The logo, breathing while real loading is under way. */
+export const loader = (text) => `<div class="lg-loader" role="status"><img src="logo.png" alt="" width="56" height="56"><span>${esc(text)}</span></div>`;
 
 /** The fluid-fill button (adapted from Uiverse.io, adamgiebl; see suite-look.css). */
 export const fillButton = (inner, attrs = '') => `<button type="button" class="btn fill press" ${attrs}>${inner}<span class="btn-fill" aria-hidden="true"></span></button>`;

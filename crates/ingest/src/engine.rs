@@ -339,15 +339,15 @@ pub fn start(setup: EngineSetup, notify_ui: Notify) -> Engine {
                                     Ok(Some(j)) if j.receipt_written => {
                                         let id = &j.job_id[j.job_id.len() - 6..];
                                         let msg = match j.state.as_str() {
-                                            "ready" => format!("Content Factory job {id} is ready to save"),
-                                            "waiting" => format!("Content Factory job {id} is waiting for its documents"),
-                                            _ => format!("Content Factory job {id} needs a look: {}", j.problems.first().map(|x| x.message.as_str()).unwrap_or("")),
+                                            "ready" => format!("Fenix job {id} is ready to save"),
+                                            "waiting" => format!("Fenix job {id} is waiting for its documents"),
+                                            _ => format!("Fenix job {id} needs a look: {}", j.problems.first().map(|x| x.message.as_str()).unwrap_or("")),
                                         };
                                         emit("job", msg);
                                         Ok(())
                                     }
                                     Ok(_) => Ok(()),
-                                    Err(e) => Err(format!("Content Factory job folder {}: {e}", p.display())),
+                                    Err(e) => Err(format!("Fenix job folder {}: {e}", p.display())),
                                 };
                                 let id = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
                                 let id = &id[id.len().saturating_sub(6)..];
@@ -355,18 +355,18 @@ pub fn start(setup: EngineSetup, notify_ui: Notify) -> Engine {
                                 let asked = match crate::jobs::request::act(&ctx, &p, shull) {
                                     Ok(Some(crate::jobs::request::Answer::Filed { state, .. })) => {
                                         emit("job", match state.as_str() {
-                                            "filed" => format!("Content Factory job {id} is saved"),
-                                            "partly-filed" => format!("Content Factory job {id} is partly saved"),
-                                            _ => format!("Content Factory job {id} couldn't be saved"),
+                                            "filed" => format!("Fenix job {id} is saved"),
+                                            "partly-filed" => format!("Fenix job {id} is partly saved"),
+                                            _ => format!("Fenix job {id} couldn't be saved"),
                                         });
                                         Ok(())
                                     }
                                     Ok(Some(crate::jobs::request::Answer::Refused { reason, .. })) => {
-                                        emit("job", format!("Content Factory job {id}: {reason}"));
+                                        emit("job", format!("Fenix job {id}: {reason}"));
                                         Ok(())
                                     }
                                     Ok(None) => Ok(()),
-                                    Err(e) => Err(format!("Content Factory job {id} couldn't be saved: {e}")),
+                                    Err(e) => Err(format!("Fenix job {id} couldn't be saved: {e}")),
                                 };
                                 // Something was in the way (a file held open by another program, say): it's
                                 // looked at again soon, a few times, and at every full check after that.
