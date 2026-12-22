@@ -120,6 +120,16 @@ fn io_err(e: &io::Error, what: &str) -> OutputError {
     err(code, format!("{what}: {}", crate::txn::explain_io(e)), true)
 }
 
+/// Why a document wasn't saved into SHULL Science.
+fn save_err(e: &crate::drive_save::SaveFail, rel: &str) -> OutputError {
+    use crate::drive_save::SaveFail;
+    match e {
+        SaveFail::NotStarted(io) => io_err(io, "Couldn't save into SHULL Science"),
+        SaveFail::Taken => err("name-taken", e.message(rel), true),
+        _ => err("other", e.message(rel), true),
+    }
+}
+
 /// A failure reported as text by the shared filing code.
 fn text_err(e: String) -> OutputError {
     let code = if e.starts_with("The disk is full") {
@@ -585,7 +595,14 @@ pub(super) fn file_with_request(
         );
     }
     let ticket: Ticket = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-    let drive = match shull_science {
+    // A library that is SHULL Science in Google Drive (ADR-0029): there is one copy, and it is there.
+    let one = ctx.lib.is_in_drive();
+    let drive = match shull_science.filter(|_| !one).or(one.then(|| ctx.lib.root())) {
+        Some(_) if one && !ctx.lib.reachable() => Err(err(
+            "drive-folder-missing",
+            "Google Drive isn't open on this PC, so nothing is saved yet. Open Google Drive and File Butler saves it by itself.",
+            true,
+        )),
         None => Err(err(
             "drive-folder-missing",
             "The SHULL Science folder isn't set up in File Butler's Settings.",
@@ -617,6 +634,28 @@ pub(super) fn file_with_request(
         replace,
     };
     job.run()
+}
+
+/// File the jobs that only waited for Google Drive to be opened. Returns the jobs filed.
+pub fn file_waiting(ctx: &Ctx) -> Vec<Filing> {
+    if !ctx.lib.is_in_drive() || !ctx.lib.reachable() {
+        return vec![];
+    }
+    let ids: Vec<String> = ctx
+        .db
+        .conn
+        .prepare(
+            "SELECT j.job_id FROM generation_jobs j WHERE j.state IN ('failed','partly-filed')
+             AND EXISTS(SELECT 1 FROM generation_job_files f WHERE f.job_id=j.job_id AND f.status='failed')
+             AND NOT EXISTS(SELECT 1 FROM generation_job_files f WHERE f.job_id=j.job_id AND f.status='failed'
+                            AND COALESCE(json_extract(f.error_json,'$.code'),'')<>'drive-folder-missing')
+             ORDER BY j.updated_at",
+        )
+        .and_then(|mut q| q.query_map([], |r| r.get(0))?.collect())
+        .unwrap_or_default();
+    ids.iter()
+        .filter_map(|id| file_with_request(ctx, None, id, Vec::new(), None, &|_| {}).ok())
+        .collect()
 }
 
 impl Job<'_> {
@@ -721,9 +760,14 @@ impl Job<'_> {
         let n = filing.len();
         let msg = match state {
             "filed" => format!(
-                "Filed Content Factory job {}: {n} document{} on this PC and in SHULL Science",
+                "Filed Content Factory job {}: {n} document{} {}",
                 short(&self.job_id),
-                if n == 1 { "" } else { "s" }
+                if n == 1 { "" } else { "s" },
+                if self.ctx.lib.is_in_drive() {
+                    "in SHULL Science"
+                } else {
+                    "on this PC and in SHULL Science"
+                }
             ),
             _ => format!(
                 "Content Factory job {} {}: {}",
@@ -803,7 +847,8 @@ impl Job<'_> {
         })
     }
 
-    /// File one output: the PC copy (unless an earlier try stored it), then the Drive copy.
+    /// File one output: the PC copy (unless an earlier try stored it), then the Drive copy. A library
+    /// in Google Drive has one copy, so there it is saved once.
     fn file_output(
         &self,
         res: &TicketResource,
@@ -812,6 +857,16 @@ impl Job<'_> {
         resource_id: &mut Option<String>,
     ) -> Result<(), String> {
         row.error = None;
+        let one = self.ctx.lib.is_in_drive();
+        if one {
+            if let Err(e) = &self.drive {
+                row.status = "failed".into();
+                row.error = Some(e.clone());
+                return Ok(());
+            }
+            // On this PC only, from before the library was SHULL Science: save it there now.
+            row.pc_verified &= row.drive_verified;
+        }
         if !row.pc_verified {
             match self.file_pc(res, o, row, resource_id) {
                 Ok(()) => {}
@@ -826,6 +881,10 @@ impl Job<'_> {
             self.receipt("filing", &rows(self.ctx.db, &self.job_id)?)?;
         }
         power_cut("after-pc")?;
+        if one {
+            row.drive_path = row.pc_path.clone();
+            row.drive_verified = true;
+        }
         if !row.drive_verified {
             match self.file_drive(o, row) {
                 Ok(()) => {}
@@ -926,6 +985,11 @@ impl Job<'_> {
             }
         }
 
+        let one = self.ctx.lib.is_in_drive();
+        if one {
+            crate::drive_save::finish(db, self.ctx.lib); // a save that was cut off on an earlier try
+        }
+
         if res.intent == "revision" {
             let rid = res
                 .existing
@@ -990,8 +1054,12 @@ impl Job<'_> {
             fs::create_dir_all(&abs).map_err(|e| io_err(&e, "Can't make the folder"))?;
         }
 
-        let tracked =
+        let mut tracked =
             resources::file_by_path(db, &rel).map_err(|e| err("other", e.to_string(), false))?;
+        if let (true, Some(f)) = (one, &tracked) {
+            tracked = resources::up_to_date(&self.revs(), &f.id).map_err(text_err)?;
+        }
+        let mut saved = None;
         if dst
             .try_exists()
             .map_err(|e| io_err(&e, "Can't check the library copy"))?
@@ -1022,13 +1090,21 @@ impl Job<'_> {
             if tracked.is_some() || cur != sha {
                 // A colon is illegal in a Windows filename. PC approvals cannot match a
                 // Drive path, even if the two copies have identical names and bytes.
-                let path = format!("pc:{rel}");
+                let path = if one {
+                    rel.clone()
+                } else {
+                    format!("pc:{rel}")
+                };
                 if !self
                     .replace
                     .iter()
                     .any(|r| r.line == o.line && r.path == path && r.sha256 == cur)
                 {
-                    let mut e = err("name-taken", format!("On this PC, {rel} already exists. Replace it to keep the previous copy in version history."), true);
+                    let mut e = err("name-taken", if one {
+                        format!("SHULL Science/{rel} is already there. Replace it, and the one there now is kept as an earlier version.")
+                    } else {
+                        format!("On this PC, {rel} already exists. Replace it to keep the previous copy in version history.")
+                    }, true);
                     e.taken = Some(Taken { path, sha256: cur });
                     return Err(e);
                 }
@@ -1044,6 +1120,16 @@ impl Job<'_> {
                     .map_err(text_err)?;
                 return self.record_pc(row, &f.resource_id, Some(rev), &rel, res, resource_id);
             }
+        } else if let (true, Some(f)) = (one, &tracked) {
+            // Taken out of SHULL Science earlier and made again now: it goes back in its place.
+            let rev = resources::apply(&self.revs(), &f.id, &src, &sha, Provenance::Generated, false)
+                .map_err(text_err)?;
+            return self.record_pc(row, &f.resource_id, Some(rev), &rel, res, resource_id);
+        } else if one {
+            saved = Some(
+                crate::drive_save::save(db, self.ctx.lib, &rel, &src, &sha, None)
+                    .map_err(|e| save_err(&e, &rel))?,
+            );
         } else if tracked.is_some() {
             return Err(err(
                 "other",
@@ -1076,6 +1162,10 @@ impl Job<'_> {
             false,
         )
         .map_err(text_err)?;
+        if let Some(s) = saved {
+            s.done();
+            let _ = index::add(db, self.ctx.lib, &rel);
+        }
         self.record_pc(
             row,
             &reg.resource_id,
@@ -1174,8 +1264,12 @@ impl Job<'_> {
         row: &mut Row,
     ) -> Result<(), OutputError> {
         let db = self.ctx.db;
-        let f = resources::file_by_id(db, file_id)
-            .map_err(|e| err("other", e.to_string(), false))?
+        let f = if self.ctx.lib.is_in_drive() {
+            resources::up_to_date(&self.revs(), file_id).map_err(text_err)?
+        } else {
+            resources::file_by_id(db, file_id).map_err(|e| err("other", e.to_string(), false))?
+        };
+        let f = f
             .ok_or_else(|| {
                 err(
                     "resource-not-found",
@@ -1801,7 +1895,10 @@ pub fn write_library_index(ctx: &Ctx, outbox: &Path) -> Result<bool, String> {
                     f.extension, f.current_path, f.current_revision_id, rv.sha256
              FROM resources r JOIN variants v ON v.resource_id=r.id JOIN resource_files f ON f.variant_id=v.id
              LEFT JOIN revisions rv ON rv.id=f.current_revision_id
-             WHERE r.archived=0 AND r.ident_key LIKE 't|%'
+             -- What's in the library is what's on disk: recycling a document's PDF doesn't take its
+             -- Word file off the list.
+             JOIN library_files l ON l.path=f.current_path
+             WHERE r.ident_key LIKE 't|%'
              ORDER BY r.ident_key, r.id, v.is_key, v.version_letter, v.differentiation, f.extension",
         )
         .map_err(|e| e.to_string())?;
@@ -1915,3 +2012,6 @@ pub fn write_library_index(ctx: &Ctx, outbox: &Path) -> Result<bool, String> {
 #[cfg(test)]
 #[path = "filing_tests.rs"]
 pub(crate) mod tests;
+#[cfg(test)]
+#[path = "one_home_tests.rs"]
+mod one_home_tests;

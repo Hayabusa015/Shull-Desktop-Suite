@@ -30,7 +30,7 @@ async function openApp() {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
-  await page.goto(URL_);
+  await page.goto(URL_ + '?two'); // a library on this PC: SHULL Science itself has no separate backup
   await page.waitForSelector('.trow');
   return { page, errors };
 }

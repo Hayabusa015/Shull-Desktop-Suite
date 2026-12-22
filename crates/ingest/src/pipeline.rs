@@ -301,8 +301,7 @@ fn quarantine(
     let day = &now()[..10];
     let qdir = ctx
         .lib
-        .root()
-        .join(file_registry::library::BUTLER_DIR)
+        .own_dir()
         .join("quarantine")
         .join(day);
     let dst = unique_path(&qdir, &file_name(src));

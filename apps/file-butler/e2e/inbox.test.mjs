@@ -25,11 +25,11 @@ before(async () => {
 });
 after(async () => { await browser?.close(); server?.kill(); });
 
-async function open(view = 'Inbox') {
+async function open(view = 'Inbox', query = '') {
   const page = await browser.newPage({ viewport: { width: 1280, height: 860 }, colorScheme: 'dark' });
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
-  await page.goto(URL_);
+  await page.goto(URL_ + query);
   await page.locator('.topnav .tab', { hasText: view }).click();
   return { page, errors };
 }
@@ -236,20 +236,18 @@ test('rules: the status bar and Settings say where the rules come from; a non-cl
 });
 
 test('Content Factory: Settings shows the outbox and the SHULL Science folder; a folder that isn\'t SHULL Science is refused', async () => {
-  const { page, errors } = await open('Settings');
+  const { page, errors } = await open('Settings', '?two'); // before the move to SHULL Science, the folder can be chosen
   const card = page.locator('section', { hasText: 'Content Factory' }).filter({ has: page.locator('#s-cf') });
-  await card.getByText('Found automatically').waitFor();
-  assert.match(await card.textContent(), /G:\\My Drive\\SHULL Science/);
+  await card.getByText('G:\\My Drive\\SHULL Science').waitFor();
   assert.match(await card.textContent(), /Content Factory Outbox/);
-  assert.match(await card.textContent(), /never replaces a file it didn't put there/);
   page.once('dialog', (d) => d.accept('C:\\Users\\Preview\\Desktop'));
-  await card.getByRole('button', { name: 'Choose SHULL Science…' }).click();
+  await card.getByRole('button', { name: 'Choose folder…' }).click();
   await page.getByRole('status').filter({ hasText: "doesn't look like SHULL Science" }).waitFor();
   page.once('dialog', (d) => d.accept('H:\\Shared drives\\SHULL Science'));
-  await card.getByRole('button', { name: 'Choose SHULL Science…' }).click();
+  await card.getByRole('button', { name: 'Choose folder…' }).click();
   await page.waitForFunction(() => document.querySelector('#s-cf')?.closest('section')?.textContent.includes('H:\\Shared drives\\SHULL Science'));
   await card.getByRole('button', { name: 'Find it automatically' }).click();
-  await card.getByText('Found automatically').waitFor();
+  await card.getByText('G:\\My Drive\\SHULL Science').waitFor();
   await page.waitForTimeout(1500); // let the button's done tick fade
   await card.screenshot({ path: process.env.SHOT_CF ?? '/dev/null' }).catch(() => {});
   assert.deepEqual(errors, []);

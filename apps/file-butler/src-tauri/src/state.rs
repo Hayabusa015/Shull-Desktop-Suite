@@ -53,6 +53,9 @@ impl AppState {
             backups: HashMap::new(),
             notify,
         };
+        for p in s.store.list_profiles().map_err(|e| e.to_string())? {
+            s.locate_drive(&p)?;
+        }
         if let Some(id) = s.store.active_profile_id().map_err(|e| e.to_string())? {
             s.activate(&id)?;
         }
@@ -65,6 +68,39 @@ impl AppState {
             s.restart_engine(id);
         }
         Ok(s)
+    }
+
+    /// A library in Google Drive whose folder isn't where it was: Drive for Desktop can come up under
+    /// another drive letter. When SHULL Science is found elsewhere on this PC, follow it. Returns
+    /// whether it did.
+    fn locate_drive(&self, p: &settings::ProfileSummary) -> Result<bool, String> {
+        if !p.in_drive || std::path::Path::new(&p.root_path).is_dir() {
+            return Ok(false);
+        }
+        let Some(found) = ingest::jobs::filing::detect_shull_science(&self.pack) else {
+            return Ok(false);
+        };
+        self.store
+            .drive_folder_is_at(&p.id, &found)
+            .map_err(|e| e.to_string())?;
+        Ok(true)
+    }
+
+    /// `locate_drive` for a library already in use: it's opened again where it is now.
+    pub fn follow_drive(&mut self, id: &str) -> Result<bool, String> {
+        let all = self.store.list_profiles().map_err(|e| e.to_string())?;
+        let Some(p) = all.iter().find(|p| p.id == id) else {
+            return Ok(false);
+        };
+        if !self.locate_drive(p)? {
+            return Ok(false);
+        }
+        if p.active {
+            self.activate(id)?;
+        }
+        self.restart_backup(id);
+        self.restart_engine(id);
+        Ok(true)
     }
 
     /// Put newly loaded rules into use: every teaching profile's course list is brought up to date
@@ -115,6 +151,15 @@ impl AppState {
         self.active
             .as_ref()
             .ok_or_else(|| "No profile is open. Create one in Settings.".to_string())
+    }
+
+    /// The open library again, on a connection of its own, for a slow command (comparing documents with
+    /// SHULL Science, or copying them there) that must not hold up the app. Always the open library:
+    /// a command can't name another one.
+    pub fn active_apart(&self) -> Result<OpenProfile, String> {
+        self.store
+            .open_profile(&self.active()?.id, &self.pack)
+            .map_err(|e| e.to_string())
     }
 
     /// (Re)start the background watcher for one profile from its current watched folders. A profile

@@ -6,7 +6,9 @@
 //! `AppState::restart_engine` (a background watcher's own connection, never handed to the UI) and
 //! `AppState::restart_backup` (the backup worker's own connection, never handed to the UI) and
 //! `AppState::reseed` (brings a teaching profile's course list up to date when the WorkWork rules
-//! reload, then closes it; never handed to the UI).
+//! reload, then closes it; never handed to the UI) and
+//! `AppState::active_apart` (the open library again, for a slow command on its own thread; it takes no
+//! library id, so a command still reaches only the open one).
 //! This test fails if any other source file in the app opens a profile database or library.
 
 use std::fs;
@@ -30,7 +32,7 @@ fn only_activate_opens_a_profile() {
         for f in FORBIDDEN {
             let count = text.matches(f).count();
             let allowed = if name == "state.rs" && *f == "open_profile(" {
-                4
+                5
             } else {
                 0
             };
@@ -58,6 +60,16 @@ fn activate_closes_previous_profile_before_opening_next() {
         close < open,
         "the old profile must be dropped before the next is opened"
     );
+}
+
+#[test]
+fn a_slow_command_gets_the_open_library_only() {
+    let text =
+        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/state.rs")).unwrap();
+    let body = &text[text.find("pub fn active_apart").unwrap()..];
+    let body = &body[..body.find("\n    }").unwrap()];
+    assert!(body.starts_with("pub fn active_apart(&self) ->"), "it must not take a library id");
+    assert!(body.contains(".open_profile(&self.active()?.id, "));
 }
 
 #[test]

@@ -846,8 +846,7 @@ pub fn refresh(
     }
     let tmp_dir = r
         .lib
-        .root()
-        .join(file_registry::library::BUTLER_DIR)
+        .own_dir()
         .join("incoming");
     std::fs::create_dir_all(&tmp_dir).map_err(e2s)?;
     let tmp = tmp_dir.join(format!("{head}.{}", f.extension));
@@ -927,8 +926,7 @@ pub fn restore_file(
     }
     let tmp_dir = r
         .lib
-        .root()
-        .join(file_registry::library::BUTLER_DIR)
+        .own_dir()
         .join("incoming");
     std::fs::create_dir_all(&tmp_dir).map_err(e2s)?;
     let tmp = tmp_dir.join(format!("{file_id}.restore"));
@@ -1026,7 +1024,7 @@ pub fn rebuild(
                     rv.id,
                     f.extension
                 );
-                let store = (sha256_file(&lib.root().join(&srel)).ok().as_deref()
+                let store = (sha256_file(&lib.place(&srel)).ok().as_deref()
                     == Some(rv.sha256.as_str()))
                 .then_some(srel);
                 st.revisions += db

@@ -103,7 +103,7 @@ fn file(e: &Env, drive: Option<&Path>, id: &str) -> Result<Filing, String> {
     file_job(&e.ctx(true), drive, id)
 }
 
-fn job_id(t: &Value) -> String {
+pub(super) fn job_id(t: &Value) -> String {
     t["jobId"].as_str().unwrap().to_string()
 }
 
@@ -122,7 +122,7 @@ fn count(e: &Env, sql: &str) -> i64 {
 }
 
 /// File the contract's example "new" job (two practice sets, each student and key, Word and PDF).
-fn file_new(e: &Env, drive: &Path) -> (Value, PathBuf, Filing) {
+pub(super) fn file_new(e: &Env, drive: &Path) -> (Value, PathBuf, Filing) {
     let t = ticket();
     let dir = job(e, &t, &names(&t), true);
     assert_eq!(e.intake(&dir).state, "ready");
@@ -131,7 +131,7 @@ fn file_new(e: &Env, drive: &Path) -> (Value, PathBuf, Filing) {
 }
 
 /// The current library file, revision and resource for a name filed earlier.
-fn current(e: &Env, name: &str) -> (String, String, String) {
+pub(super) fn current(e: &Env, name: &str) -> (String, String, String) {
     e.db.conn
         .query_row(
             "SELECT f.current_path, f.current_revision_id, v.resource_id FROM resource_files f JOIN variants v ON v.id=f.variant_id
@@ -143,7 +143,7 @@ fn current(e: &Env, name: &str) -> (String, String, String) {
 }
 
 /// A job folder with its own document contents (`text` per expected name).
-fn job_with(e: &Env, t: &Value, text: &str) -> PathBuf {
+pub(super) fn job_with(e: &Env, t: &Value, text: &str) -> PathBuf {
     let dir = job(e, t, &[], false);
     for n in names(t) {
         fs::write(dir.join(&n), format!("{text}: {n}")).unwrap();
@@ -152,7 +152,7 @@ fn job_with(e: &Env, t: &Value, text: &str) -> PathBuf {
     dir
 }
 
-fn revision_ticket(e: &Env) -> Value {
+pub(super) fn revision_ticket(e: &Env) -> Value {
     let (_, rev, res) = current(e, "P1.2 Practice Set - Acceleration.docx");
     json!({
         "schema": "shull.generation/1", "kind": "ticket", "jobId": "01M8VMBVZ04S1YT4S2B1D9CQWN",

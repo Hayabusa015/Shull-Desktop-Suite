@@ -242,17 +242,6 @@ pub async fn backup_refresh(app: AppHandle, file_id: String) -> Cmd<String> {
     .await
 }
 
-#[tauri::command]
-pub async fn backup_restore_file(app: AppHandle, path: String) -> Cmd<()> {
-    with_provider(app, move |r, p, d, _| {
-        let f = resources::file_by_path(r.db, &path)
-            .map_err(|e| e.to_string())?
-            .ok_or("That file isn't tracked")?;
-        backup::restore_file(r, p, d, &f.id)
-    })
-    .await
-}
-
 /// After the database was lost: rebuild documents, versions and links from the backup, then put
 /// back any files missing from the library. Refused if this profile already tracks files.
 #[tauri::command]

@@ -4,7 +4,7 @@ import { Check, ChevronRight, Clock, Cloud, Copy, FolderSearch, GraduationCap, S
 import { glide } from '../lib/motion';
 import type { BackupStatus, Entry, ProfileSummary } from '@shull/shared-types';
 import { backupSummary } from '../lib/backup';
-import { api, isLive, type SyncInfo } from '../api';
+import { api, isLive, where, type SyncInfo } from '../api';
 import { cached, load, onInvalidate, prefetch } from '../lib/cache';
 import { useSmoothScroll } from '../lib/smooth';
 import { CourseIcon, FileIcon } from './FileIcon';
@@ -100,9 +100,9 @@ export function Sidebar({ profiles, active, onSwitch, cwd, go, view, onView, dup
               </button>
             )}
           </div>
-          <button className="btn search-libraries" onClick={onSearch} aria-label="Search all files" data-tip="Search all files · Ctrl+K">
+          {where !== 'joined' && <button className="btn search-libraries" onClick={onSearch} aria-label="Search all files" data-tip="Search all files · Ctrl+K">
             <FolderSearch size={19} /><span className="lbl">Search all files</span>{!rail && <kbd>Ctrl K</kbd>}
-          </button>
+          </button>}
           <button type="button" className="import-cta press" onClick={onImport} data-tip="Find & import files"><FolderSearch size={17} weight="duotone" /> <span className="lbl">Find &amp; import files…</span></button>
           {profiles.map(p => <div className="library-root" key={p.id}>
             <SideLink icon={p.kind === 'teaching' ? GraduationCap : User} label={p.name} on={p.active && cwd === ''}
@@ -116,23 +116,24 @@ export function Sidebar({ profiles, active, onSwitch, cwd, go, view, onView, dup
           <div className="side-sep" />
           <SideLink icon={Star} label="Favorites" on={view === 'favorites'} onClick={() => onView('favorites')} />
           <SideLink icon={Clock} label="Recent" on={view === 'recent'} onClick={() => onView('recent')} />
-          <SideLink icon={Copy} label="Duplicates" on={view === 'duplicates'} onClick={() => onView('duplicates')}>
+          {/* In Content Factory's window these are in its menu. */}
+          {where !== 'joined' && <SideLink icon={Copy} label="Duplicates" on={view === 'duplicates'} onClick={() => onView('duplicates')}>
             <AnimatePresence initial={false}>
               {duplicates > 0 && <motion.span key={duplicates} className="n count" initial={{ scale: 0.4, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.4, opacity: 0 }} transition={{ type: 'spring', stiffness: 700, damping: 18 }}>{duplicates}</motion.span>}
             </AnimatePresence>
-          </SideLink>
-          {active.kind === 'teaching' && <SideLink icon={Cloud} label="PC and Drive check" tip="PC and Drive check: what's only on this PC, or only in SHULL Science" on={view === 'drivecheck'} onClick={() => onView('drivecheck')} />}
+          </SideLink>}
+          {where !== 'joined' && active.kind === 'teaching' && <SideLink icon={Cloud} label="SHULL Science" tip="SHULL Science: the one place your documents are kept, in Google Drive" on={view === 'onehome'} onClick={() => onView('onehome')} />}
           {isLive && <SideLink icon={Trash2} label="Recycle Bin" tip="Recycle Bin: everything removed can be restored" onClick={() => { api.openRecycleBin().catch(() => {}); }} />}
         </div>
       </div>
 
-      <div className="sync-card">
+      {/* SHULL Science itself needs neither: the status line says how it is. */}
+      {!active.inDrive && <div className="sync-card">
         <h3 className="lbl">{active.name}</h3>
         <button className="sync-row as-link press" onClick={onSync} data-tip="Home and school sync">
           <Cloud size={17} className={report?.issues.length || report?.moves?.length ? 'link-warn' : report ? 'link-ok' : ''}/>
           <span className="lbl">{linkLabel}</span>
         </button>
-        <div className="sync-row" data-tip="Local (Master)"><span className="chk"><Check size={12} strokeWidth={3.5} /></span> <span className="lbl">Local library</span></div>
         <button type="button" className="sync-row as-link press" onClick={() => onView('backup')} data-tip={`Google Drive: ${bk.short}`}>
           {bk.complete ? <span className="chk"><Check size={12} strokeWidth={3.5} /></span> : <span className={`chk off${bk.on ? ' pending' : ''}${bk.problem ? ' problem' : ''}`} />}
           <span className="lbl">Google Drive (Backup)</span>
@@ -146,7 +147,7 @@ export function Sidebar({ profiles, active, onSwitch, cwd, go, view, onView, dup
           </div>
         )}
         <div className="sync-note lbl">{bk.text}</div>
-      </div>
+      </div>}
     </aside>
   );
 }

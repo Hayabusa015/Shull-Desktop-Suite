@@ -1,6 +1,6 @@
 # Shull File Butler: user guide
 
-File Butler keeps your teaching and personal files organized on your own computer. Your local files are the real copies. The backup goes to File Butler's own Google Drive folder, never into `SHULL Science/`.
+Your teaching documents live in one place: the `SHULL Science` folder in Google Drive. Every PC opens that same folder. File Butler names documents, puts them in the right unit and keeps their earlier versions. Personal files stay on the computer you choose.
 
 ## One sidebar for your files
 
@@ -14,61 +14,47 @@ Open a course and a unit. Choose **Unit Overview** to see section cards in the c
 
 ![Unit Overview with preview data](unit-overview.png)
 
-## Home and school
+## One place: SHULL Science
 
-**Set up sync** (Settings → Storage & sync, or **Connect another PC** in the sidebar) does all of this in one guided pass. It first checks both apps and every library: which library is open, whether a library is the SHULL Science folder itself, whether File Butler and Content Factory name the same outbox, SHULL Science, Google Drive for Desktop, Home and school, backup, Downloads and the version. Then it walks through each step, shows exactly what will change, and changes nothing until you press the button. It never moves, renames or deletes a file; the only thing it makes is one new empty folder in My Drive on your first PC. Choose **My second PC** on the other computer: it finds the folder your first PC made (such as `Butler Link Teaching`) and connects to it. On the second PC, don't copy files in from SHULL Science: Home and school brings your library over. Open it again any time to check that everything still agrees.
+**What you need on each PC:** Google Drive for desktop, open and signed in with the account that has SHULL Science.
 
-To do it by hand:
+**The first time on a PC,** open **SHULL Science** in the sidebar (or press **Show me** in the check when the app opens).
 
-1. Install Google Drive for Desktop on both PCs. Start on the PC with your current files. Choose the library in the sidebar, then **Settings → Storage & sync → Set up first PC**.
-2. Choose a new empty private folder in My Drive, such as `Butler Link Teaching`. Keep it outside SHULL Science, your local library, watched folders and backups. Anyone with access can read and add files. Confirm **Start syncing**.
-3. Wait for Drive for Desktop to finish uploading. On the second computer, choose the matching library, ideally an empty one. Select **Connect to existing library** and choose the same Drive folder. Use a separate folder if you also link Personal.
-4. Leave File Butler running on both PCs. Use **Sync now** to check sooner. A folder check only sees what Drive has delivered to this computer. Wait for uploads on one PC and downloads on the other before switching computers.
+1. It lists documents that only this PC has, or has in a different version, by course and unit. What looks like a leftover copy or an older version isn't ticked, and says why.
+2. Untick anything you don't want in SHULL Science.
+3. Press **Copy and use SHULL Science**. Each document is copied and checked. Then your library is the SHULL Science folder.
 
-Open and edit documents in File Butler. The linked folder holds catalogs and document data, including earlier copies that can use additional space. Do not edit those files. New tracked documents and updated versions travel both ways. Deletions stay local. A document moved or renamed on one PC is listed on the other under **Settings → Storage & sync** (and a banner says so): **Move here too** puts it in the same place there, checked and never overwriting anything, with **Undo**; **Keep them here** keeps this PC's place and offers it to the other PC instead. If both PCs moved the same document, it's marked **Moved on both** and you pick. When WorkWork renumbers units or sections and you apply the renames on one PC, the other PC doesn't offer the same renumbering again: the renames arrive through sync to move there too. Independently imported files with the same name can conflict. If both PCs edited a document, compare the originals on each PC and save both somewhere safe before reconciling them manually. **Disconnect this PC** stops syncing and leaves the files in place.
+Nothing on the PC is moved or deleted. The old folder stays where it is, and isn't used any more. Do this once on each PC. The first time, Google Drive downloads every document so it can be searched. That can take a while.
+
+**After that there is nothing to sync.** Save a document at school, and it's in the same folder at home once Google Drive has it. The **SHULL Science** screen, and the check when the app opens, say:
+
+- whether Google Drive is open on this PC
+- whether anything waits to be saved
+- whether new documents have reached Google. If Drive doesn't say, File Butler doesn't either.
+- whether every unit and section has its folder. **Make them** makes the missing ones, with WorkWork's names.
+
+**If Google Drive is closed,** you can go on working. What you save waits, and goes in by itself when Drive is open again.
+
+**Deleting and renaming** here happens in SHULL Science, so on every PC. A deleted document goes to the bin, and Google Drive keeps it for 30 days.
 
 ## Documents from Content Factory
 
-Teaching only. With the matching Content Factory update, use **Approve & Save** after reviewing a ready job. Wait for the filing receipt. When the library is linked, starting a revision requests a fresh folder check. Resolve connection or file warnings before retrying. Content Factory writes finished documents to its outbox; File Butler reads them, checks them, and lists them under **Ready**.
+Generate, review, save.
 
-1. Open **Ready**. Each card is one finished job: the document, course and unit, and its student copies and keys. The number on the tab is how many are waiting.
-2. Press **File**. The document goes into your library and is copied into SHULL Science through Google Drive for Desktop. The two bars count verified copies in each folder. Check Drive for Desktop for cloud upload status.
-3. If something fails (usually Drive for Desktop isn't running), the card moves to **Needs attention** with the reason. Check which copies succeeded. Press **Try again** when it's fixed.
-4. Select the document later and the details panel shows the **Filed** badge: On PC, SHULL Science, when, and that Drive for Desktop uploads it.
+1. A finished job opens in **Review**: its pages, the key beside the student copy, and the automatic checks.
+2. Press **Approve & Save**. The document goes into its unit in SHULL Science, once, and is read back to make sure it's whole.
+3. If something stops it, the card says what. What was saved is kept. **Try again** saves the rest.
 
-<details>
-<summary>See a sample job in both apps</summary>
+In File Butler's own window the same jobs are under **Ready**. A document's details say **Saved in SHULL Science** and when.
 
-Content Factory counts the files it sees. A complete count can still be waiting for checks and review.
-
-![Content Factory showing two files written](generate-progress.png)
-
-File Butler counts verified copies. This example uses the preview library with the steps slowed down.
-
-![A four-file practice set filing on the PC and in SHULL Science](filing-progress.gif)
-
-</details>
-
-### Check storage and sync
-
-Open **Settings → Storage & sync** in the Teaching profile.
-
-![Storage and sync settings with preview data](storage-and-sync.png)
-
-- Compare the outbox path with the one in Content Factory’s setup. **Check again** reads the library index and checks the SHULL Science folder. The date shows when the index changed. It can stay the same for days if your library hasn’t changed.
-- Confirm the library path before filing. Use **Review jobs** for failed or incomplete jobs. **Compare files** opens the PC and Drive comparison.
-- A checked SHULL Science copy means the file reached the folder. Check Google Drive for Desktop to see whether the upload finished.
-- **Library backup** is separate. Open **Backup → Check backups** to check existing copies. Use **Home and school** to link computers.
-
-File Butler's filing process preserves the names and locations of existing SHULL Science files. It only replaces copies it filed itself.
+If a file with that name is already there and File Butler didn't put it there, it isn't replaced unless you press **Replace the older copy**.
 
 ## New in 0.6
 
 **Setup assistant.** The first time File Butler starts, it walks you through:
-- your library folder
+- SHULL Science, or a library folder on this PC
 - watching Downloads
-- Google Drive backup
-- bringing in files you already have
+- bringing in files you already have (only for a library kept on this PC)
 - starting with Windows
 
 Each step can be skipped and changed later.
@@ -111,6 +97,8 @@ Each step can be skipped and changed later.
 
 ## Backup to Google Drive (0.4)
 
+This is for Personal, and for a teaching library kept on a PC. SHULL Science is in Google Drive already, so it has no Backup screen.
+
 Open **Backup** in the top bar and pick one:
 
 - **Google Drive for Desktop.** If Google Drive is installed (a **G:** drive or a **My Drive** folder), choose it and click **Back up to this folder**. File Butler copies your files to `My Drive\Shull File Butler\<profile>` and Drive uploads them. File Butler can see that a file reached the Drive folder, but not that Drive finished uploading it, so it says **In Drive folder**, never "verified".
@@ -122,7 +110,7 @@ What you'll see:
 - **Back up now** and **Check backups** (re-checks every backed-up copy and re-sends any that are missing or wrong).
 - With no internet, backups wait and continue later. Nothing is reported as backed up until it is.
 
-**Another computer.** Use **Home and school** for automatic transfers. Keep a separate backup destination for each PC.
+**Another computer.** Keep a separate backup destination for each PC.
 
 **Lost records or a new computer.** Set up backup to the same place, then **Rebuild from backup**. Documents, their kept versions and their links (answer keys, versions, PDF exports) come back, and missing files are restored.
 
@@ -137,7 +125,6 @@ What you'll see:
 - **When it isn't sure, it asks.** A file that looks like a new version but can't be confirmed (same name inside a personal folder, a different author inside, or two possible matches) waits in the **Inbox** with **Save as new version**.
 - **Revisions** (top bar) lists the newest versions across the library.
 - **Duplicates** (sidebar) lists repeat downloads that were set aside (**Put back** or **Recycle Bin**), and identical files sitting in two folders (choose which one to keep).
-- **PC and Drive check** (sidebar, teaching profile) compares the course folders on this PC with **SHULL Science** in Google Drive (through Google Drive for Desktop) and lists, by course and unit, what's only on this PC, only in SHULL Science, a different size on each side, or in a different folder. Google Docs, Sheets and Slides are listed apart, since they live only in Drive. The check only looks: it lists folders and never opens or downloads a file. **Copy to SHULL Science** or **Copy to this PC** puts one document in the matching folder on the other side (or **Copy all** for a unit, after you confirm). A copy never replaces a file that's already there, it's checked byte for byte afterwards, and nothing is deleted or moved on either side.
 - **Hidden document ID.** Word, PowerPoint and Excel files File Butler files get a small ID in their custom properties, so they're recognised after being renamed, emailed or edited at home. PDFs are never changed. Switch it off in **Settings → General → Versions**.
 
 ## Bringing in your existing files (0.2.2)
@@ -200,5 +187,6 @@ Side-by-side compare of two versions (with previews, Phase 5), the rules editor,
 ## Where things are stored
 
 - Settings and profile databases: `%APPDATA%\org.shull.filebutler\` (`app.db`, `profiles\profile-*.db`).
-- Your library: the folder you chose for each profile. The default is `Documents\Shull File Butler\Teaching` (or `\Personal`).
-- Don't copy the databases between computers. Moving work between home and school is handled by backup and restore in a later version (ADR-0005).
+- Teaching documents: `SHULL Science` in Google Drive. Personal: the folder you chose.
+- Earlier versions of documents are kept on the PC that replaced them, beside its settings. Google Drive keeps its own versions too.
+- Don't copy the databases between computers.

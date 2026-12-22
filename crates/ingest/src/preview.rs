@@ -4,7 +4,7 @@
 //! offers "Open in Word" instead. Everything is read-only and local.
 
 use crate::docprops;
-use file_registry::library::{sha256_file, BUTLER_DIR};
+use file_registry::library::sha256_file;
 use file_registry::Library;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -21,7 +21,7 @@ pub enum Preview {
         url: String,
         source: String,
     },
-    /// A PDF inside the library to render with pdf.js (library-relative).
+    /// A PDF in File Butler's own folder, to render with pdf.js (the full path).
     Pdf {
         path: String,
     },
@@ -95,12 +95,12 @@ pub fn office(lib: &Library, rel: &str, size: u32) -> Preview {
     let Ok(abs) = lib.resolve(rel) else {
         return Preview::None;
     };
-    office_at(lib.root(), &abs, size)
+    office_at(&lib.own_dir(), &abs, size)
 }
 
-/// As `office`, for a path already resolved inside the library `root` (so callers can resolve it
-/// under a lock and render without holding one).
-pub fn office_at(root: &Path, abs: &Path, size: u32) -> Preview {
+/// As `office`, for a path already resolved, with File Butler's own folder (so callers can resolve
+/// both under a lock and render without holding one).
+pub fn office_at(own: &Path, abs: &Path, size: u32) -> Preview {
     let abs = abs.to_path_buf();
     let ext = abs
         .extension()
@@ -127,22 +127,21 @@ pub fn office_at(root: &Path, abs: &Path, size: u32) -> Preview {
     let Ok(sha) = sha256_file(&abs) else {
         return Preview::None;
     };
-    let cache_rel = format!("{BUTLER_DIR}/preview/{}.pdf", &sha[..32]);
-    let cache = root.join(&cache_rel);
+    let cache = own.join("preview").join(format!("{}.pdf", &sha[..32]));
+    let at_cache = || Preview::Pdf {
+        path: cache.to_string_lossy().into_owned(),
+    };
     if cache.is_file() {
-        return Preview::Pdf { path: cache_rel };
+        return at_cache();
     }
-    let work = root
-        .join(BUTLER_DIR)
-        .join("preview")
-        .join(format!("work-{}", &sha[..12]));
+    let work = own.join("preview").join(format!("work-{}", &sha[..12]));
     let staged = work.join(format!("doc.{ext}"));
     if std::fs::create_dir_all(&work).is_err() || std::fs::copy(&abs, &staged).is_err() {
         return Preview::None;
     }
     let made = convert_with(&soffice, &staged, &work, Duration::from_secs(45));
     let out = match made {
-        Some(pdf) if std::fs::rename(&pdf, &cache).is_ok() => Preview::Pdf { path: cache_rel },
+        Some(pdf) if std::fs::rename(&pdf, &cache).is_ok() => at_cache(),
         _ => Preview::None,
     };
     let _ = std::fs::remove_dir_all(&work);

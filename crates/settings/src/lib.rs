@@ -34,6 +34,13 @@ pub const APP_MIGRATIONS: &[Migration] = &[
             profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
             claimed_at TEXT NOT NULL);",
     },
+    // A library that is a folder in Google Drive keeps File Butler's own files in this folder on the
+    // PC (ADR-0029). NULL: the library is on this PC and holds them itself.
+    Migration {
+        version: 3,
+        name: "0003_library_in_drive",
+        sql: "ALTER TABLE profiles ADD COLUMN own_path TEXT;",
+    },
 ];
 
 /// Personal profile starter categories (user-editable).
@@ -88,6 +95,10 @@ pub struct ProfileSummary {
     pub name: String,
     pub kind: ProfileKind,
     pub root_path: String,
+    /// The library is a folder in Google Drive, the same one on every PC (ADR-0029).
+    pub in_drive: bool,
+    /// The folder on this PC with File Butler's own files, for a library in Google Drive.
+    pub own_path: Option<String>,
     pub active: bool,
 }
 
@@ -134,24 +145,27 @@ impl AppStore {
         let active = self.active_profile_id()?;
         let mut st = self
             .conn
-            .prepare("SELECT id, name, kind, root_path FROM profiles ORDER BY created_at")?;
+            .prepare("SELECT id, name, kind, root_path, own_path FROM profiles ORDER BY created_at")?;
         let rows = st.query_map([], |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, String>(1)?,
                 r.get::<_, String>(2)?,
                 r.get::<_, String>(3)?,
+                r.get::<_, Option<String>>(4)?,
             ))
         })?;
         let mut out = Vec::new();
         for row in rows {
-            let (id, name, kind, root_path) = row?;
+            let (id, name, kind, root_path, own_path) = row?;
             out.push(ProfileSummary {
                 active: active.as_deref() == Some(id.as_str()),
                 id,
                 name,
                 kind: ProfileKind::parse(&kind),
                 root_path,
+                in_drive: own_path.is_some(),
+                own_path,
             });
         }
         Ok(out)
@@ -166,13 +180,35 @@ impl AppStore {
         root: &Path,
         pack: Option<&RulePack>,
     ) -> Result<ProfileSummary, SettingsError> {
+        std::fs::create_dir_all(root).map_err(|e| {
+            SettingsError::Invalid(format!("cannot create {}: {e}", root.display()))
+        })?;
+        self.add_profile(name, kind, root, pack, false)
+    }
+
+    /// Create a teaching library that is the SHULL Science folder in Google Drive (ADR-0029). The
+    /// folder must already be there; only this PC's app folder gets anything new.
+    pub fn create_profile_in_drive(
+        &self,
+        name: &str,
+        root: &Path,
+        pack: &RulePack,
+    ) -> Result<ProfileSummary, SettingsError> {
+        self.add_profile(name, ProfileKind::Teaching, root, Some(pack), true)
+    }
+
+    fn add_profile(
+        &self,
+        name: &str,
+        kind: ProfileKind,
+        root: &Path,
+        pack: Option<&RulePack>,
+        in_drive: bool,
+    ) -> Result<ProfileSummary, SettingsError> {
         let name = name.trim();
         if name.is_empty() {
             return Err(SettingsError::Invalid("a profile needs a name".into()));
         }
-        std::fs::create_dir_all(root).map_err(|e| {
-            SettingsError::Invalid(format!("cannot create {}: {e}", root.display()))
-        })?;
         let root = file_registry::paths::canonical(root)
             .map_err(|e| SettingsError::Invalid(e.to_string()))?;
         for p in self.list_profiles()? {
@@ -192,6 +228,7 @@ impl AppStore {
             }
         }
         let id = ulid::Ulid::new().to_string();
+        let own = in_drive.then(|| self.data_dir.join("libraries").join(&id));
         let db_path = self
             .data_dir
             .join("profiles")
@@ -209,8 +246,8 @@ impl AppStore {
             Some(&id),
         )?;
         self.conn.execute(
-            "INSERT INTO profiles (id, name, kind, db_path, root_path, created_at) VALUES (?1,?2,?3,?4,?5,?6)",
-            params![id, name, kind.as_str(), db_path.to_string_lossy(), root.to_string_lossy(), file_registry::time::now_rfc3339()],
+            "INSERT INTO profiles (id, name, kind, db_path, root_path, created_at, own_path) VALUES (?1,?2,?3,?4,?5,?6,?7)",
+            params![id, name, kind.as_str(), db_path.to_string_lossy(), root.to_string_lossy(), file_registry::time::now_rfc3339(), own.map(|o| o.to_string_lossy().to_string())],
         )?;
         if self.active_profile_id()?.is_none() {
             self.set_active(&id)?;
@@ -269,18 +306,23 @@ impl AppStore {
     /// Open one profile: its database and its library. This is the only way the app reaches a
     /// profile's data, and the app holds exactly one open profile at a time.
     pub fn open_profile(&self, id: &str, pack: &RulePack) -> Result<OpenProfile, SettingsError> {
-        let (name, kind, db_path, root): (String, String, String, String) = self
+        type Row = (String, String, String, String, Option<String>);
+        let (name, kind, db_path, root, own): Row = self
             .conn
             .query_row(
-                "SELECT name, kind, db_path, root_path FROM profiles WHERE id=?1",
+                "SELECT name, kind, db_path, root_path, own_path FROM profiles WHERE id=?1",
                 [id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
             )
             .optional()?
             .ok_or_else(|| SettingsError::Invalid(format!("no profile {id}")))?;
         let kind = ProfileKind::parse(&kind);
         let db = open_profile_db(Path::new(&db_path))?;
-        let mut library = Library::new(&root).map_err(|e| SettingsError::Invalid(e.to_string()))?;
+        let mut library = match own {
+            Some(own) => Library::in_drive(&root, own),
+            None => Library::new(&root),
+        }
+        .map_err(|e| SettingsError::Invalid(e.to_string()))?;
         if kind == ProfileKind::Teaching {
             library = library.with_courses(
                 pack.courses
@@ -299,13 +341,76 @@ impl AppStore {
 }
 
 impl AppStore {
-    /// Library roots of every profile (a watched folder may not overlap any of them).
+    /// Library roots of every profile (a watched folder may not overlap any of them), and the folder
+    /// on this PC a library in Google Drive keeps its own files in.
     pub fn library_roots(&self) -> Result<Vec<(String, PathBuf)>, SettingsError> {
         Ok(self
             .list_profiles()?
             .into_iter()
-            .map(|p| (p.name, PathBuf::from(p.root_path)))
+            .flat_map(|p| {
+                let own = p.own_path.map(|o| (p.name.clone(), PathBuf::from(o)));
+                std::iter::once((p.name, PathBuf::from(p.root_path))).chain(own)
+            })
             .collect())
+    }
+
+    /// From now on this library is `root`, a folder in Google Drive (ADR-0029). The folder it was
+    /// stays on this PC untouched, with the earlier versions File Butler kept in it. Another entry
+    /// on the list for the same Drive folder is taken off (only the entry: nothing on disk changes).
+    pub fn move_to_drive(&self, id: &str, root: &Path) -> Result<Vec<ProfileSummary>, SettingsError> {
+        let root = file_registry::paths::canonical(root)
+            .map_err(|e| SettingsError::Invalid(e.to_string()))?;
+        let all = self.list_profiles()?;
+        let p = all
+            .iter()
+            .find(|p| p.id == id)
+            .ok_or_else(|| SettingsError::Invalid(format!("no profile {id}")))?;
+        let (same, over): (Vec<_>, Vec<_>) = all
+            .iter()
+            .filter(|o| {
+                o.id != id && file_registry::paths::overlaps(&root, Path::new(&o.root_path))
+            })
+            .partition(|o| {
+                file_registry::paths::identity(&root)
+                    == file_registry::paths::identity(Path::new(&o.root_path))
+            });
+        if let Some(o) = over.first() {
+            return Err(SettingsError::Invalid(format!(
+                "The \"{}\" library is a folder inside SHULL Science ({}). Take it off the list in Settings first; its files stay where they are.",
+                o.name, o.root_path
+            )));
+        }
+        let own = match &p.own_path {
+            Some(o) => o.clone(),
+            // It was this Drive folder already: File Butler's own files go to this PC from now on.
+            None if file_registry::paths::identity(&root)
+                == file_registry::paths::identity(Path::new(&p.root_path)) =>
+            {
+                let o = self.data_dir.join("libraries").join(id);
+                o.to_string_lossy().to_string()
+            }
+            None => p.root_path.clone(),
+        };
+        let tx = self.conn.unchecked_transaction()?;
+        for o in &same {
+            tx.execute("DELETE FROM watch_claims WHERE profile_id=?1", [&o.id])?;
+            tx.execute("DELETE FROM profiles WHERE id=?1", [&o.id])?;
+        }
+        tx.execute(
+            "UPDATE profiles SET root_path=?1, own_path=?2 WHERE id=?3",
+            params![root.to_string_lossy(), own, id],
+        )?;
+        tx.commit()?;
+        Ok(same.into_iter().cloned().collect())
+    }
+
+    /// Google Drive gave the same folder another path (a new drive letter): follow it.
+    pub fn drive_folder_is_at(&self, id: &str, root: &Path) -> Result<(), SettingsError> {
+        self.conn.execute(
+            "UPDATE profiles SET root_path=?1 WHERE id=?2 AND own_path IS NOT NULL",
+            params![root.to_string_lossy(), id],
+        )?;
+        Ok(())
     }
 
     /// Claim a folder for one profile's watcher. Refused if it equals, contains or sits inside a folder
@@ -396,6 +501,68 @@ pub struct OpenProfile {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_library_moves_to_the_shull_science_folder_in_google_drive() {
+        let (d, s, pack) = setup();
+        let (old, drive) = (d.path().join("Teaching"), d.path().join("G/SHULL Science"));
+        let t = s
+            .create_profile("Teaching", ProfileKind::Teaching, &old, Some(&pack))
+            .unwrap();
+        std::fs::create_dir_all(&drive).unwrap();
+        std::fs::write(old.join("a.pdf"), b"a").unwrap();
+        let twin = s
+            .create_profile("SHULL Science", ProfileKind::Teaching, &drive, Some(&pack))
+            .unwrap();
+        // The other entry for the same folder goes; nothing on disk does.
+        let gone = s.move_to_drive(&t.id, &drive).unwrap();
+        assert_eq!(gone.len(), 1);
+        assert_eq!(gone[0].id, twin.id);
+        assert!(old.join("a.pdf").is_file());
+        let p = s.open_profile(&t.id, &pack).unwrap();
+        assert!(p.library.is_in_drive() && p.library.reachable());
+        assert!(p.library.root().ends_with("SHULL Science"));
+        assert!(p.library.own_dir().starts_with(file_registry::paths::canonical(&old).unwrap()));
+        // Neither folder may be watched for incoming files.
+        assert!(s.claim_watch(&drive, &t.id).is_err());
+        assert!(s.claim_watch(&old, &t.id).is_err());
+        // Google Drive closed: the library still opens, and the Drive folder isn't made.
+        std::fs::remove_dir_all(&drive).unwrap();
+        let p = s.open_profile(&t.id, &pack).unwrap();
+        assert!(!p.library.reachable() && !drive.exists());
+        // Back under another drive letter.
+        let h = d.path().join("H/SHULL Science");
+        std::fs::create_dir_all(&h).unwrap();
+        s.drive_folder_is_at(&t.id, &h).unwrap();
+        assert!(s.open_profile(&t.id, &pack).unwrap().library.reachable());
+    }
+
+    #[test]
+    fn a_library_set_up_on_shull_science_before_keeps_its_own_files_on_the_pc_from_now_on() {
+        let (d, s, pack) = setup();
+        let drive = d.path().join("G/SHULL Science");
+        let t = s
+            .create_profile("Teaching", ProfileKind::Teaching, &drive, Some(&pack))
+            .unwrap();
+        assert!(s.move_to_drive(&t.id, &drive).unwrap().is_empty());
+        let p = s.open_profile(&t.id, &pack).unwrap();
+        assert!(p.library.is_in_drive());
+        assert!(!p.library.own_dir().starts_with(p.library.root()));
+    }
+
+    #[test]
+    fn a_new_pc_opens_shull_science_and_makes_nothing_in_it() {
+        let (d, s, pack) = setup();
+        let drive = d.path().join("G/SHULL Science");
+        assert!(s.create_profile_in_drive("Teaching", &drive, &pack).is_err());
+        assert!(!drive.exists());
+        std::fs::create_dir_all(&drive).unwrap();
+        let t = s.create_profile_in_drive("Teaching", &drive, &pack).unwrap();
+        assert!(t.in_drive && t.active);
+        let p = s.open_profile(&t.id, &pack).unwrap();
+        assert!(p.library.own_dir().starts_with(d.path().canonicalize().unwrap()));
+        assert_eq!(std::fs::read_dir(&drive).unwrap().count(), 0);
+    }
 
     #[test]
     fn removing_a_library_drops_only_its_entry_and_never_the_open_one() {

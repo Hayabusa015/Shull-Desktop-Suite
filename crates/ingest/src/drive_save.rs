@@ -1,0 +1,408 @@
+//! Saving a document straight into SHULL Science in Google Drive (ADR-0029): one write, into the
+//! file itself.
+//!
+//! The bytes are never put beside the document under another name and swapped in: written into the
+//! same file, Google keeps the document's ID, its links and its earlier versions, and the other PC
+//! never sees a stray file. So that a write cut off half way (the PC goes to sleep, Drive closes)
+//! can't leave a broken document, the bytes are kept on this PC first and noted in the journal;
+//! `finish` puts them in the next time Google Drive can be reached.
+
+use crate::txn::explain_io;
+use file_registry::library::sha256_file;
+use file_registry::{Library, ProfileDb};
+use rusqlite::{params, OptionalExtension};
+use std::fs;
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
+
+const OP: &str = "drive-save";
+
+/// One save at a time in this program, so `finish` never touches one that's being made.
+static SAVING: Mutex<()> = Mutex::new(());
+
+#[derive(Debug)]
+pub enum SaveFail {
+    /// The name is taken by a file that wasn't there a moment ago.
+    Taken,
+    /// The document isn't what it was when the save started (the other PC changed it).
+    Changed,
+    /// Nothing was written.
+    NotStarted(io::Error),
+    /// The write was cut off. It is noted, and `finish` completes it.
+    CutOff(String),
+}
+
+impl SaveFail {
+    pub fn message(&self, rel: &str) -> String {
+        match self {
+            SaveFail::Taken => {
+                format!("SHULL Science/{rel} appeared while saving; nothing was replaced.")
+            }
+            SaveFail::Changed => format!(
+                "SHULL Science/{rel} was changed on another PC while this was saving; nothing was replaced."
+            ),
+            SaveFail::NotStarted(e) => {
+                format!("Couldn't save into SHULL Science: {}", explain_io(e))
+            }
+            SaveFail::CutOff(e) => format!(
+                "Saving SHULL Science/{rel} was cut off ({e}). The document is kept on this PC and File Butler finishes it by itself."
+            ),
+        }
+    }
+}
+
+/// A document written into SHULL Science and read back. Until `done`, the library check leaves it
+/// alone, so it is recorded once, by whoever saved it.
+pub struct Saved<'a> {
+    db: &'a ProfileDb,
+    id: String,
+    kept: PathBuf,
+    _one: MutexGuard<'static, ()>,
+}
+
+impl Saved<'_> {
+    pub fn done(self) {
+        close(self.db, &self.id, "done", &self.kept);
+    }
+}
+
+fn close(db: &ProfileDb, id: &str, state: &str, kept: &Path) {
+    let _ = db.conn.execute(
+        "UPDATE fs_journal SET state=?1, completed_at=?2 WHERE id=?3",
+        params![state, file_registry::time::now_rfc3339(), id],
+    );
+    let _ = fs::remove_file(kept); // our own kept copy, no longer needed
+}
+
+/// Is a save of this document under way, or cut off and waiting to be finished?
+pub fn waiting(db: &ProfileDb, rel: &str) -> bool {
+    db.conn
+        .query_row(
+            "SELECT 1 FROM fs_journal WHERE state='pending' AND op=?1 AND dst=?2",
+            [OP, rel],
+            |_| Ok(()),
+        )
+        .optional()
+        .is_ok_and(|x| x.is_some())
+}
+
+/// Documents whose save was cut off and isn't finished yet.
+pub fn waiting_all(db: &ProfileDb) -> Vec<String> {
+    let q = db
+        .conn
+        .prepare("SELECT dst FROM fs_journal WHERE state='pending' AND op=?1 ORDER BY created_at");
+    let Ok(mut q) = q else { return vec![] };
+    q.query_map([OP], |r| r.get(0))
+        .map(|v| v.flatten().collect())
+        .unwrap_or_default()
+}
+
+/// Write `src` (bytes `sha`) into the library in Google Drive as `rel`. `over` is the hash of the
+/// document it replaces; None means the name must be free.
+pub fn save<'a>(
+    db: &'a ProfileDb,
+    lib: &Library,
+    rel: &str,
+    src: &Path,
+    sha: &str,
+    over: Option<&str>,
+) -> Result<Saved<'a>, SaveFail> {
+    let one = SAVING.lock().unwrap_or_else(|p| p.into_inner());
+    let not = |e: String| SaveFail::NotStarted(io::Error::other(e));
+    let dst = lib.resolve(rel).map_err(|e| not(e.to_string()))?;
+    let id = ulid::Ulid::new().to_string();
+    let kept = lib.own_dir().join("saving").join(&id);
+    fs::create_dir_all(kept.parent().unwrap()).map_err(SaveFail::NotStarted)?;
+    let keep = || -> io::Result<()> {
+        fs::copy(src, &kept)?;
+        fs::OpenOptions::new().write(true).open(&kept)?.sync_all()
+    };
+    if let Err(e) = keep() {
+        let _ = fs::remove_file(&kept);
+        return Err(SaveFail::NotStarted(e));
+    }
+    if sha256_file(&kept).ok().as_deref() != Some(sha) {
+        let _ = fs::remove_file(&kept);
+        return Err(not("the document changed while it was being saved".into()));
+    }
+    if let Err(e) = db.conn.execute(
+        "INSERT INTO fs_journal (id, op, src, dst, expected_sha256, state, inverse_json, created_at) VALUES (?1,?2,?3,?4,?5,'pending',?6,?7)",
+        params![id, OP, kept.to_string_lossy(), rel, sha, serde_json::json!({ "over": over }).to_string(), file_registry::time::now_rfc3339()],
+    ) {
+        let _ = fs::remove_file(&kept);
+        return Err(not(e.to_string()));
+    }
+    let started = match over {
+        Some(o) => match sha256_file(&dst) {
+            Ok(cur) if cur == o => fs::OpenOptions::new()
+                .write(true)
+                .truncate(true)
+                .open(&dst)
+                .map_err(SaveFail::NotStarted),
+            Ok(_) => Err(SaveFail::Changed),
+            Err(e) => Err(not(e.to_string())),
+        },
+        None => dst
+            .parent()
+            .map_or(Ok(()), fs::create_dir_all)
+            .and_then(|()| {
+                fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&dst)
+            })
+            .map_err(|e| match e.kind() {
+                io::ErrorKind::AlreadyExists => SaveFail::Taken,
+                _ => SaveFail::NotStarted(e),
+            }),
+    };
+    let out = match started {
+        Ok(f) => f,
+        Err(e) => {
+            close(db, &id, "rolled-back", &kept);
+            return Err(e);
+        }
+    };
+    let first = write_all(&kept, out).and_then(|()| check(&dst, sha));
+    let written = match first {
+        Err(e) if !cut::is(&e) => fs::OpenOptions::new()
+            .write(true)
+            .truncate(true)
+            .open(&dst)
+            .and_then(|f| write_all(&kept, f))
+            .and_then(|()| check(&dst, sha)),
+        x => x,
+    };
+    match written {
+        Ok(()) => Ok(Saved {
+            db,
+            id,
+            kept,
+            _one: one,
+        }),
+        Err(e) => Err(SaveFail::CutOff(explain_io(&e))),
+    }
+}
+
+fn check(dst: &Path, sha: &str) -> io::Result<()> {
+    match sha256_file(dst) {
+        Ok(h) if h == sha => Ok(()),
+        Ok(_) => Err(io::Error::other("it didn't match when read back")),
+        Err(e) => Err(io::Error::other(e.to_string())),
+    }
+}
+
+fn write_all(src: &Path, mut out: fs::File) -> io::Result<()> {
+    let mut input = fs::File::open(src)?;
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        let n = input.read(&mut buf)?;
+        if n == 0 {
+            return out.sync_all();
+        }
+        if cut::here() {
+            out.write_all(&buf[..n / 2])?;
+            out.sync_all()?;
+            return Err(cut::error());
+        }
+        out.write_all(&buf[..n])?;
+    }
+}
+
+/// Is `dst` what a cut-off write of `src` leaves: the start of its bytes, possibly followed by
+/// zeros, and no longer than it?
+fn cut_off(dst: &Path, src: &Path) -> bool {
+    let (Ok(d), Ok(s)) = (fs::read(dst), fs::read(src)) else {
+        return false;
+    };
+    if d.len() > s.len() {
+        return false;
+    }
+    let same = d.iter().zip(&s).take_while(|(a, b)| a == b).count();
+    d[same..].iter().all(|&b| b == 0)
+}
+
+/// Finish every save that was cut off. A document that isn't what the cut-off write left (someone
+/// changed it since) is left as it is. Returns the documents finished. Safe to run at any time.
+pub fn finish(db: &ProfileDb, lib: &Library) -> Vec<String> {
+    if !lib.is_in_drive() || !lib.reachable() || waiting_all(db).is_empty() {
+        return vec![];
+    }
+    let _one = SAVING.lock().unwrap_or_else(|p| p.into_inner());
+    let rows: Vec<(String, String, String, String)> = {
+        let q = db.conn.prepare("SELECT id, src, dst, expected_sha256 FROM fs_journal WHERE state='pending' AND op=?1 ORDER BY created_at");
+        let Ok(mut q) = q else { return vec![] };
+        q.query_map([OP], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .map(|v| v.flatten().collect())
+            .unwrap_or_default()
+    };
+    let mut finished = vec![];
+    for (id, kept, rel, sha) in rows {
+        let kept = PathBuf::from(kept);
+        let Ok(dst) = lib.resolve(&rel) else { continue };
+        if !dst.exists() {
+            close(db, &id, "rolled-back", &kept); // never started, or taken away since
+            continue;
+        }
+        let Ok(cur) = sha256_file(&dst) else { continue };
+        if cur != sha {
+            if !cut_off(&dst, &kept) {
+                close(db, &id, "rolled-back", &kept);
+                continue;
+            }
+            let again = fs::OpenOptions::new()
+                .write(true)
+                .truncate(true)
+                .open(&dst)
+                .and_then(|f| write_all(&kept, f))
+                .and_then(|()| check(&dst, &sha));
+            if again.is_err() {
+                continue; // tried again at the next check
+            }
+            let _ = db.log_activity(
+                "drive.finished",
+                &format!("Finished saving SHULL Science/{rel}, which had been cut off"),
+                None,
+            );
+            finished.push(rel);
+        }
+        close(db, &id, "done", &kept);
+    }
+    finished
+}
+
+/// Tests stop a write half way, as a power cut would.
+#[cfg(test)]
+pub(crate) mod cut {
+    use std::{cell::Cell, io};
+    thread_local! { static NEXT: Cell<bool> = const { Cell::new(false) }; }
+    pub(crate) fn next() {
+        NEXT.with(|c| c.set(true));
+    }
+    pub(super) fn here() -> bool {
+        NEXT.with(|c| c.replace(false))
+    }
+    pub(super) fn error() -> io::Error {
+        io::Error::other("power cut (test)")
+    }
+    pub(super) fn is(e: &io::Error) -> bool {
+        e.to_string() == "power cut (test)"
+    }
+}
+#[cfg(not(test))]
+mod cut {
+    use std::io;
+    pub(super) fn here() -> bool {
+        false
+    }
+    pub(super) fn error() -> io::Error {
+        io::Error::other("stopped")
+    }
+    pub(super) fn is(_: &io::Error) -> bool {
+        false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use file_registry::open_profile_db;
+
+    struct Env {
+        _d: tempfile::TempDir,
+        db: ProfileDb,
+        lib: Library,
+        src: PathBuf,
+        sha: String,
+    }
+    fn env(bytes: &[u8]) -> Env {
+        let d = tempfile::tempdir().unwrap();
+        let db = open_profile_db(&d.path().join("p.db")).unwrap();
+        fs::create_dir_all(d.path().join("SHULL Science")).unwrap();
+        let lib = Library::in_drive(d.path().join("SHULL Science"), d.path().join("own")).unwrap();
+        let src = d.path().join("job.docx");
+        fs::write(&src, bytes).unwrap();
+        let sha = sha256_file(&src).unwrap();
+        Env { _d: d, db, lib, src, sha }
+    }
+    const REL: &str = "Physics/Unit 01 - Motion/1.1 Lab.docx";
+    fn kept(e: &Env) -> usize {
+        fs::read_dir(e.lib.own_dir().join("saving")).map(|d| d.count()).unwrap_or(0)
+    }
+    fn files(e: &Env) -> Vec<String> {
+        let dir = e.lib.root().join("Physics/Unit 01 - Motion");
+        fs::read_dir(dir).unwrap().flatten().map(|f| f.file_name().to_string_lossy().into()).collect()
+    }
+
+    #[test]
+    fn one_write_leaves_one_file_and_nothing_beside_it() {
+        let e = env(b"the lab");
+        let s = save(&e.db, &e.lib, REL, &e.src, &e.sha, None).unwrap_or_else(|f| panic!("{f:?}"));
+        assert!(waiting(&e.db, REL), "the library check leaves it alone until it's recorded");
+        s.done();
+        assert!(!waiting(&e.db, REL));
+        assert_eq!(files(&e), ["1.1 Lab.docx"]);
+        assert_eq!(kept(&e), 0);
+        // The name is taken now; nothing is replaced by accident.
+        assert!(matches!(save(&e.db, &e.lib, REL, &e.src, &e.sha, None), Err(SaveFail::Taken)));
+        assert_eq!(kept(&e), 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn replacing_writes_into_the_same_file_so_google_keeps_its_link() {
+        use std::os::unix::fs::MetadataExt;
+        let e = env(b"new");
+        let dst = e.lib.resolve(REL).unwrap();
+        fs::create_dir_all(dst.parent().unwrap()).unwrap();
+        fs::write(&dst, b"the older, longer version").unwrap();
+        let (ino, old) = (fs::metadata(&dst).unwrap().ino(), sha256_file(&dst).unwrap());
+        save(&e.db, &e.lib, REL, &e.src, &e.sha, Some(&old)).unwrap_or_else(|f| panic!("{f:?}")).done();
+        assert_eq!(fs::read(&dst).unwrap(), b"new");
+        assert_eq!(fs::metadata(&dst).unwrap().ino(), ino);
+        // The other PC changed it since: refused, and left as it is.
+        let r = save(&e.db, &e.lib, REL, &e.src, &e.sha, Some(&old));
+        assert!(matches!(r, Err(SaveFail::Changed)));
+        assert_eq!(fs::read(&dst).unwrap(), b"new");
+    }
+
+    #[test]
+    fn a_save_cut_off_half_way_is_finished_next_time() {
+        for replace in [false, true] {
+            let e = env(&vec![7u8; 200_000]);
+            let dst = e.lib.resolve(REL).unwrap();
+            let old = replace.then(|| {
+                fs::create_dir_all(dst.parent().unwrap()).unwrap();
+                fs::write(&dst, b"older").unwrap();
+                sha256_file(&dst).unwrap()
+            });
+            cut::next();
+            let r = save(&e.db, &e.lib, REL, &e.src, &e.sha, old.as_deref());
+            assert!(matches!(r, Err(SaveFail::CutOff(_))));
+            assert_ne!(sha256_file(&dst).unwrap(), e.sha);
+            assert_eq!(waiting_all(&e.db), [REL]);
+            fs::remove_file(&e.src).unwrap(); // even with the job folder gone
+            // Drive is closed for now: nothing is lost and nothing is made.
+            let away = e.lib.root().with_file_name("closed");
+            fs::rename(e.lib.root(), &away).unwrap();
+            assert!(finish(&e.db, &e.lib).is_empty() && !e.lib.root().exists());
+            fs::rename(&away, e.lib.root()).unwrap();
+            assert_eq!(finish(&e.db, &e.lib), [REL]);
+            assert_eq!(sha256_file(&dst).unwrap(), e.sha);
+            assert_eq!((kept(&e), waiting_all(&e.db).len()), (0, 0));
+        }
+    }
+
+    #[test]
+    fn a_cut_off_document_someone_has_since_changed_is_left_alone() {
+        let e = env(&vec![7u8; 200_000]);
+        cut::next();
+        assert!(save(&e.db, &e.lib, REL, &e.src, &e.sha, None).is_err());
+        let dst = e.lib.resolve(REL).unwrap();
+        fs::write(&dst, b"typed over by hand").unwrap();
+        assert!(finish(&e.db, &e.lib).is_empty());
+        assert_eq!(fs::read(&dst).unwrap(), b"typed over by hand");
+        assert!(waiting_all(&e.db).is_empty());
+    }
+}

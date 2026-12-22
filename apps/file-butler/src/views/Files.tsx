@@ -84,7 +84,7 @@ export function Files({ profile, cwd, go, notify, onView, filterText, onImport }
   useEffect(() => { let live = true; api.revisionCounts(cwd).then((r) => live && setRevs(r)).catch(() => live && setRevs({})); return () => { live = false; }; }, [cwd, entries]);
   // Backup state per file (the Backup column).
   const [bks, setBks] = useState<Record<string, string>>({});
-  useEffect(() => { let live = true; api.backupFileStates(cwd).then((r) => live && setBks(r)).catch(() => live && setBks({})); return () => { live = false; }; }, [cwd, entries]);
+  useEffect(() => { if (profile.inDrive) return; let live = true; api.backupFileStates(cwd).then((r) => live && setBks(r)).catch(() => live && setBks({})); return () => { live = false; }; }, [cwd, entries, profile.inDrive]);
   // Rows and tiles enter in a short stagger when a folder opens, then never again while scrolling.
   const [fresh, setFresh] = useState(true);
   useEffect(() => { setFresh(true); const t = setTimeout(() => setFresh(false), 700); return () => clearTimeout(t); }, [cwd]);
@@ -299,7 +299,7 @@ export function Files({ profile, cwd, go, notify, onView, filterText, onImport }
 
       <div className={`workspace${displayDetails ? '' : ' no-details'}`}>
         <div className="files-col">
-          <section className="panel files-panel" aria-label="Contents">
+          <section className={`panel files-panel${profile.inDrive ? ' one-home' : ''}`} aria-label="Contents">
             <div className="subbar">
               {isUnit ? <div className="seg-pill" role="tablist" aria-label="Folder views">
                 <button role="tab" aria-selected={tab === 'resources'} className={`seg-pill__tab press${tab === 'resources' ? ' is-active' : ''}`} onClick={() => setTab('resources')}><FolderOpen size={17} /> Resources</button>
@@ -368,7 +368,7 @@ export function Files({ profile, cwd, go, notify, onView, filterText, onImport }
                       <div className="thead" role="row">
                         <span role="columnheader"><button type="button" aria-label={selected.size === shown.length ? 'Clear selection' : 'Select all'} onClick={() => setSelected(selected.size === shown.length ? new Set() : new Set(shown.map((x) => x.path)))}><span className={`check${selected.size && selected.size === shown.length ? ' on' : ''}`}>{selected.size && selected.size === shown.length ? <Check size={12} strokeWidth={3} /> : null}</span></button></span>
                         <span role="columnheader">{sortBtn('name', 'Name')}</span><span role="columnheader">{sortBtn('kind', 'Type')}</span><span role="columnheader">{sortBtn('modified', 'Modified')}</span>
-                        <span role="columnheader" style={{ textAlign: 'right', paddingRight: 12 }}>{sortBtn('size', 'Size')}</span><span role="columnheader">Rev</span><span role="columnheader">Backup</span>
+                        <span role="columnheader" style={{ textAlign: 'right', paddingRight: 12 }}>{sortBtn('size', 'Size')}</span><span role="columnheader">Rev</span>{!profile.inDrive && <span role="columnheader">Backup</span>}
                       </div>
                       <div style={{ height: rowVirtual.getTotalSize(), position: 'relative' }}>
                         {rowVirtual.getVirtualItems().map((v) => {
@@ -387,7 +387,7 @@ export function Files({ profile, cwd, go, notify, onView, filterText, onImport }
                               <span role="gridcell">{e.kind === 'folder' ? null : revs[e.path] ? (
                                 <span className={`rev${revs[e.path] > 1 ? ' many' : ''}`} aria-label={`${revs[e.path]} version${revs[e.path] === 1 ? '' : 's'} kept`}>v{revs[e.path]}</span>
                               ) : <span className="rev" aria-label="not tracked yet">—</span>}</span>
-                              <span role="gridcell">{e.kind === 'folder' ? null : <BackupDot state={bks[e.path]} />}</span>
+                              {!profile.inDrive && <span role="gridcell">{e.kind === 'folder' ? null : <BackupDot state={bks[e.path]} />}</span>}
                             </div>
                           );
                         })}

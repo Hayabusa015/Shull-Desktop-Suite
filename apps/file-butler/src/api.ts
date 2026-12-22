@@ -4,15 +4,15 @@
  * data" banner, so preview content can never be mistaken for real files. */
 import type {
   RulePackInfo, OutboxInfo, GenerationJob, JobFiling, FiledBadge, ShullScienceInfo,
-  ActivityEvent, AppInfo, Catalog, DashboardStats, EngineEvent, Entry, FileTarget, InboxItem, IntakeStatus, IntegrityReport, Outcome,
+  ActivityEvent, AppInfo, Catalog, EngineEvent, Entry, FileTarget, InboxItem, IntakeStatus, IntegrityReport, Outcome,
   ProfileKind, ProfileSummary, Properties, Route, Thresholds, UserRule, WatchedFolder, OpResult, SearchHit, FolderSummary, NameInfo,
   ImportSource, ImportPlan, ImportReport, ImportProgress, ScanRoot, ExecuteRequest,
-  FileHistory, RecentRevision, SweepStats, Duplicates,
+  FileHistory, RecentRevision, Duplicates,
   BackupView, BackupStatus, NewerInBackup, RebuildStats, OAuthInfo, RuleMatch, Sample, SampleResult,
   RenameMode, RenameRow, RenameItem, RenameResult, RenumberPlan, RenumberItem, RenumberResult, Preview, Preferences, RuleSuggestion,
   UpdateStatus, AvailableUpdate, UpdateProgress, GroupBy, InboxGroup, ManyTarget, ManyResult, ManyProgress,
   CleanupPlan, CleanupResult, KeepChoice,
-  DriveCheck, DriveCopyRequest, DriveCopyOutcome, SetupHealth, LinkFolder,
+  DriveStatus, HomeMoved, MovePick, MovePlan, SetupHealth,
 } from '@shull/shared-types';
 import { ask, fetchFile, hear, where } from './link';
 
@@ -39,6 +39,16 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
   return backend<T>(cmd, args);
 }
 
+/** A command that tells how far along it is while it runs. */
+async function withProgress<T, P>(cmd: string, args: Record<string, unknown>, report: (p: P) => void): Promise<T> {
+  if (where === 'preview') return call<T>(cmd, { ...args, report });
+  if (where === 'joined') return ask<T>(cmd, { ...args, onProgress: { channel: true } }, report);
+  const { Channel } = await import('@tauri-apps/api/core');
+  const onProgress = new Channel<P>();
+  onProgress.onmessage = report;
+  return call<T>(cmd, { ...args, onProgress });
+}
+
 /** A document in another place on the other linked PC (ingest::sync::Move). `both`: both PCs moved it. */
 export type SyncMove = { fileId: string; from: string; to: string; seq: number; both: boolean };
 export type FollowResult = { moved: number; failed: string[]; undo: SyncMove[] };
@@ -52,11 +62,8 @@ export const api = {
   syncFollow: (id: string, moves: SyncMove[]) => call<FollowResult>('sync_follow', { id, moves }),
   syncKeep: (id: string, moves: SyncMove[]) => call<number>('sync_keep', { id, moves }),
   syncConnect: (id: string, path: string | null, create: boolean) => call<SyncInfo>('sync_connect', { id, path, create }),
-  // Set up sync: one check across both apps and every library, and the Home and school folder helpers.
+  // One check across both apps and every library.
   setupHealth: () => call<SetupHealth>('setup_health'),
-  syncFindFolders: () => call<LinkFolder[]>('sync_find_folders'),
-  syncSuggestFolder: () => call<string | null>('sync_suggest_folder'),
-  syncMakeFolder: (path: string) => call<string>('sync_make_folder', { path }),
   appInfo: () => call<AppInfo>('app_info'),
   rulesSetClone: (path: string | null) => call<RulePackInfo>('rules_set_clone', { path }),
   rulesReload: () => call<RulePackInfo>('rules_reload'),
@@ -65,14 +72,7 @@ export const api = {
   outboxSet: (path: string | null) => call<OutboxInfo>('outbox_set', { path }),
   jobsList: () => call<GenerationJob[]>('jobs_list'),
   filedBadge: (path: string) => call<FiledBadge | null>('filed_badge', { path }),
-  jobsFile: async (jobId: string, report: (counts: FilingCounts) => void = () => {}) => {
-    if (where === 'preview') return call<JobFiling>('jobs_file', { jobId, report });
-    if (where === 'joined') return ask<JobFiling>('jobs_file', { jobId, onProgress: { channel: true } }, report);
-    const { Channel } = await import('@tauri-apps/api/core');
-    const onProgress = new Channel<FilingCounts>();
-    onProgress.onmessage = report;
-    return call<JobFiling>('jobs_file', { jobId, onProgress });
-  },
+  jobsFile: (jobId: string, report: (counts: FilingCounts) => void = () => {}) => withProgress<JobFiling, FilingCounts>('jobs_file', { jobId }, report),
   shullScienceGet: () => call<ShullScienceInfo>('shull_science_get'),
   shullScienceSet: (path: string | null) => call<ShullScienceInfo>('shull_science_set', { path }),
   searchRebuild: () => call<null>('search_rebuild'),
@@ -96,7 +96,6 @@ export const api = {
   reveal: (path: string) => call<void>('reveal_entry', { path }),
   absolutePath: (path: string) => call<string>('absolute_path', { path }),
   integrity: () => call<IntegrityReport>('integrity_check'),
-  dashboard: () => call<DashboardStats>('dashboard_stats'),
   activity: (limit = 100) => call<ActivityEvent[]>('recent_activity', { limit }),
   // Phase 2: intake
   watched: () => call<WatchedFolder[]>('watched_list'),
@@ -150,7 +149,6 @@ export const api = {
   pinRevision: (revisionId: string, pinned: boolean) => call<void>('revision_pin', { revisionId, pinned }),
   revisionCounts: (folder: string) => call<Record<string, number>>('revision_counts', { folder }),
   recentRevisions: () => call<RecentRevision[]>('recent_revisions'),
-  sweep: () => call<SweepStats>('library_sweep'),
   stamping: () => call<boolean>('stamping_get'),
   setStamping: (on: boolean) => call<void>('stamping_set', { on }),
   duplicates: () => call<Duplicates>('duplicates_list'),
@@ -159,10 +157,11 @@ export const api = {
   duplicatesKeepOne: (sha256: string, keep: string) => call<number>('duplicates_keep_one', { sha256, keep }),
   cleanupPlan: () => call<CleanupPlan>('duplicates_cleanup_plan'),
   cleanup: (choices: KeepChoice[]) => call<CleanupResult>('duplicates_cleanup', { choices }),
-  // The PC and Drive check
-  driveCheck: () => call<DriveCheck>('drive_check'),
-  driveCheckCopy: (requests: DriveCopyRequest[]) => call<DriveCopyOutcome[]>('drive_check_copy', { requests }),
-  driveCheckReveal: (path: string) => call<void>('drive_check_reveal', { path }),
+  // SHULL Science, the one place teaching documents are kept (ADR-0029)
+  homeStatus: () => call<DriveStatus>('home_status'),
+  homeMakeFolders: () => call<string[]>('home_make_folders'),
+  homePlan: () => call<MovePlan>('home_plan'),
+  homeMove: (picks: MovePick[], report: (at: [number, number]) => void) => withProgress<HomeMoved, [number, number]>('home_move', { picks }, report),
   // Phase 4: backup
   backupView: () => call<BackupView>('backup_view'),
   backupUseFolder: (root: string) => call<BackupStatus>('backup_use_folder', { root }),
@@ -173,7 +172,6 @@ export const api = {
   backupVerify: () => call<Record<string, number>>('backup_verify'),
   backupNewer: () => call<NewerInBackup[]>('backup_newer'),
   backupRefresh: (fileId: string) => call<string>('backup_refresh', { fileId }),
-  backupRestoreFile: (path: string) => call<void>('backup_restore_file', { path }),
   backupRecover: () => call<RebuildStats>('backup_recover'),
   oauthGet: () => call<OAuthInfo>('oauth_client_get'),
   oauthSet: (clientId: string, clientSecret: string | null) => call<void>('oauth_client_set', { clientId, clientSecret }),

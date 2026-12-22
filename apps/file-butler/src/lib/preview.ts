@@ -45,7 +45,7 @@ export function previewFor(entry: Entry, root: string, width = 200): Promise<str
           // Office's own thumbnail, else Windows Explorer's, else a LibreOffice PDF (if installed).
           const pv = await api.officePreview(entry.path, width > 240 ? 512 : 256);
           if (pv.kind === 'image') return pv.url;
-          if (pv.kind === 'pdf') { const u = await fileUrl(joinPath(root, pv.path)); return u ? await pdfFirstPage(u, width) : null; }
+          if (pv.kind === 'pdf') { const u = await fileUrl(pv.path); return u ? await pdfFirstPage(u, width) : null; }
           return null;
         }
       } catch { /* a broken or locked file simply has no preview */ }

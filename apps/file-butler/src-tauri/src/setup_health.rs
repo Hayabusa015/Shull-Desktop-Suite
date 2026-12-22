@@ -1,11 +1,9 @@
-//! The sync setup check behind the Set up sync wizard: one look across every library, Content
-//! Factory, Google Drive for Desktop, SHULL Science, Home and school and backup, and what is wrong in
-//! plain words.
+//! The setup check in Settings › Storage & sync: one look across every library, Content Factory,
+//! Google Drive for Desktop and SHULL Science, and what is wrong in plain words.
 //!
 //! Reading only. Inactive libraries are seen through the folders they reserved (`AppState::reserved`),
 //! never by opening their databases (ADR-0008). Content Factory's settings file and the library
-//! index in its outbox are read, never written. The only command here that changes anything is
-//! `sync_make_folder`, which makes one new empty folder for Home and school, after checks.
+//! index in its outbox are read, never written.
 
 use crate::state::AppState;
 use file_registry::paths::{identity, overlaps};
@@ -14,16 +12,10 @@ use serde::Serialize;
 use settings::ProfileKind;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Manager};
 use ts_rs::TS;
 
 type Cmd<T> = Result<T, String>;
-type S<'a> = State<'a, Mutex<AppState>>;
-
-fn lock<'a>(s: &'a S) -> std::sync::MutexGuard<'a, AppState> {
-    s.lock().unwrap_or_else(|p| p.into_inner())
-}
-
 /// The folders one profile has reserved, as its background workers last read them.
 #[derive(Debug, Clone, Default)]
 pub struct Reserved {
@@ -41,6 +33,8 @@ pub struct LibrarySnap {
     pub name: String,
     pub teaching: bool,
     pub root: PathBuf,
+    /// The library is SHULL Science in Google Drive, with File Butler's own files on this PC.
+    pub one_home: bool,
     pub active: bool,
     /// The Home and school folder.
     pub link: Option<PathBuf>,
@@ -118,8 +112,8 @@ pub struct SetupIssue {
     pub detail: String,
     /// The library it is about, when it is about one.
     pub library: Option<String>,
-    /// The wizard step that fixes it: "library", "outbox", "shull-science", "sync", "backup",
-    /// "drive" or "content-factory".
+    /// Where it's put right: "home" (the SHULL Science screen), "library", "outbox",
+    /// "shull-science", "drive" or "content-factory".
     pub step: String,
 }
 
@@ -181,7 +175,7 @@ pub fn diagnose(snap: &Snapshot) -> SetupHealth {
             .iter()
             .any(|r| identity(p).starts_with(identity(r)))
     };
-    let usable = |l: &LibrarySnap| !in_shull(&l.root);
+    let usable = |l: &LibrarySnap| l.one_home || !in_shull(&l.root);
     let cf_lib = cf_library(snap, &usable);
     let mut issues = Vec::new();
     let mut add = |code: &str,
@@ -203,26 +197,29 @@ pub fn diagnose(snap: &Snapshot) -> SetupHealth {
     // Google Drive for Desktop carries everything that crosses PCs.
     if snap.drive_roots.is_empty() {
         add("no-drive", "problem", "Google Drive for Desktop wasn't found on this PC".into(),
-            "Home and school sync, backup and the SHULL Science copy all go through it. Install it or sign in to it, then check again.".into(),
+            "Your documents are saved in SHULL Science through it. Install it or sign in to it, then check again.".into(),
             None, "drive");
     }
 
     // Libraries.
     if !snap.libraries.iter().any(|l| l.teaching) {
         add("no-teaching", "problem", "There's no Teaching library".into(),
-            "Content Factory files into a Teaching library. Add one in Settings › Manage libraries; a folder in Documents is best.".into(),
+            "Documents are saved into a Teaching library. Add one in Settings › Manage libraries; choose your SHULL Science folder.".into(),
             None, "library");
     }
     for l in &snap.libraries {
+        if l.one_home {
+            continue; // SHULL Science is this library, on every PC (ADR-0029)
+        }
         if in_shull(&l.root) {
             add("library-is-shull-science", "problem",
-                format!("The {} library is the SHULL Science folder", l.name),
-                format!("{} is your shared SHULL Science folder. A library there means File Butler renames and files inside SHULL Science, and a Content Factory copy would land on top of the library version. Keep libraries in their own folder on this PC and let File Butler copy finished documents into SHULL Science. Nothing has been moved.", s(&l.root)),
-                Some(&l.id), "library");
+                format!("The {} library was set up on SHULL Science the old way", l.name),
+                format!("File Butler keeps its own working files and spare copies inside {}, where every PC and Google Drive see them. If your documents are in another teaching library, open that one and move it to SHULL Science; this entry then comes off the list. Nothing has been moved.", s(&l.root)),
+                Some(&l.id), "home");
         } else if in_drive(&l.root) {
             add("library-in-drive", "advice",
                 format!("The {} library is inside Google Drive", l.name),
-                "Drive for Desktop and File Butler would both be changing the same files. A library in Documents with Home and school sync is safer.".into(),
+                "Teaching documents belong in the SHULL Science folder, where both PCs open the same one.".into(),
                 Some(&l.id), "library");
         }
     }
@@ -301,23 +298,12 @@ pub fn diagnose(snap: &Snapshot) -> SetupHealth {
         );
     }
 
-    // Home and school, and backup, for the library Content Factory uses.
-    if let Some(lib) = cf_lib {
-        match &lib.link {
-            None => add("not-synced", "advice", format!("Home and school isn't set up for {}", lib.name),
-                "Without it, documents filed on this PC stay on this PC. Your other PC connects to the same Drive folder.".into(),
-                Some(&lib.id), "sync"),
-            Some(f) if lib.active && !f.is_dir() => add("sync-folder-missing", "problem", "The Home and school folder can't be reached".into(),
-                format!("{} isn't there. Is Google Drive for Desktop running and signed in?", s(f)),
-                Some(&lib.id), "sync"),
-            Some(f) if in_shull(f) => add("sync-in-shull-science", "problem", "Home and school uses a folder inside SHULL Science".into(),
-                "Use a separate empty folder in My Drive.".into(), Some(&lib.id), "sync"),
-            _ => {}
-        }
-        if lib.backup_known && lib.backup.is_none() {
-            add("no-backup", "advice", format!("{} isn't backed up", lib.name),
-                "A backup keeps a separate recovery copy in Google Drive, apart from Home and school.".into(),
-                Some(&lib.id), "backup");
+    // Documents belong in one place, SHULL Science, which every PC opens (ADR-0029).
+    if let Some(lib) = cf_lib.filter(|l| !l.one_home) {
+        if snap.shull_science.is_some() && snap.shull_science_problem.is_none() {
+            add("two-homes", "problem", "Your documents are kept in two places".into(),
+                format!("{} on this PC, and SHULL Science in Google Drive. They can differ, and your other PC has a third. Move to SHULL Science once, and every PC has the same documents from then on.", s(&lib.root)),
+                Some(&lib.id), "home");
         }
     }
 
@@ -403,6 +389,7 @@ fn snapshot(app: &AppHandle, st: &AppState) -> Cmd<Snapshot> {
             teaching: p.kind == ProfileKind::Teaching,
             root: PathBuf::from(&p.root_path),
             active: p.active,
+            one_home: p.in_drive,
             link: r.link,
             outbox: r.outbox,
             backup: r.backup.as_deref().map(s),
@@ -422,8 +409,12 @@ fn snapshot(app: &AppHandle, st: &AppState) -> Cmd<Snapshot> {
     let (shull_science, shull_science_problem) = {
         let chosen = active
             .filter(|o| o.kind == ProfileKind::Teaching)
-            .and_then(|o| filing::shull_science(&o.db))
-            .map(PathBuf::from);
+            .and_then(|o| {
+                if o.library.is_in_drive() {
+                    return Some(o.library.root().to_path_buf());
+                }
+                filing::shull_science(&o.db).map(PathBuf::from)
+            });
         let in_use = chosen.or_else(|| filing::detect_shull_science(&st.pack));
         let problem = match &in_use {
             None => Some("No SHULL Science folder was found in Google Drive for Desktop. If it's somewhere else, choose it.".to_string()),
@@ -459,132 +450,6 @@ pub async fn setup_health(app: AppHandle) -> Cmd<SetupHealth> {
     })
     .await
     .map_err(|e| e.to_string())?
-}
-
-#[derive(Debug, Clone, Serialize, TS)]
-#[ts(export)]
-#[serde(rename_all = "camelCase")]
-pub struct LinkFolder {
-    pub path: String,
-    pub teaching: bool,
-}
-
-/// Home and school folders already in My Drive (made on another PC), for "Connect this PC".
-/// Looks two folders deep in each Drive for Desktop folder, skipping SHULL Science, and reads only
-/// each folder's marker file.
-pub fn find_link_folders(roots: &[PathBuf]) -> Vec<LinkFolder> {
-    fn walk(dir: &Path, depth: u8, out: &mut Vec<LinkFolder>) {
-        let Ok(entries) = std::fs::read_dir(dir) else {
-            return;
-        };
-        for e in entries.flatten() {
-            let name = e.file_name().to_string_lossy().into_owned();
-            if name.starts_with('.')
-                || name.eq_ignore_ascii_case(filing::SHULL_SCIENCE)
-                || !e.file_type().is_ok_and(|t| t.is_dir())
-            {
-                continue;
-            }
-            let p = e.path();
-            if let Some(teaching) = ingest::sync::marker_kind(&p) {
-                out.push(LinkFolder {
-                    path: s(&p),
-                    teaching,
-                });
-            } else if depth > 1 {
-                walk(&p, depth - 1, out);
-            }
-        }
-    }
-    let mut out = Vec::new();
-    for r in roots {
-        walk(r, 2, &mut out);
-    }
-    out.sort_by(|a, b| a.path.cmp(&b.path));
-    out
-}
-
-#[tauri::command]
-pub async fn sync_find_folders() -> Cmd<Vec<LinkFolder>> {
-    tauri::async_runtime::spawn_blocking(
-        || find_link_folders(&drive_provider::detect_drive_roots()),
-    )
-    .await
-    .map_err(|e| e.to_string())
-}
-
-/// The folder name used for a library's Home and school folder in My Drive. Separate from backup's
-/// "Shull File Butler" folder on purpose: one syncs between PCs, the other is a recovery copy.
-pub const LINK_PARENT: &str = "Shull Home and School";
-
-/// A new folder for the first PC: `<My Drive>\Shull Home and School\<library>`, numbered when that
-/// name is taken by a folder that isn't empty.
-pub fn suggest_link_folder(root: &Path, library: &str) -> PathBuf {
-    let clean = drive_provider::destination_folder_name(library);
-    let clean = clean.rsplit('/').next().unwrap_or(library);
-    let parent = root.join(LINK_PARENT);
-    (1..100)
-        .map(|n| {
-            parent.join(if n == 1 {
-                clean.to_string()
-            } else {
-                format!("{clean} {n}")
-            })
-        })
-        .find(|p| !p.exists() || std::fs::read_dir(p).is_ok_and(|mut d| d.next().is_none()))
-        .unwrap_or_else(|| parent.join(clean))
-}
-
-#[tauri::command]
-pub fn sync_suggest_folder(state: S) -> Cmd<Option<String>> {
-    let s_ = lock(&state);
-    let name = s_.active()?.name.clone();
-    Ok(drive_provider::detect_drive_roots()
-        .first()
-        .map(|r| s(&suggest_link_folder(r, &name))))
-}
-
-/// Make one new empty folder for Home and school. Refused inside SHULL Science, overlapping a
-/// library, watched folder, backup or another sync folder, or when the folder is there and not empty.
-/// Nothing is moved, copied or replaced.
-#[tauri::command]
-pub fn sync_make_folder(app: AppHandle, state: S, path: String) -> Cmd<String> {
-    let st = lock(&state);
-    st.active()?;
-    let dir = PathBuf::from(path.trim());
-    if !dir.is_absolute() {
-        return Err(
-            "Choose a full folder path, like G:\\My Drive\\Shull Home and School\\Teaching.".into(),
-        );
-    }
-    if drive_provider::check_destination_name(&dir.to_string_lossy()).is_err() {
-        return Err("Home and school can't use a folder inside SHULL Science. Choose a new empty folder elsewhere in My Drive.".into());
-    }
-    if let Some(why) = crate::ingest_cmds::denied(&app, &dir) {
-        return Err(why);
-    }
-    st.check_link_folder(&dir)?;
-    if dir.exists() {
-        if !dir.is_dir() {
-            return Err(format!("{} is a file, not a folder.", dir.display()));
-        }
-        if std::fs::read_dir(&dir)
-            .map_err(|e| e.to_string())?
-            .next()
-            .is_some()
-        {
-            return Err(format!(
-                "{} isn't empty. Home and school on your first PC needs a new empty folder.",
-                dir.display()
-            ));
-        }
-    } else {
-        std::fs::create_dir_all(&dir)
-            .map_err(|e| format!("Couldn't make {}: {e}", dir.display()))?;
-    }
-    file_registry::paths::canonical(&dir)
-        .map(|p| s(&p))
-        .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -634,7 +499,7 @@ mod tests {
     }
 
     #[test]
-    fn matts_pc_finds_the_shull_science_library_and_points_at_teaching() {
+    fn matts_pc_is_told_to_keep_documents_in_one_place() {
         let h = diagnose(&matts_pc());
         assert_eq!(h.cf_library.as_deref(), Some("t"));
         assert_eq!(
@@ -642,8 +507,7 @@ mod tests {
             [
                 "library-is-shull-science",
                 "other-library-open",
-                "not-synced",
-                "no-backup"
+                "two-homes"
             ]
         );
         let ss = &h.issues[0];
@@ -663,9 +527,12 @@ mod tests {
         snap.libraries.retain(|l| l.id == "t");
         let t = &mut snap.libraries[0];
         t.active = true;
-        t.link = Some(std::env::temp_dir()); // a folder that exists
-        t.backup = Some("/drive/My Drive/Shull File Butler/Teaching".into());
-        assert!(diagnose(&snap).issues.is_empty());
+        t.root = SS.into();
+        t.one_home = true;
+        snap.cf.as_mut().unwrap().index_library = Some(SS.into());
+        let h = diagnose(&snap);
+        assert!(h.issues.is_empty(), "{:?}", h.issues);
+        assert_eq!(h.cf_library.as_deref(), Some("t"));
     }
 
     #[test]
@@ -734,56 +601,5 @@ mod tests {
             !codes(&h).contains(&"library-is-shull-science"),
             "unknown SHULL Science: no overlap claim"
         );
-    }
-
-    #[test]
-    fn unknown_backup_of_an_inactive_library_is_not_reported_missing() {
-        let mut snap = matts_pc();
-        snap.libraries[0].backup_known = false;
-        assert!(!codes(&diagnose(&snap)).contains(&"no-backup"));
-    }
-
-    #[test]
-    fn suggested_folder_skips_a_name_already_used() {
-        let d = tempfile::tempdir().unwrap();
-        let first = suggest_link_folder(d.path(), "Teaching");
-        assert_eq!(first, d.path().join(LINK_PARENT).join("Teaching"));
-        std::fs::create_dir_all(&first).unwrap();
-        assert_eq!(
-            suggest_link_folder(d.path(), "Teaching"),
-            first,
-            "an empty folder can be used"
-        );
-        std::fs::write(first.join("library.json"), "{}").unwrap();
-        assert_eq!(
-            suggest_link_folder(d.path(), "Teaching"),
-            d.path().join(LINK_PARENT).join("Teaching 2")
-        );
-        assert_eq!(
-            suggest_link_folder(d.path(), "A/B").file_name().unwrap(),
-            "A B"
-        );
-    }
-
-    #[test]
-    fn finds_home_and_school_folders_made_on_the_other_pc() {
-        let d = tempfile::tempdir().unwrap();
-        let made = d.path().join("My Drive").join(LINK_PARENT).join("Teaching");
-        std::fs::create_dir_all(&made).unwrap();
-        let marker =
-            serde_json::json!({"id": ulid::Ulid::new().to_string(), "teaching": true, "format": 1});
-        std::fs::write(made.join("library.json"), marker.to_string()).unwrap();
-        // A marker inside SHULL Science is never offered.
-        let hidden = d.path().join("My Drive").join("SHULL Science").join("x");
-        std::fs::create_dir_all(&hidden).unwrap();
-        std::fs::copy(made.join("library.json"), hidden.join("library.json")).unwrap();
-        // Matt's home PC made "Butler Link Teaching" at the top of My Drive (12 Dec 2026).
-        let top = d.path().join("My Drive").join("Butler Link Teaching");
-        std::fs::create_dir_all(&top).unwrap();
-        std::fs::copy(made.join("library.json"), top.join("library.json")).unwrap();
-        let found = find_link_folders(&[d.path().join("My Drive")]);
-        let paths: Vec<&str> = found.iter().map(|f| f.path.as_str()).collect();
-        assert_eq!(paths, [s(&top), s(&made)]);
-        assert!(found.iter().all(|f| f.teaching));
     }
 }

@@ -26,6 +26,8 @@ type PendingFiles = HashMap<PathBuf, (Option<Snap>, Instant)>;
 
 const RECONCILE_EVERY: Duration = Duration::from_secs(300);
 const REINDEX_EVERY: Duration = Duration::from_secs(1800);
+/// How often a library in Google Drive is checked for Drive being opened or closed.
+const LOOK_EVERY: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, Serialize, TS)]
 #[ts(export)]
@@ -140,14 +142,19 @@ pub fn start(setup: EngineSetup, notify_ui: Notify) -> Engine {
             let EngineSetup { profile_id, db, library, pack, thresholds, folders } = setup;
             let emit = |kind: &str, summary: String| notify_ui(EngineEvent { profile_id: profile_id.clone(), kind: kind.into(), summary });
             let release = RecycleBin;
-            // 1. Finish or undo anything interrupted last time.
-            if let Ok(r) = txn::recover(&db, &release) {
+            // 1. Finish or undo anything interrupted last time. A library in Google Drive waits for
+            // Drive to be open: until then its files can't be told from missing ones.
+            let recover = || if let Ok(r) = txn::recover(&db, &release) {
                 if r.completed + r.rolled_back > 0 || !r.needs_attention.is_empty() {
                     let msg = format!("Recovered {} interrupted move(s), rolled back {}{}", r.completed, r.rolled_back,
                         if r.needs_attention.is_empty() { String::new() } else { format!("; needs attention: {}", r.needs_attention.join("; ")) });
                     let _ = db.log_activity("ingest.recovered", &msg, None);
                     emit("recovered", msg);
                 }
+            };
+            let mut open = library.reachable();
+            if open {
+                recover();
             }
             // 2. Know what the library holds: content index, identities, edits made in place.
             let sweep = |db: &file_registry::ProfileDb| {
@@ -241,7 +248,22 @@ pub fn start(setup: EngineSetup, notify_ui: Notify) -> Engine {
                 }
             };
             refresh_index();
-            let (mut last_reconcile, mut last_index) = (Instant::now(), Instant::now());
+            // Saves that only waited for Google Drive are made now.
+            let save_waiting = || {
+                let done = crate::jobs::filing::file_waiting(&ctx);
+                for f in &done {
+                    let id = &f.job_id[f.job_id.len().saturating_sub(6)..];
+                    emit("job", match f.state.as_str() {
+                        "filed" => format!("Google Drive is open: job {id} is saved in SHULL Science"),
+                        _ => format!("Google Drive is open, but job {id} needs a look"),
+                    });
+                }
+                if !done.is_empty() {
+                    refresh_index();
+                }
+            };
+            save_waiting();
+            let (mut last_reconcile, mut last_index, mut last_look) = (Instant::now(), Instant::now(), Instant::now());
 
             while !stop2.load(Ordering::SeqCst) {
                 match rx.recv_timeout(Duration::from_millis(250)) {
@@ -252,6 +274,19 @@ pub fn start(setup: EngineSetup, notify_ui: Notify) -> Engine {
                 }
                 if stop2.load(Ordering::SeqCst) {
                     break;
+                }
+                if library.is_in_drive() && last_look.elapsed() >= LOOK_EVERY {
+                    last_look = Instant::now();
+                    let was = std::mem::replace(&mut open, library.reachable());
+                    if open && !was {
+                        recover();
+                        sweep(&db);
+                        refresh_index();
+                        save_waiting();
+                        emit("drive-open", "Google Drive is open".into());
+                    } else if was && !open {
+                        emit("drive-closed", "Google Drive isn't open on this PC".into());
+                    }
                 }
                 let now = Instant::now();
                 let due: Vec<PathBuf> = pending.iter().filter(|(_, (_, at))| *at <= now).map(|(p, _)| p.clone()).collect();
@@ -306,6 +341,11 @@ pub fn start(setup: EngineSetup, notify_ui: Notify) -> Engine {
                                 pending.insert(p, (Some(s), now + Duration::from_millis(f.stability_ms)));
                             }
                         }
+                        continue;
+                    }
+                    if !library.reachable() {
+                        // Filed once Google Drive is open; until then the download stays where it is.
+                        pending.insert(p, (None, now + LOOK_EVERY));
                         continue;
                     }
                     let cur = snap(&p);

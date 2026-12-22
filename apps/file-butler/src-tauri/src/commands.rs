@@ -3,10 +3,9 @@
 
 use crate::state::AppState;
 use classify::RulePackInfo;
-use file_registry::{Entry, EntryKind, IntegrityReport, Properties};
+use file_registry::{Entry, IntegrityReport, Properties};
 use serde::Serialize;
 use settings::{ProfileKind, ProfileSummary};
-use std::collections::BTreeMap;
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager, State};
 use ts_rs::TS;
@@ -58,15 +57,24 @@ pub fn create_profile(
     let mut s = lock(&state);
     s.outside_links(std::path::Path::new(&root))?;
     let pack = s.pack.clone();
-    let p = s
-        .store
-        .create_profile(
+    let dir = std::path::Path::new(&root);
+    // SHULL Science in Google Drive is the library itself, the same one on every PC (ADR-0029).
+    let one = kind == ProfileKind::Teaching
+        && dir
+            .file_name()
+            .is_some_and(|n| n.eq_ignore_ascii_case(ingest::jobs::filing::SHULL_SCIENCE))
+        && ingest::jobs::filing::check_shull_science(dir, &pack).is_ok();
+    let p = if one {
+        s.store.create_profile_in_drive(&name, dir, &pack)
+    } else {
+        s.store.create_profile(
             &name,
             kind,
-            std::path::Path::new(&root),
+            dir,
             (kind == ProfileKind::Teaching).then_some(&pack),
         )
-        .map_err(|e| e.to_string())?;
+    }
+    .map_err(|e| e.to_string())?;
     s.restart_backup(&p.id);
     s.restart_engine(&p.id);
     if s.active.is_none() {
@@ -101,7 +109,7 @@ pub fn remove_profile(app: AppHandle, state: S, id: String) -> Cmd<Vec<ProfileSu
             );
         }
         if s.sole_outbox(&id).is_some() {
-            return Err("This library watches Content Factory's outbox. Open the library Content Factory should use, set the outbox there in Set up sync, then remove this one.".into());
+            return Err("This library watches Content Factory's outbox. Open the library Content Factory should use, set the outbox there in Settings, then remove this one.".into());
         }
         let removed = s.store.remove_profile(&id).map_err(|e| e.to_string())?;
         let workers = s.forget_profile(&removed.id);
@@ -125,10 +133,7 @@ pub fn allow_assets(app: &AppHandle, s: &AppState) {
         // LibreOffice previews are cached in the hidden .butler folder, which a plain directory
         // grant may not cover (leading-dot rules differ by platform). Allow that one folder too.
         let _ = app.asset_protocol_scope().allow_directory(
-            p.library
-                .root()
-                .join(file_registry::library::BUTLER_DIR)
-                .join("preview"),
+            p.library.own_dir().join("preview"),
             false,
         );
     }
@@ -286,98 +291,6 @@ pub fn integrity_check(state: S) -> Cmd<IntegrityReport> {
 #[derive(Serialize, TS)]
 #[ts(export)]
 #[serde(rename_all = "camelCase")]
-pub struct DashboardStats {
-    pub files: u32,
-    pub folders: u32,
-    #[ts(type = "number")]
-    pub bytes: u64,
-    pub by_kind: BTreeMap<String, u32>,
-    pub by_course: BTreeMap<String, u32>,
-    /// Files whose modified date falls on each of the last 14 days, oldest first.
-    pub modified_per_day: Vec<u32>,
-    /// True when the walk stopped at the safety cap.
-    pub truncated: bool,
-    pub resources: u32,
-    pub backup_configured: bool,
-}
-
-const WALK_CAP: u32 = 50_000;
-
-#[tauri::command]
-pub fn dashboard_stats(state: S) -> Cmd<DashboardStats> {
-    let s = lock(&state);
-    let p = s.active()?;
-    let mut st = DashboardStats {
-        files: 0,
-        folders: 0,
-        bytes: 0,
-        by_kind: BTreeMap::new(),
-        by_course: BTreeMap::new(),
-        modified_per_day: vec![0; 14],
-        truncated: false,
-        resources: 0,
-        backup_configured: false,
-    };
-    let now_ms = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0);
-    let today = now_ms.div_euclid(86_400_000);
-    let mut stack = vec![String::new()];
-    while let Some(dir) = stack.pop() {
-        let Ok(entries) = p.library.list_dir(&dir) else {
-            continue;
-        };
-        for e in entries {
-            if st.files + st.folders >= WALK_CAP {
-                st.truncated = true;
-                break;
-            }
-            if e.kind == EntryKind::Folder {
-                st.folders += 1;
-                stack.push(e.path);
-                continue;
-            }
-            st.files += 1;
-            st.bytes += e.size;
-            *st.by_kind
-                .entry(
-                    serde_json::to_value(e.kind)
-                        .unwrap()
-                        .as_str()
-                        .unwrap_or("other")
-                        .to_string(),
-                )
-                .or_default() += 1;
-            if let Some(c) = e.course {
-                *st.by_course.entry(c).or_default() += 1;
-            }
-            if let Some(m) = e.modified {
-                let age = today - m.div_euclid(86_400_000);
-                if (0..14).contains(&age) {
-                    st.modified_per_day[13 - age as usize] += 1;
-                }
-            }
-        }
-    }
-    st.resources =
-        p.db.conn
-            .query_row("SELECT COUNT(*) FROM resources", [], |r| r.get(0))
-            .map_err(|e| e.to_string())?;
-    st.backup_configured =
-        p.db.conn
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM backup_destinations)",
-                [],
-                |r| r.get(0),
-            )
-            .map_err(|e| e.to_string())?;
-    Ok(st)
-}
-
-#[derive(Serialize, TS)]
-#[ts(export)]
-#[serde(rename_all = "camelCase")]
 pub struct ActivityEvent {
     pub id: String,
     pub at: String,
@@ -410,7 +323,21 @@ pub fn recent_activity(state: S, limit: u32) -> Cmd<Vec<ActivityEvent>> {
 }
 
 #[tauri::command]
-pub fn default_library_root(app: AppHandle, kind: ProfileKind) -> Cmd<String> {
+pub fn default_library_root(app: AppHandle, state: S, kind: ProfileKind) -> Cmd<String> {
+    if kind == ProfileKind::Teaching {
+        let s = lock(&state);
+        if let Some(d) = ingest::jobs::filing::detect_shull_science(&s.pack) {
+            let taken = s
+                .store
+                .library_roots()
+                .map_err(|e| e.to_string())?
+                .iter()
+                .any(|(_, r)| file_registry::paths::overlaps(r, &d));
+            if !taken {
+                return Ok(d.to_string_lossy().into());
+            }
+        }
+    }
     // Windows always has Documents; fall back to <home>/Documents where a platform reports none.
     let docs = match app.path().document_dir() {
         Ok(d) => d,

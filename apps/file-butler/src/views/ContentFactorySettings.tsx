@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import type { OutboxInfo, ProfileSummary, ShullScienceInfo } from '@shull/shared-types';
 import { Check, AlertTriangle, HardDrive, RefreshCw } from '../lib/icons';
-import { api, isLive, pickFolder } from '../api';
+import { api, isLive, pickFolder, where } from '../api';
 import { AsyncButton } from '../components/AsyncButton';
 
-type Props = { profile: ProfileSummary; onView: (view: 'ready' | 'drivecheck') => void };
+type Props = { profile: ProfileSummary; onView: (view: 'ready' | 'onehome') => void };
 
 export function ContentFactorySettings({ profile, onView }: Props) {
   const [outbox, setOutbox] = useState<OutboxInfo | null>(null);
@@ -50,18 +50,19 @@ export function ContentFactorySettings({ profile, onView }: Props) {
   return (
     <section className={`card connection${checksPass ? ' connected' : ''}`} aria-labelledby="s-cf">
       <div className="settings-heading">
-        <h2 className="section" id="s-cf">Content Factory</h2>
+        <h2 className="section" id="s-cf">{where === 'joined' ? 'Where finished documents go' : 'Content Factory'}</h2>
         <button className="btn" onClick={refresh}><RefreshCw size={16} /> Check again</button>
       </div>
-      <p className="route-note">Choose the same outbox in both apps. Keep File Butler open while saving from Content Factory.</p>
-      <div className="storage-step">
+      {/* Joined, the window has the folder of finished documents and sees to it that both use the same one. */}
+      {where !== 'joined' && <p className="route-note">Choose the same outbox in both apps. Keep File Butler open while saving from Content Factory.</p>}
+      {where !== 'joined' && <div className="storage-step">
         <span className={`step-icon${index && !error ? ' ok' : ''}`}>{index && !error ? <Check size={17} /> : error || outbox ? <AlertTriangle size={17} /> : '1'}</span>
         <div>
-          <strong>Content Factory outbox</strong>
+          <strong>Outbox</strong>
           {outbox && <div className="mono">{outbox.path ?? 'No folder selected'}</div>}
           <div role="status" className={error ? 'notice' : 'route-note'}>
             {error || (index ? 'Library index matches this library · Updated ' + index :
-              outbox && !outbox.path ? 'Choose the folder where Content Factory leaves jobs.' : 'Checking the library index…')}
+              outbox && !outbox.path ? 'Choose the folder where finished documents wait.' : 'Checking the library index…')}
           </div>
           <div className="pactions">
             <AsyncButton onRun={() => chooseOutbox()}>{outbox?.path ? 'Change outbox…' : 'Choose outbox…'}</AsyncButton>
@@ -69,25 +70,24 @@ export function ContentFactorySettings({ profile, onView }: Props) {
             <button className="linkish" onClick={() => onView('ready')}>Review jobs</button>
           </div>
         </div>
-      </div>
-      <div className="storage-step">
+      </div>}
+      {!profile.inDrive && <div className="storage-step">
         <span className="step-icon"><HardDrive size={17} /></span>
         <div><strong>{profile.name} library</strong><div className="mono">{profile.rootPath}</div>
-          <div className="route-note">File Butler saves the library version here first.</div></div>
-      </div>
+          <div className="route-note">Documents are saved here first, then copied into SHULL Science.</div></div>
+      </div>}
       <div className="storage-step">
-        <span className={`step-icon${destination && !problem ? ' ok' : ''}`}>{destination && !problem ? <Check size={17} /> : problem || drive ? <AlertTriangle size={17} /> : '3'}</span>
+        <span className={`step-icon${destination && !problem ? ' ok' : ''}`}>{destination && !problem ? <Check size={17} /> : problem || drive ? <AlertTriangle size={17} /> : '2'}</span>
         <div>
-          <strong>SHULL Science copy</strong>
+          <strong>SHULL Science</strong>
           <div className="mono">{destination ?? (drive || problem ? 'Folder unavailable' : 'Checking folder…')}</div>
-          {problem ? <div role="status" className="notice">{problem} For a partial job, use Try again in Review jobs after reconnecting.</div> :
-            drive && <div className="route-note">{drive.path ? 'Folder found. Make sure Drive for Desktop syncs this location' : 'Found automatically in Google Drive for Desktop'}. Check upload progress in Drive for Desktop.</div>}
+          {problem ? <div role="status" className="notice">{problem}</div>
+            : profile.inDrive && <div className="route-note">Every finished document is saved here, once. Your other PC opens this same folder.</div>}
           <div className="pactions">
-            <AsyncButton onRun={chooseDrive}>Choose SHULL Science…</AsyncButton>
-            {drive?.path && <AsyncButton onRun={async () => { await api.shullScienceSet(null); refresh(); }}>Find it automatically</AsyncButton>}
-            <button className="linkish" onClick={() => onView('drivecheck')}>Compare files</button>
+            <button className="btn" onClick={() => onView('onehome')}>Open SHULL Science</button>
+            {!profile.inDrive && <AsyncButton onRun={chooseDrive}>Choose folder…</AsyncButton>}
+            {!profile.inDrive && drive?.path && <AsyncButton onRun={async () => { await api.shullScienceSet(null); refresh(); }}>Find it automatically</AsyncButton>}
           </div>
-          <p className="route-note">File Butler uses WorkWork’s folders and never replaces a file it didn't put there.</p>
         </div>
       </div>
     </section>

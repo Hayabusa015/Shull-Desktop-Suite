@@ -113,16 +113,16 @@ pub async fn office_preview(
     size: u32,
 ) -> Cmd<ingest::preview::Preview> {
     use tauri::Manager;
-    let (root, abs) = {
+    let (own, abs) = {
         let st = app.state::<Mutex<AppState>>();
         let s = lock(&st);
         let lib = &s.active()?.library;
         (
-            lib.root().to_path_buf(),
+            lib.own_dir(),
             lib.resolve(&path).map_err(|e| e.to_string())?,
         )
     };
-    tauri::async_runtime::spawn_blocking(move || Ok(ingest::preview::office_at(&root, &abs, size)))
+    tauri::async_runtime::spawn_blocking(move || Ok(ingest::preview::office_at(&own, &abs, size)))
         .await
         .map_err(|e| e.to_string())?
 }

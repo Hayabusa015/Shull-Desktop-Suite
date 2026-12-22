@@ -4,6 +4,7 @@ import { whenIso } from '../lib/format';
 import { HardDrive, FolderInput, BookOpen, User, Settings as Gear, Cloud, Moon, ShieldCheck, Sun, TriangleAlert } from '../lib/icons';
 import type { BackupStatus, AppInfo, IntegrityReport, OAuthInfo, Preferences, ProfileSummary } from '@shull/shared-types';
 import { LinkedLibrary } from './LinkedLibrary';
+import { SetupCheck } from '../components/SetupCheck';
 import { api, type SyncInfo, isLive, where, onlySearchIndex, onRules, pickFolder, subscribe } from '../api';
 import { rulesLabel } from '../lib/rules';
 import { ProfileForm } from './ProfileForm';
@@ -12,7 +13,6 @@ import { ContentFactorySettings } from './ContentFactorySettings';
 import { AsyncButton } from '../components/AsyncButton';
 import { ConfirmDialog } from '../components/Dialogs';
 import { UpdatesCard } from '../components/UpdatesCard';
-import { SyncSetupCard } from './SyncWizard';
 
 const pages = [
   ['storage', HardDrive, 'Storage & sync', 'Content Factory, Drive, backup'],
@@ -23,11 +23,13 @@ const pages = [
 ] as const;
 export type SettingsPage = typeof pages[number][0] | 'google' | 'profiles';
 
-export function Settings({ profiles, onProfiles, theme, setTheme, notify, page, select, onView, sync, onSync, onSyncWizard, setupStamp = 0 }: {
-  onSyncWizard: () => void; setupStamp?: number;
+// In Content Factory's window: its own settings have the WorkWork folder and the look.
+const shownPages = where === 'joined' ? pages.filter(([key]) => key !== 'rules') : pages;
+
+export function Settings({ profiles, onProfiles, theme, setTheme, notify, page, select, onView, sync, onSync }: {
   sync: SyncInfo | null; onSync: (info: SyncInfo) => void;
   page: SettingsPage; select: (page: SettingsPage) => void;
-  onView: (view: 'backup' | 'ready' | 'drivecheck') => void;
+  onView: (view: 'backup' | 'ready' | 'onehome') => void;
   profiles: ProfileSummary[]; onProfiles: () => Promise<unknown> | void; theme: 'dark' | 'light'; setTheme: (t: 'dark' | 'light') => void; notify: (m: string, undo?: () => void) => void;
 }) {
   const active = profiles.find((p) => p.active);
@@ -38,7 +40,7 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify, page, 
   const [backupError, setBackupError] = useState('');
   const [removing, setRemoving] = useState<ProfileSummary | null>(null);
   useEffect(() => {
-    if (page !== 'storage') return;
+    if (page !== 'storage' || active?.inDrive) return;
     let live = true;
     let timer: number;
     setBackup(null);
@@ -87,30 +89,30 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify, page, 
   return (
     <div className="settings-shell">
       <div className="settings-heading">
-        <h1 className="page-title">Settings</h1>
+        <h1 className="page-title">{where === 'joined' ? 'Files and sync' : 'Settings'}</h1>
         <button className="btn" aria-label="Libraries" aria-pressed={page === 'profiles'} onClick={() => select('profiles')}><User size={16} />Manage libraries · {active?.name}</button>
       </div>
       <div className="settings-grid">
         <nav className="settings-nav" aria-label="Settings categories">
-          {pages.map(([key, Icon, label, hint]) => (
+          {shownPages.map(([key, Icon, label, hint]) => (
             <button key={key} aria-current={(page === 'google' ? 'storage' : page) === key ? 'page' : undefined} aria-label={label}
               onClick={() => select(key)}>
               <Icon size={20} weight={page === key ? 'duotone' : 'regular'} aria-hidden />
-              <span>{label}<small>{key === 'storage' && active?.kind !== 'teaching' ? 'Library and backup' : hint}</small></span>
+              <span>{label}<small>{key === 'storage' && active?.kind !== 'teaching' ? 'Library and backup' : where === 'joined' ? hint.replace('Content Factory, ', '').replace('Theme, scans', 'Scans') : hint}</small></span>
             </button>
           ))}
         </nav>
         <div className="settings-content">
         {page === 'storage' && active && <>
-          <SyncSetupCard onOpen={onSyncWizard} profileId={active.id} stamp={setupStamp} libraries={profiles.map((p) => p.id).join()} />
-          <LinkedLibrary active={active} sync={sync} onSync={onSync} notify={notify}/>
+          <SetupCheck stamp={profiles.map((p) => p.id + p.rootPath + p.active).join()} onHome={() => onView('onehome')} onLibraries={() => select('profiles')} />
+          {!active.inDrive && <LinkedLibrary active={active} sync={sync} onSync={onSync} notify={notify}/>}
           {active.kind === 'teaching' ?
             <ContentFactorySettings key={active.id} profile={active} onView={onView} /> :
             <section className="card"><h2 className="section">Personal library</h2>
               <div className="mono">{active.rootPath}</div>
               <p className="route-note">Select Teaching in Files to use Content Factory.</p>
             </section>}
-          <section className="card" aria-label="Library backup">
+          {!active.inDrive && <section className="card" aria-label="Library backup">
             <div className="settings-heading">
               <h2 className="section"><Cloud size={21} /> Library backup</h2>
               <button className="btn" onClick={() => onView('backup')}>{backup && !backup.destination ? 'Set up backup' : 'Open Backup'}</button>
@@ -123,7 +125,7 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify, page, 
               Backup keeps a separate recovery copy. Use Home and school for automatic transfers between PCs.
             </p>
             <button className="linkish" onClick={() => select('google')}>Advanced Google sign-in settings</button>
-          </section>
+          </section>}
         </>}
         <div hidden={page !== 'folders'}>
           {active && <IntakeSettings key={active.id} profile={active} notify={notify} />}
@@ -152,13 +154,14 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify, page, 
 
         </div>
         <section hidden={page !== 'general'} className="card" aria-labelledby="s-look">
-          <h2 className="section" id="s-look" style={{ marginTop: 0 }}>Appearance</h2>
-          {where === 'joined' ? <p className="hint">These screens follow Content Factory's look, dark or light.</p> : <div className="radio-row">
-            <label><input type="radio" name="theme" checked={theme === 'dark'} onChange={() => setTheme('dark')} /> <Moon size={16} aria-hidden /> Dark</label>
-            <label><input type="radio" name="theme" checked={theme === 'light'} onChange={() => setTheme('light')} /> <Sun size={16} aria-hidden /> Light</label>
-          </div>}
-
-          <h2 className="section">Preferences</h2>
+          {where !== 'joined' && <>
+            <h2 className="section" style={{ marginTop: 0 }}>Appearance</h2>
+            <div className="radio-row">
+              <label><input type="radio" name="theme" checked={theme === 'dark'} onChange={() => setTheme('dark')} /> <Moon size={16} aria-hidden /> Dark</label>
+              <label><input type="radio" name="theme" checked={theme === 'light'} onChange={() => setTheme('light')} /> <Sun size={16} aria-hidden /> Light</label>
+            </div>
+          </>}
+          <h2 className="section" id="s-look">Preferences</h2>
           {prefs && (
             <div className="pref-list">
               <label className="switch"><input type="checkbox" checked={prefs.launchAtStartup} onChange={(e) => setPref('launchAtStartup', e.target.checked)} /><span className="track" aria-hidden /> Start File Butler when I sign in to Windows</label>

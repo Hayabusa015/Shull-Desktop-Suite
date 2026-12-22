@@ -126,6 +126,9 @@ pub struct ShullScienceInfo {
 /// The SHULL Science folder filing uses: the one chosen in Settings, else one found automatically.
 fn shull_science_in_use(s: &AppState) -> Cmd<(Option<String>, Option<PathBuf>)> {
     let p = s.active()?;
+    if p.library.is_in_drive() {
+        return Ok((None, Some(p.library.root().to_path_buf()))); // the library is that folder
+    }
     let chosen = filing::shull_science(&p.db);
     let use_ = filing::shull_science_in_use(&p.db, &s.pack);
     Ok((chosen, use_))

@@ -1,6 +1,6 @@
 /* PREVIEW BACKEND, used only outside Tauri (browser development and UI tests). It holds invented
  * sample entries in memory and never touches the filesystem. The UI labels this mode "Preview data". */
-import type { GenerationJob, JobLine, FiledBadge, JobFiling, RuleMatch, Duplicates, DriveCheckGroup, DriveCheckItem, DriveCopyRequest, DriveCopyOutcome, FileHistory, RecentRevision, RevisionInfo, ImportPlan, ImportProgress, PlanItem, ActivityEvent, EngineEvent, Entry, EntryKind, FileTarget, InboxItem, ProfileSummary, Route, UserRule, WatchedFolder } from '@shull/shared-types';
+import type { GenerationJob, JobLine, FiledBadge, JobFiling, RuleMatch, Duplicates, DriveStatus, HomeMoved, MoveItem, MovePick, MovePlan, FileHistory, RecentRevision, RevisionInfo, ImportPlan, ImportProgress, PlanItem, ActivityEvent, EngineEvent, Entry, EntryKind, FileTarget, InboxItem, ProfileSummary, Route, UserRule, WatchedFolder } from '@shull/shared-types';
 
 const DAY = 86_400_000;
 const now = Date.now();
@@ -35,15 +35,20 @@ let renumberDone = false;
 let renumberUndoPending = false;
 let renumberUndoFailed = false;
 let renumberUndo: { path: string; to: string; dest?: string }[] = [];
-/** `?matt` in the URL: the setup Matt had on 12 Dec 2026. A second teaching library named Personal is
- *  the SHULL Science folder itself and is open; Teaching (in Documents) watches the outbox. */
+/** The teaching library is SHULL Science in Google Drive (ADR-0029). `?two` in the URL: before the move,
+ *  with a library on this PC as well. `?matt`: the same, and a second teaching library on the list is the
+ *  SHULL Science folder set up the old way, and is open (12 Dec 2026). */
 const MATT = typeof location !== 'undefined' && location.search.includes('matt');
+const TWO = MATT || (typeof location !== 'undefined' && /[?&](two|sync-moves)\b/.test(location.search));
+const PC_ROOT = 'C:\\Users\\Preview\\Documents\\Shull File Butler\\Teaching';
+const SHULL_SCIENCE_FOUND = 'G:\\My Drive\\SHULL Science';
+const OWN = 'C:\\Users\\Preview\\AppData\\Local\\Shull File Butler\\libraries\\p-teaching';
 let profiles: ProfileSummary[] = FRESH ? [] : MATT ? [
-  { id: 'p-teaching', name: 'Teaching', kind: 'teaching', rootPath: 'C:\\Users\\Preview\\Documents\\Shull File Butler\\Teaching', active: false },
-  { id: 'p-personal', name: 'Personal', kind: 'teaching', rootPath: 'G:\\My Drive\\SHULL Science', active: true },
+  { id: 'p-teaching', name: 'Teaching', kind: 'teaching', rootPath: PC_ROOT, inDrive: false, ownPath: null, active: false },
+  { id: 'p-personal', name: 'Personal', kind: 'teaching', rootPath: SHULL_SCIENCE_FOUND, inDrive: false, ownPath: null, active: true },
 ] : [
-  { id: 'p-teaching', name: 'Teaching', kind: 'teaching', rootPath: 'C:\\Users\\Preview\\Documents\\Shull File Butler\\Teaching', active: true },
-  { id: 'p-personal', name: 'Personal', kind: 'personal', rootPath: 'C:\\Users\\Preview\\Documents\\Shull File Butler\\Personal', active: false },
+  { id: 'p-teaching', name: 'Teaching', kind: 'teaching', rootPath: TWO ? PC_ROOT : SHULL_SCIENCE_FOUND, inDrive: !TWO, ownPath: TWO ? null : OWN, active: true },
+  { id: 'p-personal', name: 'Personal', kind: 'personal', rootPath: 'C:\\Users\\Preview\\Documents\\Shull File Butler\\Personal', inDrive: false, ownPath: null, active: false },
 ];
 const activity: ActivityEvent[] = [{ id: 'a1', at: new Date(now - DAY).toISOString(), kind: 'profile.created', summary: 'Profile "Teaching" created' }];
 
@@ -323,29 +328,31 @@ let dupes: Duplicates = {
   ],
 };
 
-/* ---- PC and Drive check preview state: one of each kind of difference ---- */
-const dcItem = (x: Partial<DriveCheckItem> & Pick<DriveCheckItem, 'name' | 'status'>): DriveCheckItem => ({
-  pcPath: null, drivePath: null, copyTo: null, pcSize: null, driveSize: null, pcModified: null, driveModified: null, onlineOnly: false, ...x,
+/* ---- SHULL Science, the one home (ADR-0029): what the one-time move finds, and how Google Drive is doing.
+ * `?drive=closed`, `?drive=folders` and `?drive=uploading` show the days it isn't all well. ---- */
+const item = (x: Partial<MoveItem> & Pick<MoveItem, 'name' | 'course' | 'unit' | 'to'>): MoveItem => ({
+  kind: 'new', path: x.to, over: null, suggested: true, why: null, size: 48_000, pcModified: now - 6 * DAY, driveModified: null, ...x,
 });
-const U6 = 'Chemistry/Unit 06 - Nomenclature', U6D = 'Chemistry/Unit 6 - Nomenclature';
-const U7 = 'Chemistry/Unit 07 - The Mole & Chemical Quantities';
-let dcGroups: DriveCheckGroup[] = [
-  { course: 'Chemistry', unit: 6, label: 'Unit 06 - Nomenclature', items: [
-    dcItem({ name: '6.1 Practice Set.docx', status: 'pc-only', pcPath: `${U6}/6.1 Practice Set.docx`, copyTo: `${U6D}/6.1 Practice Set.docx`, pcSize: 48_000, pcModified: now - 12 * DAY }),
-    dcItem({ name: 'Unit 6 Reading - Nomenclature.pdf', status: 'drive-only', drivePath: `${U6D}/Unit 6 Reading - Nomenclature.pdf`, copyTo: `${U6}/Unit 6 Reading - Nomenclature.pdf`, driveSize: 2_400_000, driveModified: now - DAY, onlineOnly: true }),
-    dcItem({ name: 'Unit 6 Roadmap - Nomenclature.pdf', status: 'drive-only', drivePath: `${U6D}/Unit 6 Roadmap - Nomenclature.pdf`, copyTo: `${U6}/Unit 6 Roadmap - Nomenclature.pdf`, driveSize: 820_000, driveModified: now - DAY }),
-  ] },
-  { course: 'Chemistry', unit: 7, label: 'Unit 07 - The Mole & Chemical Quantities', items: [
-    dcItem({ name: '7.2 Practice Set.docx', status: 'differs', pcPath: W72, drivePath: W72, pcSize: 1_100_000, driveSize: 1_060_000, pcModified: now, driveModified: now - 6 * DAY }),
-    dcItem({ name: '7.3 Quiz A.docx', status: 'elsewhere', pcPath: `${U7}/Quiz/7.3 Quiz A.docx`, drivePath: `${U7}/7.3 Quiz A.docx`, pcSize: 48_000, driveSize: 48_000, pcModified: now - 6 * DAY, driveModified: now - 6 * DAY }),
-  ] },
-  { course: 'Chemistry', unit: 8, label: 'Unit 08 - Chemical Reactions', items: [
-    dcItem({ name: 'S8.3 POGIL - Reaction Types.gdoc', status: 'google', drivePath: 'Chemistry/Unit 08 - Chemical Reactions/S8.3 POGIL - Reaction Types.gdoc', driveSize: 180, driveModified: now - 5 * DAY }),
-  ] },
-  { course: 'Physics', unit: 4, label: 'Unit 04 - Work & Energy', items: [
-    dcItem({ name: 'Unit 4 Reading Key - Work & Energy.pdf', status: 'pc-only', pcPath: 'Physics/Unit 04 - Work & Energy/Unit 4 Reading Key - Work & Energy.pdf', copyTo: 'Physics/Unit 04 - Work & Energy/Unit 4 Reading Key - Work & Energy.pdf', pcSize: 48_000, pcModified: now }),
-  ] },
-];
+const C7 = 'Chemistry/Unit 07 - Nomenclature', P3 = 'Physics/Unit 03 - Forces and Motion';
+const movePlan: MovePlan = {
+  from: PC_ROOT, shullScience: SHULL_SCIENCE_FOUND, problem: null, same: 69, onlyInDrive: 353, leftBehind: 1846,
+  items: [
+    item({ name: 'C7.1 Practice Set.docx', course: 'Chemistry', unit: 'Unit 07 - Nomenclature', to: `${C7}/Section 07.1 - Types of Compounds/Practice Set/C7.1 Practice Set.docx` }),
+    item({ name: 'C7.1 Practice Set Key.docx', course: 'Chemistry', unit: 'Unit 07 - Nomenclature', to: `${C7}/Section 07.1 - Types of Compounds/Practice Set/C7.1 Practice Set Key.docx` }),
+    item({ name: 'C Unit 7 Roadmap.docx', course: 'Chemistry', unit: 'Unit 07 - Nomenclature', to: `${C7}/Unit Resources/C Unit 7 Roadmap.docx` }),
+    item({ name: 'Unit 1 Slides - Matter & Atoms (2).pptx', course: 'Chemistry', unit: 'Unit 01 - Matter & Atoms', to: 'Chemistry/Unit 01 - Matter & Atoms/Slides/Unit 1 Slides - Matter & Atoms (2).pptx', suggested: false, why: 'Named like a copy.' }),
+    item({ name: 'P Unit 3 Test A.docx', course: 'Physics', unit: 'Unit 03 - Forces and Motion', to: `${P3}/Test/P Unit 3 Test A.docx` }),
+    item({ name: 'P1.1 Practice Set.docx', course: 'Physics', unit: 'Unit 01 - Motion', kind: 'differs', to: 'Physics/Unit 01 - Motion/Practice Set/P1.1 Practice Set.docx', over: 'ab12', driveModified: now - 20 * DAY }),
+    item({ name: 'G Unit 2 Study Guide.docx', course: 'Geology', unit: 'Unit 02 - Geologic Time', kind: 'differs', to: 'Geology/Unit 02 - Geologic Time/Study Guide/G Unit 2 Study Guide.docx', over: 'cd34', driveModified: now - 2 * DAY, suggested: false, why: 'SHULL Science has the newer one.' }),
+  ],
+};
+let driveIs = typeof location === 'undefined' ? '' : new URLSearchParams(location.search).get('drive') ?? '';
+const homeStatusMock = (): DriveStatus => ({
+  oneHome: active().inDrive, open: driveIs !== 'closed', folder: SHULL_SCIENCE_FOUND, documents: 424,
+  uploading: driveIs === 'uploading' ? ['Chemistry/Unit 06 - Nomenclature/6.1 Practice Set.docx'] : [], uploaded: driveIs === 'closed' ? 0 : 18,
+  waiting: driveIs === 'closed' ? ['Physics/Unit 04 - Work & Energy/P4.2 Quiz.docx'] : [],
+  missingFolders: driveIs === 'folders' ? ['Chemistry/Unit 09 - Stoichiometry', 'Physics/Unit 05 - Momentum/Section 05.2 - Impulse'] : [],
+});
 
 const COPY = /( \(\d+\)|^copy of | - copy| copy)$/i;
 const score = (p: string): [number, number, number] => {
@@ -390,9 +397,6 @@ let outbox: string | null = 'C:\\Users\\Preview\\Documents\\Shull\\Content Facto
 /** The library that watches `outbox` (one owner per folder, as in the app). */
 let outboxOwner = 'p-teaching';
 const CF_OUTBOX = 'C:\\Users\\Preview\\Documents\\Shull\\Content Factory Outbox';
-/** `?second-pc` in the URL: a Home and school folder made on the other PC is in My Drive. */
-const SECOND_PC = typeof location !== 'undefined' && location.search.includes('second-pc');
-const LINK_DIR = 'G:\\My Drive\\Shull Home and School';
 const sameish = (a: string, b: string) => a.toLowerCase().replace(/[\\/]+$/, '') === b.toLowerCase().replace(/[\\/]+$/, '');
 const inside = (p: string, dir: string) => sameish(p, dir) || p.toLowerCase().startsWith(dir.toLowerCase().replace(/[\\/]+$/, '') + '\\');
 /** The preview's setup check (the app's is setup_health.rs::diagnose). */
@@ -404,20 +408,17 @@ function setupHealthMock() {
     backup: p.active && bdest ? bdest.label : null, backupKnown: p.active,
     isShullScience: inside(p.rootPath, ss) || inside(ss, p.rootPath), inDrive: inside(p.rootPath, 'G:\\My Drive'),
   }));
-  const usable = libs.filter((l) => l.kind === 'teaching' && !l.isShullScience);
+  const usable = libs.filter((l) => l.kind === 'teaching' && (!l.isShullScience || profiles.find((p) => p.id === l.id)!.inDrive));
   const watcher = libs.find((l) => l.outbox && sameish(l.outbox, CF_OUTBOX));
   const cf = watcher ?? usable.find((l) => l.name === 'Teaching') ?? usable[0];
   const issues: { code: string; severity: string; title: string; detail: string; library: string | null; step: string }[] = [];
   const add = (code: string, severity: string, title: string, detail: string, library: string | null, step: string) => issues.push({ code, severity, title, detail, library, step });
-  for (const l of libs) {
-    if (l.isShullScience) add('library-is-shull-science', 'problem', `The ${l.name} library is the SHULL Science folder`, `${l.root} is your shared SHULL Science folder. Nothing has been moved.`, l.id, 'library');
-    else if (l.inDrive) add('library-in-drive', 'advice', `The ${l.name} library is inside Google Drive`, 'A library in Documents with Home and school sync is safer.', l.id, 'library');
-  }
+  const home = (id: string) => profiles.find((p) => p.id === id)!.inDrive;
+  for (const l of libs) if (l.isShullScience && !home(l.id)) add('library-is-shull-science', 'problem', `The ${l.name} library was set up on SHULL Science the old way`, `File Butler keeps its own working files inside ${l.root}. Nothing has been moved.`, l.id, 'home');
   const open = libs.find((l) => l.active);
   if (cf && open && cf.id !== open.id) add('other-library-open', 'advice', `You're looking at the ${open.name} library`, `Content Factory files into the ${cf.name} library.`, cf.id, 'library');
   if (!watcher && cf) add(cf.outbox ? 'outbox-mismatch' : 'outbox-unwatched', 'problem', "File Butler isn't watching Content Factory's outbox", `Content Factory leaves finished documents in ${CF_OUTBOX}.`, cf.id, 'outbox');
-  if (cf && !cf.link) add('not-synced', 'advice', `Home and school isn't set up for ${cf.name}`, 'Your other PC connects to the same Drive folder.', cf.id, 'sync');
-  if (cf && cf.backupKnown && !cf.backup) add('no-backup', 'advice', `${cf.name} isn't backed up`, 'A backup keeps a separate recovery copy.', cf.id, 'backup');
+  if (cf && !home(cf.id)) add('two-homes', 'problem', 'Your documents are kept in two places', `${cf.root} on this PC, and SHULL Science in Google Drive. Move to SHULL Science once, and every PC has the same documents from then on.`, cf.id, 'home');
   return {
     libraries: libs, contentFactory: { outbox: CF_OUTBOX, installed: true, outboxExists: true, indexLibrary: watcher?.root ?? null, watchedBy: watcher?.id ?? null },
     driveRoots: ['G:\\My Drive'], shullScience: ss, shullScienceProblem: null, cfLibrary: cf?.id ?? null, issues,
@@ -425,9 +426,8 @@ function setupHealthMock() {
 }
 let clonePath = 'C:\\Users\\Preview\\Documents\\Shull\\WorkWork';
 let shullScience: string | null = null;
-const SHULL_SCIENCE_FOUND = 'G:\\My Drive\\SHULL Science';
 function shullScienceInfo() {
-  return { path: shullScience, detected: SHULL_SCIENCE_FOUND, problem: null, teaching: active().kind === 'teaching' };
+  return { path: active().inDrive ? active().rootPath : shullScience, detected: SHULL_SCIENCE_FOUND, problem: null, teaching: active().kind === 'teaching' };
 }
 function rulePack() {
   return {
@@ -452,12 +452,6 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
       if (new URLSearchParams(location.search).has('wrongLibrary')) throw new Error('This outbox points to a different library.');
       return '2026-12-01T12:00:00Z';
     case 'setup_health': return setupHealthMock();
-    case 'sync_find_folders': return SECOND_PC ? [{ path: 'G:\\My Drive\\Butler Link Teaching', teaching: true }] : [];
-    case 'sync_suggest_folder': return `${LINK_DIR}\\${active().name}`;
-    case 'sync_make_folder':
-      if (/shull science/i.test(a.path)) throw new Error("Home and school can't use a folder inside SHULL Science. Choose a new empty folder elsewhere in My Drive.");
-      if ([...linked.values()].some((l) => sameish(l, a.path))) throw new Error(`${a.path} isn't empty. Home and school on your first PC needs a new empty folder.`);
-      return a.path;
     case 'outbox_get': return { path: MATT && outboxOwner !== active().id ? null : outbox, defaultPath: 'C:\\Users\\Preview\\Documents\\Shull\\Content Factory Outbox', teaching: active().kind === 'teaching' };
     case 'outbox_set': outbox = a.path ?? null; outboxOwner = active().id; return { path: outbox, defaultPath: 'C:\\Users\\Preview\\Documents\\Shull\\Content Factory Outbox', teaching: true };
     case 'jobs_list': return JSON.parse(JSON.stringify(jobs));
@@ -494,11 +488,13 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
     }
     case 'create_profile': {
       if (profiles.some((p) => p.name.toLowerCase() === String(a.name).toLowerCase())) throw new Error(`a profile named "${a.name}" already exists`);
-      const p: ProfileSummary = { id: `p-${Date.now()}`, name: a.name, kind: a.kind, rootPath: a.root, active: !profiles.some((x) => x.active) };
+      const p: ProfileSummary = { id: `p-${Date.now()}`, name: a.name, kind: a.kind, rootPath: a.root, inDrive: a.kind === 'teaching' && sameish(a.root, SHULL_SCIENCE_FOUND), ownPath: a.kind === 'teaching' && sameish(a.root, SHULL_SCIENCE_FOUND) ? OWN : null, active: !profiles.some((x) => x.active) };
       profiles = [...profiles, p];
       return p;
     }
-    case 'default_library_root': return `C:\\Users\\Preview\\Documents\\Shull File Butler\\${a.kind === 'teaching' ? 'Teaching' : 'Personal'}`;
+    case 'default_library_root':
+      if (a.kind === 'teaching' && driveIs !== 'none' && !profiles.some((p) => p.rootPath === SHULL_SCIENCE_FOUND)) return SHULL_SCIENCE_FOUND;
+      return `C:\\Users\\Preview\\Documents\\Shull File Butler\\${a.kind === 'teaching' ? 'Teaching' : 'Personal'}`;
     case 'library_list': return list(a.path);
     case 'library_tree': return list(a.path).filter((e) => e.kind === 'folder');
     case 'library_properties': {
@@ -532,14 +528,6 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
     case 'diagnostics_save': return 'C:\\Users\\Teacher\\Desktop\\File Butler diagnostics 2026-11-27 10-00.txt';
     case 'diagnostics_reveal': return null;
     case 'integrity_check': return { ok: true, schemaVersion: 1, integrity: [], foreignKeys: [], pendingJournal: 0, checkedAt: new Date().toISOString() };
-    case 'dashboard_stats': {
-      const all: Entry[] = []; walk(root(), '', all);
-      const files = all.filter((e) => e.kind !== 'folder');
-      const perDay = Array(14).fill(0);
-      for (const e of files) { const age = Math.floor((now - (e.modified ?? 0)) / DAY); if (age >= 0 && age < 14) perDay[13 - age]++; }
-      const by = (k: (e: Entry) => string | null) => files.reduce<Record<string, number>>((m, e) => { const v = k(e); if (v) m[v] = (m[v] ?? 0) + 1; return m; }, {});
-      return { files: files.length, folders: all.length - files.length, bytes: files.reduce((s, e) => s + e.size, 0), byKind: by((e) => e.kind), byCourse: by((e) => e.course), modifiedPerDay: perDay, truncated: false, resources: 0, backupConfigured: false };
-    }
     case 'recent_activity': return activity.slice(0, a.limit ?? 100);
     case 'import_sources': return [
       { path: DL, label: 'Downloads', kind: 'downloads' },
@@ -859,7 +847,6 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
     case 'backup_verify': { const n = allFiles().length; return bdest?.kind === 'drive-api' ? { verified: n } : { written: n }; }
     case 'backup_newer': return bdest && !newerGone ? [{ path: W72, fileId: 'file-' + W72, revisionId: 'r9', deviceId: 'HOME-PC', thisDevice: false, observedAt: iso(0, 1), diverged: false }] : [];
     case 'backup_refresh': newerGone = true; log('backup.refreshed', `Refreshed ${W72} with the newer version from the backup`); return 'r9';
-    case 'backup_restore_file': return null;
     case 'backup_recover': return { resources: 14, files: 16, revisions: 21, missingLocally: 0 };
     case 'oauth_client_get': return { clientId: oauth.clientId, hasSecret: oauth.hasSecret, builtIn: false };
     case 'oauth_client_set': {
@@ -897,23 +884,21 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
         out.push({ path, title: path.split('/').pop()!.replace(/\.[^.]+$/, ''), revisionId: r.id, observedAt: r.observedAt, provenance: r.provenance, versions: list.length });
       return out.sort((x, y) => y.observedAt.localeCompare(x.observedAt));
     }
-    case 'library_sweep': return { adopted: 0, inPlace: 0, moved: 0, missing: 0 };
     case 'stamping_get': return stamping;
     case 'stamping_set': stamping = !!a.on; return null;
-    case 'drive_check': {
-      if (active().kind !== 'teaching') throw new Error("The PC and Drive check compares a teaching library with SHULL Science, so it's only in a teaching profile.");
-      return { shullScience: shullScience ?? SHULL_SCIENCE_FOUND, problem: null, checkedAt: new Date().toISOString(), pcFiles: 16, driveFiles: 15, same: 11, groups: dcGroups, truncated: false };
+    case 'home_status': return homeStatusMock();
+    case 'home_make_folders': { const made = homeStatusMock().missingFolders; driveIs = ''; return made; }
+    case 'home_plan': return movePlan;
+    case 'home_move': {
+      const picks = a.picks as MovePick[];
+      for (let i = 1; i <= picks.length; i++) { await new Promise((ok) => setTimeout(ok, 60)); a.report([i, picks.length]); }
+      if (driveIs === 'closed') return { done: false, copied: 0, failed: picks.map((q) => ({ path: q.path, message: 'Google Drive isn’t open.' })), oldFolder: PC_ROOT, removed: [] } satisfies HomeMoved;
+      const removed = profiles.filter((x) => !x.active && x.rootPath === SHULL_SCIENCE_FOUND).map((x) => x.name);
+      profiles = profiles.filter((x) => x.active || x.rootPath !== SHULL_SCIENCE_FOUND)
+        .map((x) => (x.active ? { ...x, rootPath: SHULL_SCIENCE_FOUND, inDrive: true, ownPath: OWN } : x));
+      log('library.home', `SHULL Science is the ${active().name} library now`);
+      return { done: true, copied: picks.length, failed: [], oldFolder: PC_ROOT, removed } satisfies HomeMoved;
     }
-    case 'drive_check_copy': {
-      return (a.requests as DriveCopyRequest[]).map((q): DriveCopyOutcome => {
-        const it = dcGroups.flatMap((g) => g.items).find((i) => i.copyTo === q.to && (q.direction === 'to-drive' ? i.pcPath : i.drivePath) === q.from);
-        if (!it) return { from: q.from, to: q.to, ok: false, message: `${q.to} is already there, so nothing was copied.` };
-        dcGroups = dcGroups.map((g) => ({ ...g, items: g.items.filter((i) => i !== it) })).filter((g) => g.items.length);
-        log(q.direction === 'to-drive' ? 'drive.write' : 'drive.copy-in', q.direction === 'to-drive' ? `Copying ${q.from} from this PC into SHULL Science/${q.to} (PC and Drive check)` : `Copying SHULL Science/${q.from} onto this PC at ${q.to} (PC and Drive check)`);
-        return { from: q.from, to: q.to, ok: true, message: q.direction === 'to-drive' ? `Copied to SHULL Science/${q.to}` : `Copied to ${q.to} on this PC` };
-      });
-    }
-    case 'drive_check_reveal': return null;
     case 'duplicates_list': return dupes;
     case 'duplicate_put_back': {
       const q = dupes.quarantined.find((x) => x.itemId === a.itemId);

@@ -15,7 +15,7 @@
 //!   variant and format and nothing contradicts it. Similar names never merge (acceptance test 13).
 
 use crate::docprops::{self, Stamp};
-use crate::index;
+use crate::{drive_save, index};
 use crate::txn::Release;
 use classify::{parse_name, NameScope, RulePack};
 use file_registry::library::{sha256_file, BUTLER_DIR};
@@ -41,6 +41,42 @@ fn now() -> String {
 }
 fn new_id() -> String {
     ulid::Ulid::new().to_string()
+}
+
+/// An id worked out from what it names, so two PCs that each start tracking the same document give
+/// it the same id (a lesson's attached document then opens on both). `table` must not hold it yet;
+/// if it does, the id is a fresh one, as before.
+fn shared_id(db: &ProfileDb, table: &str, parts: &[&str]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    h.update(table.as_bytes());
+    for p in parts {
+        h.update([0u8]);
+        h.update(p.as_bytes());
+    }
+    let mut b = [0u8; 16];
+    b.copy_from_slice(&h.finalize()[..16]);
+    let id = ulid::Ulid::from_bytes(b).to_string();
+    if free_id(db, table, &id) {
+        id
+    } else {
+        new_id()
+    }
+}
+
+fn free_id(db: &ProfileDb, table: &str, id: &str) -> bool {
+    db.conn
+        .query_row(
+            &format!("SELECT EXISTS(SELECT 1 FROM {table} WHERE id=?1)"),
+            [id],
+            |r| r.get::<_, bool>(0),
+        )
+        .is_ok_and(|taken| !taken)
+}
+
+/// Is this a teaching document's identity (a WorkWork name in a known course)?
+fn teaching(ident_key: &str) -> bool {
+    ident_key.starts_with("t|")
 }
 /// Errors as text. File-system errors get the plain-language wording (disk full, file open in
 /// another program, access denied), whichever step they came from.
@@ -295,7 +331,7 @@ fn store_copy(
     sha: &str,
     allow_link: bool,
 ) -> Result<&'static str, String> {
-    let dst = lib.root().join(rel);
+    let dst = lib.place(rel);
     if let Some(d) = dst.parent() {
         fs::create_dir_all(d).map_err(e2s)?;
     }
@@ -329,9 +365,29 @@ fn store_copy(
     Ok("copy")
 }
 
+/// Keep a copy of the document's current version in the version store. A library in Google Drive
+/// keeps none: Google holds every version, and File Butler keeps only the one it is about to
+/// replace (`apply`). Returns the stored path and kind.
+fn keep_copy(
+    r: &Revs,
+    abs: &Path,
+    resource_id: &str,
+    rev_id: &str,
+    ext: &str,
+    sha: &str,
+    allow_link: bool,
+) -> Result<(Option<String>, Option<&'static str>), String> {
+    if r.lib.is_in_drive() {
+        return Ok((None, None));
+    }
+    let rel = store_rel(resource_id, rev_id, ext);
+    let kind = store_copy(r.lib, abs, &rel, sha, allow_link)?;
+    Ok((Some(rel), Some(kind)))
+}
+
 /// The stored bytes of a revision, if present and intact.
 fn stored_ok(lib: &Library, rev: &RevRow) -> Option<PathBuf> {
-    let p = lib.root().join(rev.store_path.as_ref()?);
+    let p = lib.place(rev.store_path.as_ref()?);
     (sha256_file(&p).ok()? == rev.sha).then_some(p)
 }
 
@@ -626,7 +682,11 @@ pub fn order(
 // Writes
 
 fn ensure_resource(r: &Revs, id: &Identity) -> Result<String, String> {
-    let rid = new_id();
+    let rid = if teaching(&id.ident_key) {
+        shared_id(r.db, "resources", &[&id.ident_key])
+    } else {
+        new_id()
+    };
     r.db.conn
         .execute(
             "INSERT INTO resources (id, title, doc_type, scope, created_at, ident_key) VALUES (?1,?2,?3,?4,?5,?6)",
@@ -640,7 +700,12 @@ fn ensure_variant(r: &Revs, resource_id: &str, id: &Identity) -> Result<String, 
     if let Some(v) = variant_id(r.db, resource_id, id).map_err(e2s)? {
         return Ok(v);
     }
-    let vid = new_id();
+    let vid = if teaching(&id.ident_key) {
+        let key = if id.is_key { "key" } else { "" };
+        shared_id(r.db, "variants", &[resource_id, key, &id.version, &id.differentiation])
+    } else {
+        new_id()
+    };
     r.db.conn
         .execute(
             "INSERT INTO variants (id, resource_id, is_key, version_letter, differentiation) VALUES (?1,?2,?3,?4,?5)",
@@ -739,10 +804,20 @@ pub fn register(
         }
         return Err("that variant already has a file in this format".into());
     }
-    let file_id = new_id();
-    let rev_id = new_id();
+    let (file_id, rev_id) = if teaching(&id.ident_key) {
+        let f = shared_id(r.db, "resource_files", &[&variant, &id.extension]);
+        // A document File Butler stamped on another PC says which version it is.
+        let v = claimed
+            .clone()
+            .filter(|c| adopt && ulid::Ulid::from_string(c).is_ok() && free_id(r.db, "revisions", c))
+            .unwrap_or_else(|| shared_id(r.db, "revisions", &[&f, sha]));
+        (f, v)
+    } else {
+        (new_id(), new_id())
+    };
     let mut final_sha = sha.to_string();
-    if stamp && !adopt {
+    // A document in Google Drive is saved exactly as it was checked, in one write.
+    if stamp && !adopt && !r.lib.is_in_drive() {
         if let Some(h) = stamp_in_place(
             &abs,
             &Stamp {
@@ -754,8 +829,7 @@ pub fn register(
             final_sha = h;
         }
     }
-    let srel = store_rel(&resource_id, &rev_id, &id.extension);
-    let kind = store_copy(r.lib, &abs, &srel, &final_sha, adopt)?;
+    let (srel, kind) = keep_copy(r, &abs, &resource_id, &rev_id, &id.extension, &final_sha, adopt)?;
     let (size, mtime) = mtime_size(&abs);
     r.db.conn
         .execute(
@@ -790,17 +864,16 @@ pub fn register(
 /// Returns the new head, or the old one when nothing changed.
 fn capture_in_place(r: &Revs, f: &FileRow) -> Result<Option<RevRow>, String> {
     let abs = r.lib.resolve(&f.current_path).map_err(e2s)?;
-    if !abs.exists() {
+    if !abs.exists() || drive_save::waiting(r.db, &f.current_path) {
         return Ok(f.head.clone());
     }
     let sha = sha256_file(&abs).map_err(e2s)?;
     if f.head.as_ref().map(|h| h.sha == sha).unwrap_or(false) {
         return Ok(f.head.clone());
     }
-    let rev_id = new_id();
+    let rev_id = shared_id(r.db, "revisions", &[&f.id, &sha]);
     let ext = split_name(name_of(&f.current_path)).1;
-    let srel = store_rel(&f.resource_id, &rev_id, &ext);
-    let kind = store_copy(r.lib, &abs, &srel, &sha, false)?;
+    let (srel, kind) = keep_copy(r, &abs, &f.resource_id, &rev_id, &ext, &sha, false)?;
     let (size, mtime) = mtime_size(&abs);
     let modified = docprops::read(&abs).and_then(|p| p.modified);
     let claimed = docprops::read_stamp(&abs).and_then(|s| s.revision);
@@ -818,7 +891,10 @@ fn capture_in_place(r: &Revs, f: &FileRow) -> Result<Option<RevRow>, String> {
         || still.as_ref().and_then(|(_, s)| s.as_deref()) == Some(sha.as_str())
     {
         let _ = r.db.conn.execute_batch("ROLLBACK");
-        let _ = fs::remove_file(r.lib.root().join(&srel));
+        // The other connection may have recorded this very version, with this stored copy.
+        if let (true, Some(srel)) = (free_id(r.db, "revisions", &rev_id), &srel) {
+            let _ = fs::remove_file(r.lib.place(srel));
+        }
         return match head_now {
             Some(h) => rev_row(r.db, &h).map_err(e2s),
             None => Ok(None),
@@ -853,6 +929,14 @@ fn capture_in_place(r: &Revs, f: &FileRow) -> Result<Option<RevRow>, String> {
     rev_row(r.db, &rev_id).map_err(e2s)
 }
 
+/// The document as it is now: an edit made in place since the last look is recorded first.
+pub fn up_to_date(r: &Revs, file_id: &str) -> Result<Option<FileRow>, String> {
+    if let Some(f) = file_by_id(r.db, file_id).map_err(e2s)? {
+        capture_in_place(r, &f)?;
+    }
+    file_by_id(r.db, file_id).map_err(e2s)
+}
+
 /// How a new revision arrived.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Provenance {
@@ -866,6 +950,8 @@ pub enum Provenance {
 }
 
 /// Make `src` (bytes `sha`) the current content of resource file `file_id`.
+///
+/// In Google Drive (`Library::is_in_drive`) steps 2 to 4 are one write into the document itself.
 ///
 /// Order of operations: (1) the content being replaced is captured and verified in the store;
 /// (2) the new content is copied to a temporary file beside the current one and verified, stamped
@@ -985,20 +1071,95 @@ fn apply_guarded(
             "The incoming file changed while it was being processed; nothing was replaced".into(),
         );
     }
+    let rev_id = keep_id
+        .map(String::from)
+        .unwrap_or_else(|| shared_id(r.db, "revisions", &[&f.id, sha]));
+    // In Google Drive the new version is written into the document itself (one write; Google keeps
+    // its link and its history). On this PC it is staged, stored, then swapped in.
+    let (new_sha, srel, saved) = if r.lib.is_in_drive() {
+        let over = match &head {
+            Some(h) if cur.exists() => Some(h.sha.as_str()),
+            _ => None,
+        };
+        let s = drive_save::save(r.db, r.lib, &f.current_path, src, sha, over)
+            .map_err(|e| e.message(&f.current_path))?;
+        (sha.to_string(), None, Some(s))
+    } else {
+        let (h, srel) = swap_in(r, &f, &head, &cur, src, sha, &rev_id, stamp, expected.is_some())?;
+        (h, Some(srel), None)
+    };
+    // (5) Record.
+    let (size, mtime) = mtime_size(&cur);
+    let modified = docprops::read(&cur).and_then(|p| p.modified);
+    let claimed = docprops::read_stamp(src).and_then(|s| s.revision);
+    let tx = r.db.conn.unchecked_transaction().map_err(e2s)?;
+    r.db.conn
+        .execute(
+            "UPDATE revisions SET state='archived' WHERE resource_file_id=?1 AND state='current'",
+            [&f.id],
+        )
+        .map_err(e2s)?;
+    r.db.conn
+        .execute(
+            "INSERT INTO revisions (id, resource_file_id, parent_revision_id, sha256, size, store_path, device_id, observed_at, doc_modified_at, provenance, pinned, state, file_name, claimed_parent, store_kind)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,0,'current',?11,?12,?13)",
+            params![rev_id, f.id, head.as_ref().map(|h| h.id.clone()), new_sha, size, srel, device_id(r.db), now(), modified, match prov { Provenance::Ingest | Provenance::Generated => "ingest", Provenance::Restore => "restore", Provenance::Refresh => "refresh" }, name_of(&f.current_path), claimed, srel.as_ref().map(|_| "copy")],
+        )
+        .map_err(e2s)?;
+    r.db.conn.execute("UPDATE resource_files SET current_revision_id=?1, seen_size=?2, seen_mtime_ms=?3 WHERE id=?4", params![rev_id, size, mtime, f.id]).map_err(e2s)?;
+    r.db.conn
+        .execute(
+            "UPDATE resources SET archived=0 WHERE id=?1",
+            [&f.resource_id],
+        )
+        .map_err(e2s)?;
+    note_hash(r.db, &new_sha, size, &rev_id).map_err(e2s)?;
+    if new_sha != sha {
+        note_hash(r.db, sha, size, &rev_id).map_err(e2s)?;
+    }
+    tx.commit().map_err(e2s)?;
+    if let Some(s) = saved {
+        s.done();
+    }
+    let _ = index::add(r.db, r.lib, &f.current_path);
+    // (6) Release the incoming source.
+    if prov == Provenance::Ingest {
+        if let Err(e) = r.release.release(src) {
+            let _ = r.db.log_activity("revision.warning", &format!("The new version is filed, but its download couldn't be moved to the Recycle Bin: {e}"), Some(&f.id));
+        }
+    }
+    // (7) Prune.
+    prune(r, &f.id)?;
+    Ok(rev_id)
+}
+
+/// Replace a library file on this PC: stage the new content beside it, store it, then swap it in.
+/// Returns the new file's hash (File Butler's stamp changes it) and its stored copy.
+#[allow(clippy::too_many_arguments)]
+fn swap_in(
+    r: &Revs,
+    f: &FileRow,
+    head: &Option<RevRow>,
+    cur: &Path,
+    src: &Path,
+    sha: &str,
+    rev_id: &str,
+    stamp: bool,
+    guarded: bool,
+) -> Result<(String, String), String> {
     if let Some(d) = cur.parent() {
         fs::create_dir_all(d).map_err(e2s)?;
     }
-    let tmp = crate::txn::staging_path(&cur);
-    let rev_id = keep_id.map(String::from).unwrap_or_else(new_id);
+    let tmp = crate::txn::staging_path(cur);
     let mut staged = false;
-    if stamp && docprops::stampable(&cur) {
+    if stamp && docprops::stampable(cur) {
         staged = docprops::write_stamped(
             src,
             &tmp,
             &Stamp {
                 resource_id: Some(f.resource_id.clone()),
                 variant: Some(f.variant_id.clone()),
-                revision: Some(rev_id.clone()),
+                revision: Some(rev_id.to_string()),
             },
         )
         .is_ok();
@@ -1020,65 +1181,26 @@ fn apply_guarded(
     }
     // (3) Store it.
     let ext = split_name(name_of(&f.current_path)).1;
-    let srel = store_rel(&f.resource_id, &rev_id, &ext);
+    let srel = store_rel(&f.resource_id, rev_id, &ext);
     if let Err(e) = store_copy(r.lib, &tmp, &srel, &new_sha, false) {
         let _ = fs::remove_file(&tmp);
         return Err(e);
     }
-    if expected.is_some() && sha256_file(&cur).ok().as_ref() != head.as_ref().map(|h| &h.sha) {
+    if guarded && sha256_file(cur).ok().as_ref() != head.as_ref().map(|h| &h.sha) {
         let _ = fs::remove_file(&tmp);
         return Err("The local copy changed before replacement.".into());
     }
     // (4) Replace. If the file is open in Word this fails and nothing has changed.
-    if let Err(e) = fs::rename(&tmp, &cur) {
+    if let Err(e) = fs::rename(&tmp, cur) {
         let _ = fs::remove_file(&tmp);
-        let _ = fs::remove_file(r.lib.root().join(&srel));
+        let _ = fs::remove_file(r.lib.place(&srel));
         return Err(format!(
             "Couldn't replace {}: {}",
             f.current_path,
             crate::txn::explain_io(&e)
         ));
     }
-    // (5) Record.
-    let (size, mtime) = mtime_size(&cur);
-    let modified = docprops::read(&cur).and_then(|p| p.modified);
-    let claimed = docprops::read_stamp(src).and_then(|s| s.revision);
-    let tx = r.db.conn.unchecked_transaction().map_err(e2s)?;
-    r.db.conn
-        .execute(
-            "UPDATE revisions SET state='archived' WHERE resource_file_id=?1 AND state='current'",
-            [&f.id],
-        )
-        .map_err(e2s)?;
-    r.db.conn
-        .execute(
-            "INSERT INTO revisions (id, resource_file_id, parent_revision_id, sha256, size, store_path, device_id, observed_at, doc_modified_at, provenance, pinned, state, file_name, claimed_parent, store_kind)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,0,'current',?11,?12,'copy')",
-            params![rev_id, f.id, head.as_ref().map(|h| h.id.clone()), new_sha, size, srel, device_id(r.db), now(), modified, match prov { Provenance::Ingest | Provenance::Generated => "ingest", Provenance::Restore => "restore", Provenance::Refresh => "refresh" }, name_of(&f.current_path), claimed],
-        )
-        .map_err(e2s)?;
-    r.db.conn.execute("UPDATE resource_files SET current_revision_id=?1, seen_size=?2, seen_mtime_ms=?3 WHERE id=?4", params![rev_id, size, mtime, f.id]).map_err(e2s)?;
-    r.db.conn
-        .execute(
-            "UPDATE resources SET archived=0 WHERE id=?1",
-            [&f.resource_id],
-        )
-        .map_err(e2s)?;
-    note_hash(r.db, &new_sha, size, &rev_id).map_err(e2s)?;
-    if new_sha != sha {
-        note_hash(r.db, sha, size, &rev_id).map_err(e2s)?;
-    }
-    tx.commit().map_err(e2s)?;
-    let _ = index::add(r.db, r.lib, &f.current_path);
-    // (6) Release the incoming source.
-    if prov == Provenance::Ingest {
-        if let Err(e) = r.release.release(src) {
-            let _ = r.db.log_activity("revision.warning", &format!("The new version is filed, but its download couldn't be moved to the Recycle Bin: {e}"), Some(&f.id));
-        }
-    }
-    // (7) Prune.
-    prune(r, &f.id)?;
-    Ok(rev_id)
+    Ok((new_sha, srel))
 }
 
 /// Keep an incoming copy that is *older* than the current file as history, without replacing it.
@@ -1131,7 +1253,7 @@ pub fn prune(r: &Revs, file_id: &str) -> Result<u32, String> {
     let mut n = 0;
     for (id, store) in olds.into_iter().skip(KEEP_PREVIOUS) {
         if let Some(s) = store {
-            let p = r.lib.root().join(&s);
+            let p = r.lib.place(&s);
             if p.exists() {
                 r.release
                     .release(&p)
@@ -1248,6 +1370,10 @@ pub struct SweepStats {
 /// resources whose files are gone. Nothing in the library is changed by a sweep.
 pub fn sweep(r: &Revs) -> Result<SweepStats, String> {
     let mut st = SweepStats::default();
+    if !r.lib.reachable() {
+        return Ok(st); // Google Drive is closed: the documents are out of reach, not gone
+    }
+    drive_save::finish(r.db, r.lib);
     index::refresh(r.db, r.lib).map_err(e2s)?;
     let files: Vec<(String, String, Option<i64>, Option<i64>)> = {
         let mut q =
@@ -1382,6 +1508,17 @@ pub fn sweep(r: &Revs) -> Result<SweepStats, String> {
     if batching {
         r.db.conn.execute_batch("COMMIT").map_err(e2s)?;
     }
+    // A document that's back in the library (put back, or copied in again) is one of its documents
+    // again, with the history it had.
+    r.db.conn
+        .execute(
+            "UPDATE resources SET archived=0 WHERE archived=1
+             AND EXISTS(SELECT 1 FROM resource_files f JOIN variants v ON v.id=f.variant_id WHERE v.resource_id=resources.id)
+             AND NOT EXISTS(SELECT 1 FROM resource_files f JOIN variants v ON v.id=f.variant_id
+                            WHERE v.resource_id=resources.id AND f.current_path NOT IN (SELECT path FROM library_files))",
+            [],
+        )
+        .map_err(e2s)?;
     if st.adopted + st.in_place + st.moved + st.missing > 0 {
         let _ = r.db.log_activity(
             "resource.sweep",
@@ -1545,7 +1682,7 @@ pub fn history(r: &Revs, rel: &str) -> Result<Option<FileHistory>, String> {
             info.restorable = info.state == "archived"
                 && store
                     .map(|s| {
-                        sha256_file(&r.lib.root().join(s))
+                        sha256_file(&r.lib.place(&s))
                             .map(|h| h == sha)
                             .unwrap_or(false)
                     })

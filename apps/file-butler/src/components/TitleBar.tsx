@@ -5,7 +5,7 @@ import type { Icon } from '../lib/icons';
 import { glide } from '../lib/motion';
 import { where, windowAction } from '../api';
 
-export type View = 'files' | 'inbox' | 'ready' | 'revisions' | 'backup' | 'activity' | 'rules' | 'settings' | 'favorites' | 'recent' | 'duplicates' | 'drivecheck';
+export type View = 'files' | 'inbox' | 'ready' | 'revisions' | 'backup' | 'activity' | 'rules' | 'settings' | 'favorites' | 'recent' | 'duplicates' | 'onehome';
 
 const NAV: { id: View; label: string; icon: Icon }[] = [
   { id: 'files', label: 'Files', icon: FolderOpen },
@@ -18,7 +18,7 @@ const NAV: { id: View; label: string; icon: Icon }[] = [
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
 
-export function TitleBar({ view, onView, inbox, ready = 0, teaching = false, backupOn }: { view: View; onView: (v: View) => void; inbox: number; ready?: number; teaching?: boolean; backupOn: boolean }) {
+export function TitleBar({ view, onView, inbox, ready = 0, teaching = false, inDrive = false, backupOn }: { view: View; onView: (v: View) => void; inbox: number; ready?: number; teaching?: boolean; inDrive?: boolean; backupOn: boolean }) {
   return (
     <header className="titlebar" data-tauri-drag-region>
       {where !== 'joined' && <div className="brand" data-tauri-drag-region>
@@ -29,7 +29,7 @@ export function TitleBar({ view, onView, inbox, ready = 0, teaching = false, bac
         </div>
       </div>}
       <nav className="topnav" aria-label="Main">
-        {NAV.filter((n) => n.id !== 'ready' || teaching).map((n) => {
+        {NAV.filter((n) => (n.id !== 'ready' || teaching) && (n.id !== 'backup' || !inDrive)).map((n) => {
           const on = view === n.id;
           const I = n.icon;
           return (

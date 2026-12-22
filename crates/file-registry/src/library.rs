@@ -26,6 +26,8 @@ pub enum LibraryError {
     InvalidName { name: String, reason: String },
     #[error("already exists: {0}")]
     Exists(String),
+    #[error("Google Drive isn't open on this PC, so your SHULL Science folder can't be reached. Open Google Drive, then try again.")]
+    DriveClosed,
     #[error("{0}")]
     Io(String),
 }
@@ -116,6 +118,10 @@ pub struct Properties {
 
 pub struct Library {
     root: PathBuf,
+    /// The folder `.butler` is in: the library itself or, for a library in Google Drive, a folder on
+    /// this PC.
+    own: PathBuf,
+    in_drive: bool,
     /// Lower-cased course folder name -> course slug (teaching profiles only).
     courses: Vec<(String, String)>,
 }
@@ -126,7 +132,28 @@ impl Library {
         fs::create_dir_all(&root)?;
         let root = crate::paths::canonical(&root)?;
         Ok(Library {
+            own: root.clone(),
             root,
+            in_drive: false,
+            courses: Vec::new(),
+        })
+    }
+
+    /// A library that is a folder in Google Drive, the same one on every PC (ADR-0029). `own` is a
+    /// folder on this PC for what File Butler keeps for itself, so none of it goes into Drive. The
+    /// Drive folder is never made here: when it isn't there, Google Drive isn't open, and the
+    /// library opens anyway and says so (`reachable`).
+    pub fn in_drive(root: impl Into<PathBuf>, own: impl Into<PathBuf>) -> Result<Self, LibraryError> {
+        let (root, own) = (root.into(), own.into());
+        fs::create_dir_all(&own)?;
+        Ok(Library {
+            root: if root.is_dir() {
+                crate::paths::canonical(&root)?
+            } else {
+                root
+            },
+            own: crate::paths::canonical(&own)?,
+            in_drive: true,
             courses: Vec::new(),
         })
     }
@@ -144,11 +171,63 @@ impl Library {
         &self.root
     }
 
+    /// The library is a folder in Google Drive: Google keeps it the same on every PC, and keeps its
+    /// own earlier versions of each file.
+    pub fn is_in_drive(&self) -> bool {
+        self.in_drive
+    }
+
+    /// The folders documents are looked for in: the whole library or, in Google Drive, only the
+    /// course folders that are there (the brand files and upload inbox beside them aren't documents).
+    pub fn document_folders(&self) -> Vec<PathBuf> {
+        if !self.in_drive || self.courses.is_empty() {
+            return vec![self.root.clone()];
+        }
+        fs::read_dir(&self.root)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| {
+                let n = e.file_name().to_string_lossy().to_string();
+                self.courses.iter().any(|(c, _)| c.eq_ignore_ascii_case(&n)) && e.path().is_dir()
+            })
+            .map(|e| e.path())
+            .collect()
+    }
+
+    /// Whether the library folder can be reached now. Only a library in Google Drive can be out of
+    /// reach: its documents are then unknown, not gone.
+    pub fn reachable(&self) -> bool {
+        !self.in_drive || self.root.is_dir()
+    }
+
+    /// File Butler's own folder (`.butler`): earlier versions, previews, quarantine.
+    pub fn own_dir(&self) -> PathBuf {
+        self.own.join(BUTLER_DIR)
+    }
+
+    /// Where a stored path is: `.butler/…` in File Butler's own folder, anything else in the library.
+    pub fn place(&self, rel: &str) -> PathBuf {
+        self.base(rel).join(rel)
+    }
+
+    fn base(&self, rel: &str) -> &Path {
+        if rel.split(['/', '\\']).next() == Some(BUTLER_DIR) {
+            &self.own
+        } else {
+            &self.root
+        }
+    }
+
     /// Resolve a root-relative path, refusing anything that escapes the root.
     pub fn resolve(&self, rel: &str) -> Result<PathBuf, LibraryError> {
         let rel = rel.replace('\\', "/");
         let p = Path::new(rel.trim_start_matches('/'));
-        let mut out = self.root.clone();
+        let base = self.base(rel.trim_start_matches('/'));
+        if base == self.root && !self.reachable() {
+            return Err(LibraryError::DriveClosed);
+        }
+        let mut out = base.to_path_buf();
         for c in p.components() {
             match c {
                 Component::Normal(s) => out.push(s),
@@ -163,7 +242,7 @@ impl Library {
                 break;
             }
         }
-        if probe.exists() && !crate::paths::canonical(&probe)?.starts_with(&self.root) {
+        if probe.exists() && !crate::paths::canonical(&probe)?.starts_with(base) {
             return Err(LibraryError::OutsideRoot(rel));
         }
         Ok(out)
@@ -369,8 +448,13 @@ impl Library {
         if !p.exists() || p == self.root {
             return Err(LibraryError::NotFound(rel.into()));
         }
-        trash::delete(&p)
-            .map_err(|e| LibraryError::Io(format!("could not move to the Recycle Bin: {e}")))
+        trash::delete(&p).map_err(|e| {
+            LibraryError::Io(if self.in_drive {
+                format!("Couldn't move it to Google Drive's trash: {e}")
+            } else {
+                format!("could not move to the Recycle Bin: {e}")
+            })
+        })
     }
 }
 
@@ -471,6 +555,26 @@ mod tests {
         fs::create_dir_all(l.root().join(BUTLER_DIR)).unwrap();
         fs::write(l.root().join("notes.txt"), b"hello").unwrap();
         (d, l)
+    }
+
+    #[test]
+    fn a_library_in_google_drive_keeps_its_own_files_on_this_pc_and_says_when_drive_is_closed() {
+        let d = tempfile::tempdir().unwrap();
+        let (drive, own) = (d.path().join("SHULL Science"), d.path().join("own"));
+        let l = Library::in_drive(&drive, &own).unwrap();
+        // Google Drive isn't open: nothing is made, and nothing reads as an empty library.
+        assert!(!drive.exists() && !l.reachable());
+        assert!(matches!(l.list_dir(""), Err(LibraryError::DriveClosed)));
+        assert!(matches!(l.resolve("Physics/a.pdf"), Err(LibraryError::DriveClosed)));
+        let kept = l.resolve(".butler/versions/x.pdf").unwrap();
+        assert!(kept.ends_with("own/.butler/versions/x.pdf"));
+        // It opens: the same library is there.
+        fs::create_dir_all(drive.join("Physics")).unwrap();
+        assert!(l.reachable());
+        assert_eq!(l.list_dir("").unwrap()[0].name, "Physics");
+        fs::create_dir_all(l.own_dir().join("versions")).unwrap();
+        assert_eq!(l.place(".butler/versions"), l.own_dir().join("versions"));
+        assert!(!drive.join(".butler").exists());
     }
 
     #[test]

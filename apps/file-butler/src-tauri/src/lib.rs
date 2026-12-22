@@ -3,7 +3,7 @@ mod backup_worker;
 mod bridge;
 mod commands;
 mod diagnostics_cmds;
-mod drive_check_cmds;
+mod home_cmds;
 mod import_cmds;
 mod ingest_cmds;
 mod job_cmds;
@@ -189,7 +189,6 @@ pub fn run() {
             commands::reveal_entry,
             commands::absolute_path,
             commands::integrity_check,
-            commands::dashboard_stats,
             commands::recent_activity,
             commands::default_library_root,
             ingest_cmds::watched_list,
@@ -225,7 +224,6 @@ pub fn run() {
             backup_cmds::backup_verify,
             backup_cmds::backup_newer,
             backup_cmds::backup_refresh,
-            backup_cmds::backup_restore_file,
             backup_cmds::backup_recover,
             backup_cmds::oauth_client_get,
             backup_cmds::oauth_client_set,
@@ -234,7 +232,6 @@ pub fn run() {
             revision_cmds::revision_pin,
             revision_cmds::revision_counts,
             revision_cmds::recent_revisions,
-            revision_cmds::library_sweep,
             revision_cmds::stamping_get,
             revision_cmds::stamping_set,
             revision_cmds::duplicates_list,
@@ -243,9 +240,10 @@ pub fn run() {
             revision_cmds::duplicates_keep_one,
             revision_cmds::duplicates_cleanup_plan,
             revision_cmds::duplicates_cleanup,
-            drive_check_cmds::drive_check,
-            drive_check_cmds::drive_check_copy,
-            drive_check_cmds::drive_check_reveal,
+            home_cmds::home_status,
+            home_cmds::home_make_folders,
+            home_cmds::home_plan,
+            home_cmds::home_move,
             ui_cmds::library_move,
             ui_cmds::library_import,
             ui_cmds::library_search,
@@ -258,9 +256,6 @@ pub fn run() {
             library_cmds::sync_keep,
             library_cmds::sync_connect,
             setup_health::setup_health,
-            setup_health::sync_find_folders,
-            setup_health::sync_suggest_folder,
-            setup_health::sync_make_folder,
             ui_cmds::rename_plan,
             ui_cmds::renumber_check,
             ui_cmds::renumber_apply,

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Cloud, CloudOff, ExternalLink, FolderOpen, GitCompare, History, Link, MoreHorizontal, PenLine } from '../lib/icons';
+import { Cloud, CloudOff, ExternalLink, FolderOpen, GitCompare, History, Link, MoreHorizontal, PenLine, RefreshCw } from '../lib/icons';
 import { FiledBadge } from '../components/FiledBadge';
 import { useHistory, versionCount, VersionHistory } from './VersionHistory';
 import type { ActivityEvent, FiledBadge as FiledBadgeT, Entry, FolderSummary, NameInfo, ProfileSummary, Properties } from '@shull/shared-types';
-import { api } from '../api';
+import { api, where } from '../api';
+import { tell } from '../link';
 import { bytes, when, whenIso } from '../lib/format';
 import { previewFor } from '../lib/preview';
 import { useSmoothScroll } from '../lib/smooth';
@@ -27,7 +28,7 @@ export function DetailsPanel({ entry, count, profile, summary, onOpen, onReveal,
   const [bk, setBk] = useState<string | undefined>(undefined);
   useEffect(() => {
     setBk(undefined);
-    if (!entry || entry.kind === 'folder') return;
+    if (!entry || entry.kind === 'folder' || profile.inDrive) return;
     let live = true;
     api.backupFileStates(entry.path.split('/').slice(0, -1).join('/')).then((m) => live && setBk(m[entry.path])).catch(() => {});
     return () => { live = false; };
@@ -97,7 +98,7 @@ export function DetailsPanel({ entry, count, profile, summary, onOpen, onReveal,
                 <History size={13} /> {history ? (versions > 1 ? `${versions} versions kept` : 'Version history on') : 'Checking…'}
               </button>
             )}
-{entry.kind !== 'folder' && (
+{entry.kind !== 'folder' && !profile.inDrive && (
               <button type="button" className={`pill press${bk === 'verified' || bk === 'written' ? ' ok' : ''}`} onClick={() => onView('backup')}
                 data-tip={bk === 'written' ? 'Copied into your Google Drive folder; Drive for Desktop uploads it' : 'Open Backup'} data-tip-always>
                 {bk === 'verified' || bk === 'written' ? <Cloud size={13} weight="duotone" /> : <CloudOff size={13} />}
@@ -119,7 +120,9 @@ export function DetailsPanel({ entry, count, profile, summary, onOpen, onReveal,
       <div className="d-actions">
         <button className="btn press" onClick={() => onOpen(entry)}><ExternalLink size={16} /> Open</button>
         <button className="btn press" onClick={() => onReveal(entry)}><FolderOpen size={16} /> Show</button>
-        <button className="btn press" onClick={() => onRename(entry)}><PenLine size={16} /> Rename</button>
+        {where === 'joined' && entry.course && entry.kind !== 'folder'
+          ? <button className="btn press" onClick={() => tell('revise', entry.path)}><RefreshCw size={16} /> Revise</button>
+          : <button className="btn press" onClick={() => onRename(entry)}><PenLine size={16} /> Rename</button>}
         <button className="btn icon press" aria-label="More actions" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); menuFor(entry, r.left, r.bottom + 4); }}><MoreHorizontal size={18} /></button>
       </div>
       <div className="d-tabs" role="tablist">

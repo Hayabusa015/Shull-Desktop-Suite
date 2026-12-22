@@ -25,12 +25,23 @@ pub struct IndexStats {
     pub removed: u32,
 }
 
+/// Bring the index up to date with the library folder. For a library in Google Drive that can't be
+/// read just now (Drive closed or still starting), the index stays as it was: its documents are out
+/// of reach, not gone.
 pub fn refresh(db: &ProfileDb, lib: &Library) -> rusqlite::Result<IndexStats> {
     let mut st = IndexStats::default();
     let mut seen = HashSet::new();
-    let mut stack = vec![lib.root().to_path_buf()];
+    let mut stack = lib.document_folders();
+    if stack.is_empty() {
+        return Ok(st); // no course folder can be read: Drive is closed or still starting
+    }
     while let Some(dir) = stack.pop() {
-        let Ok(rd) = fs::read_dir(&dir) else { continue };
+        let Ok(rd) = fs::read_dir(&dir) else {
+            if lib.is_in_drive() {
+                return Ok(st);
+            }
+            continue;
+        };
         for e in rd.flatten() {
             let name = e.file_name().to_string_lossy().to_string();
             if name.starts_with('.') || name == BUTLER_DIR || crate::filters::is_ignored(&name) {
@@ -56,6 +67,9 @@ pub fn refresh(db: &ProfileDb, lib: &Library) -> rusqlite::Result<IndexStats> {
         let r = q.query_map([], |r| r.get(0))?;
         r.collect::<Result<_, _>>()?
     };
+    if lib.is_in_drive() && (!lib.reachable() || (seen.is_empty() && !known.is_empty())) {
+        return Ok(st); // Drive closed, or its folders haven't loaded yet
+    }
     for k in known.into_iter().filter(|k| !seen.contains(k)) {
         db.conn
             .execute("DELETE FROM library_files WHERE path=?1", [k])?;
@@ -65,6 +79,9 @@ pub fn refresh(db: &ProfileDb, lib: &Library) -> rusqlite::Result<IndexStats> {
 }
 
 fn upsert(db: &ProfileDb, lib: &Library, rel: &str, st: &mut IndexStats) -> rusqlite::Result<()> {
+    if lib.is_in_drive() && crate::drive_save::waiting(db, rel) {
+        return Ok(()); // being saved right now, or cut off: read once it's whole
+    }
     let p = lib.root().join(rel);
     let Ok(md) = fs::metadata(&p) else {
         return Ok(());

@@ -14,7 +14,7 @@ severity: string, title: string, detail: string,
  */
 library: string | null, 
 /**
- * The wizard step that fixes it: "library", "outbox", "shull-science", "sync", "backup",
- * "drive" or "content-factory".
+ * Where it's put right: "home" (the SHULL Science screen), "library", "outbox",
+ * "shull-science", "drive" or "content-factory".
  */
 step: string, };

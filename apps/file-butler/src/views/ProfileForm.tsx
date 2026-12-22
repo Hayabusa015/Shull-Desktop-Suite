@@ -67,7 +67,7 @@ export function ProfileForm({ defaultKind, defaultName, onCreated, submitLabel =
           <input id="pf-root" type="text" value={d.root} onChange={(e) => set({ root: e.target.value, rootTouched: true })} required />
           {isLive && <button type="button" className="btn" onClick={async () => { const p = await pickFolder(); if (p) set({ root: p, rootTouched: true }); }}><FolderSearch size={16} /> Browse</button>}
         </div>
-        <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>Each profile keeps its own folder. Folders can't overlap between profiles. A Google Drive folder works: set it to Mirror files or Available offline first.</div>
+        <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>{d.kind === 'teaching' ? 'Teaching documents are kept in SHULL Science in Google Drive, the same folder on every PC.' : 'Each library keeps its own folder. Folders can\'t overlap.'}</div>
       </div>
       <label className="switch" style={{ marginTop: 6 }}><input type="checkbox" checked={d.switchNow} onChange={(e) => set({ switchNow: e.target.checked })} /><span className="track" aria-hidden /> Switch to it once it's created</label>
       {err && <div className="err" role="alert">{err}</div>}

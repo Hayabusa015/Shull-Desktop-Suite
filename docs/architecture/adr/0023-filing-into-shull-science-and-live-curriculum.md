@@ -1,6 +1,6 @@
 # ADR-0023: File Butler files into SHULL Science, and reads the curriculum live
 
-**Status:** Accepted · 2026-12-03. Decision by Matt, 2026-11-29 (Content Factory interview, plan draft 2 §2 and §6a); this record approved 2026-12-03: "Yes, for number one, I approve. Variants are okay. Keep the variants, A, B versions. Make sure you keep all versions and the keys."
+**Status:** Accepted · 2026-12-03. Part 1 is amended by ADR-0029 for a teaching library that is SHULL Science itself (one copy, not two). Decision by Matt, 2026-11-29 (Content Factory interview, plan draft 2 §2 and §6a); this record approved 2026-12-03: "Yes, for number one, I approve. Variants are okay. Keep the variants, A, B versions. Make sure you keep all versions and the keys."
 **Supersedes in part:** ADR-0005 ("Butler never writes into `SHULL Science/`"). **Amends:** ADR-0002 (the rule pack becomes the fallback, not the source).
 
 ## Part 1: The File button writes into Google Drive `SHULL Science/`

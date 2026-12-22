@@ -3,26 +3,22 @@ import { Check, CircleAlert, Cloud, HardDrive } from '../lib/icons';
 import { AsyncButton } from './AsyncButton';
 import { whenIso } from '../lib/format';
 
-/* What became of a Content Factory document: On PC, in SHULL Science, and what Drive for Desktop is doing.
- * File Butler can't see Drive's upload (ADR-0023 §6), so it only says "Uploaded" when a receipt says so. */
-export function uploadText(upload: string) {
-  return upload === 'uploaded' ? 'Uploaded' : upload === 'uploading' ? 'Drive is uploading' : 'In your Drive folder · Drive for Desktop uploads it';
-}
-
+/* What became of a Content Factory document. "Reached Google" is only said when a receipt or Google
+ * Drive says so (ADR-0023 §6, ADR-0029). */
 export function FiledBadge({ badge, onTryAgain }: { badge: Badge; onTryAgain?: () => Promise<unknown> }) {
   const bad = badge.jobState === 'partly-filed' || badge.jobState === 'failed';
   return (
     <div className={`filed-badge${bad ? ' bad' : ''}`} data-testid="filed-badge">
       <div className="fb-row">
-        <span className={`fb-chip${badge.pcVerified ? ' ok' : ''}`}><HardDrive size={13} /> On PC {badge.pcVerified && <Check size={12} strokeWidth={3.2} />}</span>
-        <span className={`fb-chip${badge.shullScienceVerified ? ' ok' : ''}`}><Cloud size={13} /> SHULL Science {badge.shullScienceVerified && <Check size={12} strokeWidth={3.2} />}</span>
+        {badge.shullScienceVerified ? <span className="fb-chip ok"><Cloud size={13} /> Saved in SHULL Science <Check size={12} strokeWidth={3.2} /></span>
+          : <span className="fb-chip"><HardDrive size={13} /> {badge.pcVerified ? 'On this PC only' : 'Not saved yet'}</span>}
         {badge.filedAt && <span className="fb-time">{whenIso(badge.filedAt)}</span>}
       </div>
-      {badge.shullScienceVerified && <div className="fb-sub">{uploadText(badge.upload)}</div>}
+      {badge.shullScienceVerified && badge.upload === 'uploading' && <div className="fb-sub">Still going up to Google</div>}
       {bad && (
         <div className="fb-err">
           <CircleAlert size={15} aria-hidden />
-          <span>{badge.error?.message ?? 'Not everything was filed.'}</span>
+          <span>{badge.error?.message ?? 'Not everything was saved.'}</span>
           {onTryAgain && (badge.error?.retryable ?? true) && <AsyncButton className="btn sm" onRun={onTryAgain}>Try again</AsyncButton>}
         </div>
       )}

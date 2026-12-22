@@ -3,7 +3,7 @@
 
 use crate::state::AppState;
 use ingest::duplicates::{self, CleanupPlan, CleanupResult, Duplicates, KeepChoice};
-use ingest::resources::{self, FileHistory, RecentRevision, Revs, SweepStats};
+use ingest::resources::{self, FileHistory, RecentRevision, Revs};
 use ingest::txn::RecycleBin;
 use settings::ProfileKind;
 use std::collections::BTreeMap;
@@ -59,12 +59,6 @@ pub fn revision_counts(state: S, folder: String) -> Cmd<BTreeMap<String, u32>> {
 #[tauri::command]
 pub fn recent_revisions(state: S) -> Cmd<Vec<RecentRevision>> {
     resources::recent_revisions(&lock(&state).active()?.db, 200)
-}
-
-/// Check the library now: adopt new files, record edits made in place, follow moves.
-#[tauri::command]
-pub fn library_sweep(state: S) -> Cmd<SweepStats> {
-    with_revs(&lock(&state), resources::sweep)
 }
 
 #[tauri::command]

@@ -53,23 +53,32 @@ test('Ready lists finished jobs, with a count on the tab, and what is still bein
   await page.close();
 });
 
-test('File lifts the card, draws the check, and the card moves to Filed recently', async () => {
+test('Save lifts the card, draws the check, and the card moves to Saved recently', async () => {
   const { page, errors } = await open();
   const card = page.locator('.ready-card[data-job="9EER30"]');
-  await card.getByRole('button', { name: /File Practice Set/ }).click();
-  await page.waitForSelector('.ready-card.lift[data-job="9EER30"]');
-  assert.equal(await card.locator('button.ready-file').isDisabled(), true);
-  await card.locator('.copy-stop[data-step=active]').first().waitFor();
+  // The save is over in a moment, so the page itself notes what it went through.
+  await page.evaluate(() => {
+    const seen = window.__seen = new Set();
+    const look = () => {
+      const c = document.querySelector('.ready-card.lift[data-job="9EER30"]');
+      if (!c) return;
+      seen.add('lifted');
+      if (c.querySelector('button.ready-file')?.disabled) seen.add('button held');
+      if (c.querySelector('.copy-stop[data-step=active]')) seen.add('saving');
+    };
+    new MutationObserver(look).observe(document.body, { subtree: true, childList: true, attributes: true });
+  });
+  await card.getByRole('button', { name: /Save Practice Set/ }).click();
   await shot(page, 'ready-lifting');
-  await page.waitForSelector('.ready-card[data-job="9EER30"][data-state="done"]');
+  await page.waitForFunction(() => window.__seen.size === 3, null, { timeout: 10000 });
   await page.waitForFunction(() => !document.querySelector('[data-testid="ready-list"] [data-job="9EER30"]'), null, { timeout: 5000 });
   assert.equal(await page.locator('[data-testid="filed-list"] [data-job="9EER30"]').count(), 1);
   await page.waitForFunction(() => [...document.querySelectorAll('.tab')].find((t) => t.textContent.includes('Ready'))?.querySelectorAll('.badge').length === 1);
   assert.equal(await page.locator('.tab', { hasText: 'Ready' }).locator('.badge').textContent(), '1');
-  await page.getByRole('status').filter({ hasText: 'copied into SHULL Science' }).waitFor();
+  await page.locator('.toast', { hasText: 'Saved in SHULL Science.' }).waitFor();
   const filed = page.locator('[data-testid="filed-list"] [data-job="9EER30"]');
-  assert.match(await filed.locator('.copy-note').textContent(), /Check cloud upload in Drive for Desktop/);
-  assert.deepEqual(await filed.locator('.copy-stop[data-step=done] b').allTextContents(), ['4 / 4', '4 / 4']);
+  assert.match(await filed.locator('.copy-note').textContent(), /Saved in SHULL Science/);
+  assert.deepEqual(await filed.locator('.copy-stop[data-step=done] b').allTextContents(), ['4 / 4']);
   await shot(page, 'ready-filed');
   assert.deepEqual(errors, []);
   await page.close();
@@ -77,19 +86,19 @@ test('File lifts the card, draws the check, and the card moves to Filed recently
 
 test('a failed copy says why and Try again finishes it', async () => {
   const { page, errors } = await open();
-  await page.locator('.ready-card[data-job="4KQ7M2"]').getByRole('button', { name: /File Quiz/ }).click();
+  await page.locator('.ready-card[data-job="4KQ7M2"]').getByRole('button', { name: /Save Quiz/ }).click();
   const attention = page.locator('[data-testid="attention-list"] [data-job="4KQ7M2"]');
   await attention.waitFor();
   assert.match(await attention.locator('.notice').textContent(), /Google Drive for Desktop isn't running/);
   assert.ok(await attention.locator('.pill.ok').count() >= 1, 'the PC copy is kept');
   assert.ok(await attention.locator('.pill.bad').count() >= 1);
   assert.equal(await attention.locator('.copy-stop[data-step=done]').count(), 0);
-  assert.deepEqual(await attention.locator('.copy-caption b').allTextContents(), ['1 / 2', '0 / 2']);
+  assert.deepEqual(await attention.locator('.copy-caption b').allTextContents(), ['0 / 2']);
   assert.equal(await attention.locator('[data-state=done]').count(), 0);
   await shot(page, 'ready-failed');
   // A mismatched job says why and offers no button: Content Factory makes it again.
   const mm = page.locator('[data-testid="attention-list"] [data-job="M1SM4T"]');
-  assert.match(await mm.locator('.notice').textContent(), /doesn't have the name the ticket asked for.*Make it again in Content Factory/);
+  assert.match(await mm.locator('.notice').textContent(), /doesn't have the name the ticket asked for.*Make it again\./);
   assert.equal(await mm.locator('button').count(), 0);
   await attention.getByRole('button', { name: /Try again/ }).click();
   await page.waitForFunction(() => !document.querySelector('[data-testid="attention-list"] [data-job="4KQ7M2"]'), null, { timeout: 5000 });
@@ -111,10 +120,8 @@ test('the details panel shows the Filed badge for a filed document, and none for
   await reveal('7.2 Practice Set.docx');
   const badge = page.locator('[data-testid="filed-badge"]');
   await badge.waitFor();
-  assert.match(await badge.textContent(), /On PC/);
-  assert.match(await badge.textContent(), /SHULL Science/);
-  assert.match(await badge.textContent(), /In your Drive folder · Drive for Desktop uploads it/);
-  assert.equal(await badge.locator('.fb-chip.ok').count(), 2);
+  assert.match(await badge.textContent(), /Saved in SHULL Science/);
+  assert.equal(await badge.locator('.fb-chip.ok').count(), 1, 'one place, said once');
   await shot(page, 'details-badge');
   await reveal('7.2 Practice Set Key.docx');
   await page.waitForFunction(() => !document.querySelector('[data-testid="filed-badge"]'));

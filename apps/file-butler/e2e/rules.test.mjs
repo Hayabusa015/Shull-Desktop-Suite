@@ -165,13 +165,15 @@ test('bulk rename: preview WorkWork names and find-and-replace, apply, then Undo
   await page.close();
 });
 
-test('first run: the setup assistant creates the library, watches Downloads, sets up backup and opens Find & Import', async () => {
+test('first run without SHULL Science: the setup assistant creates a library on this PC, watches Downloads, sets up backup and opens Find & Import', async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   await page.goto(URL_ + '?fresh');
   const w = page.getByRole('dialog', { name: 'Set up File Butler' });
   await w.getByRole('heading', { name: 'Your teaching library' }).waitFor();
+  await w.getByRole('button', { name: 'Use SHULL Science' }).waitFor();
+  await w.getByRole('textbox', { name: 'Library folder' }).fill('C:\\Users\\Preview\\Documents\\Teaching');
   await w.getByRole('button', { name: 'Create my library' }).click();
   await w.getByRole('heading', { name: 'Organise downloads as they arrive' }).waitFor();
   await w.getByRole('button', { name: 'Next' }).click();

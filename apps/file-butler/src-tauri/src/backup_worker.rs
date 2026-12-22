@@ -2,7 +2,8 @@
 //! backups when a destination is set. It has its own database connection
 //! (opened in state.rs only) and never serves the UI. Every cycle: check the library (edits made in
 //! place become revisions), then send due backup jobs until the queue is empty or the provider says
-//! stop (offline, signed out, rate-limited). It wakes every two minutes, or at once when poked.
+//! stop (offline, signed out, rate-limited). It wakes every two minutes, or at once when poked. For
+//! a library in Google Drive it only checks the folder, every minute.
 
 use classify::RulePack;
 use drive_api::{CredentialStore, DriveApi, Endpoints, OAuthClient, Options};
@@ -114,8 +115,11 @@ pub fn start(
             while !stop2.load(Ordering::SeqCst) {
                 let revs = Revs { db: &db, lib: &library, pack: pack.as_ref(), release: &release };
                 let _ = resources::sweep(&revs);
-                let request = ingest::sync::request(&db);
-                let report = ingest::sync::run(&revs);
+                // A library in Google Drive is already the same folder on every PC, and Google keeps
+                // its earlier versions: no Home and school sync, no backup copy (ADR-0029).
+                let one = library.is_in_drive();
+                let request = if one { None } else { ingest::sync::request(&db) };
+                let report = if one { None } else { ingest::sync::run(&revs) };
                 if let Some(result) = &report {
                     if result.received > 0 || result.sent > 0 {
                         emit("sync", format!("Received {} files and sent {} to the linked folder.", result.received, result.sent));
@@ -133,7 +137,7 @@ pub fn start(
                     }
                     more = matches!(ingest::search::update(&db, &library, private, Duration::from_secs(4)), Ok(s) if s.pending > 0);
                 }
-                if let Ok(Some(dest)) = backup::destination(&db) {
+                if let (false, Ok(Some(dest))) = (one, backup::destination(&db)) {
                     match provider_for(&dest, &profile_id, oauth.as_ref()) {
                         Ok(p) => {
                             let (mut done, mut stopped) = (0u32, None);
@@ -188,7 +192,7 @@ pub fn start(
                             break;
                         }
                     }
-                } else if matches!(rx.recv_timeout(Duration::from_secs(120)), Err(RecvTimeoutError::Disconnected)) {
+                } else if matches!(rx.recv_timeout(Duration::from_secs(if one { 60 } else { 120 })), Err(RecvTimeoutError::Disconnected)) {
                     break;
                 }
             }

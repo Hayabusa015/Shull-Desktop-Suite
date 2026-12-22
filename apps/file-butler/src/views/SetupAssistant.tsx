@@ -10,13 +10,15 @@ import { ArrowRight, Check, Cloud, FolderOpen, FolderSearch, GraduationCap, Inbo
 import { soft } from '../lib/motion';
 
 type Step = 'library' | 'downloads' | 'backup' | 'existing' | 'finish';
-const STEPS: { id: Step; label: string }[] = [
+const ALL: { id: Step; label: string }[] = [
   { id: 'library', label: 'Library' },
   { id: 'downloads', label: 'Downloads' },
   { id: 'backup', label: 'Backup' },
   { id: 'existing', label: 'Your files' },
   { id: 'finish', label: 'Finish' },
 ];
+
+const isShullScience = (p: string) => /[\\/]SHULL Science[\\/]?$/i.test(p.trim());
 
 export function SetupAssistant({ active, onProfilesChanged, onDone }: {
   active: ProfileSummary | null;
@@ -38,15 +40,19 @@ export function SetupAssistant({ active, onProfilesChanged, onDone }: {
   const [notify, setNotify] = useState(true);
   const [err, setErr] = useState<string | null>(null);
 
-  useEffect(() => { if (!active) api.defaultLibraryRoot('teaching').then(setRoot).catch(() => {}); }, [active]);
+  const findRoot = () => api.defaultLibraryRoot('teaching').then(setRoot).catch(() => {});
+  useEffect(() => { if (!active) findRoot(); }, [active]);
   useEffect(() => {
     if (!active) return;
     api.defaultDownloads().then(setDownloads).catch(() => {});
     api.watched().then((w) => setAlreadyWatched(w.some((x) => x.kind === 'downloads'))).catch(() => {});
-    api.backupView().then((b) => { setDriveRoots(b.driveRoots); setDrive((d) => d || b.driveRoots[0] || ''); setBackupSet(!!b.status.destination); }).catch(() => {});
+    if (!active.inDrive) api.backupView().then((b) => { setDriveRoots(b.driveRoots); setDrive((d) => d || b.driveRoots[0] || ''); setBackupSet(!!b.status.destination); }).catch(() => {});
     api.prefs().then(setPrefs).catch(() => {});
   }, [active?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // SHULL Science is in Google Drive already, with everything in it: nothing to back up or bring in.
+  const inDrive = active ? active.inDrive : isShullScience(root);
+  const STEPS = inDrive ? ALL.filter((s) => s.id !== 'backup' && s.id !== 'existing') : ALL;
   const at = STEPS.findIndex((s) => s.id === step);
   const go = (s: Step) => { setErr(null); setStep(s); };
   const fail = (x: unknown) => { setErr(String(x)); throw x; };
@@ -59,7 +65,7 @@ export function SetupAssistant({ active, onProfilesChanged, onDone }: {
           <div className="wiz-titles">
             <div className="wiz-kicker">Set up</div>
             <h2>Let’s get File Butler running</h2>
-            <p>About two minutes. After this it files, versions and backs up on its own.</p>
+            <p>About a minute. After this it runs on its own.</p>
           </div>
           <ol className="wiz-steps" aria-label="Steps">
             {STEPS.map((s, i) => (
@@ -76,8 +82,9 @@ export function SetupAssistant({ active, onProfilesChanged, onDone }: {
               <>
                 <div className="setup-hero"><GraduationCap size={34} weight="duotone" /><div>
                   <h3>Your teaching library</h3>
-                  <p>One folder on this computer holds your Chemistry, Physics and Geology files, organised the WorkWork way. Your files there are the real copies.</p>
+                  <p>SHULL Science in Google Drive holds every finished document. Every PC opens the same folder, so this one has them all as soon as you choose it.</p>
                 </div></div>
+                {root && !inDrive && <div className="notice" data-testid="setup-no-drive"><Cloud size={18} aria-hidden /><span><strong>SHULL Science wasn’t found on this PC.</strong> Install Google Drive or sign in to it, then look again. Without it, documents stay on this PC only.</span><AsyncButton onRun={findRoot}>Look again</AsyncButton></div>}
                 <div className="field">
                   <label htmlFor="setup-root">Library folder</label>
                   <div className="with-btn">
@@ -89,7 +96,7 @@ export function SetupAssistant({ active, onProfilesChanged, onDone }: {
                   <span className="route-note">You can add a personal profile later in Settings.</span>
                   <AsyncButton className="btn primary" disabled={!root.trim()} onRun={async () => {
                     try { await api.createProfile('Teaching', 'teaching', root.trim()); await onProfilesChanged(); go('downloads'); } catch (x) { fail(x); }
-                  }}>Create my library <ArrowRight size={16} /></AsyncButton>
+                  }}>{inDrive ? 'Use SHULL Science' : 'Create my library'} <ArrowRight size={16} /></AsyncButton>
                 </footer>
               </>
             )}
@@ -104,9 +111,9 @@ export function SetupAssistant({ active, onProfilesChanged, onDone }: {
                   <label className="switch"><input type="checkbox" checked={watchDl} onChange={(e) => setWatchDl(e.target.checked)} /><span className="track" aria-hidden /> Watch <span className="mono">{downloads || 'Downloads'}</span></label>
                 )}
                 <footer className="wiz-foot">
-                  <button className="btn ghost press" onClick={() => go('backup')}>Skip</button>
+                  <button className="btn ghost press" onClick={() => go(inDrive ? 'finish' : 'backup')}>Skip</button>
                   <AsyncButton className="btn primary" onRun={async () => {
-                    try { if (watchDl && !alreadyWatched && downloads) await api.addWatched(downloads, 'downloads', false, null); go('backup'); } catch (x) { fail(x); }
+                    try { if (watchDl && !alreadyWatched && downloads) await api.addWatched(downloads, 'downloads', false, null); go(inDrive ? 'finish' : 'backup'); } catch (x) { fail(x); }
                   }}>Next <ArrowRight size={16} /></AsyncButton>
                 </footer>
               </>
@@ -165,7 +172,7 @@ export function SetupAssistant({ active, onProfilesChanged, onDone }: {
                 </div></div>
                 <div className="pref-list">
                   <label className="switch"><input type="checkbox" checked={startup} onChange={(e) => setStartup(e.target.checked)} /><span className="track" aria-hidden /> Start File Butler when I sign in to Windows</label>
-                  <label className="switch"><input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} /><span className="track" aria-hidden /> Tell me when a file needs a decision or backup has a problem</label>
+                  <label className="switch"><input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} /><span className="track" aria-hidden /> Tell me when a file needs a decision{inDrive ? '' : ' or backup has a problem'}</label>
                 </div>
                 <footer className="wiz-foot">
                   <span className="route-note">Change these any time in Settings.</span>
@@ -178,7 +185,7 @@ export function SetupAssistant({ active, onProfilesChanged, onDone }: {
                       await api.setPrefs({ ...base, launchAtStartup: false, notifyReview: notify, notifyBackup: notify, setupDone: true });
                       setErr(`${String(x)} Everything else is set up.`);
                     }
-                    onDone(importNow);
+                    onDone(importNow && !inDrive);
                   }}>Finish</AsyncButton>
                 </footer>
               </>

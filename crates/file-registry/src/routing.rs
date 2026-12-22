@@ -94,6 +94,56 @@ fn folder_title(t: &str) -> String {
     classify::naming::clean(t)
 }
 
+/// The unit and section folders of the three courses that aren't in the library, outermost first,
+/// named as filing would name them. A unit number with more than one folder, or a folder named for
+/// another unit, is left to filing, which stops and asks.
+pub fn missing_folders(lib: &Library, pack: &RulePack) -> Vec<String> {
+    let mut out = vec![];
+    for course in pack.courses.values() {
+        let dir = find_folder(lib.root(), &course.name);
+        let course_dir = dir.clone().unwrap_or_else(|| course.name.clone());
+        let units = children(&lib.root().join(&course_dir));
+        for u in &course.units {
+            let n = u.number;
+            let re = Regex::new(&format!(r"(?i)^unit\s+0*{n}(?:\D|$)")).unwrap();
+            let have: Vec<&String> = units
+                .iter()
+                .filter(|(x, d)| *d && re.is_match(x))
+                .map(|(x, _)| x)
+                .collect();
+            let unit_dir = match have.as_slice() {
+                [] => {
+                    let name = format!("Unit {n:02} - {}", folder_title(&u.title));
+                    out.push(format!("{course_dir}/{name}"));
+                    name
+                }
+                [one] => (*one).clone(),
+                _ => continue,
+            };
+            let inside = children(&lib.root().join(&course_dir).join(&unit_dir));
+            for s in &u.sections {
+                let Some((a, b)) = s.code.split_once('.') else {
+                    continue;
+                };
+                let re = Regex::new(&format!(
+                    r"(?i)^section\s+0*{}\.{}(?:\D|$)",
+                    regex::escape(a),
+                    regex::escape(b)
+                ))
+                .unwrap();
+                if !inside.iter().any(|(x, d)| *d && re.is_match(x)) {
+                    out.push(format!(
+                        "{course_dir}/{unit_dir}/Section {:02}.{b} - {}",
+                        a.parse::<u32>().unwrap_or(0),
+                        folder_title(&s.title)
+                    ));
+                }
+            }
+        }
+    }
+    out
+}
+
 /// The DRIVE_ARCHITECTURE §1 layout test, steps 1-6, first match wins.
 pub fn layout_test(unit_dir: &Path, pack: &RulePack) -> Result<(Layout, u8), String> {
     if !unit_dir.exists() {

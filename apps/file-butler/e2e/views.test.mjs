@@ -27,11 +27,11 @@ before(async () => {
 });
 after(async () => { await browser?.close(); server?.kill(); });
 
-async function openApp(scheme = 'dark') {
+async function openApp(scheme = 'dark', query = '') {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, colorScheme: scheme });
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
-  await page.goto(URL_);
+  await page.goto(URL_ + query);
   await page.waitForSelector('.trow');
   return { page, errors };
 }
@@ -300,7 +300,7 @@ test('one sidebar, search and favorites navigate across libraries', async () => 
 });
 
 test('linking requires confirmation and can be disconnected', async () => {
-  const {page,errors} = await openApp();
+  const {page,errors} = await openApp('dark', '?two'); // SHULL Science itself is never linked
   page.setDefaultTimeout(5000);
   await page.locator('.topnav .tab',{hasText:'Settings'}).click();
   const button = name => page.getByRole('button',{name,exact:true});
