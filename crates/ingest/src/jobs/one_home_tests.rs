@@ -518,14 +518,14 @@ fn a_document_moved_and_edited_on_the_other_pc_keeps_its_history() {
     file_new(&work, &d);
     let home = home_pc(&d);
     let (rel, _, _) = current(&work, STUDENT);
-    let to = d.join("Physics/Handouts").join(STUDENT);
-    fs::create_dir_all(to.parent().unwrap()).unwrap();
-    fs::rename(d.join(&rel), &to).unwrap();
-    fs::write(&to, "moved, then corrected").unwrap();
+    let to = format!("Physics/Handouts/{STUDENT}");
+    fs::create_dir_all(d.join("Physics/Handouts")).unwrap();
+    fs::rename(d.join(&rel), d.join(&to)).unwrap();
+    fs::write(d.join(&to), "moved, then corrected").unwrap();
     let was = resources::file_by_path(&work.db, &rel).unwrap().unwrap().id;
     let s = sweep(&work);
     assert_eq!((s.moved, s.missing, s.adopted), (1, 0, 0), "{s:?}");
-    let now = resources::file_by_path(&work.db, &index::rel_path(&work.lib, &to)).unwrap().unwrap();
+    let now = resources::file_by_path(&work.db, &to).unwrap().unwrap();
     assert_eq!(now.id, was);
     assert_eq!(docs(&work, "SELECT COUNT(*) FROM resources WHERE archived=1"), 0);
     let h = resources::history(&revs(&work), &now.current_path).unwrap().unwrap();
@@ -534,6 +534,46 @@ fn a_document_moved_and_edited_on_the_other_pc_keeps_its_history() {
     assert_eq!(ids(&work), ids(&home), "the same on both PCs");
     let s = sweep(&work);
     assert_eq!((s.moved, s.missing, s.adopted, s.in_place), (0, 0, 0, 0));
+}
+
+/// Files being written are left alone for a while. The Save button's request is not one of them.
+#[test]
+fn pressing_save_saves_at_once() {
+    let (e, d) = one_home();
+    let t = ticket();
+    let dir = job_with(&e, &t, "made");
+    e.intake(&dir);
+    let engine = crate::start(
+        crate::EngineSetup {
+            profile_id: "p".into(),
+            db: open_profile_db(&e.d.path().join("t.db")).unwrap(),
+            library: library(&e, &d, "own"),
+            pack: Some(classify::RulePack::embedded()),
+            thresholds: classify::Thresholds::default(),
+            folders: vec![crate::pipeline::WatchedFolder {
+                id: "content-factory-outbox".into(),
+                path: e.outbox.to_string_lossy().into(),
+                kind: crate::jobs::OUTBOX_KIND.into(),
+                enabled: true,
+                recursive: true,
+                stability_ms: 60_000,
+                course_hint: None,
+            }],
+        },
+        std::sync::Arc::new(|_| {}),
+    );
+    std::thread::sleep(std::time::Duration::from_millis(1000));
+    let r = json!({"schema": "shull.generation/1", "kind": "file-request", "jobId": job_id(&t),
+        "ticketSha256": sha256_file(&dir.join("job.json")).unwrap(), "requestId": "01M8VMB000000000000000000A",
+        "requestedAt": "2026-12-22T15:00:00Z", "requestedBy": {"app": "content-factory", "version": "0.4.0"}});
+    fs::write(dir.join(".file-request.json.tmp"), serde_json::to_vec(&r).unwrap()).unwrap();
+    fs::rename(dir.join(".file-request.json.tmp"), dir.join("file-request.json")).unwrap();
+    let from = std::time::Instant::now();
+    while receipt(&dir)["state"] != "filed" {
+        assert!(from.elapsed().as_secs() < 20, "{:#}", receipt(&dir));
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    drop(engine);
 }
 
 /// Two gone and one new (or the other way round) can't be told apart by name: nothing is guessed.

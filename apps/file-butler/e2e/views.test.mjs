@@ -49,6 +49,41 @@ async function toUnit7(page) {
 }
 const UNIT7 = ['Presentations + Guided Notes', 'Quiz', 'Section 07.4 - Section 7.4', 'Worksheets', 'chem_u07_s7.1_avogadro.png', 'Unit 7 Reading - The Mole.pdf'];
 
+test('the details of a document show at every window size, beside or under a list that stays put', async () => {
+  const { page, errors } = await openApp();
+  const panel = page.getByRole('complementary', { name: 'Details' }), button = page.getByRole('button', { name: 'Details panel' });
+  // What the one window leaves for these screens: on a big screen, on laptops, at its usual size, and on half a screen.
+  const check = async (name, heights) => {
+    const row = page.locator('.scroller:not(.fresh) .trow', { hasText: name });
+    for (const width of [1640, 1250, 1040, 996, 700]) {
+      if (await panel.count()) await page.getByRole('button', { name: 'Clear selection' }).last().click();
+      await panel.waitFor({ state: 'detached' });
+      await page.setViewportSize({ width, height: 830 });
+      const before = await row.boundingBox();
+      await row.click();
+      assert.equal(await panel.count(), 0, 'not before a double-click is over');
+      await panel.locator('.pill', { hasText: /version/i }).waitFor();
+      const a = await row.boundingBox(), b = await panel.boundingBox();
+      if (heights.has(width)) assert.ok(Math.abs(a.y - before.y) < 2, `${width}: the row stays where it is (${before.y} to ${a.y})`);
+      assert.ok(b.x + b.width <= width && b.y + b.height <= 830, `${width}: the panel is on the screen`);
+      assert.ok(a.x + a.width <= b.x || a.y + a.height <= b.y, `${width}: the panel is not over the row`);
+      assert.ok(a.width > 280, `${width}: there is room for a name (${a.width})`);
+      await button.click();
+      await panel.waitFor({ state: 'detached' });
+      await button.click();
+      await panel.waitFor();
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+  };
+  const beside = new Set([1640, 1250, 1040, 996]);
+  await toUnit7(page);
+  await check('chem_u07_s7.1_avogadro.png', beside); // a unit, which has two tabs above the list
+  await enter(page, 'Worksheets');
+  await check('7.2 Practice Set.docx', beside);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('list view: folders first, breadcrumbs, sort toggles, unit header from the summary', async () => {
   const { page, errors } = await openApp();
   await expectRows(page, ['Chemistry', 'Geology', 'Physics']);

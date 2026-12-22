@@ -54,7 +54,7 @@ export function install(app) {
   const connected = () => app.filesEngine().status().state === 'ready';
   /** Without File Butler: the filed documents it left a list of, to revise. */
   const filed = (q) => listResources(state.library?.resources ?? [], { text: q }).slice(0, 12)
-    .map((r) => ({ group: 'Filed documents', id: `r-${r.resourceId}`, label: r.title, sub: 'Revise', icon: 'file', run: { revise: r.resourceId } }));
+    .map((r) => ({ group: 'Saved documents', id: `r-${r.resourceId}`, label: r.title, sub: 'Revise', icon: 'file', run: { revise: r.resourceId } }));
 
   const marked = (text) => esc(text).replace(/«([^»]*)»/g, '<mark>$1</mark>');
   function draw() {

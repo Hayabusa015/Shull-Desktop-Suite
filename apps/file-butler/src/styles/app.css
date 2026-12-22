@@ -385,7 +385,15 @@ label.check { display: flex !important; flex-direction: row !important; align-it
 }
 .d-actions { flex-wrap: wrap; }
 @media (max-width: 1400px) { :root { --details: 340px; } }
-@media (max-width: 1100px) { .workspace { grid-template-columns: minmax(0, 1fr); } .workspace .details { display: none; } }
+/* The one window's own menu takes 280px, so this is what these screens get at its usual size. The bar above the list
+   keeps its height when the details come beside it, so no row moves. */
+@media (max-width: 1100px) { :root { --details: 290px; } }
+@media (max-width: 1300px) { .subbar:has(> .seg-pill) > .grow { flex-basis: 100%; margin-bottom: -8px; } }
+@container (max-width: 420px) { .resources-title { display: none; } }
+@media (max-width: 960px) {
+  .workspace, .workspace.no-details { grid-template-columns: minmax(0, 1fr); }
+  .workspace:not(.no-details) { grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+}
 /* ---------- Find & Import wizard (same warm-glass language as the main window) ---------- */
 .wiz-overlay { background: var(--hover); }
 .wizard { position: relative; width: min(1040px, calc(100vw - 40px)); height: min(780px, calc(100vh - 40px)); display: flex; flex-direction: column; border-radius: var(--r); overflow: hidden;
@@ -831,6 +839,9 @@ button.sync-row.as-link:hover { background: var(--hover); }
 .sel-bar { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 20; display: inline-flex; align-items: center; gap: 10px; padding: 6px 6px 6px 16px; border-radius: var(--r); border: 1px solid var(--hairline-strong); background: color-mix(in srgb, var(--glass-strong) 94%, transparent); box-shadow: var(--shadow); font-size: 13px; animation: sel-up .18s var(--ease); white-space: nowrap; }
 @keyframes sel-up { from { opacity: 0; transform: translate(-50%, 10px); } to { opacity: 1; transform: translate(-50%, 0); } }
 .sel-bar .n { font-weight: 650; }
+/* The last row can be scrolled out from under it. */
+.files-panel:has(> .sel-bar) .scroller { scroll-padding-bottom: 72px; }
+.files-panel:has(> .sel-bar) .scroller > div { padding-bottom: 72px; }
 .btn.danger { border-color: color-mix(in srgb, var(--danger) 55%, var(--hairline-strong)); color: var(--text); background: color-mix(in srgb, var(--danger) 18%, transparent); }
 .btn.danger:hover { background: color-mix(in srgb, var(--danger) 30%, transparent); }
 

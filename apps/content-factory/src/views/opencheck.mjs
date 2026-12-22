@@ -43,7 +43,7 @@ export function install(app) {
   const box = $('#opencheck');
   let error = '', begun = 0, drawn = '';
   const late = () => Date.now() - begun >= LIMIT;
-  const now = () => lines(app.filesEngine().status(), state.home, { late: late(), error, library: state.library });
+  const now = () => lines(app.filesEngine().status(), state.home, { late: late(), error, library: state.openLibrary });
   const MARK = { ok: () => icon('check', { size: 15 }), wait: () => '<i class="dotwait"></i>', bad: () => icon('warn', { size: 17 }), todo: () => icon('folder', { size: 17 }) };
 
   function draw() {

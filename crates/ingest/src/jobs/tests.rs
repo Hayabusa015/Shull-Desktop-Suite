@@ -532,6 +532,25 @@ fn jobs_that_arrive_while_file_butler_is_closed_are_read_when_it_starts() {
         &fs::read(dir2.join(TICKET)).unwrap(),
     );
     wait_for(&dir2, "ready");
+
+    // A document that arrives and is renamed on the screens, which have a connection of their own, is
+    // on the list within seconds, by its new name.
+    let old = "Physics/Unit 01 - Motion in One Dimension/P1.2 Practice Set - Acceleration.docx";
+    fs::create_dir_all(e.lib.root().join(old).parent().unwrap()).unwrap();
+    fs::write(e.lib.root().join(old), b"a document").unwrap();
+    let revs = crate::resources::Revs { db: &e.db, lib: &e.lib, pack: Some(&e.pack), release: &RecycleBin };
+    crate::resources::sweep(&revs).unwrap();
+    let new = e.lib.rename(old, "P1.2 Practice Set - Speeding Up.docx").unwrap().path;
+    crate::library_ops::reindex_prefix(&e.db, old, &new);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(12);
+    loop {
+        let list = fs::read_to_string(e.outbox.join(filing::LIBRARY_INDEX)).unwrap_or_default();
+        if list.contains("Speeding Up.docx") {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "not on the list: {list}");
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
     drop(engine);
     assert!(events
         .lock()

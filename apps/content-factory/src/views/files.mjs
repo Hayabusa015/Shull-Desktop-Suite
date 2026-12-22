@@ -30,12 +30,14 @@ export function install(app) {
     engine.onEvent((event, payload) => {
       line?.postMessage({ event, payload });
       if (event === 'rules') checkFolders();
+      // Something was saved or filed: it's on the list now, and on the job's receipt.
+      if (event === 'ingest') { app.refreshLibrary(); if (payload?.kind === 'job') state.ctl?.refresh().catch(() => {}); }
       if (event === 'profile-changed' || (event === 'ingest' && ['drive-open', 'drive-closed', 'job'].includes(payload?.kind))) checkHome();
     });
     engine.onStatus((s) => {
       // The screens start afresh with a File Butler that came back: what they show may have changed meanwhile.
       if (s.state === 'ready' && frame && was !== 'ready') { line = null; frame.src = PAGE; }
-      if (s.state === 'ready') { checkFolders(); checkHome(); } else { filesTold({}); state.home = state.library = null; }
+      if (s.state === 'ready') { checkFolders(); checkHome(); } else { filesTold({}); state.home = state.openLibrary = null; }
       was = s.state;
       draw();
       app.renderStatus();
@@ -113,10 +115,10 @@ export function install(app) {
   /** How SHULL Science in Google Drive is (ADR-0029): from File Butler's screens while they are open, else asked for here.
    * `library`: why it can't be told, when that is no fault: 'none' on a PC without a library, 'personal' with that one open. */
   function homeIs(home, library = null) {
-    if (JSON.stringify([home, library]) === JSON.stringify([state.home, state.library ?? null])) return;
+    if (JSON.stringify([home, library]) === JSON.stringify([state.home, state.openLibrary ?? null])) return;
     const moved = state.home?.oneHome !== home?.oneHome;
     state.home = home;
-    state.library = library;
+    state.openLibrary = library;
     // Backup is a screen of a library on this PC only.
     if (home?.oneHome && state.tab === 'backup') app.show('filesettings'); else if (moved) app.renderTabs();
     app.renderStatus();
@@ -235,7 +237,7 @@ export function install(app) {
     if (s?.state === 'closed') return { tone: 'warn', text: "File Butler is closed, so nothing is saved", screen: 'files' };
     if (s?.state !== 'ready') return null;
     if (foldersDiffer()) return { tone: 'warn', text: 'File Butler uses another folder', screen: 'settings' };
-    if (state.library === 'none') return { tone: 'warn', text: 'Files aren’t set up on this PC', screen: 'files' };
+    if (state.openLibrary === 'none') return { tone: 'warn', text: 'Files aren’t set up on this PC', screen: 'files' };
     const h = state.home, some = (n) => `${n} document${n === 1 ? '' : 's'}`;
     if (h && !h.oneHome) return { tone: 'warn', text: 'Your documents are in two places', screen: 'onehome' };
     if (h && !h.open) return { tone: 'warn', text: h.waiting.length ? `Open Google Drive: ${some(h.waiting.length)} waiting to be saved` : "Google Drive isn't open", screen: 'onehome' };

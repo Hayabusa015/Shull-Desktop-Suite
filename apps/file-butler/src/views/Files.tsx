@@ -136,6 +136,15 @@ export function Files({ profile, cwd, go, notify, onView, filterText, onImport }
   }, [entries, q, sort]);
   const selectedEntries = shown.filter((e) => selected.has(e.path));
   const one = selectedEntries.length === 1 ? selectedEntries[0] : null;
+  // The details come once a double-click would be over: earlier, they'd be under its second click.
+  const chosen = selected.size > 0;
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    if (!chosen) { setSettled(false); return; }
+    const t = setTimeout(() => setSettled(true), 350);
+    return () => clearTimeout(t);
+  }, [chosen]);
+  useEffect(() => { if (settled) scrollRef.current?.querySelector('[data-entry][aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }); }, [settled]);
 
   // ---- selection: immediate on pointer down, like Explorer ----
   const pointerDown = (e: React.PointerEvent, entry: Entry) => {
@@ -255,8 +264,8 @@ export function Files({ profile, cwd, go, notify, onView, filterText, onImport }
   const isUnit = s?.kind === 'unit';
   const covered = isUnit ? s!.sections.filter((x) => x.files > 0).length : 0;
   const pct = isUnit && s!.sections.length ? covered / s!.sections.length : s?.kind === 'course' && s.unitsTotal ? s.unitsPresent / s.unitsTotal : null;
-  // Keep the grid stable between the two clicks that open a folder.
-  const displayDetails = showDetails && tab === 'resources' && (mode === 'grid' || selected.size > 0 || isUnit);
+  // The grid would shuffle its tiles, so there the details are always beside it.
+  const displayDetails = showDetails && tab === 'resources' && (mode === 'grid' || settled);
   const heroCourse = s?.course ?? null;
   const title = !cwd ? `${profile.name} Library` : s?.title ?? crumbs[crumbs.length - 1]?.name ?? '';
 

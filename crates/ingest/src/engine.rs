@@ -156,6 +156,14 @@ fn can_open(p: &Path) -> bool {
     }
 }
 
+/// Another number whenever another part of the program changed the database: the screens, or the backup's
+/// look at the library.
+fn changes_elsewhere(db: &file_registry::ProfileDb) -> i64 {
+    db.conn
+        .query_row("PRAGMA data_version", [], |r| r.get(0))
+        .unwrap_or(0)
+}
+
 pub fn start(setup: EngineSetup, notify_ui: Notify) -> Engine {
     let stop = Arc::new(AtomicBool::new(false));
     let (tx, rx) = channel::<PathBuf>();
@@ -235,7 +243,14 @@ pub fn start(setup: EngineSetup, notify_ui: Notify) -> Engine {
                 // Anything in a Content Factory job folder means: read that job folder again.
                 if is_outbox(f) {
                     if let Some(dir) = crate::jobs::job_dir_of(Path::new(&f.path), &p) {
-                        pending.insert(dir, (None, Instant::now() + Duration::from_millis(f.stability_ms)));
+                        // The Save button's request comes last and is renamed into place whole: nothing to wait for.
+                        let saves = p.file_name().is_some_and(|n| n == crate::jobs::FILE_REQUEST);
+                        let look = if saves {
+                            (snap_job(&dir), Instant::now())
+                        } else {
+                            (None, Instant::now() + Duration::from_millis(f.stability_ms))
+                        };
+                        pending.insert(dir, look);
                     }
                     return;
                 }
@@ -272,6 +287,7 @@ pub fn start(setup: EngineSetup, notify_ui: Notify) -> Engine {
                     }
                 }
             };
+            let mut listed = changes_elsewhere(&db);
             refresh_index();
             // Saves that were interrupted, or only waited for Google Drive, are gone on with.
             let shull = || ctx.pack.and_then(|pack| crate::jobs::filing::shull_science_in_use(ctx.db, pack));
@@ -318,6 +334,12 @@ pub fn start(setup: EngineSetup, notify_ui: Notify) -> Engine {
                         emit("drive-closed", "Google Drive isn't open on this PC".into());
                     }
                     go_on(&mut retries);
+                    // What was sorted from the Inbox, renamed, moved or put back meanwhile is on the list too.
+                    let now_at = changes_elsewhere(&db);
+                    if now_at != listed {
+                        listed = now_at;
+                        refresh_index();
+                    }
                 }
                 let now = Instant::now();
                 let due: Vec<PathBuf> = pending.iter().filter(|(_, (_, at))| *at <= now).map(|(p, _)| p.clone()).collect();
@@ -427,12 +449,12 @@ pub fn start(setup: EngineSetup, notify_ui: Notify) -> Engine {
                 }
                 if last_reconcile.elapsed() >= RECONCILE_EVERY {
                     reconcile(&mut pending, &mut queue);
-                    // Catches what changed the library outside the watcher (the Inbox, renames, restores).
                     refresh_index();
                     last_reconcile = Instant::now();
                 }
                 if last_index.elapsed() >= REINDEX_EVERY {
                     sweep(&db);
+                    refresh_index();
                     last_index = Instant::now();
                 }
             }

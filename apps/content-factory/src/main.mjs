@@ -201,12 +201,15 @@ import { install as installToday } from './views/today.mjs';
     $('#find-open').hidden = state.mode !== 'ready';
     if (had) $(had.place ? `.tab[data-place="${had.place}"]` : `.screen[data-screen="${had.screen}"]`)?.focus({ preventScroll: true });
   }
+  /** The screens that show what is saved already. */
+  const USES_LIBRARY = new Set(['create', 'library', 'map', 'planner']);
   /** The menu for a screen that is there already. Its place opens there again next time. */
   function showing(screen) {
     state.tab = screen;
     keep('tab', screen);
     keep('last', { ...pref('last', {}), [placeOf(screen).id]: screen });
     renderTabs();
+    if (USES_LIBRARY.has(screen)) refreshLibrary();
   }
   function show(screen) {
     showing(screen);
@@ -512,7 +515,7 @@ import { install as installToday } from './views/today.mjs';
     try { return await fn(); } finally { state.busy[key] = false; draw(); }
   };
   const fail = (e) => toast(String(e?.message ?? e).replace(/^E[A-Z]+:\s*/, ''), { tone: 'bad', action: state.genError ? { label: 'Try again', act: state.genError.act } : null });
-  Object.assign(app, { fail });
+  Object.assign(app, { fail, refreshLibrary });
 
   async function runChecks() {
     await busy('check', async () => {
@@ -564,6 +567,8 @@ import { install as installToday } from './views/today.mjs';
     pickupRequests();
   }
 
+  /** File Butler's list of what is saved, read again: on opening a screen that shows it, when File Butler says it
+   * saved something, and every few seconds while such a screen is open. */
   async function refreshLibrary() {
     if (!state.sys || !state.checks?.outbox?.dir) return;
     const lib = await loadLibrary(state.sys, state.checks.outbox.dir).catch(() => null);
@@ -574,6 +579,7 @@ import { install as installToday } from './views/today.mjs';
     if (changed && state.tab === 'library' && state.mode === 'ready' && state.pack && !state.revise && document.activeElement?.id !== 'libtext') renderMain();
   }
   addEventListener('focus', () => refreshLibrary());
+  setInterval(() => { if (!document.hidden && (state.tab === 'library' || state.tab === 'map')) refreshLibrary(); }, 5000);
 
   async function startDesktop() {
     const desktop = state.desktop;
