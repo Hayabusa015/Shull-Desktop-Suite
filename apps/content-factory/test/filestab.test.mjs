@@ -32,7 +32,7 @@ const DATA = '/home/t/.local/share/org.shull.filebutler';
 const SET_UP = { [`${DATA}/bridge.json`]: JSON.stringify({ protocol: 1, version: '0.9.0', program: '/opt/file-butler', startedAt: 'one' }), '/opt/file-butler': '' };
 
 /** The window with a pretend computer: a File Butler that answers from its preview backend, and nothing else set up. */
-async function open({ files = SET_UP, theme = 'dark', query = '' } = {}) {
+async function open({ files = SET_UP, theme = 'dark', query = '', data = DATA } = {}) {
   const page = await browser.newPage({ viewport: { width: 1360, height: 860 }, colorScheme: theme, deviceScaleFactor: SHOT ? 2 : 1 });
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
@@ -78,7 +78,7 @@ async function open({ files = SET_UP, theme = 'dark', query = '' } = {}) {
       shell: { openPath: async () => {} },
     };
     window.claude = { use: async (name) => (name === 'desktop' ? desktop : null) };
-  }, { files, data: DATA });
+  }, { files, data });
   page.setDefaultTimeout(8000);
   if (process.env.DEBUG_CF) page.on('console', (m) => console.log('[console]', m.type(), m.text().slice(0, 300)));
   await page.goto(url + query);
@@ -151,7 +151,7 @@ test('File Butler closed or missing: it says so, and starts it when asked', asyn
   const { [`${DATA}/bridge.json`]: _gone, ...older } = SET_UP;
   const old = await open({ files: older });
   await go(old.page, 'files');
-  await old.page.getByText('File Butler needs an update').waitFor();
+  await old.page.locator('#files-note').getByText('File Butler needs an update').waitFor();
   assert.deepEqual(await pc(old.page, () => window.__pc.runs), []);
   await shot(old.page, 'cf-files-old');
   await old.page.close();
@@ -209,9 +209,23 @@ test('a PC that still has its own library: the check shows the way to SHULL Scie
   await page.close();
 });
 
-test('a computer without File Butler opens without a check', async () => {
-  const { [`${DATA}/bridge.json`]: _gone, ...older } = READY;
+test('File Butler not updated yet: the check and the status line say so, and the check goes on once it is', async () => {
+  const { [`${DATA}/bridge.json`]: bridge, ...older } = READY;
   const { page, errors } = await open({ files: older });
+  await check(page).getByText('File Butler needs an update').waitFor();
+  await page.locator('#status', { hasText: 'File Butler needs an update' }).waitFor();
+  await shot(page, 'cf-check-old');
+  assert.deepEqual(await pc(page, () => window.__pc.runs), [], 'the old one is left alone');
+  await page.evaluate(([p, t]) => { window.__pc.files[p] = t; }, [`${DATA}/bridge.json`, bridge]);
+  await check(page).getByText('Every unit and section has its folder').waitFor();
+  await check(page).waitFor({ state: 'hidden' });
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('a computer without File Butler opens without a check', async () => {
+  const { [`${DATA}/bridge.json`]: _gone, ...none } = READY;
+  const { page, errors } = await open({ files: none, data: null });
   await page.locator('#status .dot').first().waitFor();
   await page.waitForTimeout(400);
   assert.equal(await check(page).isVisible(), false);

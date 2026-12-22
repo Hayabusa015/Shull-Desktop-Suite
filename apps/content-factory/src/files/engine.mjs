@@ -12,7 +12,7 @@ export const FIRST_VERSION = '0.9.0';
 const WORDS = {
   off: ['Not open yet', ''],
   missing: ["File Butler isn't on this computer", 'Install File Butler and open it once. Then come back here.'],
-  old: ['File Butler needs an update', `Your files show here from File Butler ${FIRST_VERSION}. Open File Butler, choose Settings, then Updates & help, then Update now.`],
+  old: ['File Butler needs an update', `Your files show here from File Butler ${FIRST_VERSION}. Open File Butler near the clock, choose Settings, then Updates & help, then Update now.`],
   newer: [APP + ' needs an update', "This File Butler is newer than this window. Close this window and open it again: it updates itself."],
   starting: ['Starting File Butler…', ''],
   ready: ['Connected', ''],

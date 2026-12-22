@@ -72,13 +72,15 @@ export function install(app) {
   /** When the window opens: start File Butler and check. Nothing shows on a computer without it; This computer says that. */
   async function openCheck() {
     if (!state.sys || !state.desktop?.childProcess?.spawn) return;
-    const files = app.filesEngine();
-    if (!(await files.here()) || box.open) return;
+    const files = app.filesEngine(), usable = await files.here();
+    // One that is too old or too new for this window says so here, and the check goes on once that is put right.
+    if (!usable) { await files.open(); if (files.status().state === 'missing') return; }
+    if (box.open) return;
     begun = Date.now(); error = ''; drawn = '';
     if (!document.querySelector('dialog[open]')) box.showModal();
     draw();
-    const stop = files.onStatus(draw);
-    await files.open();
+    const stop = files.onStatus((s) => { if (s.state === 'starting') begun = Date.now(); draw(); });
+    if (usable) await files.open();
     await watch();
     stop();
   }

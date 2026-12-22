@@ -235,6 +235,7 @@ export function install(app) {
   function filesStatus() {
     const s = engine?.status(), say = state.filesSay;
     if (s?.state === 'closed') return { tone: 'warn', text: "File Butler is closed, so nothing is saved", screen: 'files' };
+    if (['old', 'newer'].includes(s?.state)) return { tone: 'warn', text: s.title, screen: 'files' };
     if (s?.state !== 'ready') return null;
     if (foldersDiffer()) return { tone: 'warn', text: 'File Butler uses another folder', screen: 'settings' };
     if (state.openLibrary === 'none') return { tone: 'warn', text: 'Files aren’t set up on this PC', screen: 'files' };
