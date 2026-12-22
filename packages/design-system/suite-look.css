@@ -1,156 +1,97 @@
-/* Laboratory Graphite: the suite's one theme layer (ADR-0026). Loaded AFTER each app's own stylesheet so File
- * Butler and Content Factory look the same. Every colour is a token from tokens.generated.css (which is
- * generated from suite-tokens.json, the only place a hex is written); nothing here is a colour literal.
+/* The suite's one look (ADR-0028), loaded AFTER each app's own stylesheet so File Butler and Content Factory look
+ * the same. Every colour is a token from tokens.generated.css (generated from suite-tokens.json, the only place a hex
+ * is written); nothing here is a colour literal.
  *
- * Laboratory Green leads (primary actions, active navigation, selection, progress, success). Instrument Blue supports
- * (secondary actions, information, links, keyboard focus). Surfaces are matte graphite; hierarchy is a
- * brightness step, not blur or gradient. Glows are localized and never pulse. Course colours appear only
- * on course elements, so application controls look the same whichever course is selected. */
+ * A near-black window, one step lighter for each layer, thin borders, no glass and no gradients. Orange is rationed:
+ * the main button, a switch that is on, work in progress, a count that waits. Selection is grey, because Chemistry's
+ * course colour is nearly the same orange. Finished progress is silver, and "working" or "approved" is green with
+ * words beside it. Small labels are mono capitals. */
 :root, [data-theme="dark"], [data-theme="light"] {
-  --r-lg: 8px; --r: 6px; --r-sm: 4px;           /* controlled radii, 4–8px */
+  --r-lg: 16px; --r: 10px; --r-sm: 6px; --r-pill: 999px;
+  --font-body: 'Geist', 'Geist Variable', 'Segoe UI', system-ui, sans-serif;
+  --font-display: var(--font-body);
+  --font-mono: 'Geist Mono', 'Geist Mono Variable', ui-monospace, 'Cascadia Mono', Consolas, monospace;
   --t: var(--dur-hover);                       /* motion tokens: tokens.generated.css (suite-tokens.json "motion") */
-  --ease-lab: var(--ease);
   --spring: var(--ease);                       /* no bounce: older rules that asked for a spring get the default easing */
-  /* The names both apps already use, now pointing at Laboratory Graphite tokens. */
+  /* The names both apps already use, pointing at the tokens. */
   --glass: var(--surface);
   --glass-2: var(--surface-2);
   --glass-strong: var(--surface-2);
   --hover: var(--surface-hover);
-  --selected: color-mix(in srgb, var(--accent) 20%, var(--surface-2));
-  --selected-strong: color-mix(in srgb, var(--accent) 28%, var(--surface-2));
+  --selected: var(--surface-hover);
+  --selected-strong: color-mix(in srgb, var(--text) 9%, var(--surface-hover));
   --hairline: var(--border);
-  --hairline-strong: color-mix(in srgb, var(--border) 55%, var(--text-muted));
-  --ok: var(--accent);
-  --ok-fill: color-mix(in srgb, var(--accent) 22%, transparent);
+  --hairline-strong: color-mix(in srgb, var(--border) 72%, var(--text-muted));
+  --ok: var(--good);
+  --ok-fill: color-mix(in srgb, var(--good) 14%, transparent);
   --info: var(--support);
-  --info-fill: color-mix(in srgb, var(--support) 20%, transparent);
-  /* Status colours (danger, caution) are never colour alone: always an icon and words as well. */
+  --info-fill: var(--support-fill);
+  /* Status colours are never colour alone: always an icon or words as well. */
   --warn: var(--caution-text);
   --semantic-danger: var(--danger-text);
-  --shadow: 0 8px 20px color-mix(in srgb, black 35%, transparent);
+  --shadow: 0 18px 48px -12px color-mix(in srgb, black 60%, transparent);
 }
-body { background: var(--bg); background-attachment: scroll; color: var(--text); }
-::selection { background: color-mix(in srgb, var(--support) 35%, transparent); }
+[data-theme="light"] { --shadow: 0 18px 48px -18px color-mix(in srgb, var(--text) 30%, transparent); }
+body { background: var(--window); color: var(--text); font-family: var(--font-body); }
+::selection { background: color-mix(in srgb, var(--accent) 38%, transparent); }
 a { color: var(--support-text); }
 a:hover { color: var(--text); }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.mono, code { font-family: var(--font-mono); }
 
-/* Focus: blue, with a restrained glow, on every keyboard-focusable control. */
-:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; box-shadow: var(--glow-blue); }
-input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
-
-/* Surfaces: cards and panels are matte (a thin border, no gradient, no blur); the glass layer below covers the floating ones. */
-.titlebar, .statusbar { background: var(--surface); backdrop-filter: none; -webkit-backdrop-filter: none; }
-.card, .side-card, .panel, .qitem, .tcard, .filecard, .sidebar, .dcard {
-  background: var(--surface-2); background-image: none; border-color: var(--border); box-shadow: none;
+/* Small labels: column heads, groups, states. */
+.label, .side-title, .brand-sub, th, .side-label, .wiz-kicker {
+  font-family: var(--font-mono); font-size: 11px; font-weight: 500; letter-spacing: .07em; text-transform: uppercase; color: var(--text-muted);
 }
-.sidebar, .side-card { background: var(--surface); }
-.tcard.chosen { border-color: var(--course, var(--accent)); box-shadow: 0 0 0 1px var(--course, var(--accent)); }
-.brand-tile { background: none; box-shadow: none; padding: 0; border-radius: var(--r-lg); overflow: hidden; }
+
+/* Surfaces: a lighter step and a thin border; only what floats has a shadow. */
+.titlebar, .statusbar { background: var(--window); border-color: var(--border); }
+.card, .side-card, .panel, .qitem, .tcard, .filecard, .sidebar, .dcard { background: var(--surface); background-image: none; border-color: var(--border); box-shadow: none; }
+.sidebar { background: none; }
+.tcard.chosen { border-color: var(--course, var(--text)); box-shadow: 0 0 0 1px var(--course, var(--text)); }
+.dialog, .menu, .palette, .plpop, .pldrop, .toast, .wizard, .popover, .find { background: var(--surface-2); border: 1px solid var(--hairline-strong); border-radius: var(--r-lg); box-shadow: var(--shadow); }
+.wiz-overlay, .overlay, .scrim, dialog::backdrop { background: color-mix(in srgb, black 58%, transparent); }
+.brand-tile { background: none; box-shadow: none; padding: 0; border-radius: var(--r); overflow: hidden; }
 .brand-tile img { display: block; width: 100%; height: 100%; }
-.page-title { text-shadow: none; }
 .notice { background: var(--surface-2); border-color: var(--border); }
 .notice svg { color: var(--support-text); }
 
-/* Buttons. Primary: green, dark text, a quiet glow that rises on hover. Secondary: an elevated surface. */
-.btn { background: var(--surface-2); border-color: var(--border); color: var(--text); transition: background var(--t) var(--ease-lab), border-color var(--t) var(--ease-lab), box-shadow var(--t) var(--ease-lab), transform var(--dur-press) var(--ease); }
-.btn:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--hairline-strong); box-shadow: none; }
-.btn.primary, .btn.primary:hover {
-  background: var(--accent); background-image: none; border-color: var(--accent); color: var(--on-accent);
-  box-shadow: var(--glow-subtle); filter: none;
-}
-.btn.primary:hover:not(:disabled) { box-shadow: var(--glow-hover); }
-.btn.primary:active:not(:disabled) { box-shadow: var(--glow-hover); }
-.btn.support { background: var(--info-fill); border-color: var(--support); color: var(--support-text); font-weight: 650; }
-.btn.support:hover:not(:disabled) { box-shadow: var(--glow-blue-hover); }
-.btn.support.solid { background: var(--support); color: var(--on-accent); border-color: var(--support); box-shadow: var(--glow-blue); }
-.btn:disabled, button:disabled { opacity: .5; cursor: not-allowed; box-shadow: none; }
-.btn.danger { color: var(--text); border-color: var(--hairline-strong); }
+/* Buttons are pills. One is orange: the thing to do next. */
+.btn { background: var(--surface-2); border-color: var(--hairline-strong); border-radius: var(--r-pill); color: var(--text); font-weight: 500; }
+.btn:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--text-muted); }
+.btn.primary, .btn.primary:hover { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 88%, white); box-shadow: var(--glow); }
+.btn.support.solid { background: var(--support); color: var(--on-accent); border-color: var(--support); }
+[data-theme="light"] .btn.support.solid { color: var(--bg); }
+.btn:disabled, button:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
 .icon-btn:hover:not(:disabled) { background: var(--surface-hover); }
-.press { transition: transform var(--dur-press) var(--ease), background var(--t), border-color var(--t), box-shadow var(--t); }
 
-/* Navigation: the active tab and the sidebar's selected row are green. */
-.tab:hover { background: var(--surface-hover); }
-.tab-glow, .side-glow {
-  background: color-mix(in srgb, var(--accent) 20%, var(--surface-2)); background-image: none;
-  border-color: color-mix(in srgb, var(--accent) 80%, transparent); box-shadow: var(--glow-subtle);
-}
-.tab[aria-current="page"], .tab[aria-current="page"] .tab-icon, .tab[aria-current="page"] svg { color: var(--accent-text); filter: none; font-weight: 650; }
-.tree-row:hover { background: var(--surface-hover); }
-.tree-row[aria-current="true"], .tree-row[aria-current=true] { background: var(--selected); box-shadow: inset 2px 0 0 var(--accent); }
-.seg-btn[aria-pressed="true"], .seg-btn[aria-selected="true"] { background: color-mix(in srgb, var(--accent) 24%, var(--surface-2)); color: var(--text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 80%, transparent); }
+/* Where you are: grey, one step up. */
+.tab:hover, .tree-row:hover { background: var(--surface-hover); }
+.tab-glow, .side-glow { background: var(--surface-hover); border-color: transparent; border-radius: var(--r); box-shadow: none; }
+.tab[aria-current="page"], .tab[aria-current="page"] .tab-icon, .tab[aria-current="page"] svg { color: var(--text); font-weight: 550; }
+.tree-row[aria-current="true"] { background: var(--selected); border-color: transparent; }
+.seg { border-radius: var(--r-pill); }
+.seg-btn[aria-pressed="true"], .seg-btn[aria-selected="true"] { background: var(--selected-strong); color: var(--text); }
 
 /* Forms. */
-input, select, textarea { background: var(--surface); border: 1px solid var(--border); color: var(--text); border-radius: var(--r); transition: border-color var(--t), box-shadow var(--t); }
+input, select, textarea { background: var(--recessed); border: 1px solid var(--border); color: var(--text); border-radius: var(--r); transition: border-color var(--t); }
 input::placeholder, textarea::placeholder { color: var(--text-muted); }
 input:hover:not(:disabled), select:hover:not(:disabled), textarea:hover:not(:disabled) { border-color: var(--hairline-strong); }
 input:focus-visible, select:focus-visible, textarea:focus-visible { border-color: var(--focus); }
 input:disabled, select:disabled, textarea:disabled { opacity: .5; cursor: not-allowed; }
+input[type="radio"] { accent-color: var(--accent); }
 select option { background: var(--surface-2); color: var(--text); }
 input[type="date"] { color-scheme: dark; }
 [data-theme="light"] input[type="date"] { color-scheme: light; }
 
-/* Status lights, progress: green. */
-.dot.ok, .dot-ok, .tab .status-dot.ok { background: var(--accent); box-shadow: var(--glow-subtle); }
-.progbar { background: var(--surface-hover); }
-.progbar i, .update-progress .bar > span { background: var(--accent); box-shadow: var(--glow-subtle); }
-
-/* Scrollbars. */
+.dot.ok, .dot-ok, .tab .status-dot.ok { background: var(--good); }
 ::-webkit-scrollbar-thumb { background: var(--hairline-strong); }
 ::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
+.panel::after, .side-card::after, .wizard::after, .dialog::after, .palette::after { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 1ms !important; animation-duration: 1ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; }
-}
-
-/* No lit-pane edge on panels (File Butler's earlier finish); glass below is the one translucent treatment. */
-.panel, .side-card, .wizard, .dialog, .palette, .menu { background-image: none; }
-.panel::after, .side-card::after, .wizard::after, .dialog::after, .palette::after { display: none; }
-
-/* Frosted glass (Design-Armoury: Philosophy.md "Look", vault/Loved/frosted-glassmorphism.md). The recipe is a
- * translucent fill, a background blur with a little extra saturation, a hairline light edge and a soft shadow.
- * Kept to the few surfaces that float or frame the work (title bar, sidebar, status bar, dialogs, menus,
- * popovers, toasts). Cards and tables stay matte so reading text never sits on a busy backdrop.
- * The canvas carries two faint tints of the brand green and blue so the glass has something to frost. */
-:root, [data-theme="dark"] {
-  --glass-fill: color-mix(in srgb, var(--surface) 64%, transparent);
-  --glass-fill-strong: color-mix(in srgb, var(--surface-2) 78%, transparent);
-  --glass-edge: color-mix(in srgb, var(--text) 11%, transparent);
-  --glass-blur: blur(14px) saturate(1.25);
-  --glass-shadow: 0 8px 24px color-mix(in srgb, black 32%, transparent), inset 0 1px 0 color-mix(in srgb, var(--text) 7%, transparent);
-}
-[data-theme="light"] {
-  --glass-fill: color-mix(in srgb, var(--surface-2) 66%, transparent);
-  --glass-fill-strong: color-mix(in srgb, var(--surface-2) 82%, transparent);
-  --glass-edge: color-mix(in srgb, var(--text) 12%, transparent);
-  --glass-blur: blur(14px) saturate(1.15);
-  --glass-shadow: 0 8px 22px color-mix(in srgb, var(--text) 12%, transparent), inset 0 1px 0 color-mix(in srgb, white 70%, transparent);
-}
-body {
-  background:
-    radial-gradient(760px 420px at 6% 108%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 70%),
-    radial-gradient(700px 400px at 98% -6%, color-mix(in srgb, var(--support) 15%, transparent), transparent 70%),
-    var(--bg);
-  background-attachment: fixed;
-}
-.titlebar, .statusbar, .sidebar, .side-card {
-  background: var(--glass-fill); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
-  border-color: var(--glass-edge);
-}
-.dialog, .menu, .palette, .plpop, .pldrop, .toast, .wizard, .popover {
-  background: var(--glass-fill-strong); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
-  border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow);
-  background-image: var(--grain, none); background-blend-mode: soft-light;
-}
-.wiz-overlay, .overlay, .scrim { background: color-mix(in srgb, var(--bg) 55%, transparent); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
-/* Reduced transparency (or no blur support): solid surfaces, same hierarchy. */
-@media (prefers-reduced-transparency: reduce) {
-  .titlebar, .statusbar, .sidebar, .side-card { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
-  .dialog, .menu, .palette, .plpop, .pldrop, .toast, .wizard, .popover { background: var(--surface-2); -webkit-backdrop-filter: none; backdrop-filter: none; background-image: none; }
-  .wiz-overlay, .overlay, .scrim { -webkit-backdrop-filter: none; backdrop-filter: none; }
-}
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .titlebar, .statusbar, .sidebar, .side-card { background: var(--surface); }
-  .dialog, .menu, .palette, .plpop, .pldrop, .toast, .wizard, .popover { background: var(--surface-2); }
 }
 
 /* =====================================================================================================
@@ -166,30 +107,23 @@ body {
 .btn:active:not(:disabled) { transform: translateY(1px); }
 .btn[aria-busy="true"] { cursor: progress; pointer-events: none; }
 .btn[aria-busy="true"]::after { content: ''; width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: lg-spin .8s linear infinite; flex: none; }
-.btn.is-success { background: var(--ok-fill); border-color: var(--accent); color: var(--text); }
+.btn.is-success { background: var(--ok-fill); border-color: var(--good); color: var(--text); }
 .btn.is-error { background: color-mix(in srgb, var(--danger) 12%, var(--surface-2)); border-color: var(--danger); color: var(--text); }
-
-/* Satin press (primary): a soft top light and a lower shade, so the face reads as a pressed control. */
-.btn.primary, .btn.primary:hover {
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--sds-porcelain) 38%, transparent), inset 0 -2px 0 color-mix(in srgb, var(--sds-graphite) 18%, transparent), var(--glow-subtle);
-}
-.btn.primary:hover:not(:disabled) { box-shadow: inset 0 1px 0 color-mix(in srgb, var(--sds-porcelain) 45%, transparent), inset 0 -2px 0 color-mix(in srgb, var(--sds-graphite) 18%, transparent), var(--glow-hover); }
-.btn.primary:active:not(:disabled) { box-shadow: inset 0 2px 4px color-mix(in srgb, var(--sds-graphite) 28%, transparent); }
 
 /* Fluid fill: adapted from Uiverse.io (credit below). Used for buttons that open or choose something. */
 /* From Uiverse.io by adamgiebl - https://uiverse.io/adamgiebl/curly-wombat-58
    MIT License, Copyright (c) adamgiebl (Adam Giebl)
-   Scoped to .btn.fill; royalblue becomes Instrument Blue, the light bar a graphite hover surface, the
+   Scoped to .btn.fill; royalblue becomes the silver support colour, the light bar a hover surface, the
    4px border 2px at this size. Same rotating bar, same 0.3s, same hover and press behaviour. */
 .btn.fill { overflow: hidden; z-index: 1; background: transparent; border-color: transparent; color: var(--support-text); font-weight: 600; }
 .btn.fill > .btn-fill { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: transparent; z-index: -1; border: 2px solid var(--support); border-radius: inherit; pointer-events: none; overflow: hidden; }
 .btn.fill > .btn-fill::before { content: ""; display: block; position: absolute; width: 8%; height: 500%; background: var(--surface-hover); top: 50%; left: 50%; transform: translate(-50%, -50%) rotate(-60deg); transition: all 0.3s; }
 .btn.fill:hover:not(:disabled) > .btn-fill::before { transform: translate(-50%, -50%) rotate(-90deg); width: 100%; background: var(--support); }
-.btn.fill:hover:not(:disabled) { color: var(--on-accent); background: transparent; border-color: transparent; box-shadow: var(--glow-blue); }
+.btn.fill:hover:not(:disabled) { color: var(--on-accent); background: transparent; border-color: transparent; }
 .btn.fill:active:not(:disabled) > .btn-fill::before { background: color-mix(in srgb, var(--support) 80%, var(--sds-graphite)); }
 .btn.fill[aria-pressed="true"] { color: var(--on-accent); }
-.btn.fill[aria-pressed="true"] > .btn-fill { border-color: var(--accent); }
-.btn.fill[aria-pressed="true"] > .btn-fill::before { transform: translate(-50%, -50%) rotate(-90deg); width: 100%; background: var(--accent); }
+.btn.fill[aria-pressed="true"] > .btn-fill { border-color: var(--support); }
+.btn.fill[aria-pressed="true"] > .btn-fill::before { transform: translate(-50%, -50%) rotate(-90deg); width: 100%; background: var(--support); }
 
 /* Light sweep (submission): one pass of light across the face on hover, never on a loop. */
 .btn.sweep { overflow: hidden; }
@@ -197,9 +131,9 @@ body {
   background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--sds-porcelain) 30%, transparent) 50%, transparent 70%); }
 .btn.sweep:hover:not(:disabled)::before { transform: translateX(110%); transition: transform var(--dur-completion) var(--ease); }
 
-/* Illuminated edge (secondary): a blue rim that brightens and glows softly on hover and focus. */
-.btn.edge, .btn.support { background: color-mix(in srgb, var(--support) 10%, var(--surface-2)); border-color: color-mix(in srgb, var(--support) 70%, var(--border)); color: var(--support-text); font-weight: 600; }
-.btn.edge:hover:not(:disabled), .btn.edge:focus-visible, .btn.support:hover:not(:disabled) { border-color: var(--support); box-shadow: inset 0 0 0 1px var(--support), var(--glow-blue-hover); background: color-mix(in srgb, var(--support) 16%, var(--surface-2)); }
+/* A second action beside the orange one: the same pill with a brighter border. */
+.btn.edge, .btn.support { background: var(--surface-2); border-color: var(--text-muted); color: var(--text); }
+.btn.edge:hover:not(:disabled), .btn.support:hover:not(:disabled) { border-color: var(--support); background: var(--surface-hover); }
 
 /* Directional arrow: the arrow moves 3px the way it points. */
 .btn .arr { display: inline-block; transition: transform var(--dur-hover) var(--ease); }
@@ -208,7 +142,7 @@ body {
 
 /* Sliding underline (navigation within a page): the line grows from the left under the active item. */
 .navlink { position: relative; background: none; border: 0; color: var(--text-2); font: inherit; font-weight: 600; padding: 8px 2px; cursor: pointer; transition: color var(--dur-hover) var(--ease); }
-.navlink::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; border-radius: 2px; background: var(--accent); transform: scaleX(0); transform-origin: left; transition: transform var(--dur-navigation) var(--ease); }
+.navlink::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; border-radius: 2px; background: var(--text); transform: scaleX(0); transform-origin: left; transition: transform var(--dur-navigation) var(--ease); }
 .navlink:hover { color: var(--text); }
 .navlink:hover::after { transform: scaleX(.35); }
 .navlink[aria-selected="true"], .navlink[aria-current="page"] { color: var(--text); }
@@ -226,7 +160,7 @@ body {
 .submit .submit-ind::before { content: ''; position: absolute; top: 0; bottom: 0; width: 35%; background: var(--accent); animation: lg-ind 1.3s var(--ease) infinite; }
 .submit[data-phase="queued"], .submit[data-phase="processing"], .submit[data-phase="validating"] {
   background: color-mix(in srgb, var(--accent) 16%, var(--surface-2)); border-color: color-mix(in srgb, var(--accent) 65%, transparent); color: var(--text); box-shadow: none; cursor: progress; }
-.submit[data-phase="completed"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.submit[data-phase="completed"] { background: var(--good); border-color: var(--good); color: var(--on-accent); }
 .submit[data-phase="failed"] { background: color-mix(in srgb, var(--danger) 12%, var(--surface-2)); border-color: var(--danger); color: var(--text); box-shadow: none; }
 .submit-check path { stroke-dasharray: 24; stroke-dashoffset: 24; animation: lg-draw var(--dur-completion) var(--ease) forwards; }
 .submit-wrap { display: inline-grid; gap: 6px; justify-items: end; }
@@ -242,8 +176,8 @@ body {
 @keyframes lg-ind { from { left: -35%; } to { left: 100%; } }
 .pseg { display: flex; gap: 3px; height: 8px; }
 .pseg > i { flex: 1; border-radius: 2px; background: var(--surface-hover); transition: background var(--dur-progress) var(--ease); }
-.pseg > i.on { background: var(--accent); }
-.pseg > i.part { background: color-mix(in srgb, var(--accent) 45%, var(--surface-hover)); }
+.pseg > i.on { background: var(--support); }
+.pseg > i.part { background: color-mix(in srgb, var(--support) 38%, var(--surface-hover)); }
 .pseg > i.bad { background: var(--danger); }
 .pseg.mini { height: 5px; gap: 2px; width: 72px; }
 .pipe { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0; }
@@ -252,9 +186,9 @@ body {
 .pipe li:first-child::before { display: none; }
 .pipe li > b { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--hairline-strong); background: var(--bg); transition: background var(--dur-progress) var(--ease), border-color var(--dur-progress) var(--ease), box-shadow var(--dur-progress) var(--ease); }
 .pipe li.done, .pipe li.now { color: var(--text-2); }
-.pipe li.done > b { background: var(--accent); border-color: var(--accent); }
-.pipe li.done::before, .pipe li.now::before { background: var(--accent); }
-.pipe li.now > b { border-color: var(--accent); box-shadow: var(--glow-hover); }
+.pipe li.done > b { background: var(--support); border-color: var(--support); }
+.pipe li.done::before, .pipe li.now::before { background: var(--support); }
+.pipe li.now > b { border-color: var(--accent); }
 .pipe li.now { color: var(--text); font-weight: 650; }
 .pipe li.fail > b { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 30%, var(--bg)); }
 .pipe li.fail { color: var(--text); font-weight: 650; }
@@ -262,16 +196,16 @@ body {
 .dial { width: 44px; height: 44px; flex: none; }
 .dial circle { fill: none; stroke-width: 5; }
 .dial .track { stroke: var(--surface-hover); }
-.dial .val { stroke: var(--accent); stroke-linecap: round; transition: stroke-dashoffset var(--dur-progress) var(--ease); transform: rotate(-90deg); transform-origin: 50% 50%; }
+.dial .val { stroke: var(--course, var(--accent)); stroke-linecap: round; transition: stroke-dashoffset var(--dur-progress) var(--ease); transform: rotate(-90deg); transform-origin: 50% 50%; }
 .dial text { fill: var(--text); font: 650 12px var(--font-body); }
 .mtrack { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
 .mtrack li { position: relative; display: grid; grid-template-columns: 18px 1fr; gap: 10px; padding: 0 0 14px; color: var(--text-2); }
 .mtrack li::before { content: ''; position: absolute; left: 8px; top: 18px; bottom: 0; width: 2px; background: var(--border); }
 .mtrack li:last-child::before { display: none; }
 .mtrack li > b { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--hairline-strong); background: var(--bg); display: grid; place-items: center; }
-.mtrack li.done > b { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-.mtrack li.done::before { background: var(--accent); }
-.mtrack li.now > b { border-color: var(--accent); box-shadow: var(--glow-hover); }
+.mtrack li.done > b { background: var(--support); border-color: var(--support); color: var(--on-accent); }
+.mtrack li.done::before { background: var(--support); }
+.mtrack li.now > b { border-color: var(--accent); }
 .mtrack li.now { color: var(--text); font-weight: 650; }
 
 /* ---------- Cards: hover lift, border, selection tint, press, focus ---------- */
@@ -281,7 +215,7 @@ body {
   transform: translateY(-1px); border-color: var(--hairline-strong); box-shadow: 0 6px 16px -6px color-mix(in srgb, black 55%, transparent); }
 .tcard:active, .ucard:active, .uchip:active, .sec:active, .qitem:active, .dcard:active, .mcell:active, .lcard:active { transform: translateY(0) scale(.995); transition-duration: var(--dur-press); }
 .ucard[aria-pressed="true"], .uchip[aria-pressed="true"], .sec[aria-pressed="true"], .dcard[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--course, var(--accent)) 14%, var(--surface-2)); border-color: var(--course, var(--accent)); }
+  background: color-mix(in srgb, var(--course, var(--text)) 12%, var(--surface-2)); border-color: var(--course, var(--text)); }
 .tcard:focus-within, .ucard:focus-visible, .uchip:focus-visible, .sec:focus-visible, .qitem:focus-visible, .dcard:focus-visible, .mcell:focus-visible, .lcard:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .tcard:focus-within:not(:has(:focus-visible)) { outline: none; }
 [draggable="true"] { cursor: grab; }
@@ -293,7 +227,7 @@ input[type="checkbox"] { -webkit-appearance: none; appearance: none; width: 18px
   transition: background var(--dur-selection) var(--ease), border-color var(--dur-selection) var(--ease), box-shadow var(--dur-selection) var(--ease); }
 input[type="checkbox"]::after { content: ''; width: 5px; height: 9px; margin-top: -2px; border: solid var(--on-accent); border-width: 0 2px 2px 0; transform: rotate(45deg) scale(0); transition: transform var(--dur-selection) var(--ease); }
 input[type="checkbox"]:hover:not(:disabled) { border-color: var(--accent); }
-input[type="checkbox"]:checked { background: var(--accent); border-color: var(--accent); box-shadow: var(--glow-subtle); }
+input[type="checkbox"]:checked { background: var(--accent); border-color: var(--accent); }
 input[type="checkbox"]:checked::after { transform: rotate(45deg) scale(1); }
 input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
 
@@ -321,7 +255,7 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
 
 /* ---------- Notifications ---------- */
 .toast { display: flex; align-items: center; gap: 12px; animation: lg-toast var(--dur-completion) var(--ease) both; }
-.toast .t-ico { flex: none; display: grid; color: var(--accent-text); }
+.toast .t-ico { flex: none; display: grid; color: var(--good-text); }
 .toast.bad .t-ico { color: var(--danger-text); }
 .toast.info .t-ico { color: var(--support-text); }
 .toast .t-ico path { stroke-dasharray: 24; stroke-dashoffset: 24; animation: lg-draw var(--dur-completion) var(--ease) var(--dur-hover) forwards; }
@@ -338,25 +272,24 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
 }
 
 /* From Uiverse.io by uiverse-astronaut (segmented control, "cairn-seg"). Renamed .seg-pill so it can't clash;
-   colours are Laboratory Graphite (char -> surface, hairline -> border, fog -> muted text, bone/lichen -> the green
-   accent for the active tab and chips); the app's own font instead of Inter. Same shape, spacing and transitions. */
+   colours are the suite's (char -> surface, hairline -> border, fog -> muted text, bone/lichen -> the grey
+   selection for the active tab and chips); the app's own font instead of Inter. Same shape, spacing and transitions. */
 .seg-pill { display: inline-flex; align-items: center; height: 44px; padding: 4px; background-color: var(--surface); border-radius: 9999px; border: 1px solid var(--border); }
 .seg-pill__tab { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 100%; padding: 0 18px; background: transparent; border: 0; border-radius: 9999px;
   color: var(--text-muted); font: inherit; font-weight: 500; font-size: 14px; cursor: pointer; white-space: nowrap;
   transition: background-color var(--dur-selection) var(--ease), color var(--dur-selection) var(--ease), box-shadow var(--dur-selection) var(--ease); }
 .seg-pill__tab:hover { color: var(--text); }
-.seg-pill__tab.is-active { background-color: var(--accent); color: var(--on-accent); font-weight: 600;
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--sds-porcelain) 30%, transparent), 0 8px 24px -16px color-mix(in srgb, black 65%, transparent), 0 2px 6px -2px color-mix(in srgb, black 45%, transparent), var(--glow-subtle); }
-.seg-pill__chip { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; background-color: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent-text);
+.seg-pill__tab.is-active { background-color: var(--selected-strong); color: var(--text); font-weight: 550; }
+.seg-pill__chip { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; background-color: var(--surface-hover); color: var(--text-2);
   border: 1px solid transparent; border-radius: 9999px; font-weight: 600; font-size: 11px; letter-spacing: 0.04em; font-variant-numeric: tabular-nums; }
-.seg-pill__tab.is-active .seg-pill__chip { background-color: color-mix(in srgb, var(--sds-graphite) 12%, transparent); color: var(--on-accent); border-color: transparent; }
+.seg-pill__tab.is-active .seg-pill__chip { background-color: color-mix(in srgb, var(--text) 14%, transparent); color: var(--text); }
 .seg-pill__tab:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 [data-theme="light"] .seg-pill__tab:not(.is-active) .seg-pill__chip { color: var(--text); }
 
 /* Desktop shell metrics and course cards shared by Content Factory and File Butler.
    Keep these below the app rules. Narrow screens use each app's compact navigation. */
 :root { --sidebar: 280px; --rail: 76px; --page-inset: clamp(16px, 3vw, 36px); }
-.page-title { font-family: var(--font-display); font-size: clamp(30px, 3.4vw, 40px); line-height: 1.05; letter-spacing: -.01em; font-weight: 700; text-wrap: balance; }
+.page-title { font-family: var(--font-display); font-size: clamp(26px, 2.6vw, 32px); line-height: 1.1; letter-spacing: -.02em; font-weight: 500; text-wrap: balance; }
 @media (min-width: 901px) {
   :where(.titlebar) { gap: 18px; }
   .topnav { gap: 2px; padding: 3px; scroll-padding-inline: 3px; overflow-x: auto; scrollbar-width: none; }
@@ -367,12 +300,12 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
   .tree-row { padding: 0 8px 0 4px; font-size: 14px; }
   .statusbar { font-size: 13px; padding-inline: 16px; }
 }
-:where(.brand-name) { font-weight: 700; font-size: 16.5px; line-height: 1.1; white-space: nowrap; }
-.brand-sub { font-size: 12px; color: var(--text-muted); white-space: nowrap; }
-.side-title { display: flex; align-items: center; justify-content: space-between; font-weight: 700; font-size: 15.5px; padding: 0 2px 6px 10px; min-height: 34px; }
+:where(.brand-name) { font-weight: 550; font-size: 15px; letter-spacing: -.01em; line-height: 1.15; white-space: nowrap; }
+.brand-sub { white-space: nowrap; }
+.side-title { display: flex; align-items: center; justify-content: space-between; padding: 0 2px 6px 10px; min-height: 34px; }
 .tree-row.course { font-weight: 650; font-size: 14.5px; }
 .tree-row .tname { flex: 1; padding: 6px 0; line-height: 1.3; overflow-wrap: anywhere; }
-.sec .code { font-family: var(--font-display); font-size: 30px; font-weight: 700; line-height: 1; color: var(--course-ink); font-variant-numeric: tabular-nums; }
+.sec .code { font-family: var(--font-display); font-size: 26px; font-weight: 500; letter-spacing: -.02em; line-height: 1; color: var(--course-ink); font-variant-numeric: tabular-nums; }
 .sec .title { font-weight: 650; font-size: 15px; line-height: 1.3; }
 .sec .short { color: var(--text-muted); font-size: 12.5px; }
 .main .seg-pill { max-width: 100%; height: auto; min-height: 44px; flex-wrap: wrap; border-radius: 12px; }
@@ -398,8 +331,8 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
   background:linear-gradient(90deg, transparent, var(--support), transparent);
   animation:lg-ind 1.45s var(--ease) infinite;
 }
-.copy-stop[data-step=done] { color:var(--accent-text); }
-.copy-stop[data-step=done] .copy-track i { background:var(--accent); }
+.copy-stop[data-step=done] { color:var(--good-text); }
+.copy-stop[data-step=done] .copy-track i { background:var(--good); }
 .copy-stop[data-step=done] .copy-caption::before {
   width:11px; height:6px; border-width:0 0 2px 2px; border-radius:0; transform:translateY(-1px) rotate(-45deg);
 }

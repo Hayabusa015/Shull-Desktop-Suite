@@ -46,13 +46,13 @@ test('File Butler not installed: says so and how to fix it; the rest wait', asyn
   assert.equal(statusLine(c).text, 'File Butler: not installed');
 });
 
-test('installed but no index yet: waiting, with the Teaching-profile instruction', async () => {
+test('installed but no index yet: waiting, with what to do about it', async () => {
   const { sys, checks } = world({});
   const c = await checkConnection(sys, checks);
   assert.deepEqual(by(c), { installed: 'ok', version: 'wait', outbox: 'wait', profile: 'wait' });
-  assert.match(c.steps.find((s) => s.id === 'outbox').fix, /Teaching profile/);
+  assert.match(c.steps.find((s) => s.id === 'outbox').fix, /Teaching library/);
   assert.match(c.headline, /^Waiting/);
-  assert.deepEqual(statusLine(c), { tone: '', text: 'File Butler: not watching yet' });
+  assert.deepEqual(statusLine(c), { tone: '', text: "File Butler hasn't looked at this folder yet" });
 });
 
 test('an older File Butler is refused with what to do (the File button needs ' + MIN_FILE_BUTLER + ')', async () => {

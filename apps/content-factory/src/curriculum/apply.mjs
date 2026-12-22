@@ -2,7 +2,7 @@
  *
  * Content Factory never writes to WorkWork's courses/. Apply makes a change folder on this computer and
  * runs Claude Code in the WorkWork clone, where WorkWork's own Secretary writes one PENDING change record
- * (§1a step 1). Matt then approves or rejects that record here, in his own words; a second run records
+ * (§1a step 1). Matt then approves or rejects that record here, in their own words; a second run records
  * his decision and, when approved, the Secretary implements and verifies it (§1a steps 2–4). File
  * Butler follows the changed codes on its own, as a preview Matt approves (§1a step 5).
  *

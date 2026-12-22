@@ -1,6 +1,6 @@
 # ADR-0026: Laboratory Graphite theme for both apps
 
-Status: accepted (2026-12-07). Supersedes the Photon Matrix palette (briefly adopted the same day) and the palette of ADR-0011.
+Status: superseded by ADR-0028 (2026-12-22, on the development branch until it is merged). Was accepted 2026-12-07. Supersedes the Photon Matrix palette (briefly adopted the same day) and the palette of ADR-0011.
 
 ## Decision
 - One theme, **Laboratory Graphite**, for File Butler and Content Factory. Brand colours: Graphite `#1A1D20`,

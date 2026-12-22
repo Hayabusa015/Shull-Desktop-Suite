@@ -1,102 +1,111 @@
 {
-  "$comment": "Shull Desktop Suite identity palette: Laboratory Graphite. The ONLY place a suite hex value is written. Course colours are NOT here: they come from Hayabusa015/WorkWork brand/tokens.json (see ADR-0010, ADR-0026). Screen only.",
-  "version": 3,
-  "source": "Matthew Shull, Laboratory Graphite design brief, 2026-12-07. ADR-0026 (supersedes the Photon Matrix palette and the palette of ADR-0011). Green and blue made slightly bolder at Matt's request, 2026-12-07 (saturation x1.25, same lightness).",
+  "$comment": "Shull Desktop Suite identity palette: Night Shift. The ONLY place a suite hex value is written. Course colours are NOT here: they come from Hayabusa015/WorkWork brand/tokens.json (see ADR-0010, ADR-0028). Screen only.",
+  "version": 4,
+  "source": "Matthew Shull, 2026-12-22: a picture of a near-black dashboard with one orange accent (\"I like this darker background. The colors etc.\"). ADR-0028 (supersedes the Laboratory Graphite palette of ADR-0026).",
   "colors": {
     "graphite": {
-      "hex": "#1A1D20",
-      "name": "Graphite Black",
-      "role": "main canvas, panels, navigation, workspace"
+      "hex": "#0F0F10",
+      "name": "Panel black",
+      "role": "the panel the work sits on; text on orange"
     },
     "recessed": {
-      "hex": "#15181B",
-      "name": "Recessed surface",
-      "role": "inputs, wells, terminal, areas set into the canvas"
+      "hex": "#080809",
+      "name": "Window black",
+      "role": "the window behind the panel, the side menu, inputs, wells, terminal"
     },
     "surface": {
-      "hex": "#22262A",
-      "name": "Secondary surface",
-      "role": "sidebar, panels one step above the canvas"
+      "hex": "#151517",
+      "name": "First step up",
+      "role": "cards and rows on the panel"
     },
     "elevated": {
-      "hex": "#282D32",
-      "name": "Elevated surface",
-      "role": "cards, dialogs, menus"
+      "hex": "#1B1B1D",
+      "name": "Second step up",
+      "role": "cards in cards, dialogs, menus, buttons"
     },
     "hover": {
-      "hex": "#30363C",
-      "name": "Hover surface",
-      "role": "hover and pressed rows and buttons"
+      "hex": "#262629",
+      "name": "Hover and selected",
+      "role": "hover, pressed and selected rows"
     },
     "border": {
-      "hex": "#363C42",
-      "name": "Standard border",
+      "hex": "#2B2B2E",
+      "name": "Hairline",
       "role": "thin borders"
     },
     "porcelain": {
-      "hex": "#F4F5F6",
-      "name": "Porcelain White",
+      "hex": "#F5F5F3",
+      "name": "White",
       "role": "primary text; light ground"
     },
     "text2": {
-      "hex": "#B8BFC6",
+      "hex": "#BCBCC0",
       "name": "Secondary text",
       "role": "secondary text"
     },
     "muted": {
-      "hex": "#939CA5",
+      "hex": "#96969C",
       "name": "Muted text",
-      "role": "captions, placeholders, disabled"
+      "role": "captions, labels, placeholders"
     },
-    "green": {
-      "hex": "#A7D26F",
-      "name": "Laboratory Green",
-      "role": "primary accent: primary buttons, active tabs, selected items, progress, success"
+    "orange": {
+      "hex": "#FF6B2C",
+      "name": "Orange",
+      "role": "the one accent: the main button, switches that are on, work in progress, counts that wait"
     },
-    "blue": {
-      "hex": "#6B95BD",
-      "name": "Instrument Blue",
-      "role": "secondary accent: secondary buttons, information, links, keyboard focus"
+    "silver": {
+      "hex": "#C9C9CD",
+      "name": "Silver",
+      "role": "secondary actions, information, links, keyboard focus, finished progress"
+    },
+    "good": {
+      "hex": "#6CC48B",
+      "name": "Status: good",
+      "role": "working, filed, approved. Always with an icon or words, never colour alone."
     },
     "danger": {
-      "hex": "#E07A5F",
+      "hex": "#FF5F57",
       "name": "Status: danger",
       "role": "errors, failures, destructive actions. Always with an icon and words, never colour alone."
     },
     "caution": {
-      "hex": "#E0A43A",
+      "hex": "#F0B64B",
       "name": "Status: caution",
       "role": "warnings that need attention. Always with an icon and words, never colour alone."
     }
   },
   "contrast": {
     "$comment": "WCAG 2.x ratios, computed by gen-tokens.mjs --check (fails if these drift). AA text is 4.5.",
-    "graphite/porcelain": 15.51,
-    "graphite/green": 9.75,
-    "graphite/blue": 5.37,
-    "surface/porcelain": 13.95,
-    "surface/text2": 8.2,
-    "surface/muted": 5.47,
-    "elevated/porcelain": 12.73,
-    "elevated/text2": 7.48,
-    "elevated/muted": 4.99,
-    "hover/text2": 6.58,
-    "hover/muted": 4.39,
-    "elevated/green": 8.0,
-    "elevated/blue": 4.41,
-    "elevated/danger": 4.71,
-    "elevated/caution": 6.31,
-    "porcelain/green": 1.59,
-    "porcelain/blue": 2.89,
-    "porcelain/muted": 2.55
+    "graphite/porcelain": 17.55,
+    "graphite/orange": 6.74,
+    "graphite/silver": 11.6,
+    "recessed/text2": 10.57,
+    "recessed/muted": 6.81,
+    "surface/porcelain": 16.71,
+    "surface/text2": 9.63,
+    "surface/muted": 6.2,
+    "elevated/porcelain": 15.75,
+    "elevated/text2": 9.08,
+    "elevated/muted": 5.85,
+    "hover/porcelain": 13.82,
+    "hover/text2": 7.97,
+    "hover/muted": 5.13,
+    "elevated/orange": 6.05,
+    "elevated/silver": 10.42,
+    "elevated/good": 8.11,
+    "elevated/danger": 5.75,
+    "elevated/caution": 9.42,
+    "porcelain/orange": 2.6,
+    "porcelain/muted": 2.69
   },
   "rules": [
-    "Dark is the design. Green and blue may be text, icons, borders and fills on the dark surfaces.",
-    "Light theme (kept so the app still has one): green and blue are fills and borders ONLY; text on and beside them is graphite.",
-    "Primary button: green fill, graphite text, in both themes. Secondary button: blue fill or outline, graphite text on solid blue.",
-    "Glows are soft equipment light, only on active controls, focused inputs, hovered primary actions and status indicators; they never pulse.",
-    "Course accents (Chemistry, Physics, Geology) come from WorkWork and show only on course elements; application controls are green and blue whatever course is selected.",
-    "The four brand colours change only by Matt's instruction (last: green and blue made slightly bolder, 2026-12-07)."
+    "Dark is the design: near-black window, one step lighter for each layer, thin borders.",
+    "Orange is rationed. It marks the main button, a switch that is on, work in progress and counts that wait. Chemistry's course colour is nearly the same orange, so selection is grey, never orange.",
+    "Primary button: orange fill, black text, in both themes. Other buttons: a dark surface with a thin border.",
+    "Light theme (kept so the app still has one): orange is a fill or a border ONLY; text on and beside it is black.",
+    "Small labels (column heads, groups, states) are set in the mono face, capitals, letter-spaced.",
+    "Course accents (Chemistry, Physics, Geology) come from WorkWork and show only on course elements.",
+    "The palette changes only by Matt's instruction (last: 2026-12-22)."
   ],
   "motion": {
     "$comment": "Motion tokens (Matt's Interaction and Motion brief, 2026-12-07). Emitted as --dur-* and --ease. Reduced motion collapses them.",

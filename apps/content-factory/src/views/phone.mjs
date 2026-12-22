@@ -1,6 +1,7 @@
 /* Phone mode: plan jobs away from the PC, and the PC's side that picks them up (ADR-0027).
  * Part of the page: main.mjs calls install(app) where this code used to stand, so it runs in the same order as
  * before. `app` holds the page's shared state and helpers, and the functions every part of the page offers. */
+import { APP } from '../core/name.mjs';
 import { pullWorkWork } from '../core/setup.mjs';
 import { templateFor, tickForm } from '../content/templates.mjs';
 import { checkTicket } from '../check.mjs';
@@ -71,9 +72,9 @@ export function install(app) {
     const cat = R.catalog;
     const install = state.installState === 'available' ? `<button type="button" class="btn press" data-act="install">${icon('download', { size: 16 })}Install on this computer</button>` : '';
     const head = `<div class="ph-head"><h1 class="page-title">Create</h1>${install}</div>
-      <p class="lede">You're away from your PC. Choose what to make and press <strong>Send to my PC</strong>. It's built the next time Content Factory opens there, and File Butler files it as usual.</p>`;
+      <p class="lede">You're away from your PC. Choose what to make and press <strong>Send to my PC</strong>. It's built the next time ${APP} opens there, and File Butler files it as usual.</p>`;
     if (R.error) return `${head}<div class="notice">${icon('warn')}<span>${esc(R.error)}</span></div>`;
-    if (!cat?.courses?.length) return `${head}<div class="card placeholder"><p style="margin:0">Open Content Factory on your PC once. It shares your course list here, so this page can offer the units and sections.</p></div>${phoneSentBlock()}`;
+    if (!cat?.courses?.length) return `${head}<div class="card placeholder"><p style="margin:0">Open ${APP} on your PC once. It shares your course list here, so this page can offer the units and sections.</p></div>${phoneSentBlock()}`;
     const { course, unit } = phoneUnit();
     const codes = validCodes(unit, state.codes[`${course.slug}:${unit.number}`]);
     const tpl = cat.templates.find((t) => t.id === state.template) ?? null;
@@ -128,9 +129,9 @@ export function install(app) {
   function phoneQueueView() {
     const st = R.status;
     const head = `<div class="ph-head"><h1 class="page-title">Queue</h1><button class="btn press" data-act="ph-refresh">${icon('refresh', { size: 16 })}Refresh</button></div>`;
-    if (!st) return `${head}<div class="card placeholder"><p style="margin:0">Your PC hasn't reported yet. Open Content Factory there and its queue shows here.</p></div>${phoneSentBlock()}`;
+    if (!st) return `${head}<div class="card placeholder"><p style="margin:0">Your PC hasn't reported yet. Open ${APP} there and its queue shows here.</p></div>${phoneSentBlock()}`;
     const open = pcOpen(st);
-    return `${head}<p class="lede">${esc(st.device ?? 'Your PC')} ${open ? 'is open now.' : `was last open ${esc(when(st.seenAt))}. Jobs wait until Content Factory opens there.`}${st.paused ? ' The queue is paused.' : ''}</p>
+    return `${head}<p class="lede">${esc(st.device ?? 'Your PC')} ${open ? 'is open now.' : `was last open ${esc(when(st.seenAt))}. Jobs wait until ${APP} opens there.`}${st.paused ? ' The queue is paused.' : ''}</p>
       <section class="qsum card" id="qsum" aria-label="Queue progress">${queueSummary(st)}</section>
       <h2 class="sub">Recent jobs</h2>
       <ul class="ph-jobs">${st.jobs.slice(0, 20).map((j) => `<li class="qitem"><span class="qt">${esc(j.title)}</span><span class="qw">${esc(j.where)}</span><span class="qs"><span class="st ${esc(j.tone)}"><i></i>${esc(j.label)}</span><span class="muted">${esc(when(j.createdAt))}</span></span></li>`).join('') || '<li class="qempty">No jobs yet.</li>'}</ul>
@@ -180,7 +181,7 @@ export function install(app) {
         const req = makeRequest({ provider: state.settings.provider, course: course.slug, unit: unit.number, codes: validCodes(unit, state.codes[k]), familyId: state.template, split: state.split, forms: state.forms, options: state.options[state.template] ?? {}, notes: state.notes[k] ?? {} }, { id: newJobId(), known: state.remote.catalog?.templates?.map((t) => t.id) ?? null });
         await R.store.addRequest(req);
         await loadPhone();
-        toast(pcOpen(R.status) ? 'Sent. Your PC is open, so it starts shortly.' : 'Sent. It builds when Content Factory opens on your PC.', { tone: 'ok' });
+        toast(pcOpen(R.status) ? 'Sent. Your PC is open, so it starts shortly.' : 'Sent. It builds when ' + APP + ' opens on your PC.', { tone: 'ok' });
       } catch (e) { R.sendError = String(e?.message ?? e); }
       finally { R.sending = false; }
     }
@@ -223,7 +224,7 @@ export function install(app) {
     try {
       const all = await store.requests();
       const stale = all.filter((r) => r.state === 'claimed' && r.claimedBy === state.device && !r.jobId && Date.now() - Date.parse(r.updatedAt) > 10 * 60 * 1000);
-      for (const r of stale) await store.moveRequest(r.id, 'claimed', { state: 'held', reason: "Content Factory stopped while picking this up. Check the Queue on your PC; send it again if it isn't there." });
+      for (const r of stale) await store.moveRequest(r.id, 'claimed', { state: 'held', reason: APP + " stopped while picking this up. Check the Queue on your PC; send it again if it isn't there." });
       const waiting = all.filter((r) => r.state === 'waiting');
       if (!waiting.length) return;
       let pulled = false;

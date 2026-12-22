@@ -75,22 +75,16 @@ export function install(app) {
   }
 
   function copyRoute(receipt, key) {
-    if (!receipt || ['blocked', 'waiting', 'not-finished'].includes(key)) return '';
+    if (!receipt || ['blocked', 'waiting', 'not-finished', 'filed'].includes(key)) return ''; // saved: the badge says it
     const outputs = receipt.outputs.filter(o => o.status !== 'missing' || o.filed?.pc?.verified);
     const total = outputs.length;
     if (!total) return '';
-    const count = field => outputs.filter(o => o.filed?.[field]?.verified).length;
-    const pc = count('pc'), drive = count('shullScience');
-    const stop = (name, n, active) => {
-      const phase = n === total ? 'done' : key === 'try-again' ? 'issue' : active && key === 'filing' ? 'active' : 'waiting';
-      return `<div class="copy-stop" data-step="${phase}">
-        <div class="copy-caption">${name}<b>${n} / ${total}</b></div>
-        <div class="copy-track" role="progressbar" aria-label="${name} verified copies" aria-valuemin="0" aria-valuenow="${n}" aria-valuemax="${total}"><i style="width:${100*n/total}%"></i></div>
-      </div>`;
-    };
-    const note = { requested: 'Request sent · waiting for File Butler', filing: 'File Butler is checking copies…', 'try-again': 'Verified copies are kept. Retry the remaining files.', filed: pc === total && drive === total ? 'Both folders verified' : 'Some copies are unconfirmed' }[key] || 'Ready for filing';
-    return `<div class="copy-route" role="group" aria-label="Filing progress">
-      ${stop('On PC', pc, pc === drive)}${stop('SHULL Science', drive, pc > drive)}
+    const n = outputs.filter((o) => o.filed?.shullScience?.verified).length;
+    const phase = n === total ? 'done' : key === 'try-again' ? 'issue' : key === 'filing' ? 'active' : 'waiting';
+    const note = { requested: 'Waiting for File Butler', filing: 'Saving…', 'try-again': 'What is saved is kept. Try again saves the rest.' }[key] || 'Ready to save';
+    return `<div class="copy-route" role="group" aria-label="Saving">
+      <div class="copy-stop" data-step="${phase}"><div class="copy-caption">SHULL Science<b>${n} / ${total}</b></div>
+        <div class="copy-track" role="progressbar" aria-label="Saved in SHULL Science" aria-valuemin="0" aria-valuenow="${n}" aria-valuemax="${total}"><i style="width:${100 * n / total}%"></i></div></div>
       <span class="copy-note" role="status">${note}</span></div>`;
   }
 
@@ -106,7 +100,7 @@ export function install(app) {
     if (!all.length) return `<div id="rv"><div class="card placeholder"><p class="lede" style="margin:0">Nothing to review yet. Generated documents show up here once a job has finished and File Butler has checked it.</p></div></div>`;
     const job = currentReview();
     const tidy = app.tidyRow();
-    if (!job) return `<div id="rv">${tidy}<div class="card placeholder"><p class="lede" style="margin:0">Nothing left to review. The filed jobs you removed are still in the Library.</p></div></div>`;
+    if (!job) return `<div id="rv">${tidy}<div class="card placeholder"><p class="lede" style="margin:0">Nothing left to review. The jobs you removed are saved: find them in Files.</p></div></div>`;
     state.reviewJob = job.ticket.jobId;
     const list = jobs.map((j) => {
       const st = reviewStatus(state.ctl.statusOf(j), state.reviews[j.ticket.jobId]), t = jobTitle(j.ticket);
@@ -192,18 +186,18 @@ export function install(app) {
     }
     const busy = state.generating;
     const what = sb.key === 'revise'
-      ? 'Revises the filed document with your notes. File Butler keeps this version in History.'
+      ? 'Revises the saved document with your notes. This version is kept too.'
       : 'Makes a new attempt that starts from these files and your notes, and puts it in the Queue. These files stay as they are.';
     return `<div class="decrow sendback"><button class="btn press ripple" data-act="send-back" data-id="${id}" ${sb.can && !busy ? '' : 'disabled'} ${sb.why ? `title="${esc(sb.why)}"` : ''}>${icon('refresh', { size: 16 })}Send back for revision</button>
         <span class="muted">${esc(sb.can ? what : sb.why)}</span>
-        ${sb.key === 'revise' ? `<button class="btn press" data-act="revise-from-job" data-id="${id}">Pick the changes in the Library</button>` : ''}</div>`;
+        ${sb.key === 'revise' ? `<button class="btn press" data-act="revise-from-job" data-id="${id}">Pick the changes from a list</button>` : ''}</div>`;
   }
 
   /** Keep this note for every new document of the type, in this course. Only this press adds one. */
   function standingRow(job) {
     const t = job.ticket, n = standingFor(state.settings, t).length, what = typeLabel(t.type);
     return `<div class="decrow sendback"><button class="btn press" data-act="standing-add" data-id="${t.jobId}">${icon('plus', { size: 16 })}Use this note on every new ${esc(what)}</button>
-        <span class="muted">Goes into the prompt of each new one in this course.${n ? ` ${n} so far.` : ''} See or remove them in Rules.</span></div>`;
+        <span class="muted">Goes into the prompt of each new one in this course.${n ? ` ${n} so far.` : ''} See or remove them in Settings, Courses and names.</span></div>`;
   }
 
   function reviewDetail(job) {
@@ -225,8 +219,10 @@ export function install(app) {
         ${(p.student?.version || p.key?.version) ? `<div class="pairhead">Version ${esc(p.student?.version ?? p.key?.version)}${p.student?.differentiation ? ` · ${esc(p.student.differentiation)}` : ''}</div>` : (p.student?.differentiation ? `<div class="pairhead">${esc(p.student.differentiation)}</div>` : '')}
         <div class="pcols">${pageColumn(job, p.student, 'Student', p.key)}${pageColumn(job, p.key, 'Key', p.student)}</div></div>`).join('') : `<p class="muted">This document has no PDF to preview: ${d.outputs.map((o) => esc(o.expectedName)).join(', ')}.</p>`}</div>`;
     }).join('');
-    const dbtn = (k, label) => { const a = canDecide(job, k, state.reviews); return `<button class="btn press ripple${dec?.state === k ? ' primary' : ''}" data-act="decide" data-d="${k}" data-id="${job.ticket.jobId}" ${a.can ? '' : 'disabled'} ${a.why ? `title="${esc(a.why)}"` : ''}>${label}</button>`; };
+    const dbtn = (k, label) => { const a = canDecide(job, k, state.reviews); return `<button class="btn press ripple${dec?.state === k ? ' chosen' : ''}" aria-pressed="${dec?.state === k}" data-act="decide" data-d="${k}" data-id="${job.ticket.jobId}" ${a.can ? '' : 'disabled'} ${a.why ? `title="${esc(a.why)}"` : ''}>${label}</button>`; };
     const lastWhy = ['approved', 'ready-for-class'].map((k) => canDecide(job, k, state.reviews)).find((a) => !a.can)?.why;
+    // One press reviews and saves. The separate buttons are there only when that one can't be.
+    const quick = fs.key === 'ready' && fs.can && canDecide(job, 'approved', state.reviews).can && (!dec || dec.state === 'needs-revision');
     const going = fs.key === 'filing' || fs.key === 'requested';
     return `<div class="qjtop"><div><h2 class="sub" style="margin:0">${esc(t.title)}</h2><p class="muted" style="margin:2px 0 0">${esc(t.where)} · ${docs.flatMap((d) => d.outputs).length} files</p></div>
         <span class="st big ${st.tone}"><i></i>${esc(st.label)}</span></div>
@@ -236,17 +232,17 @@ export function install(app) {
       <p class="muted pagetip">Click a page to open it full size.</p>
       <div class="docs${state.pageSize === 'large' ? ' large' : ''}">${previews}</div>
       <h2 class="sub">Your review</h2>
-      <div class="card"><div class="decrow">${fs.key === 'ready' && fs.can && canDecide(job,'approved',state.reviews).can && (!dec || dec.state === 'needs-revision') ? `<button class="btn primary press" data-act="approve-save" data-id="${job.ticket.jobId}" data-d="approved">${icon('check', { size:16 })}Approve &amp; Save</button>` : ''}${dbtn('approved', `${icon('check', { size: 16 })}Approve`)}${dbtn('needs-revision', 'Needs revision')}${dbtn('ready-for-class', 'Ready for class')}
+      <div class="card"><div class="decrow">${quick ? `<button class="btn primary press" data-act="approve-save" data-id="${job.ticket.jobId}" data-d="approved">${icon('check', { size:16 })}Approve &amp; Save</button>` : dbtn('approved', `${icon('check', { size: 16 })}Approve`)}${dbtn('needs-revision', 'Needs revision')}${dbtn('ready-for-class', 'Ready for class')}
         ${dec ? `<span class="muted">${esc(DECISIONS[dec.state])} · ${esc(when(dec.at))}</span>` : ''}</div>
         ${lastWhy && !dec ? `<p class="muted" style="margin:8px 0 0">${esc(lastWhy)}</p>` : ''}
         ${from ? `<div class="okline sbfrom">${icon('refresh', { size: 16 })}<span>A revision of job ${esc(from.jobId.slice(-6))}, sent back with your notes.</span></div>` : ''}
         <label class="opt wide" style="margin-top:12px"><span>What to change, or notes for yourself</span><textarea data-review-note="${job.ticket.jobId}" rows="3" placeholder="e.g. Question 4 is too hard; the key is missing units">${esc(note)}</textarea></label>
         ${sendBackRow(job, sb)}${standingRow(job)}</div>
-      <h2 class="sub">Filing</h2>
+      <h2 class="sub">Save</h2>
       <div class="card filecard ${fs.key}${going ? ' going' : ''}${state.justFiled.has(job.ticket.jobId) ? ' just' : ''}">
         ${copyRoute(r, fs.key)}
         <div class="fbody">
-          ${fs.key === 'filed' && badge ? `<div class="fbadges">${badge.pc ? `<span class="fb ok">${icon('check', { size: 14 })}On PC</span>` : '<span class="fb bad">PC copy not confirmed</span>'}${badge.shullScience ? `<span class="fb ok">${icon('check', { size: 14 })}SHULL Science</span>` : '<span class="fb bad">SHULL Science: not confirmed</span>'}${badge.upload ? `<span class="fb ${badge.upload === 'Uploaded' ? 'ok' : 'wait'}">${esc(badge.upload)}</span>` : ''}<span class="muted">${esc(when(badge.at))}${badge.files < badge.of ? ` · ${badge.files} of ${badge.of} files` : ''}</span></div>` : ''}
+          ${fs.key === 'filed' && badge ? `<div class="fbadges">${badge.shullScience ? `<span class="fb ok">${icon('check', { size: 14 })}Saved in SHULL Science</span>` : `<span class="fb bad">${badge.pc ? 'On this PC only' : 'Not confirmed'}</span>`}<span class="muted">${esc(when(badge.at))}${badge.files < badge.of ? ` · ${badge.files} of ${badge.of} files` : ''}</span></div>` : ''}
           ${(() => { if (!r) return ''; const outErr = ['partly-filed', 'failed'].includes(r.state) ? r.outputs.filter((o) => o.error) : []; const seen = new Set(outErr.map((o) => o.error.message));
             const probs = ['partly-filed', 'failed', 'mismatch', 'rejected'].includes(r.state) ? r.problems.filter((p) => !seen.has(p.message)) : [];
             const rep = new Map(replaceable(job).map((x) => [x.line, x]));
@@ -254,7 +250,7 @@ export function install(app) {
               + (outErr.length ? `<ul class="fprob">${outErr.map((o) => `<li><code>${esc(o.file ?? o.line)}</code>: ${esc(o.error.message)}${rep.has(o.line) ? `<div class="replrow"><button class="btn press" data-act="replace-older" data-id="${job.ticket.jobId}" data-line="${esc(o.line)}" ${fs.can ? '' : 'disabled'}>Replace the older copy</button><span class="muted">${rep.get(o.line).path.startsWith('pc:') ? 'The older PC copy stays in version history. You can restore it from the Library.' : "The older file is kept in the document's history, then moved to the Recycle Bin."}</span></div>` : ''}</li>`).join('')}</ul>` : '')
               + (rep.size > 1 && outErr.length ? `<div class="replrow"><button class="btn press" data-act="replace-older" data-id="${job.ticket.jobId}" data-line="*" ${fs.can ? '' : 'disabled'}>Replace all ${rep.size} older copies</button></div>` : ''); })()}
           ${fs.why ? `<p class="muted fwhy">${esc(fs.why)}</p>` : ''}
-          <div class="fact"><button class="btn primary press" data-act="file" data-id="${job.ticket.jobId}" ${fs.can ? '' : 'disabled'}>${icon('folder', { size: 16 })}${esc(fs.label)}</button>
+          <div class="fact">${quick || fs.key === 'filed' ? '' : `<button class="btn primary press" data-act="file" data-id="${job.ticket.jobId}" ${fs.can ? '' : 'disabled'}>${icon('folder', { size: 16 })}${esc(fs.label)}</button>`}
             ${app.hideButton(job)}<button class="btn press" data-act="open-folder" data-id="${job.ticket.jobId}">Open job folder</button></div></div></div>
       <details class="ticket"><summary>The job ticket</summary><pre>${esc(JSON.stringify(job.ticket, null, 2))}</pre></details>`;
   }
@@ -274,9 +270,9 @@ export function install(app) {
     let ok;
     if (sb.key === 'revise') {
       state.revise = { resourceId: sb.resourceId, objectives: [], notes, fromJob: jobId };
-      try { ok = await app.generateRevision(); } catch (e) { $('.tab[data-tab="library"]').click(); throw e; }
+      try { ok = await app.generateRevision(); } catch (e) { app.show('library'); throw e; }
       // WorkWork changed under it: the Library shows the revision's preview, and Generate is there.
-      if (!ok) { $('.tab[data-tab="library"]').click(); return false; }
+      if (!ok) { app.show('library'); return false; }
       state.revise = null;
     } else {
       const hadPictures = !!state.ctl.picturesOf?.(jobId);

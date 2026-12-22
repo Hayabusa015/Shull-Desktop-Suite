@@ -1,6 +1,7 @@
 /* Create tab: template, course and unit, sections, notes and options, the preview; midterm and final exams.
  * Part of the page: main.mjs calls install(app) where this code used to stand, so it runs in the same order as
  * before. `app` holds the page's shared state and helpers, and the functions every part of the page offers. */
+import { APP } from '../core/name.mjs';
 import { providerTabs } from '../core/ui.mjs';
 import { courseList } from '../core/workwork.mjs';
 import { checkTicket } from '../check.mjs';
@@ -21,10 +22,10 @@ export function install(app) {
 
   function createView() {
     if (!state.pack) {
-      return `<h1 class="page-title">Create</h1><div class="notice">${icon('warn')}<span><strong>The course tree couldn't be read.</strong> ${esc(whyNoPack())}</span></div>`;
+      return `<h1 class="page-title">New document</h1><div class="notice">${icon('warn')}<span><strong>The course tree couldn't be read.</strong> ${esc(whyNoPack())}</span></div>`;
     }
     const { course, unit } = currentUnit();
-    if (!unit) return '<h1 class="page-title">Create</h1><p class="lede">No units were found in WorkWork.</p>';
+    if (!unit) return '<h1 class="page-title">New document</h1><p class="lede">No units were found in WorkWork.</p>';
     if (isExam()) return `<div data-course="${course.slug}">${createHead()}${examView(course)}</div>`;
     if (state.exam === 'whole') return `<div data-course="${course.slug}">${createHead()}${unitView(course, unit)}${app.wholeView(course, unit)}</div>`;
     return `<div data-course="${course.slug}">${createHead()}
@@ -39,7 +40,7 @@ export function install(app) {
   const isExam = () => state.exam === 'midterm' || state.exam === 'final';
   /** The page title and the Unit / Midterm / Final switch. */
   function createHead() {
-    return `<div class="gal-head"><h1 class="page-title">Create</h1>
+    return `<div class="gal-head"><h1 class="page-title">New document</h1>
       <div class="seg examseg" role="group" aria-label="One template for a unit, a whole unit, or a midterm or final exam">${[['unit', 'Unit'], ['whole', 'Whole unit'], ['midterm', 'Midterm'], ['final', 'Final']].map(([v, l]) => `<button data-act="exam-mode" data-v="${v}" aria-pressed="${state.exam === v}">${l}</button>`).join('')}</div></div>`;
   }
 
@@ -196,7 +197,7 @@ export function install(app) {
       const here = ex?.unit.get(`${course.slug}:${u.number}`)?.length ?? 0;
       const chosen = validCodes(u, state.codes[`${course.slug}:${u.number}`]).length;
       return `<button class="ucard" data-act="unit" data-c="${course.slug}" data-u="${u.number}" aria-pressed="${u.number === unit.number}">
-        <span class="ucode">U${u.number}</span><span class="utitle">${esc(u.title)}</span>
+        <span class="ucode">U${u.number}</span>${app.ring(app.unitProgress(course, u))}<span class="utitle">${esc(u.title)}</span>
         <span class="umeta">${u.sections.length} section${u.sections.length === 1 ? '' : 's'}${chosen ? ` · ${chosen} chosen` : ''}${here ? ` · ${here} whole-unit file${here === 1 ? '' : 's'}` : ''}</span></button>`;
     }).join('');
     return `<h2 class="sub">Course and unit</h2>
@@ -365,8 +366,8 @@ export function install(app) {
     const files = j.plan.resources.map((r) => `<li><span class="rline">${r.sections.length === 1 ? `Section ${esc(r.sections[0])}` : `Sections ${esc(r.sections.join(', '))}`}</span><ul>${r.outputs.map((o) => `<li class="${o.error ? 'bad' : ''}"><code>${esc(o.expectedName ?? o.error)}</code>${o.required === false ? '<span class="opt-tag">optional</span>' : ''}<span class="role">${esc([o.role, o.version && `version ${o.version}`, o.differentiation].filter(Boolean).join(' · '))}</span></li>`).join('')}</ul></li>`).join('');
     const dirty = state.pack.origin?.localChanges;
     return `${j.problems.length ? `<div class="notice">${icon('warn')}<span><strong>This can't be generated yet.</strong> ${j.problems.map(esc).join(' ')}</span></div>` : `<div class="okline">${icon('check', { size: 16 })}Ready to generate. ${j.plan.resources.length} document${j.plan.resources.length === 1 ? '' : 's'}, ${j.plan.resources.reduce((n, r) => n + r.outputs.length, 0)} file${j.plan.resources.reduce((n, r) => n + r.outputs.length, 0) === 1 ? '' : 's'} expected.</div>`}
-      ${j.earlier.length ? `<p class="muted buildson">Builds on what you've filed: ${j.earlier.map((d) => esc(d.title)).join('; ')}.</p>` : ''}
-      ${standing.length ? `<p class="muted buildson">Your standing notes are added when you generate: ${standing.map(esc).join('; ')}. Change them in Rules.</p>` : ''}
+      ${j.earlier.length ? `<p class="muted buildson">Builds on what you've saved: ${j.earlier.map((d) => esc(d.title)).join('; ')}.</p>` : ''}
+      ${standing.length ? `<p class="muted buildson">Your standing notes are added when you generate: ${standing.map(esc).join('; ')}. Change them in Settings, Courses and names.</p>` : ''}
       ${j.pictures ? picturesNotice(j.pictures) : ''}
       <h3 class="sub3">Files the selected AI will be asked for</h3>
       <p class="muted">Names are made by WorkWork's own naming rules.</p>
@@ -386,7 +387,7 @@ export function install(app) {
     const win = state.sys?.platform === 'win32';
     const what = doc ? 'document' : 'deck';
     const left = doc ? `The document is built complete first, so a picture that isn't made or doesn't pass is simply left out. Pictures are ${esc(String(styleName).toLowerCase())}s, with no words or numbers in them.` : "A slide whose picture isn't made or doesn't pass keeps the plain dark ground. The deck is built in the Studio look.";
-    return `<div class="notice">${icon('info', { size: 16 })}<span><strong>Codex makes up to ${cap} pictures for this ${what}</strong> on your ChatGPT plan, after the selected AI builds it: about ${use.fiveHour}% of your 5-hour limit and ${use.weekly}% of your weekly limit at most (estimated from the December 14 test; the selected AI may ask for fewer). Each picture is made once, with no retries, and it stops before the first one unless Codex is signed in with ChatGPT. If your ChatGPT limit is reached partway, the job waits in the Queue (marked In progress, in yellow) and makes the rest after the limit resets. The Auditor checks the pictures before they are placed. ${left} Picking this is for this ${what} only. If your ChatGPT account has bought Codex credits, Codex may use them once the plan's limit is reached; Content Factory can't see that, so check <code>/status</code> in Codex if you're unsure. Change the limit in Settings, Jobs.${win ? '' : ' <strong>This computer isn\'t Windows, so no pictures will be made here.</strong>'}</span></div>`;
+    return `<div class="notice">${icon('info', { size: 16 })}<span><strong>Codex makes up to ${cap} pictures for this ${what}</strong> on your ChatGPT plan, after the selected AI builds it: about ${use.fiveHour}% of your 5-hour limit and ${use.weekly}% of your weekly limit at most (estimated from the December 14 test; the selected AI may ask for fewer). Each picture is made once, with no retries, and it stops before the first one unless Codex is signed in with ChatGPT. If your ChatGPT limit is reached partway, the job waits in the Queue (marked In progress, in yellow) and makes the rest after the limit resets. The Auditor checks the pictures before they are placed. ${left} Picking this is for this ${what} only. If your ChatGPT account has bought Codex credits, Codex may use them once the plan's limit is reached; ${APP} can't see that, so check <code>/status</code> in Codex if you're unsure. Change the limit in Settings, Jobs.${win ? '' : ' <strong>This computer isn\'t Windows, so no pictures will be made here.</strong>'}</span></div>`;
   }
 
   function renderPreview() {

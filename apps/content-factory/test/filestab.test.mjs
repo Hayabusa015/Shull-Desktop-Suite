@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { at, go, menu } from './helpers.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../..');
@@ -31,7 +32,7 @@ const DATA = '/home/t/.local/share/org.shull.filebutler';
 const SET_UP = { [`${DATA}/bridge.json`]: JSON.stringify({ protocol: 1, version: '0.9.0', program: '/opt/file-butler', startedAt: 'one' }), '/opt/file-butler': '' };
 
 /** The window with a pretend computer: a File Butler that answers from its preview backend, and nothing else set up. */
-async function open({ files = SET_UP, theme = 'dark' } = {}) {
+async function open({ files = SET_UP, theme = 'dark', query = '' } = {}) {
   const page = await browser.newPage({ viewport: { width: 1360, height: 860 }, colorScheme: theme, deviceScaleFactor: SHOT ? 2 : 1 });
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
@@ -80,7 +81,7 @@ async function open({ files = SET_UP, theme = 'dark' } = {}) {
   }, { files, data: DATA });
   page.setDefaultTimeout(8000);
   if (process.env.DEBUG_CF) page.on('console', (m) => console.log('[console]', m.type(), m.text().slice(0, 300)));
-  await page.goto(url);
+  await page.goto(url + query);
   return { page, errors, screens: page.frameLocator('iframe[name="shull-files"]') };
 }
 const shot = (page, name) => SHOT && page.screenshot({ path: join(SHOT, `${name}.png`) });
@@ -88,44 +89,34 @@ const pc = (page, f) => page.evaluate(f);
 
 test("File Butler's screens open in the window, in its look, with its one title and status bar", async () => {
   const { page, errors, screens } = await open();
-  await page.locator('.tab[data-tab="files"]').click();
+  await go(page, 'files');
+  await at(page, 'files');
   await screens.locator('.app.joined').waitFor();
   await screens.getByRole('treeitem').first().waitFor({ timeout: 10000 }).catch(() => {});
   assert.equal(await screens.locator('.brand, .winctl, .statusbar').count(), 0, 'the window around it has these');
   assert.equal(await screens.getByText('Preview data').count(), 0, 'these are the real files');
-  assert.equal(await page.locator('#body').isVisible(), false, 'the courses and the main area make room');
+  assert.equal(await page.locator('#main').isVisible(), false, 'the main area makes room');
   assert.equal(await screens.locator('html').getAttribute('data-theme'), 'dark');
   await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
   await screens.locator('html[data-theme="light"]').waitFor();
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
-  await page.locator('.tab[data-tab="files"] .tabcount').waitFor();
+  await page.locator(`${menu('inbox')} .tabcount`).waitFor();
   await shot(page, 'cf-files');
   // Another tab and back: the screens are still where they were.
   await pc(page, () => { document.querySelector('iframe[name="shull-files"]').dataset.same = 'yes'; });
-  await page.locator('.tab[data-tab="settings"]').click();
+  await go(page, 'settings');
   assert.equal(await page.locator('#files').isVisible(), false);
-  assert.equal(await page.locator('#body').isVisible(), true);
-  await page.locator('.tab[data-tab="files"]').click();
+  assert.equal(await page.locator('#main').isVisible(), true);
+  await go(page, 'files');
   assert.equal(await page.locator('iframe[data-same="yes"]').isVisible(), true);
-  assert.deepEqual(await pc(page, () => window.__pc.runs), ['--bridge --start'], 'one line to File Butler');
-  assert.deepEqual(errors, []);
-  await page.close();
-});
-
-test('a job File Butler could not file opens where it can be made again', async () => {
-  const { page, errors, screens } = await open();
-  await page.locator('.tab[data-tab="files"]').click();
-  await screens.getByRole('button', { name: /^Ready/ }).click();
-  await screens.getByRole('button', { name: 'Open the job' }).first().click();
-  await page.locator('.tab[data-tab="review"][aria-current="page"]').waitFor();
-  assert.equal(await page.locator('#files').isVisible(), false);
+  assert.deepEqual(await pc(page, () => window.__pc.runs), ['--bridge'], 'one line to File Butler, there from the start');
   assert.deepEqual(errors, []);
   await page.close();
 });
 
 test('files dropped on the screens are copied to a temp folder, imported from there, and the copies cleared away', async () => {
   const { page, errors, screens } = await open();
-  await page.locator('.tab[data-tab="files"]').click();
+  await go(page, 'files');
   await screens.locator('.app.joined').waitFor();
   await screens.locator('body').evaluate(() => {
     const d = new DataTransfer();
@@ -146,7 +137,7 @@ test('files dropped on the screens are copied to a temp folder, imported from th
 
 test('File Butler closed or missing: it says so, and starts it when asked', async () => {
   const { page, screens } = await open();
-  await page.locator('.tab[data-tab="files"]').click();
+  await go(page, 'files');
   await screens.locator('.app.joined').waitFor();
   await pc(page, () => { window.__pc.running = false; window.__pc.bridges.at(-1).end(); });
   await page.getByRole('button', { name: 'Start File Butler' }).waitFor({ timeout: 15000 });
@@ -159,9 +150,72 @@ test('File Butler closed or missing: it says so, and starts it when asked', asyn
 
   const { [`${DATA}/bridge.json`]: _gone, ...older } = SET_UP;
   const old = await open({ files: older });
-  await old.page.locator('.tab[data-tab="files"]').click();
+  await go(old.page, 'files');
   await old.page.getByText('File Butler needs an update').waitFor();
   assert.deepEqual(await pc(old.page, () => window.__pc.runs), []);
   await shot(old.page, 'cf-files-old');
   await old.page.close();
+});
+
+/* ---------- the check when the window opens (views/opencheck.mjs, ADR-0029) ---------- */
+/** A computer that has been set up: the window opens ready, so the check runs. */
+const READY = { ...SET_UP, '/home/t/.config/shull-content-factory/settings.json': '{"setupDone":true}' };
+const check = (page) => page.locator('#opencheck');
+
+test('when the window opens it starts File Butler, checks, and closes by itself when all is well', async () => {
+  const { page, errors } = await open({ files: READY });
+  await check(page).getByText('Every unit and section has its folder').waitFor();
+  await shot(page, 'cf-check-ok');
+  await check(page).waitFor({ state: 'hidden' });
+  assert.equal(await pc(page, () => window.__pc.runs.some((r) => r.includes('--start'))), true, 'it does not wait for Files to be opened');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('Google Drive closed: the check says so and stays, can be skipped, and the status line goes on saying it', async () => {
+  const { page, errors } = await open({ files: READY, query: '?drive=closed' });
+  await check(page).getByText('Google Drive isn’t open on this PC').waitFor();
+  await check(page).getByText('P4.2 Quiz.docx').waitFor();
+  await shot(page, 'cf-check-closed');
+  await page.waitForTimeout(2500);
+  assert.equal(await check(page).isVisible(), true, 'it does not go away while something needs a hand');
+  await check(page).getByRole('button', { name: 'Continue' }).click();
+  await check(page).waitFor({ state: 'hidden' });
+  await page.locator('#status', { hasText: 'Open Google Drive: 1 document waiting to be saved' }).waitFor();
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('missing unit folders are made from the check, and then it closes', async () => {
+  const { page, errors } = await open({ files: READY, query: '?drive=folders' });
+  await check(page).getByText('2 unit or section folders not made yet').waitFor();
+  await shot(page, 'cf-check-folders');
+  await check(page).getByRole('button', { name: 'Make them' }).click();
+  await check(page).waitFor({ state: 'hidden' });
+  assert.equal(await pc(page, () => window.__pc.asked.filter(([c]) => c === 'home_make_folders').length), 1);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('a PC that still has its own library: the check shows the way to SHULL Science', async () => {
+  const { page, errors, screens } = await open({ files: READY, query: '?two' });
+  await check(page).getByText('Your documents are still in two places').waitFor();
+  await shot(page, 'cf-check-two');
+  await check(page).getByRole('button', { name: 'Show me' }).click();
+  await at(page, 'onehome');
+  await screens.getByRole('heading', { name: 'SHULL Science' }).waitFor();
+  await shot(page, 'cf-onehome-two');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('a computer without File Butler opens without a check', async () => {
+  const { [`${DATA}/bridge.json`]: _gone, ...older } = READY;
+  const { page, errors } = await open({ files: older });
+  await page.locator('#status .dot').first().waitFor();
+  await page.waitForTimeout(400);
+  assert.equal(await check(page).isVisible(), false);
+  assert.deepEqual(await pc(page, () => window.__pc.runs), []);
+  assert.deepEqual(errors, []);
+  await page.close();
 });

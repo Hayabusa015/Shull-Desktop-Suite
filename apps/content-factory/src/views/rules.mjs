@@ -1,6 +1,7 @@
 /* Rules tab: what Content Factory read from WorkWork.
  * Part of the page: main.mjs calls install(app) where this code used to stand, so it runs in the same order as
  * before. `app` holds the page's shared state and helpers, and the functions every part of the page offers. */
+import { APP } from '../core/name.mjs';
 import { courseList } from '../core/workwork.mjs';
 import { standingNotes } from '../create/standing.mjs';
 import { typeLabel } from '../create/pick.mjs';
@@ -14,7 +15,7 @@ export function install(app) {
     if (!p) return `<h1 class="page-title">Rules</h1><p class="lede">${esc(state.packError ?? 'WorkWork is not set up yet.')}</p>`;
     const unmapped = courseList(p).filter((c) => c.unmappedCodes.length);
     return `<h1 class="page-title">Rules</h1>
-      <p class="lede">Everything Content Factory knows about courses and names is read from your WorkWork folder each time it opens. Nothing is copied.</p>
+      <p class="lede">Everything ${APP} knows about courses and names is read from your WorkWork folder each time it opens. Nothing is copied.</p>
       <div class="grid2"><div class="card"><dl class="kv">
         <dt>Folder</dt><dd class="mono">${esc(p.origin.dir)}</dd>
         <dt>Commit</dt><dd class="mono">${esc(p.commit.slice(0, 12))}</dd>
@@ -39,7 +40,7 @@ export function install(app) {
   /** Where the list of templates that can make a job comes from, and anything in WorkWork's list that wasn't used. */
   function templateRules() {
     const { source, problems } = templateSource();
-    const from = source === 'workwork' ? 'WorkWork (templates/content-factory.json)' : 'Content Factory\'s built-in list';
+    const from = source === 'workwork' ? 'WorkWork (templates/content-factory.json)' : `${APP}'s built-in list`;
     return `<p class="det" style="margin-top:10px">Templates that can make a job: ${esc(from)}</p>${problems.length ? `<div class="notice" style="margin-top:8px">${icon('info')}<span>${problems.map(esc).join('<br>')}</span></div>` : ''}`;
   }
 

@@ -94,7 +94,7 @@ export const STATUSES = [
   { key: 'attention', label: 'Needs attention', tone: 'bad' },
   { key: 'needs-review', label: 'Needs review', tone: 'wait' },
   { key: 'needs-revision', label: 'Needs revision', tone: 'bad' },
-  { key: 'filed', label: 'Filed', tone: 'ok' },
+  { key: 'filed', label: 'Saved', tone: 'ok' },
   { key: 'approved', label: 'Approved', tone: 'ok', done: true },
   { key: 'ready-for-class', label: 'Ready for class', tone: 'ok', done: true },
 ];

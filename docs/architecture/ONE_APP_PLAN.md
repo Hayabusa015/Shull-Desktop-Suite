@@ -65,8 +65,8 @@ If it doesn't work on Matt's PC, the fallback is the folder of small files the t
 | **Today** | Waiting on you, the next two teaching days, due soon | new |
 | **Plan** | Week and month, Unit map, Curriculum board | Planner, Unit map, Curriculum |
 | **Make** | Pick and generate, with the queue beside it | Create, Queue |
-| **Review** | One decision: approve and file, or send back with a note | Review, Ready |
-| **Files** | The library, Inbox, versions, favorites, recent, duplicates, PC and Drive check | Library, Files, Inbox, Revisions |
+| **Review** | One decision: approve and save, or send back with a note | Review, Ready |
+| **Files** | The library, Inbox, SHULL Science, filing rules, versions, duplicates | Library, Files, Inbox, Revisions |
 | **Settings** | One page for both, with backup, activity, rules and updates | both Settings, both Rules, Backup, Activity |
 
 ## 6. Stages
@@ -87,6 +87,7 @@ Merge the overnight work, update Content Factory, release File Butler 0.8.9.
 - Merge Review with Ready, Library with Files, and both Settings. Sync review decisions and the Unit map.
 - One status line in plain words. One "Is everything working?" check with a repair button for each problem.
 - **Done when:** the six places above are all there is, and every old screen has a home.
+- *On the development branch, 2026-12-22 (ADR-0028):* the side menu, one search, one status line, the check when the window opens, the new colours. Still open: syncing review decisions and the Unit map between PCs.
 
 ### Stage 3: the engine runs the jobs
 - The engine runs Claude Code in a hidden terminal. The window shows it live and can close and reopen without touching the run.
@@ -99,9 +100,9 @@ Section 8, in order.
 
 ## 7. One Google Drive story
 
-Target: **SHULL Science is the library both PCs share. The backup is the only other copy.** The separate home and school link folder is retired once both PCs read and write SHULL Science reliably.
+**SHULL Science in Google Drive is the one place teaching documents are kept, and both PCs open that same folder** (ADR-0029, Matt, 2026-12-22). Save writes a document there once. Nothing has to be matched between the PCs, so the link folder and the backup go away for teaching documents. The check when the app opens says whether Google Drive is open, whether anything waits, whether new documents have reached Google and whether every unit has its folders.
 
-This touches Matt's real files, so it is its own step after stage 2: a written design, a preview of every move, undo, and Matt's yes before anything runs. Until then the PC and Drive check and the Sunday email stay as they are.
+Built on the development branch. Each PC moves over once, from one screen that lists what only that PC has. Nothing on the PC is moved or deleted. Before it goes to Matt's PCs: Matt's yes to release it, one short test on a real PC, and a WorkWork change record, because WorkWork's Drive standard still says a document is filed "on the PC and in `SHULL Science/`".
 
 ## 8. Features, in order of what they save
 
@@ -125,7 +126,7 @@ Student names and records stay out of all of it.
 | Day | Build | Needed from Matt |
 |---|---|---|
 | **1, Tue Dec 22** | Stage 0. File Butler and Content Factory joined through the Windows connection, with a test build. | Yes to merge and release. Install the update, run the cleanup script. |
-| **2, Wed Dec 23** | Stage 1: Files inside the one window. | One short test on his PC |
+| **2, Wed Dec 23** | Stage 1: Files inside the one window. | One short test on Matt's PC |
 | **3, Thu Dec 24** | Stage 2: six places, one Settings. The first feature Matt picks. | Look at the new layout |
 | **4, Fri Dec 25** | Stage 3 started: the engine runs a job with the window closed. "How did it go?" and attached documents. | nothing |
 | After the reset | Finish stage 3, tonight's queue, the Drive step, features 3 and 6 to 10. | Decisions named above |

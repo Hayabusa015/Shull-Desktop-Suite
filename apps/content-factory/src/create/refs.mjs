@@ -3,6 +3,7 @@
  * (File Butler ignores sub-folders, so it never files them) and named in the prompt, never in the ticket: like
  * notes, they are part of what Claude Code is asked, not part of what File Butler checks (ADR-0022). */
 
+import { APP } from '../core/name.mjs';
 /** The job folder's sub-folder the attached files go in. */
 export const REFERENCE = 'reference';
 
@@ -52,7 +53,7 @@ export function refName(raw) {
 export function checkRef(have, file) {
   const ext = extOf(file.name);
   if (DRIVE_LINKS.has(ext)) return { ok: false, problem: `${file.name} is a Google Drive shortcut, not the document itself. In Drive, use File > Download as Word or PDF, then attach that.` };
-  if (!KINDS[ext]) return { ok: false, problem: `${file.name} can't be attached. Content Factory takes Word, PDF, PowerPoint, Excel, text and picture files.` };
+  if (!KINDS[ext]) return { ok: false, problem: `${file.name} can't be attached. ${APP} takes Word, PDF, PowerPoint, Excel, text and picture files.` };
   if (!file.size) return { ok: false, problem: `${file.name} is empty.` };
   if (file.size > REF_LIMITS.bytes) return { ok: false, problem: `${file.name} is ${sizeWords(file.size)}. The most a reference document can be is ${sizeWords(REF_LIMITS.bytes)}.` };
   if (have.length >= REF_LIMITS.files) return { ok: false, problem: `A job can have ${REF_LIMITS.files} reference documents at most.` };

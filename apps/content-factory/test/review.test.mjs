@@ -91,12 +91,11 @@ test('the File button: each state of the receipt says what it can do and why', (
   assert.equal(FILE_REQUEST_FROM, '0.7.1');
 });
 
-test('the Filed badge says only what File Butler confirmed', () => {
-  const filed = (up, verifiedSci = true) => receipt({ state: 'filed', outputs: [{ line: 'r1.o1', status: 'filed', file: 'a.pdf', sha256: 'b'.repeat(64), filed: { at: '2026-12-02T16:00:00Z', resourceId: '01M8VMA1C0KNM84VN03R9EER30', revisionId: '01M8VMA1C0KNM84VN03R9EER31', pc: { path: 'C:/x', verified: true }, shullScience: { path: 'G:/y', verified: verifiedSci, upload: up } } }] });
-  assert.deepEqual(filedBadge(job({ receipt: filed('in-drive-folder') })), { at: '2026-12-02T16:00:00Z', files: 1, of: 1, pc: true, shullScience: true, upload: 'In Drive folder · upload not confirmed' });
-  assert.equal(filedBadge(job({ receipt: filed('uploaded') })).upload, 'Uploaded');
-  assert.equal(filedBadge(job({ receipt: filed('unknown') })).upload, 'Upload not confirmed');
-  assert.equal(filedBadge(job({ receipt: filed('uploaded', false) })).shullScience, false);
+test('the Saved badge says only what File Butler confirmed', () => {
+  const filed = (sci) => receipt({ state: 'filed', outputs: [{ line: 'r1.o1', status: 'filed', file: 'a.pdf', sha256: 'b'.repeat(64), filed: { at: '2026-12-02T16:00:00Z', resourceId: '01M8VMA1C0KNM84VN03R9EER30', revisionId: '01M8VMA1C0KNM84VN03R9EER31', pc: { path: 'C:/x', verified: true }, ...(sci ? { shullScience: { path: 'G:/y', upload: 'in-drive-folder', ...sci } } : {}) } }] });
+  assert.deepEqual(filedBadge(job({ receipt: filed({ verified: true }) })), { at: '2026-12-02T16:00:00Z', files: 1, of: 1, pc: true, shullScience: true });
+  assert.equal(filedBadge(job({ receipt: filed({ verified: false }) })).shullScience, false);
+  assert.equal(filedBadge(job({ receipt: filed(null) })).shullScience, false, 'on this PC only');
   assert.equal(filedBadge(job({ receipt: receipt() })), null);
 });
 
@@ -173,11 +172,11 @@ test('unsuccessful generations cannot be approved or filed even with an old Read
 test('one status per job on the Review tab: your decision and File Butler\'s state never disagree', async () => {
   const { reviewStatus } = await import('../src/review/review.mjs');
   const ready = { key: 'needs-review', label: 'Needs review · File Butler: ready to file', tone: 'ok' };
-  const filed = { key: 'filed', label: 'Filed', tone: 'ok' };
+  const filed = { key: 'filed', label: 'Saved', tone: 'ok' };
   assert.deepEqual(reviewStatus(ready, undefined), { short: 'Needs review', label: ready.label, tone: 'ok' });
   assert.equal(reviewStatus(ready, { state: 'approved' }).label, 'Approved · ready to file');
   assert.equal(reviewStatus(ready, { state: 'ready-for-class' }).short, 'Ready for class');
   assert.deepEqual(reviewStatus(ready, { state: 'needs-revision' }), { short: 'Needs revision', label: 'Needs revision · not filed', tone: 'wait' });
-  assert.equal(reviewStatus(filed, { state: 'approved' }).short, 'Filed');
+  assert.equal(reviewStatus(filed, { state: 'approved' }).short, 'Saved');
   assert.equal(reviewStatus(ready, { state: 'needs-revision', sentBackAs: 'x' }).short, 'Sent back');
 });

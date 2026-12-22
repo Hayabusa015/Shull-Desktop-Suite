@@ -8,6 +8,7 @@
  * the one import it makes ("node:module") is pointed at a stand-in that hands back the shull_name.cjs
  * module already loaded from the clone, and nothing else (as File Butler's embedded engine does).
  */
+import { APP } from './name.mjs';
 import { buildPack, COURSES } from '../build.mjs';
 
 export const WORKWORK_URL = 'https://github.com/Hayabusa015/WorkWork.git';
@@ -44,7 +45,7 @@ export function pointNodeModule(src, shim) {
   const imports = [...src.matchAll(/^\s*import\s[^;]*?from\s*['"]([^'"]+)['"]/gm)].map((m) => m[1]);
   const bad = imports.filter((s) => s !== 'node:module');
   if (bad.length || imports.length !== 1) {
-    throw new Error(`WorkWork's app/curriculum.mjs now imports ${imports.join(', ') || 'nothing'}; Content Factory expects only node:module. It needs updating to read this WorkWork.`);
+    throw new Error(`WorkWork's app/curriculum.mjs now imports ${imports.join(', ') || 'nothing'}; ${APP} expects only node:module. It needs updating to read this WorkWork.`);
   }
   return src.replace(/(from\s*)['"]node:module['"]/, `$1${JSON.stringify(shim)}`);
 }
@@ -73,7 +74,7 @@ export async function loadCourses(sys, dir, toUrl) {
       cur,
       naming,
       read: (p) => {
-        if (!(p in text)) throw new Error(`Content Factory didn't read ${p}`);
+        if (!(p in text)) throw new Error(`${APP} didn't read ${p}`);
         return text[p];
       },
       commit: state.commit ?? 'unknown',

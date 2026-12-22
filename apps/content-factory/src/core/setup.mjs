@@ -150,14 +150,14 @@ export async function pullWorkWork(sys, dir) {
 export async function findOutbox(sys, chosen, { create = false } = {}) {
   const dir = chosen || defaults(sys).outbox;
   if (!(await sys.exists(dir))) {
-    if (!create) return { ok: false, dir, detail: null, problem: "The Content Factory outbox isn't made yet.", watched: false };
+    if (!create) return { ok: false, dir, detail: null, problem: "The outbox isn't made yet.", watched: false };
     await sys.mkdir(dir);
   }
   const index = await readIndex(sys, dir);
   const watched = index.state === 'ok';
   return {
     ok: true, dir, watched, detail: dir, problem: null,
-    note: watched ? 'File Butler has indexed this folder.' : index.state === 'unreadable' ? 'Cannot read the library index. Check File Butler settings.' : 'Choose this folder in File Butler → Settings → Storage & sync.',
+    note: watched ? 'File Butler has indexed this folder.' : index.state === 'unreadable' ? 'Cannot read the library index. Open Library, so File Butler writes it again.' : 'File Butler has not looked here yet. Open Library once.',
   };
 }
 

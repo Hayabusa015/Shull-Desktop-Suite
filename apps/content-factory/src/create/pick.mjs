@@ -89,7 +89,7 @@ export const summary = ({ template, course, unit, codes, split }) => {
 };
 
 // A path or title as File Butler writes it, for comparing: one separator, any letter case.
-const plainName = (s) => String(s ?? '').replace(/\\/g, '/').trim().toLowerCase();
+export const plainName = (s) => String(s ?? '').replace(/\\/g, '/').trim().toLowerCase();
 
 /**
  * Which of File Butler's sync problems stop a revision of `resource`. Each line is "<path or title>: <what>".
@@ -126,10 +126,10 @@ export async function checkLinkedLibrary(sys, dir, attempts = 60, { resource = n
     if (result.nonce !== nonce) continue;
     if (!result.issues) return;
     const list = Array.isArray(result.issueList) ? result.issueList.map(String) : null;
-    if (!list || !resource) throw new Error('Check Storage & sync in File Butler before revising. Some files need attention.');
+    if (!list || !resource) throw new Error('Check Settings, Files and sync before revising. Some files need attention.');
     const stop = blockingIssues(list, resource, resources);
-    if (stop.length) throw new Error(`Check Storage & sync in File Butler before revising this document: ${stop[0]}`);
+    if (stop.length) throw new Error(`Check Settings, Files and sync before revising this document: ${stop[0]}`);
     return;
   }
-  throw new Error('Waiting for File Butler. Open it, check Storage & sync, then try again.');
+  throw new Error('Waiting for File Butler. Open Library, then try again.');
 }

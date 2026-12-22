@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { go } from './helpers.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../..');
@@ -83,17 +84,18 @@ async function fits(page, label) {
   assert.deepEqual(clipped, [], `${label}: clipped controls`);
 }
 
+const NAMES = { create: 'New', map: 'Unit map', curriculum: 'Curriculum', queue: 'Queue', review: 'Review', library: 'Revise', rules: 'Courses and names', settings: 'This computer' };
 test('desktop views reflow when resized, with readable controls and no page overflow', async () => {
   const { page, errors } = await open();
   try {
     for (const width of [1360, 1024, 800, 560, 390, 320, 1360]) {
       await page.setViewportSize({width, height: 800});
       for (const tab of ['create', 'map', 'curriculum', 'queue', 'review', 'library', 'rules', 'settings']) {
-        await page.locator(`[data-tab="${tab}"]`).click();
+        await go(page, tab);
         await capture(page, `${process.env.SHOT_PREFIX || "after"}-${tab}-${width}`);
         await fits(page, `${tab} ${width}`);
         assert.equal(await page.locator('#main').evaluate(el => el.scrollTop), 0, 'changing tabs starts at the heading');
-        assert.equal(await page.getByRole('button', { name: tab === 'map' ? 'Unit map' : tab[0].toUpperCase() + tab.slice(1), exact: true }).count(), 1, 'icon-only navigation retains its name');
+        assert.equal(await page.getByRole('button', { name: NAMES[tab], exact: true }).count(), 1, 'the open screen keeps its name in the menu');
       }
     }
     await page.emulateMedia({colorScheme:'light'});
@@ -123,7 +125,7 @@ test('exam sliders and planner remain usable at narrow widths and after resizing
       const fill = await range.evaluate(el => el.style.getPropertyValue('--range-fill'));
       assert.ok(fill.endsWith('%'), 'slider fill follows keyboard changes');
     }
-    await page.locator('[data-tab="planner"]').click();
+    await go(page, 'planner');
     const year = new Date().getFullYear();
     await page.getByLabel('First day').fill(`${year}-01-01`);
     await page.getByLabel('Last day').fill(`${year}-12-31`);
@@ -151,7 +153,7 @@ test('Queue paths wrap with fallback fonts in a narrow window', async () => {
   try {
     await page.addStyleTag({ content: ':root { --font-body: Arial, sans-serif; --font-display: Arial, sans-serif; }' });
     await page.setViewportSize({ width: 320, height: 600 });
-    await page.locator('[data-tab="queue"]').click();
+    await go(page, 'queue');
     await page.locator('#qfoot').waitFor();
     await fits(page, 'fallback Queue');
     const foot = await page.locator('#qfoot').evaluate(el => ({width:el.clientWidth, scroll:el.scrollWidth}));

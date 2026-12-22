@@ -2,6 +2,7 @@
  * this file draws the shell (tabs, sidebar, status bar, setup and Settings), handles the page-wide clicks and
  * forms, and wires it all to the Claude desktop app's `desktop` API (plan §4, §9; playbook C1). Each tab's
  * views live in src/views/ and are installed below, in the order they always ran. src/README.md has the map. */
+import { APP } from './core/name.mjs';
 import { ICONS } from './core/icons.generated.mjs';
 import { makeSys, urlMaker } from './core/host.mjs';
 import { checkAll, ready, cloneWorkWork, findOutbox, findClaude, findWorkWork, pullWorkWork } from './core/setup.mjs';
@@ -33,6 +34,8 @@ import { install as installRules } from './views/rules.mjs';
 import { install as installPhone } from './views/phone.mjs';
 import { install as installPlanner } from './views/planner.mjs';
 import { install as installFiles } from './views/files.mjs';
+import { install as installSearch } from './views/search.mjs';
+import { install as installOpenCheck } from './views/opencheck.mjs';
 import { install as installBoard } from './views/board.mjs';
 import { install as installToday } from './views/today.mjs';
 {
@@ -46,21 +49,24 @@ import { install as installToday } from './views/today.mjs';
   const PDFJS = { js: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/pdf.min.mjs', worker: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build/pdf.worker.min.mjs', fonts: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/standard_fonts/' };
   const COURSE_ICON = { chemistry: 'flask', physics: 'atom', geology: 'mountains' };
 
-  const TABS = [
-    { id: 'today', label: 'Today', icon: 'sun' },
-    { id: 'create', label: 'Create', icon: 'pulse' },
-    { id: 'planner', label: 'Planner', icon: 'calendar' },
-    { id: 'map', label: 'Unit map', icon: 'grid' },
-    { id: 'curriculum', label: 'Curriculum', icon: 'kanban' },
-    { id: 'queue', label: 'Queue', icon: 'queue' },
-    { id: 'review', label: 'Review', icon: 'review' },
-    { id: 'library', label: 'Library', icon: 'library' },
-    { id: 'files', label: 'Files', icon: 'folder' },
-    { id: 'rules', label: 'Rules', icon: 'rules' },
-    { id: 'settings', label: 'Settings', icon: 'settings' },
+  /* Six places. A place with more than one screen has a second row with its screens; the ones File Butler draws
+   * are in views/files.mjs. A screen's id is what app.show() takes and what `state.tab` holds. */
+  const PLACES = [
+    { id: 'today', label: 'Today', icon: 'sun', screens: [['today', 'Today']] },
+    { id: 'plan', label: 'Plan', icon: 'calendar', screens: [['planner', 'Planner'], ['map', 'Unit map'], ['curriculum', 'Curriculum']] },
+    { id: 'make', label: 'Make', icon: 'pulse', screens: [['create', 'New'], ['library', 'Revise'], ['queue', 'Queue']] },
+    { id: 'review', label: 'Review', icon: 'review', screens: [['review', 'Review']] },
+    { id: 'files', label: 'Files', icon: 'folder', screens: [['files', 'Library'], ['inbox', 'Inbox'], ['onehome', 'SHULL Science'], ['filerules', 'Filing rules'], ['versions', 'Versions'], ['duplicates', 'Duplicates']] },
+    { id: 'settings', label: 'Settings', icon: 'settings', screens: [['settings', 'This computer'], ['making', 'Making documents'], ['filesettings', 'Files and Drive'], ['backup', 'Backup'], ['rules', 'Courses and names'], ['activity', 'Activity']] },
   ];
-  // What each tab becomes, and when (playbook). Shown honestly until then.
-  const LATER = {};
+  // SHULL Science in Google Drive needs no backup of its own (ADR-0029).
+  const HOME_PLACES = PLACES.map((p) => ({ ...p, screens: p.screens.filter(([id]) => id !== 'backup') }));
+  // Away from the PC there are only these.
+  const PHONE_PLACES = [
+    { id: 'make', label: 'Create', icon: 'pulse', screens: [['create', 'Create']] },
+    { id: 'plan', label: 'Planner', icon: 'calendar', screens: [['planner', 'Planner']] },
+    { id: 'queue', label: 'Queue', icon: 'queue', screens: [['queue', 'Queue']] },
+  ];
 
   const pref = (k, d) => { try { return JSON.parse(localStorage.getItem(`cf.${k}`)) ?? d; } catch { return d; } };
   const keep = (k, v) => { try { localStorage.setItem(`cf.${k}`, JSON.stringify(v)); } catch { /* fine */ } };
@@ -68,7 +74,7 @@ import { install as installToday } from './views/today.mjs';
   const state = {
     mode: 'opening', // opening | browser | phone | gate | setup | ready
     desktop: null, sys: null, settings: {}, checks: null, pack: null, packError: null,
-    permission: null, tab: pref('hasPlan', false) ? 'today' : pref('tab', 'create'), sel: pref('sel', null), open: pref('open', {}),
+    permission: null, tab: pref('hasPlan', false) ? 'today' : pref('tab', 'create'), sel: pref('sel', null),
     busy: {}, editing: null, installState: null,
     notes: pref('notes', {}), options: pref('options', {}), forms: {}, refs: {}, refError: null, promptEdit: null, device: 'this-computer',
     hiddenTypes: pref('hiddenTypes', []), revise: null, libFilter: { course: '', text: '' },
@@ -162,150 +168,122 @@ import { install as installToday } from './views/today.mjs';
   installRipple();
 
   /* ---------- app icon: drawn, never a stock tile ---------- */
-  /* The app icon: the shared Laboratory Graphite mark (packages/design-system/logo.svg), drawn here
-   * because the host wants a data URL synchronously. Same shapes, same colours as the SVG. */
+  /* The suite's mark (packages/design-system/logo.svg), drawn here because the host wants a data URL
+   * synchronously. Same shapes, same colours as the SVG. */
   function drawIcon(px = 256) {
     const c = document.createElement('canvas');
     c.width = c.height = px;
-    const g = c.getContext('2d');
+    const g = c.getContext('2d'), ink = '#080809';
     g.scale(px / 256, px / 256);
-    g.beginPath(); g.roundRect(4, 4, 248, 248, 44); g.fillStyle = '#1A1D20'; g.fill();
-    g.lineWidth = 9; g.strokeStyle = '#6B95BD';
-    g.beginPath(); g.arc(128, 128, 88, 0, Math.PI * 2); g.stroke();
-    g.fillStyle = '#6B95BD';
-    for (const [x, y] of [[189, 65], [67, 191]]) { g.beginPath(); g.arc(x, y, 12, 0, Math.PI * 2); g.fill(); }
-    const wave = new Path2D('M16 134 H74 L94 94 L116 178 L140 54 L164 178 L186 94 L206 134 H240');
-    g.lineJoin = g.lineCap = 'round'; g.lineWidth = 12; g.strokeStyle = '#A7D26F'; g.stroke(wave);
+    g.beginPath(); g.roundRect(4, 4, 248, 248, 60); g.fillStyle = '#FF6B2C'; g.fill();
+    g.strokeStyle = g.fillStyle = ink; g.lineJoin = g.lineCap = 'round';
+    g.globalAlpha = 0.34; g.lineWidth = 11; g.beginPath(); g.arc(128, 128, 84, 0, Math.PI * 2); g.stroke(); g.globalAlpha = 1;
+    for (const [x, y] of [[187, 69], [69, 187]]) { g.beginPath(); g.arc(x, y, 13, 0, Math.PI * 2); g.fill(); }
+    g.lineWidth = 16; g.stroke(new Path2D('M30 134 H76 L95 96 L116 174 L140 62 L163 174 L182 100 L200 134 H226'));
     return c.toDataURL('image/png');
   }
-  $('#brand-tile').innerHTML = '<img src="logo.svg" alt="" width="40" height="40">';
+  $('#brand-tile').innerHTML = '<img src="logo.svg" alt="" width="32" height="32">';
+  $('#find-open').innerHTML = `${icon('search', { size: 16 })}<span>Search everything</span><span class="kbd">Ctrl K</span>`;
 
   /* ---------- tabs ---------- */
+  const places = () => (state.mode === 'phone' ? PHONE_PLACES : state.home?.oneHome ? HOME_PLACES : PLACES);
+  const placeOf = (screen) => places().find((p) => p.screens.some(([id]) => id === screen)) ?? places()[0];
+  /** What waits on a screen: a number, or "!" for a question that holds up a job. */
+  const waits = (screen) => (screen === 'queue' ? (state.asking ? '!' : 0) : { review: state.reviewCount, inbox: state.inboxCount, duplicates: state.duplicateCount }[screen] ?? 0);
+  const count = (n) => (n === '!' ? '<b class="tabcount ask" aria-label="Waiting for your answer">!</b>' : n ? `<b class="tabcount" aria-label="${n} waiting">${n}</b>` : '');
   function renderTabs() {
-    const nav = $('#tabs');
-    nav.querySelectorAll('.tab').forEach((b) => b.remove());
-    nav.insertAdjacentHTML('beforeend', shownTabs().map((t) =>
-      `<button type="button" class="tab press" data-tab="${t.id}" aria-label="${t.label}" title="${t.label}" ${state.tab === t.id ? 'aria-current="page"' : ''}>${icon(t.icon, { duo: state.tab === t.id })}<span>${t.label}</span>${t.id === 'queue' && state.asking ? '<b class="tabcount ask" aria-label="Waiting for your answer">!</b>' : ''}${t.id === 'review' && state.reviewCount ? `<b class="tabcount" aria-label="${state.reviewCount} to review">${state.reviewCount}</b>` : ''}${t.id === 'files' && state.filesWaiting ? `<b class="tabcount" aria-label="${state.filesWaiting} waiting in File Butler">${state.filesWaiting}</b>` : ''}</button>`).join(''));
-    requestAnimationFrame(moveGlow);
+    const here = placeOf(state.tab), nav = $('#tabs');
+    // Until this computer is set up, only the files have more than one screen that works.
+    const inside = here.screens.length > 1 && (state.mode === 'ready' || (state.mode === 'setup' && here.id === 'files'));
+    const had = nav.contains(document.activeElement) ? document.activeElement.dataset : null;
+    nav.innerHTML = places().map((p) => {
+      // Duplicates can wait: they count on their own screen, not on the place. An open place's screens carry the counts.
+      const on = p === here, n = on && inside ? 0 : p.screens.filter(([id]) => id !== 'duplicates').map(([id]) => waits(id)).find(Boolean);
+      const button = `<button type="button" class="tab press" data-place="${p.id}" ${on ? `aria-current="${inside ? 'true' : 'page'}"` : ''}>${icon(p.icon, { size: 18 })}<span>${p.label}</span>${count(n)}</button>`;
+      return on && inside ? `${button}<div class="screens" role="group" aria-label="${p.label}">${p.screens.map(([id, label]) => `<button type="button" class="screen press" data-screen="${id}" ${id === state.tab ? 'aria-current="page"' : ''}><span>${label}</span>${count(waits(id))}</button>`).join('')}</div>` : button;
+    }).join('');
+    $('#find-open').hidden = state.mode !== 'ready';
+    if (had) $(had.place ? `.tab[data-place="${had.place}"]` : `.screen[data-screen="${had.screen}"]`)?.focus({ preventScroll: true });
   }
-  const PHONE_TABS = new Set(['create', 'planner', 'queue']);
-  const shownTabs = () => (state.mode === 'phone' ? TABS.filter((t) => PHONE_TABS.has(t.id)) : TABS);
-  function moveGlow() {
-    const on = $(`.tab[data-tab="${state.tab}"]`);
-    const glow = $('#tab-glow');
-    if (!on) return;
-    glow.style.width = `${on.offsetWidth}px`;
-    glow.style.transform = `translateX(${on.offsetLeft}px)`;
+  /** The menu for a screen that is there already. Its place opens there again next time. */
+  function showing(screen) {
+    state.tab = screen;
+    keep('tab', screen);
+    keep('last', { ...pref('last', {}), [placeOf(screen).id]: screen });
+    renderTabs();
   }
-  addEventListener('resize', moveGlow);
-  document.fonts.ready.then(moveGlow);
-  $('#tabs').addEventListener('click', (e) => {
-    const b = e.target.closest('.tab');
-    if (!b) return;
-    state.tab = b.dataset.tab;
-    keep('tab', state.tab);
-    document.querySelectorAll('.tab').forEach((x) => {
-      const on = x.dataset.tab === state.tab;
-      x.toggleAttribute('aria-current', on);
-      if (on) x.setAttribute('aria-current', 'page');
-      const t = TABS.find((y) => y.id === x.dataset.tab);
-      x.querySelector('svg').outerHTML = icon(t.icon, { duo: on });
-    });
-    moveGlow();
+  function show(screen) {
+    showing(screen);
     renderMain();
     $('#main').scrollTop = 0;
-  });
-
-  /* ---------- sidebar: courses -> units (-> sections) from DECISIONS.md ---------- */
-  $('#rail-toggle').innerHTML = icon('sidebar');
-  const setRail = (on) => { $('#body').classList.toggle('rail', on); keep('rail', on); $('#rail-toggle').setAttribute('aria-label', on ? 'Expand the sidebar' : 'Collapse the sidebar'); };
-  setRail(pref('rail', false));
-  $('#rail-toggle').addEventListener('click', () => setRail(!$('#body').classList.contains('rail')));
-
-  function renderTree() {
-    const tree = $('#tree');
-    if (!state.pack) {
-      tree.innerHTML = `<li class="tree-empty lbl">${state.packError ? esc(state.packError) : 'The course tree appears once WorkWork is set up.'}</li>`;
-      return;
-    }
-    tree.innerHTML = courseList(state.pack).map((c) => {
-      const open = state.open[c.slug] ?? (state.sel?.course === c.slug);
-      return `<li data-course="${c.slug}">
-        <button type="button" class="tree-row course press" data-toggle="${c.slug}" aria-expanded="${open}" title="${esc(c.name)}">
-          <span class="tw${open ? ' open' : ''}">${icon('caret', { size: 12 })}</span><span class="cicon">${icon(COURSE_ICON[c.slug], { size: 18, duo: true })}</span>
-          <span class="tname">${esc(c.name)}</span><span class="count">${c.units.length}</span></button>
-        ${open ? `<ul>${c.units.map((u) => {
-          const on = state.sel?.course === c.slug && state.sel?.unit === u.number;
-          return `<li><button type="button" class="tree-row press" data-unit="${c.slug}:${u.number}" ${on ? 'aria-current="true"' : ''} title="Unit ${u.number} · ${esc(u.title)}">
-            <span class="ucode">U${u.number}</span><span class="tname">${esc(u.title)}</span>${ring(unitProgress(c, u))}<span class="count">${u.sections.length}</span></button></li>`;
-        }).join('')}</ul>` : ''}
-      </li>`;
-    }).join('');
   }
-  $('#tree').addEventListener('click', (e) => {
-    const t = e.target.closest('[data-toggle]');
-    if (t) {
-      const slug = t.dataset.toggle;
-      if ($('#body').classList.contains('rail')) setRail(false);
-      state.open[slug] = !(state.open[slug] ?? (state.sel?.course === slug));
-      keep('open', state.open);
-      renderTree();
-      return;
-    }
-    const u = e.target.closest('[data-unit]');
-    if (u) {
-      const [course, unit] = u.dataset.unit.split(':');
-      state.sel = { course, unit: Number(unit) };
-      keep('sel', state.sel);
-      if (state.tab !== 'create') $('.tab[data-tab="create"]').click();
-      renderTree();
-      renderMain();
-      if (state.gallery) loadPreviews();
-    }
+  $('#tabs').addEventListener('click', (e) => {
+    const screen = e.target.closest('.screen');
+    if (screen) { show(screen.dataset.screen); return; }
+    const p = places().find((x) => x.id === e.target.closest('.tab')?.dataset.place);
+    if (!p) return;
+    const last = pref('last', {})[p.id];
+    show(p.screens.some(([id]) => id === last) ? last : p.screens[0][0]);
   });
 
-  /* ---------- status bar ---------- */
+  /* ---------- status line ---------- */
+  /** What stops a day's work on this computer, in plain words, with the screen that has the way to fix it. */
+  const filesNow = (c) => app.filesStatus() ?? (state.connection ? statusLine(state.connection) : c.outbox?.ok ? null : { tone: 'warn', text: 'No folder for finished documents yet' });
+  function troubles() {
+    const c = state.checks, list = [];
+    if (state.packError) list.push(["The course files couldn't be read", 'settings']);
+    else if (!c.workwork?.ok) list.push(["WorkWork isn't set up", 'settings']);
+    if (state.settings.provider === 'codex' ? !c.codex?.ok : !c.claude?.ok) list.push([state.settings.provider === 'codex' ? 'Codex needs its sign-in checked' : "Claude Code wasn't found", 'settings']);
+    const files = filesNow(c);
+    if (files?.tone === 'warn') list.push([files.text, files.screen ?? 'settings']);
+    return list;
+  }
   function renderStatus() {
-    const c = state.checks;
-    const parts = [];
-    if (state.mode === 'browser') parts.push('<span><i class="dot"></i>Runs as a desktop app</span>');
-    if (state.mode === 'phone') {
+    const c = state.checks, facts = [];
+    let line;
+    if (state.mode === 'browser') line = '<span><i class="dot"></i>Runs as a desktop app</span>';
+    else if (state.mode === 'phone') {
       const st = state.remote.status, cat = state.remote.catalog;
-      parts.push(`<span><i class="dot ${pcOpen(st) ? 'ok' : ''}"></i>${st ? `${esc(st.device ?? 'Your PC')}: ${pcOpen(st) ? 'open now' : `last open ${esc(when(st.seenAt))}`}` : 'Your PC: not seen yet'}</span>`);
-      if (cat?.commit) parts.push(`<span>${icon('git', { size: 15 })}Courses from WorkWork <span class="mono">${esc(String(cat.commit).slice(0, 7))}</span></span>`);
+      line = `<span><i class="dot ${pcOpen(st) ? 'ok' : ''}"></i>${st ? `${esc(st.device ?? 'Your PC')}: ${pcOpen(st) ? 'open now' : `last open ${esc(when(st.seenAt))}`}` : 'Your PC: not seen yet'}</span>`;
+      if (cat?.commit) facts.push(`<span>WorkWork ${esc(String(cat.commit).slice(0, 7))}</span>`);
+    } else if (!c) line = '<span><i class="dot"></i>Checking this computer…</span>';
+    else {
+      const bad = troubles(), files = filesNow(c);
+      const update = app.filesStatus()?.update;
+      if (update && !bad.length) facts.push(`<button type="button" class="linkish" data-act="status" data-screen-id="filesettings">File Butler ${esc(update)} is ready to install</button>`);
+      line = bad.length ? `<button type="button" class="statusline press" data-act="status" data-screen-id="${bad[0][1]}"><i class="dot warn"></i>${bad.map(([t]) => esc(t)).join(' · ')}</button>` : `<span><i class="dot ${files?.tone ?? 'ok'}"></i>${esc((state.connection?.connected && !app.filesStatus() ? null : files?.text) ?? 'Everything is working')}</span>`;
     }
-    if (state.pack) {
-      parts.push(`<span title="${esc(state.pack.origin.dir)}">${icon('git', { size: 15 })}WorkWork <span class="mono">${esc(state.pack.commit.slice(0, 7))}</span>${state.pack.origin.localChanges ? ' · local changes' : ''}</span>`);
-    } else if (c) parts.push(`<span><i class="dot warn"></i>WorkWork: ${c.workwork?.ok ? 'reading…' : 'not set up'}</span>`);
-    if (c) {
-      parts.push(`<span class="status-codex"><i class="dot ${c.codex?.ok ? 'ok' : 'warn'}"></i>${c.codex?.ok ? 'Codex · ChatGPT' : 'Codex · check sign-in in Settings'}</span>`);
-      parts.push(`<span class="status-claude"><i class="dot ${c.claude?.ok ? 'ok' : 'warn'}"></i>${c.claude?.ok ? esc(c.claude.detail) : 'Claude Code not found'}</span>`);
-      const fbs = app.filesStatus() ?? (state.connection ? statusLine(state.connection) : { tone: c.outbox?.watched ? 'ok' : c.outbox?.ok ? '' : 'warn', text: `File Butler: ${c.outbox?.watched ? 'library index found' : c.outbox?.ok ? 'not watching yet' : 'no outbox'}` });
-      parts.push(`<span><i class="dot ${fbs.tone}"></i>${esc(fbs.text)}</span>`);
-    }
-    if (state.mode !== 'browser' && state.mode !== 'phone') parts.push(`<span><i class="dot ${state.remote.store ? 'ok' : ''}"></i>${state.remote.store ? 'Phone jobs: on' : 'Sync: not set up yet'}</span>`);
+    if (state.pack) facts.push(`<span title="${esc(state.pack.origin.dir)}">WorkWork ${esc(state.pack.commit.slice(0, 7))}${state.pack.origin.localChanges ? ' + local changes' : ''}</span>`);
     // The published version (stamped at publish; none in the repository or the tests).
-    if (BUILD) parts.push(`<span title="Content Factory ${esc(BUILD.version)}, published ${esc(new Date(BUILD.publishedAt).toLocaleString())}">Content Factory <span class="mono">${esc(String(BUILD.commit).slice(0, 7))}</span></span>`);
-    $('#status').innerHTML = parts.join('');
+    if (BUILD) facts.push(`<span title="${APP} ${esc(BUILD.version)}, published ${esc(new Date(BUILD.publishedAt).toLocaleString())}">Version ${esc(String(BUILD.commit).slice(0, 7))}</span>`);
+    $('#status').innerHTML = `${line}${facts.length ? `<span class="facts">${facts.join('')}</span>` : ''}`;
   }
 
   /* ---------- main ---------- */
+  /** Draw the screen again while the window is still opening, keeping what was typed in its forms meanwhile. */
+  function refreshMain() {
+    const typed = [...$('#main').querySelectorAll('form[data-form]')].map((f) => [f.dataset.form, [...f.elements].filter((x) => x.name && x.type !== 'checkbox' && x.type !== 'radio').map((x) => [x.name, x.value, x === document.activeElement])]);
+    renderMain();
+    for (const [form, fields] of typed) {
+      const f = $('#main').querySelector(`form[data-form="${form}"]`);
+      if (f) for (const [name, value, focused] of fields) { const x = f.elements[name]; if (!x || !('value' in x)) continue; x.value = value; if (focused) x.focus({ preventScroll: true }); }
+    }
+  }
   function renderMain() {
     const creating = state.tab === 'create' || (state.tab === 'library' && state.revise);
     document.documentElement.dataset.creator = creating && ['ready', 'phone'].includes(state.mode)
       ? (state.settings.provider === 'codex' ? 'codex' : 'claude') : '';
     const m = $('#main');
     // The files are there whether or not WorkWork and the rest are set up.
-    const files = state.tab === 'files' && ['ready', 'setup'].includes(state.mode);
-    app.showFiles(files);
-    if (files) return;
-    if (state.mode === 'opening') { m.innerHTML = '<p class="loading">Opening Content Factory…</p>'; return; }
+    if (app.showFiles(['ready', 'setup'].includes(state.mode) ? state.tab : null)) return;
+    if (state.mode === 'opening') { m.innerHTML = '<p class="loading">Opening ' + APP + '…</p>'; return; }
     // The Planner opens anywhere, a plain browser included (plan §10): it needs no desktop access.
     if (state.tab === 'planner') { m.innerHTML = plannerView(); return; }
     if (state.mode === 'phone') { m.innerHTML = state.tab === 'queue' ? phoneQueueView() : phoneCreateView(); return; }
     if (state.mode === 'browser') { m.innerHTML = browserView(); return; }
     if (state.mode === 'gate') { m.innerHTML = gateView(); return; }
     if (state.tab === 'settings' || state.mode === 'setup') { m.innerHTML = setupView(state.mode === 'setup'); return; }
+    if (state.tab === 'making') { m.innerHTML = `<h1 class="page-title">Making documents</h1>${jobsSettingsView()}`; return; }
     if (state.tab === 'rules') { m.innerHTML = rulesView(); return; }
     if (state.tab === 'create') { m.innerHTML = createView(); return; }
     if (state.tab === 'queue') { m.innerHTML = queueView(); mountTerminal(); return; }
@@ -313,14 +291,12 @@ import { install as installToday } from './views/today.mjs';
     if (state.tab === 'library') { m.innerHTML = libraryView(); return; }
     if (state.tab === 'today') { m.innerHTML = app.todayView(); return; }
     if (state.tab === 'map') { m.innerHTML = mapView(); return; }
-    if (state.tab === 'curriculum') { m.innerHTML = app.boardView(); app.mountBoard(); return; }
-    const [title, what] = LATER[state.tab];
-    m.innerHTML = `<h1 class="page-title">${esc(title)}</h1><div class="card placeholder"><p class="lede" style="margin:0">${esc(what)}</p><p class="next-note">Not built yet. It arrives in a later step of the build.</p></div>`;
+    if (state.tab === 'curriculum') { m.innerHTML = app.boardView(); app.mountBoard(); }
   }
 
   function browserView() {
     const can = state.installState === 'available', inst = state.installState === 'installed';
-    return `<div class="card gate"><h2>Content Factory runs as a desktop app</h2>
+    return `<div class="card gate"><h2>${APP} runs as a desktop app</h2>
       <p>It works with files and programs on your computer (Claude Code, your WorkWork folder, File Butler's outbox), so it opens in its own window from the Claude desktop app.</p>
       ${can ? `<button type="button" class="btn primary press" data-act="install">${icon('download')}Install as app</button>`
         : inst && state.desktop?.install?.open ? `<button type="button" class="btn primary press" data-act="open-app">Open the app</button>`
@@ -329,7 +305,7 @@ import { install as installToday } from './views/today.mjs';
 
   function gateView() {
     const p = state.permission;
-    return `<div class="card gate"><h2>Content Factory needs access to this computer</h2>
+    return `<div class="card gate"><h2>${APP} needs access to this computer</h2>
       <p>To find Claude Code, read your WorkWork folder and leave documents in File Butler's outbox, it needs full access to files and programs. It never deletes or replaces your files; anything it would change is shown first.</p>
       ${p === 'denied' ? `<p>Access was turned off for this app.</p><button type="button" class="btn primary press" data-act="manage">Open permissions</button>`
         : p === 'unavailable' ? '<p>Access isn\'t available in this window right now. If Claude is still signing in, wait a moment and reopen the app.</p><button type="button" class="btn press" data-act="recheck-perm">Try again</button>'
@@ -340,8 +316,8 @@ import { install as installToday } from './views/today.mjs';
     ['claude', 'Claude Code', 'Default document creator.'],
     ['codex', 'Codex CLI', 'Optional creator using ChatGPT sign-in.'],
     ['workwork', 'WorkWork', 'The rules, templates and curriculum. Read live, never copied.'],
-    ['outbox', 'Content Factory outbox', 'Where finished documents wait for File Butler.'],
-    ['fileButler', 'File Butler', 'Files and backs up what Content Factory makes.'],
+    ['outbox', 'Outbox', 'Where finished documents wait until you save them.'],
+    ['fileButler', 'File Butler', 'Saves what is made here into SHULL Science.'],
     ['git', 'Git', 'Gets WorkWork and keeps it current.'],
     ['python', 'Python 3', "Runs WorkWork's document builders."],
     ['libreoffice', 'LibreOffice', 'Makes PDFs and page previews.'],
@@ -350,13 +326,17 @@ import { install as installToday } from './views/today.mjs';
 
   /** Connect File Butler: each step, what was found, and what to do (playbook C10). */
   function connectView() {
-    const cn = state.connection;
+    const cn = state.connection, other = app.foldersDiffer();
     if (!state.checks) return '';
+    if (other) return `<section class="connect" aria-label="Connect File Butler"><h2>File Butler looks in another folder</h2>
+      <p class="det">${[other.outbox && 'It collects finished documents from a different folder than the one this window puts them in.', other.rules && 'It reads the course rules from a different WorkWork folder.'].filter(Boolean).join(' ')}</p>
+      <button type="button" class="btn primary press" data-act="same-folders">Use the same folders</button></section>`;
+    if (cn?.connected) return ''; // its row in the list says so
     if (!cn) return `<section class="connect"><h2>Connect File Butler</h2><p class="det">Couldn't read File Butler's side just now. Choose Check again.</p></section>`;
     const items = cn.steps.map((s) => `<li class="cstep ${s.state}" data-step="${s.id}"><span class="st">${s.state === 'ok' ? icon('check', { size: 14 }) : s.state === 'bad' ? icon('warn', { size: 14 }) : icon('info', { size: 14 })}</span>
       <div><div class="name">${esc(s.label)}</div><div class="det">${esc(s.detail)}</div>${s.fix ? `<div class="fix">${esc(s.fix)}</div>` : ''}</div></li>`).join('');
-    return `<section class="connect ${cn.connected ? 'ok' : ''}" aria-label="Connect File Butler"><h2>Connect File Butler</h2>
-      <p class="det">${esc(cn.connected ? `Connected via the library index. Keep File Butler open to process File requests. It needs File Butler ${MIN_FILE_BUTLER} or newer, open from your Teaching profile.` : cn.headline)}</p>
+    return `<section class="connect" aria-label="Connect File Butler"><h2>Connect File Butler</h2>
+      <p class="det">${esc(cn.headline)}</p>
       <ol class="csteps">${items}</ol></section>`;
   }
 
@@ -364,13 +344,15 @@ import { install as installToday } from './views/today.mjs';
   function jobsSettingsView() {
     const on = state.settings.autoFinish !== false;
     const outbox = state.checks?.outbox?.dir;
-    return `<section class="jobset" aria-label="Jobs"><h2>Jobs</h2>
+    return `<section class="jobset" aria-label="Jobs">
       <div class="jobrow"><div><div class="name">Finish jobs by themselves</div>
-        <div class="det">${on ? 'When the creator says the job is done, Content Factory closes it and File Butler checks the files. You only press Finished if a job gets stuck.' : 'You press Finished when the creator says the job is done.'}</div></div>
+        <div class="det">${on ? 'When the creator says the job is done, ' + APP + ' closes it and File Butler checks the files. You only press Finished if a job gets stuck.' : 'You press Finished when the creator says the job is done.'}</div></div>
         <div class="seg" role="group" aria-label="Finish jobs by themselves">${[['on', 'On'], ['off', 'Off']].map(([v, l]) => `<button type="button" data-act="auto-finish" data-v="${v}" aria-pressed="${(v === 'on') === on}">${l}</button>`).join('')}</div></div>
       <div class="jobrow"><div><div class="name">Windows alerts</div>
-        <div class="det">When Content Factory isn't in front: a job is ready to review, a job needs you, or the creator stopped to ask a question.</div></div>
+        <div class="det">When ${APP} isn't in front: a job is ready to review, a job needs you, or the creator stopped to ask a question.</div></div>
         <div class="seg" role="group" aria-label="Windows alerts">${[['on', 'On'], ['off', 'Off']].map(([v, l]) => `<button type="button" data-act="alerts" data-v="${v}" aria-pressed="${(v === 'on') === (state.settings.alerts !== false)}">${l}</button>`).join('')}</div></div>
+      <div class="jobrow" data-row="phone"><div><div class="name">Jobs from your phone</div>
+        <div class="det">${state.remote.store ? 'On. Open ' + APP + ' in the Claude app on your phone, and what you send there is made on this computer.' : esc(state.remote.error ?? 'Off on this computer: the shared storage could not be reached.')}</div></div></div>
       <div class="jobrow"><div><div class="name">Document creator</div>
         <div class="det">Changing the creator beside Generate also saves it here. Queued jobs keep their selection. Use /status in Codex or /usage in Claude Code to check limits. Account credits or extra usage may apply.</div></div>
         ${providerTabs(state.settings.provider)}</div>
@@ -423,7 +405,8 @@ import { install as installToday } from './views/today.mjs';
     const rows = ROWS.map(([k, name, why]) => {
       const r = c?.[k];
       const cls = !r ? 'wait' : r.ok ? 'ok' : NEEDED.has(k) ? 'bad' : 'soft';
-      const det = r?.ok ? (r.note ? `${r.detail} · ${r.note}` : r.detail) : (r?.problem ?? why);
+      const joined = k === 'fileButler' && r?.ok && (app.filesStatus()?.tone === 'ok' || state.connection?.connected);
+      const det = r?.ok ? [r.detail, r.note, joined && 'connected'].filter(Boolean).join(' · ') : (r?.problem ?? why);
       const acts = [];
       if (k === 'claude') acts.push(`<button type="button" class="btn press" data-edit="claude">Choose where claude is…</button>`);
       if (k === 'workwork') {
@@ -445,13 +428,12 @@ import { install as installToday } from './views/today.mjs';
       </li>`;
     }).join('');
     const done = ready(c);
-    return `<h1 class="page-title">${first ? 'Set up Content Factory' : 'Settings'}</h1>
-      <p class="lede">${first ? 'A one-time check of this computer. Each item says what it is for, and what to do if it is missing.' : 'What this computer has, and where Content Factory looks for it.'}</p>
+    return `<h1 class="page-title">${first ? 'Set up ' + APP : 'This computer'}</h1>
+      <p class="lede">${first ? 'A one-time check of this computer. Each item says what it is for, and what to do if it is missing.' : 'What this computer has, and where ' + APP + ' looks for it.'}</p>
       <ul class="checks">${rows}</ul>
       ${connectView()}
-      ${first ? '' : jobsSettingsView()}
       <div class="setup-foot"><button type="button" class="btn press${state.busy.check ? ' busy' : ''}" data-act="check" ${state.busy.check ? 'disabled' : ''}>${icon('refresh', { size: 16 })}Check again</button>
-        ${first && done ? `<button type="button" class="btn primary press" data-act="finish">Open Content Factory</button>` : ''}
+        ${first && done ? `<button type="button" class="btn primary press" data-act="finish">Open ${APP}</button>` : ''}
         ${first && !done && c ? '<span class="det">Claude Code, WorkWork and the outbox are needed to continue.</span>' : ''}</div>`;
   }
 
@@ -476,7 +458,7 @@ import { install as installToday } from './views/today.mjs';
   }
 
   /* ---------- the page's parts (src/views): each installs its functions on `app` ---------- */
-  Object.assign(app, { $, COURSE_ICON, PDFJS, XTERM, currentUnit, drawIcon, esc, icon, keep, readCourses, renderMain, renderStatus, renderTabs, renderTree, state, toast, whyNoPack });
+  Object.assign(app, { $, COURSE_ICON, PDFJS, XTERM, currentUnit, drawIcon, esc, icon, keep, readCourses, renderMain, renderStatus, renderTabs, show, showing, places, state, toast, whyNoPack });
   installCreate(app);
   installWholeUnit(app);
 
@@ -524,11 +506,14 @@ import { install as installToday } from './views/today.mjs';
   installBoard(app);
 
   installFiles(app);
+  installSearch(app);
+  installOpenCheck(app);
 
   /* ---------- actions ---------- */
   const busy = async (key, fn) => {
-    state.busy[key] = true; renderMain();
-    try { return await fn(); } finally { state.busy[key] = false; renderMain(); }
+    const draw = key === 'check' ? refreshMain : renderMain; // the checks run while the window opens
+    state.busy[key] = true; draw();
+    try { return await fn(); } finally { state.busy[key] = false; draw(); }
   };
   const fail = (e) => toast(String(e?.message ?? e).replace(/^E[A-Z]+:\s*/, ''), { tone: 'bad', action: state.genError ? { label: 'Try again', act: state.genError.act } : null });
   Object.assign(app, { fail });
@@ -543,6 +528,7 @@ import { install as installToday } from './views/today.mjs';
       ]).catch(() => null);
     });
     renderStatus();
+    app.lookForFiles();
     if (ready(state.checks)) await readCourses();
   }
 
@@ -572,9 +558,9 @@ import { install as installToday } from './views/today.mjs';
     } finally {
       u.release();
     }
-    renderTree(); renderStatus(); renderMain();
+    renderStatus(); refreshMain();
     state.gallery = await loadGallery(state.sys, dir).catch((e) => ({ problem: `The template previews couldn't be read: ${String(e?.message ?? e)}`, families: [], unpreviewed: [] }));
-    renderMain();
+    refreshMain();
     loadPreviews();
     await startControl();
     await refreshLibrary();
@@ -604,6 +590,7 @@ import { install as installToday } from './views/today.mjs';
     state.settings = await loadSettings(state.sys);
     state.mode = state.settings.setupDone ? 'ready' : 'setup';
     renderMain();
+    if (state.mode === 'ready') app.openCheck().catch(fail);
     try {
       await runChecks();
     } catch (e) {
@@ -664,7 +651,8 @@ import { install as installToday } from './views/today.mjs';
     }
     try {
       if (await app.todayAct(act, b)) return;
-      if (app.filesAct(act)) return;
+      if (act === 'status') { show(b.dataset.screenId); return; }
+      if (app.filesAct(act) || await app.checkAct(act)) return;
       if (await plannerAct(act, b)) return;
       if (await phoneAct(act, b)) return;
       if (act?.startsWith('zoom-') && zoomAct(act, b)) return;
@@ -675,7 +663,7 @@ import { install as installToday } from './views/today.mjs';
       if (act === 'pages-size') { state.pageSize = b.dataset.v; keep('pageSize', state.pageSize); rerenderReview(true); return; }
       if (act === 'install') {
         const r = await state.desktop.install.request();
-        if (r === 'installed') toast('Installing. Open Content Factory from your apps when it finishes.');
+        if (r === 'installed') toast('Installing. Open ' + APP + ' from your apps when it finishes.');
       } else if (act === 'open-app') {
         await state.desktop.install.open();
       } else if (act === 'allow') {
@@ -704,7 +692,7 @@ import { install as installToday } from './views/today.mjs';
       } else if (act === 'outbox') {
         state.checks.outbox = await findOutbox(state.sys, state.settings.outbox, { create: true });
         state.connection = await checkConnection(state.sys, state.checks);
-        toast('Outbox made. Check the same folder in File Butler → Settings → Storage & sync.');
+        toast('Outbox made.');
         renderMain(); renderStatus();
         if (ready(state.checks)) await readCourses();
       } else if (act === 'variant') {
@@ -715,9 +703,9 @@ import { install as installToday } from './views/today.mjs';
       } else if (act === 'course') {
         const c = courseList(state.pack).find((x) => x.slug === b.dataset.c);
         const u = c.units.find((x) => x.sections.length && x.number >= 1) ?? c.units[0];
-        state.sel = { course: c.slug, unit: u.number }; keep('sel', state.sel); renderTree(); renderMain(); loadPreviews();
+        state.sel = { course: c.slug, unit: u.number }; keep('sel', state.sel); renderMain(); loadPreviews();
       } else if (act === 'unit') {
-        state.sel = { course: b.dataset.c, unit: Number(b.dataset.u) }; keep('sel', state.sel); renderTree(); renderMain();
+        state.sel = { course: b.dataset.c, unit: Number(b.dataset.u) }; keep('sel', state.sel); renderMain();
       } else if (act === 'section' || act === 'all-sections' || act === 'no-sections') {
         const { course, unit } = currentUnit();
         const key = `${course.slug}:${unit.number}`;
@@ -741,7 +729,7 @@ import { install as installToday } from './views/today.mjs';
         renderReviewParts(); rerenderReview(true); refreshMap();
         if (act === 'approve-save') {
           const f = fileState(job);
-          if (!f.can || f.key !== 'ready') throw new Error(f.why || 'Approval saved. Check filing status.');
+          if (!f.can || f.key !== 'ready') throw new Error(f.why || 'It is approved. Look at how saving went below.');
           await writeFileRequest(state.sys, job, { version: CF_VERSION });
           await state.ctl.refresh();
           toast('Approved. Waiting for File Butler to confirm both copies.');
@@ -781,7 +769,7 @@ import { install as installToday } from './views/today.mjs';
         await navigator.clipboard.writeText(j?.prompt ?? '').then(() => toast('Prompt copied.'), () => toast("Couldn't copy. Select the text and copy it."));
       } else if (act === 'map-exam') {
         state.exam = b.dataset.v; keep('exam', state.exam); state.promptEdit = null;
-        $('.tab[data-tab="create"]').click();
+        app.show('create');
       } else if (act === 'xunit' || act === 'xsec' || act === 'xnone') {
         const { course } = currentUnit();
         const picks = { ...examPicksFor(course) };
@@ -800,9 +788,9 @@ import { install as installToday } from './views/today.mjs';
       } else if (act === 'map-course') {
         const c = courseList(state.pack).find((x) => x.slug === b.dataset.c);
         const u = c?.units.find((x) => x.number >= 1) ?? c?.units[0];
-        if (c && u) { state.sel = { course: c.slug, unit: u.number }; keep('sel', state.sel); renderTree(); renderMain(); }
+        if (c && u) { state.sel = { course: c.slug, unit: u.number }; keep('sel', state.sel); renderMain(); }
       } else if (act === 'map-unit') {
-        state.sel = { course: b.dataset.c, unit: Number(b.dataset.u) }; keep('sel', state.sel); renderTree(); renderMain();
+        state.sel = { course: b.dataset.c, unit: Number(b.dataset.u) }; keep('sel', state.sel); renderMain();
       } else if (act === 'lib-course') {
         state.libFilter = { ...state.libFilter, course: b.dataset.c }; renderMain();
       } else if (act === 'revise') {
@@ -817,7 +805,7 @@ import { install as installToday } from './views/today.mjs';
         try { await app.sendBack(b.dataset.id); } finally { b.disabled = false; }
       } else if (act === 'open-queue-job') {
         state.viewJob = b.dataset.id; keep('viewJob', state.viewJob);
-        $('.tab[data-tab="queue"]').click();
+        app.show('queue');
       } else if (act === 'standing-add') {
         const job = state.ctl.jobs.find((j) => j.ticket.jobId === b.dataset.id);
         const had = standingNotes(state.settings).length;
@@ -835,7 +823,7 @@ import { install as installToday } from './views/today.mjs';
         // The page moves on to the next job on the list.
         for (const k of ['viewJob', 'reviewJob']) if (gone.includes(state[k])) { state[k] = null; keep(k, null); }
         renderQueueParts(); rerenderReview(true); pushStatus();
-        toast(`${gone.length === 1 ? 'Removed' : `${gone.length} jobs removed`} from the list. Your filed ${gone.length === 1 ? 'document is' : 'documents are'} safe in the Library.`, { tone: 'ok' });
+        toast(`${gone.length === 1 ? 'Removed' : `${gone.length} jobs removed`} from the list. Your saved ${gone.length === 1 ? 'document is' : 'documents are'} safe in Files.`, { tone: 'ok' });
       } else if (act === 'unhide-job') {
         await savePatch(unhide(state.settings, [b.dataset.id]));
         if (!state.settings.hiddenJobs.length) state.showHidden = false;
@@ -935,7 +923,7 @@ import { install as installToday } from './views/today.mjs';
       const store = await openRemote();
       state.mode = store ? 'phone' : 'browser';
       if (store) {
-        if (!PHONE_TABS.has(state.tab)) state.tab = 'create';
+        if (!PHONE_PLACES.some((p) => p.screens[0][0] === state.tab)) state.tab = 'create';
         $('#app').classList.add('phone');
         renderTabs();
         await loadPhone();

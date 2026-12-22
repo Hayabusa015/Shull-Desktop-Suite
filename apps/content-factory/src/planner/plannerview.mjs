@@ -282,7 +282,7 @@ const VIEW_LABEL = { day: 'Daily', week: 'Weekly', month: 'Monthly' };
 
 function toolbar(h, view, model, year, density = null, around = null) {
   const n = viewCounts(around?.lessons, around?.date);
-  /* From Uiverse.io by uiverse-astronaut: the segmented control (laboratory-graphite.css .seg-pill). Each chip is
+  /* From Uiverse.io by uiverse-astronaut: the segmented control (suite-look.css .seg-pill). Each chip is
      the number of lessons planned in that day, week or month. */
   const views = VIEWS.map((v) => `<button type="button" class="seg-pill__tab${v === view ? ' is-active' : ''}" data-act="pl-view" data-view="${v}" aria-pressed="${v === view}" aria-label="${VIEW_LABEL[v]}, ${n[v]} lesson${n[v] === 1 ? '' : 's'}">${VIEW_LABEL[v]}<span class="seg-pill__chip" aria-hidden="true">${n[v]}</span></button>`).join('');
   return `<div class="pltools calendar-tools">

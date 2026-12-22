@@ -4,6 +4,7 @@
  *
  * Nothing in WorkWork changes until Matt approves a change record here, and then only through WorkWork's
  * own Secretary (governance/CHANGE_CONTROL.md §1a). Board edits are a draft kept on this computer. */
+import { APP } from '../core/name.mjs';
 import { courseList, cloneState } from '../core/workwork.mjs';
 import { pullWorkWork } from '../core/setup.mjs';
 import { readRoadmap, startBoard, edit, replay, proposedText, readsBack, lineDiff } from '../curriculum/board.mjs';
@@ -130,10 +131,10 @@ export function install(app) {
       ul('Units that change number', k.unitChanges.map((u) => `<b>U${u.from} → U${u.to}</b> ${esc(u.title)}`)),
       ul('Units renamed', k.unitsRenamed.map((u) => `<b>U${u.number}</b> ${esc(u.was)} → ${esc(u.title)}`)),
       ul('Units added', k.unitsAdded.map((u) => `<b>U${u.number}</b> ${esc(u.title)}`)),
-      state.library?.ok ? ul(`Documents already filed (${k.documents.length}). File Butler offers to rename these after the change is in WorkWork`, k.documents.map((d) => `${esc(d.title)} <span class="muted">${d.changes.map((c) => `${esc(c.from)} → ${esc(c.to ?? 'no new home')}`).join(', ')}</span>`))
-        : `<h4>Documents already filed</h4><p class="muted">Not known: File Butler's library index isn't available on this computer.</p>`,
+      state.library?.ok ? ul(`Documents already saved (${k.documents.length}). File Butler offers to rename these after the change is in WorkWork`, k.documents.map((d) => `${esc(d.title)} <span class="muted">${d.changes.map((c) => `${esc(c.from)} → ${esc(c.to ?? 'no new home')}`).join(', ')}</span>`))
+        : `<h4>Documents already saved</h4><p class="muted">Not known: File Butler's library index isn't available on this computer.</p>`,
       state.planner?.session ? ul(`Lesson plans that point at a changed code (${k.plans.length})`, k.plans.map((p) => `${esc(p.date ?? 'Unscheduled')} <span class="muted">${esc(p.from)} → ${esc(p.to ?? 'no new home')}</span>`))
-        : '<h4>Lesson plans</h4><p class="muted">Not checked: open the Planner tab once so its lessons are loaded.</p>',
+        : '<h4>Lesson plans</h4><p class="muted">Not checked: open the Planner once so its lessons are loaded.</p>',
       ul('Lines in DECISIONS.md this leaves as they are, which mention what changes', k.staleLines.map((s) => `<span class="muted">line ${s.line}</span> <code>${esc(s.text.trim())}</code>`)),
       ul('Check before applying', k.warnings.map(esc)),
     ].join('');
@@ -284,11 +285,11 @@ export function install(app) {
     const now = state.pack?.decisions?.[course];
     const proposed = await sys.readText(sys.join(c.dir, CHANGE_FILES.proposed)).catch(() => null);
     let v;
-    if (!cur || now == null || proposed == null) v = { ok: false, detail: "Content Factory couldn't read WorkWork to check the change." };
+    if (!cur || now == null || proposed == null) v = { ok: false, detail: APP + " couldn't read WorkWork to check the change." };
     else {
       const sig = (t) => JSON.stringify(cur.curriculum(t, course).units.map((u) => [u.unit, u.title, u.sections.map((s) => [s.code, s.title])]));
       v = sig(now) === sig(proposed)
-        ? { ok: true, detail: `Checked in Content Factory: WorkWork (${state.pack.commit.slice(0, 7)}) now reads the ${course} units and sections exactly as the board showed.` }
+        ? { ok: true, detail: `Checked in ${APP}: WorkWork (${state.pack.commit.slice(0, 7)}) now reads the ${course} units and sections exactly as the board showed.` }
         : { ok: false, detail: `WorkWork (${state.pack.commit.slice(0, 7)}) doesn't read the ${course} units and sections as the board showed. Open the record and DECISIONS.md to see what differs.` };
     }
     B.verify[c.change.id] = { ...v, at: new Date().toISOString() };

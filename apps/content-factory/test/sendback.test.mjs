@@ -29,7 +29,7 @@ test('which way Send back goes: a new attempt before filing, a revision after, n
   // Asked to file, and File Butler hasn't answered: it may file it at any moment.
   const asked = sendBackState(job({ receipt: rec('ready'), fileRequest: { requestId: 'R1' } }));
   assert.deepEqual([asked.key, asked.can], ['busy', false]);
-  assert.match(asked.why, /filing/);
+  assert.match(asked.why, /saving/);
   const filedOut = (o) => ({ ...o, status: 'filed', filed: { resourceId: 'RES1', revisionId: 'REV1' } });
   const filed = rec('filed', { outputs: rec('ready').outputs.map(filedOut) });
   assert.deepEqual(sendBackState(job({ receipt: filed })), { key: 'revise', can: true, why: '', resourceId: 'RES1' });

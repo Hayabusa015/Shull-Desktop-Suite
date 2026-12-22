@@ -1,5 +1,6 @@
 /* The Today screen: what is waiting on Matt, and what the next two teaching days still need
  * (today/today.mjs works it out). install(app) puts todayView, todayAct and today's data on `app`. */
+import { APP } from '../core/name.mjs';
 import { courseList } from '../core/workwork.mjs';
 import { nextDays, toMake, comingUp, waitingOn, fileToOpen, notMade } from '../today/today.mjs';
 import { lessonTitle } from '../planner/plannerview.mjs';
@@ -11,8 +12,8 @@ import { unitForms, templateLabel } from '../create/wholeunit.mjs';
 import { templateFor } from '../content/templates.mjs';
 
 export function install(app) {
-  const { $, esc, icon, keep, renderMain, renderTree, state, toast } = app;
-  const go = (tab) => $(`.tab[data-tab="${tab}"]`).click();
+  const { $, esc, icon, keep, renderMain, state, toast } = app;
+  const go = (tab) => app.show(tab);
   const longDay = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' });
   const shortDay = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
   const n = (k, one, many = `${one}s`) => `${k} ${k === 1 ? one : many}`;
@@ -27,10 +28,10 @@ export function install(app) {
     });
     const iso = app.todayIso(), plan = st?.year ? { year: st.year, lessons: st.lessons, today: iso, data } : null;
     const days = plan ? nextDays(plan) : [];
-    return { iso, days, waiting: waitingOn(jobs, state.asking), year: st?.year ?? null, soon: plan && days.length ? comingUp({ ...plan, after: days.at(-1).date }) : [] };
+    return { iso, days, waiting: waitingOn(jobs, state.asking, state.inboxCount), year: st?.year ?? null, soon: plan && days.length ? comingUp({ ...plan, after: days.at(-1).date }) : [] };
   }
 
-  const WAIT = { asking: ['Answer it', 'warn'], stuck: ['See what happened', 'warn'], review: ['Review it', 'review'] };
+  const WAIT = { asking: ['Answer it', 'warn'], stuck: ['See what happened', 'warn'], review: ['Review it', 'review'], inbox: ['Sort them', 'inbox'] };
   function waitingHtml(list) {
     if (!list.length) return '';
     return `<section class="td-wait"><h2 class="sub">Waiting on you</h2><ul class="td-list">${list.map((w) => `<li class="${w.kind}">${icon(WAIT[w.kind][1], { size: 18 })}
@@ -57,15 +58,15 @@ export function install(app) {
     const files = docs.filter((r) => !used.has(r.resourceId)).map((r) => btns(r, typeLabel(r.type))).join('');
     return `<div class="td-lesson"><button type="button" class="linklike td-title" data-act="pl-day" data-date="${esc(lesson.date ?? '')}" title="Open this day in the Planner">${esc(title)}</button>
       ${where && !title.startsWith(s.code) ? `<p class="muted">${esc(where)}</p>` : ''}
-      ${need ? `<ul class="td-need">${need}</ul>` : bare ? `<p class="muted">Nothing is filed for ${esc(s.code)} yet.</p>` : ''}
-      ${files ? `<div class="td-files"><span class="muted">${need ? 'Also filed:' : `Filed for ${esc(s.code)}:`}</span>${files}</div>` : ''}</div>`;
+      ${need ? `<ul class="td-need">${need}</ul>` : bare ? `<p class="muted">Nothing is saved for ${esc(s.code)} yet.</p>` : ''}
+      ${files ? `<div class="td-files"><span class="muted">${need ? 'Also saved:' : `Saved for ${esc(s.code)}:`}</span>${files}</div>` : ''}</div>`;
   }
 
   function dayHtml(d, courses) {
     const make = toMake([d]), at = made.push(make) - 1;
     const name = d.isToday ? 'Today' : d.isTomorrow ? 'Tomorrow' : 'Next teaching day';
     return `<section><div class="gal-head"><h2 class="sub">${name}<span class="muted"> · ${esc(longDay(d.date))}</span></h2>
-        ${make.length ? `<button type="button" class="btn primary press" data-act="td-make-all" data-at="${at}" ${state.generating ? 'disabled' : ''}>${icon('pulse', { size: 16 })}${make.length === 1 ? `Make the missing ${esc(make[0].label.toLowerCase())}` : `Make the ${make.length} missing documents`}</button>` : ''}</div>
+        ${make.length ? `<button type="button" class="btn primary press" data-act="td-make-all" data-at="${at}" ${state.generating || !state.ctl ? 'disabled' : ''}>${icon('pulse', { size: 16 })}${make.length === 1 ? `Make the missing ${esc(make[0].label.toLowerCase())}` : `Make the ${make.length} missing documents`}</button>` : ''}</div>
       <div class="td-day">${d.rows.map((r) => `<div class="card td-class" data-course="${esc(r.cls.course)}"><h3><i class="cdot"></i>${esc(r.cls.name)}</h3>
         ${r.lessons.length ? r.lessons.map((l) => lessonHtml(l, courses)).join('') : `<p class="muted">Nothing planned.</p><button type="button" class="btn press" data-act="td-plan" data-class="${esc(r.cls.id)}" data-date="${esc(d.date)}">Plan it</button>`}</div>`).join('')}</div></section>`;
   }
@@ -130,6 +131,7 @@ export function install(app) {
   async function todayAct(act, b) {
     if (!act?.startsWith('td-')) return false;
     if (act === 'td-job') {
+      if (b.dataset.kind === 'inbox') { go('inbox'); return; }
       if (b.dataset.kind === 'review') { state.reviewJob = b.dataset.id; keep('reviewJob', b.dataset.id); go('review'); }
       else { state.viewJob = b.dataset.id; keep('viewJob', b.dataset.id); go('queue'); }
     } else if (act === 'td-plan') {
@@ -139,14 +141,14 @@ export function install(app) {
       const r = app.mapData().library.find((x) => x.resourceId === b.dataset.res), f = fileToOpen(r, b.dataset.role);
       if (!f || !state.library?.libraryRoot) throw new Error("File Butler's library index doesn't say where that file is. Open File Butler, then try again.");
       const path = state.sys.join(state.library.libraryRoot, ...String(f.path).split(/[\\/]/));
-      if (!await state.sys.exists(path)) throw new Error(`${path.split(/[\\/]/).pop()} isn't in the library folder any more. Run the PC and Drive check in File Butler.`);
+      if (!await state.sys.exists(path)) throw new Error(`${path.split(/[\\/]/).pop()} isn't where it was. Look for it under Files, or in Google Drive's bin.`);
       await state.sys.open(path);
     } else if (act === 'td-make') {
       const x = made[b.dataset.at]?.[b.dataset.i];
       if (x) app.createFor(x, x.lesson);
     } else if (act === 'td-make-all') {
       const list = made[b.dataset.at] ?? [];
-      if (!state.ctl) throw new Error("Content Factory isn't set up on this computer yet.");
+      if (!state.ctl) throw new Error(APP + " isn't set up on this computer yet.");
       await makeAll(list);
     }
     return true;

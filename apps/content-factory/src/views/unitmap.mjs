@@ -9,7 +9,7 @@ import { pipeline, segments, dial } from '../core/ui.mjs';
 import { typeLabel } from '../create/pick.mjs';
 
 export function install(app) {
-  const { $, COURSE_ICON, currentUnit, esc, icon, keep, renderMain, renderTree, state, whyNoPack } = app;
+  const { $, COURSE_ICON, currentUnit, esc, icon, keep, renderMain, state, whyNoPack } = app;
   // From other parts of the page, looked up when called.
   const plannerToday = (...a) => app.plannerToday(...a);
 
@@ -45,7 +45,6 @@ export function install(app) {
     const sig = JSON.stringify([d.jobs.map((j) => [j.ticket.jobId, j.statusKey]), d.library.map((r) => [r.resourceId, r.files.length]), d.reviews, state.hiddenTypes]);
     if (sig === signature) return;
     signature = sig;
-    renderTree();
     if (state.tab === 'map' || state.tab === 'today') { const y = $('#main').scrollTop; renderMain(); $('#main').scrollTop = y; }
   }
 
@@ -69,7 +68,7 @@ export function install(app) {
     // Reached a stage = at it or past it, in the app's own order (Generated, Needs review, Filed, Approved).
     const RANK = { generating: 0, generated: 1, attention: 1, 'needs-review': 2, 'needs-revision': 2, filed: 3, approved: 4, 'ready-for-class': 4 };
     const cellsAll = grid.flatMap((r) => r.cells), reached = (n) => cellsAll.filter((c) => (RANK[c.key] ?? -1) >= n).length;
-    const stages = [['Generated', 1], ['Reviewed', 2], ['Filed', 3], ['Approved', 4]].map(([label, n]) => ({ label, n: reached(n), state: reached(n) ? 'done' : '' }));
+    const stages = [['Generated', 1], ['Reviewed', 2], ['Saved', 3], ['Approved', 4]].map(([label, n]) => ({ label, n: reached(n), state: reached(n) ? 'done' : '' }));
     const rows = grid.map((r) => `<tr><th scope="row"><b>${esc(r.code)}</b><span>${esc(r.title)}</span>${segments(r.cells.map((c) => segOf(c.key)), `${r.code} approved`, 'mini')}</th>${r.cells.map((c) => {
       const st = statusInfo(c.key);
       return `<td><button class="mcell ${c.key} ${st.tone}" data-act="map-cell" data-code="${esc(r.code)}" data-type="${esc(c.type)}" data-job="${esc(c.jobId ?? '')}" data-res="${esc(c.resourceId ?? '')}" data-key="${c.key}" title="${esc(`${r.code} ${typeLabel(c.type)}: ${st.label}`)}" aria-label="${esc(`${r.code} ${typeLabel(c.type)}: ${st.label}`)}"><i></i><span>${esc(st.label)}</span></button></td>`;
@@ -97,18 +96,18 @@ export function install(app) {
     const { course, unit } = currentUnit();
     const { code, type, job, res, key } = b.dataset;
     const familyId = familyOf(type)?.id;
-    if (job && ['generating'].includes(key)) { state.viewJob = job; keep('viewJob', job); $('.tab[data-tab="queue"]').click(); return; }
-    if (job && ['attention'].includes(key)) { state.viewJob = job; keep('viewJob', job); $('.tab[data-tab="queue"]').click(); return; }
+    if (job && ['generating'].includes(key)) { state.viewJob = job; keep('viewJob', job); app.show('queue'); return; }
+    if (job && ['attention'].includes(key)) { state.viewJob = job; keep('viewJob', job); app.show('queue'); return; }
     if (job && ['generated', 'needs-review', 'needs-revision', 'approved', 'ready-for-class', 'filed'].includes(key)) {
-      if (key === 'generated') { state.viewJob = job; keep('viewJob', job); $('.tab[data-tab="queue"]').click(); return; }
-      state.reviewJob = job; keep('reviewJob', job); $('.tab[data-tab="review"]').click(); return;
+      if (key === 'generated') { state.viewJob = job; keep('viewJob', job); app.show('queue'); return; }
+      state.reviewJob = job; keep('reviewJob', job); app.show('review'); return;
     }
-    if (res) { state.revise = { resourceId: res, objectives: [], notes: '', fromJob: null }; $('.tab[data-tab="library"]').click(); return; }
+    if (res) { state.revise = { resourceId: res, objectives: [], notes: '', fromJob: null }; app.show('library'); return; }
     // Nothing yet: Create, with this section and template already chosen.
     state.sel = { course: course.slug, unit: unit.number }; keep('sel', state.sel);
     state.codes = { ...state.codes, [`${course.slug}:${unit.number}`]: [code] }; keep('codes', state.codes);
     if (familyId) { state.template = familyId; keep('template', familyId); }
-    renderTree(); $('.tab[data-tab="create"]').click();
+    app.show('create');
   }
 
   Object.assign(app, { forgetMapSignature, mapCell, mapData, mapView, refreshMap, ring, unitProgress });

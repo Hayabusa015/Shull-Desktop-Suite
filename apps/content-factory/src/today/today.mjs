@@ -115,17 +115,19 @@ export function comingUp({ year, lessons, today, after, data, days = 14 }) {
 
 const STUCK = {
   mismatch: "The files don't match what was asked for", rejected: 'File Butler refused it', failed: 'It stopped with an error',
-  interrupted: 'It was cut off', 'partly-filed': 'Only some of its files were filed', 'filing-failed': "It couldn't be filed",
+  interrupted: 'It was cut off', 'partly-filed': 'Only some of its files were saved', 'filing-failed': "It couldn't be saved",
 };
 /**
  * What is waiting on Matt, most urgent first: a question in the terminal, a stopped job, then a job to review.
  * @param {{id: string, name: string, key: string, decided: boolean}[]} jobs shown jobs only
+ * @param {number} inbox files File Butler couldn't place by itself
  */
-export function waitingOn(jobs, asking = null) {
+export function waitingOn(jobs, asking = null, inbox = 0) {
   const q = jobs.find((j) => j.id === asking?.id);
   return [
     ...(q ? [{ kind: 'asking', id: q.id, name: q.name, say: asking.q }] : []),
     ...jobs.filter((j) => STUCK[j.key]).map((j) => ({ kind: 'stuck', id: j.id, name: j.name, say: STUCK[j.key] })),
-    ...jobs.filter((j) => j.key === 'needs-review').map((j) => ({ kind: 'review', id: j.id, name: j.name, say: j.decided ? 'Reviewed, not filed yet' : 'Ready to review' })),
+    ...jobs.filter((j) => j.key === 'needs-review').map((j) => ({ kind: 'review', id: j.id, name: j.name, say: j.decided ? 'Reviewed, not saved yet' : 'Ready to review' })),
+    ...(inbox ? [{ kind: 'inbox', id: '', name: `${inbox} file${inbox === 1 ? '' : 's'} in the Inbox`, say: `File Butler needs to know where ${inbox === 1 ? 'it goes' : 'they go'}` }] : []),
   ];
 }

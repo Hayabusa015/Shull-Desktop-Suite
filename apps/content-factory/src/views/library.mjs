@@ -50,14 +50,14 @@ export function install(app) {
   const whereLabel = (r) => { const x = examOf(r); return x ? `${x.scope === 'final' ? 'Final' : 'Midterm'} ${x.schoolYear} · Units ${x.units.join(', ')}` : r.unit == null ? 'Course' : `Unit ${r.unit}`; };
 
   function libraryView() {
-    if (!state.pack) return `<h1 class="page-title">Library</h1><div class="notice">${icon('warn')}<span><strong>The course tree couldn't be read.</strong> ${esc(whyNoPack())}</span></div>`;
+    if (!state.pack) return `<h1 class="page-title">Revise</h1><div class="notice">${icon('warn')}<span><strong>The course tree couldn't be read.</strong> ${esc(whyNoPack())}</span></div>`;
     if (state.revise) return reviseView();
     const lib = state.library;
-    if (!lib?.ok) return `<h1 class="page-title">Library</h1><div class="card placeholder"><p class="lede" style="margin:0">${esc(lib?.problem ?? 'Looking for File Butler\'s library index…')}</p></div>`;
+    if (!lib?.ok) return `<h1 class="page-title">Revise</h1><div class="card placeholder"><p class="lede" style="margin:0">${esc(lib?.problem ?? 'Looking for File Butler\'s library index…')}</p></div>`;
     const f = state.libFilter;
     const chips = [{ slug: '', name: 'All courses' }, ...courseList(state.pack)].map((c) => `<button class="cchip" ${c.slug ? `data-course="${c.slug}"` : ''} data-act="lib-course" data-c="${c.slug}" aria-pressed="${c.slug === f.course}">${c.slug ? icon(COURSE_ICON[c.slug], { size: 16, duo: true }) : ''}${esc(c.name)}</button>`).join('');
-    return `<h1 class="page-title">Library</h1>
-      <p class="lede">What File Butler has filed, as of ${esc(when(lib.writtenAt))}. Pick a document to revise it: it keeps its identity, and the old version stays in History.</p>
+    return `<h1 class="page-title">Revise</h1>
+      <p class="lede">What is saved, as of ${esc(when(lib.writtenAt))}. Pick a document to revise it: it keeps its identity, and the old version stays in History.</p>
       <div class="cchips" role="group" aria-label="Course">${chips}</div>
       <label class="opt wide"><span>Search</span><input type="search" id="libtext" value="${esc(f.text)}" placeholder="e.g. acceleration, lab, 1.3" /></label>
       <ul class="liblist" id="liblist">${libraryRows()}</ul>`;
@@ -133,8 +133,16 @@ export function install(app) {
     const id = job?.receipt?.outputs?.find((o) => o.filed?.resourceId)?.filed.resourceId;
     if (!id || !resourceById(id)) throw new Error("That document isn't in File Butler's library index yet. Open File Butler so it can write the index, then try again.");
     state.revise = { resourceId: id, objectives: [], notes: state.reviewNote[jobId] ?? state.reviews[jobId]?.note ?? '', fromJob: jobId };
-    $('.tab[data-tab="library"]').click();
+    app.show('library');
   }
 
-  Object.assign(app, { generateRevision, libraryRows, libraryView, redrawRevise, reviseFromJob });
+  /** Revise, on a file in the library: the document it belongs to. */
+  function reviseFile(path) {
+    const r = (state.library?.resources ?? []).find((x) => x.files.some((f) => plainName(f.path) === plainName(path)));
+    if (!r) { app.toast("That file isn't one of your saved documents, so it can't be revised here."); return; }
+    state.revise = { resourceId: r.resourceId, objectives: [], notes: '', fromJob: null };
+    app.show('library');
+  }
+
+  Object.assign(app, { generateRevision, libraryRows, libraryView, redrawRevise, reviseFile, reviseFromJob });
 }

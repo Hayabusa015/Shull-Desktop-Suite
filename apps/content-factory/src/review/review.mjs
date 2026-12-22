@@ -149,24 +149,24 @@ const stopped = (job) => ['failed', 'cancelled'].includes(job.finished?.outcome)
 // An older File Butler could start filing before it checked the generation outcome.
 // A current receipt owns that filing lifecycle, including retries of failed copies.
 const filingRetry = (state) => state === 'partly-filed' || state === 'failed';
-const retryGeneration = 'Generation did not complete. Retry in the queue before filing.';
+const retryGeneration = 'Generation did not complete. Retry in the queue before saving.';
 
-/** What the File button does and says, from the receipt and any request already written. */
+/** What the Save button does and says, from the receipt and any request already written. */
 export function fileState(job) {
   const r = job.receipt && !job.receipt.stale ? job.receipt : null;
   const req = job.fileRequest ?? null;
   const pending = !!req && req.requestId !== r?.fileRequestId;
   const supported = versionAtLeast(r?.fileButler?.version, FILE_REQUEST_FROM);
-  if (!job.finished) return { key: 'not-finished', can: false, label: 'File', why: 'The job has to finish first.' };
-  if (['ready', 'mismatch'].includes(r?.state) && stopped(job)) return { key: 'blocked', can: false, label: 'File', why: retryGeneration };
-  if (!r || r.state === 'waiting') return { key: 'waiting', can: false, label: 'File', why: 'File Butler needs to be open. It checks the files first, then File works.' };
-  if (r.state === 'rejected' || r.state === 'mismatch') return { key: 'blocked', can: false, label: 'File', why: "File Butler found a problem with the files (see the checks). Nothing is filed until that's fixed." };
-  if (r.state === 'filed') return { key: 'filed', can: false, label: 'Filed', why: '' };
-  if (r.state === 'filing') return { key: 'filing', can: false, label: 'Filing…', why: '' };
+  if (!job.finished) return { key: 'not-finished', can: false, label: 'Save', why: 'The job has to finish first.' };
+  if (['ready', 'mismatch'].includes(r?.state) && stopped(job)) return { key: 'blocked', can: false, label: 'Save', why: retryGeneration };
+  if (!r || r.state === 'waiting') return { key: 'waiting', can: false, label: 'Save', why: 'File Butler needs to be open. It checks the files first, then Save works.' };
+  if (r.state === 'rejected' || r.state === 'mismatch') return { key: 'blocked', can: false, label: 'Save', why: "File Butler found a problem with the files (see the checks). Nothing is saved until that's fixed." };
+  if (r.state === 'filed') return { key: 'filed', can: false, label: 'Saved', why: '' };
+  if (r.state === 'filing') return { key: 'filing', can: false, label: 'Saving…', why: '' };
   const again = filingRetry(r.state);
-  if (pending) return { key: 'requested', can: false, label: 'Asked File Butler…', why: 'File Butler needs to be open to file this. Nothing is lost if it is closed: it files when it next starts.' };
-  if (!supported) return { key: 'old-file-butler', can: false, label: 'File', why: `This File Butler (${r.fileButler?.version ?? 'unknown'}) can't be asked from here yet. Press File in File Butler, or update it to ${FILE_REQUEST_FROM}.` };
-  return { key: again ? 'try-again' : 'ready', can: true, label: again ? 'Try again' : 'File', why: '' };
+  if (pending) return { key: 'requested', can: false, label: 'Saving…', why: 'File Butler needs to be open to save this. Nothing is lost if it is closed: it saves when it next starts.' };
+  if (!supported) return { key: 'old-file-butler', can: false, label: 'Save', why: `This File Butler (${r.fileButler?.version ?? 'unknown'}) can't be asked from here yet. Press Save in File Butler, or update it to ${FILE_REQUEST_FROM}.` };
+  return { key: again ? 'try-again' : 'ready', can: true, label: again ? 'Try again' : 'Save', why: '' };
 }
 
 /** Outputs File Butler refused because an older file it didn't make already has the name: each can be replaced on Matt's press. */
@@ -177,7 +177,7 @@ export function replaceable(job) {
     .map((o) => ({ line: o.line, path: o.error.taken.path, sha256: o.error.taken.sha256 }));
 }
 
-/** The badge after filing: where each copy is, and only what File Butler could confirm (plan §6a.5). */
+/** The badge after saving: in SHULL Science, or on this PC only; just what File Butler could confirm (plan §6a.5, ADR-0029). */
 export function filedBadge(job) {
   const r = job.receipt && !job.receipt.stale ? job.receipt : null;
   if (!r) return null;
@@ -187,9 +187,7 @@ export function filedBadge(job) {
   const pc = filed.every((o) => o.filed.pc?.verified);
   const sci = filed.filter((o) => o.filed.shullScience);
   const sciOk = sci.length === filed.length && sci.every((o) => o.filed.shullScience.verified);
-  const ups = new Set(sci.map((o) => o.filed.shullScience.upload));
-  const upload = !sciOk ? null : ups.size === 1 && ups.has('uploaded') ? 'Uploaded' : ups.size === 1 && ups.has('uploading') ? 'Drive is uploading' : ups.has('unknown') ? 'Upload not confirmed' : 'In Drive folder · upload not confirmed';
-  return { at, files: filed.length, of: r.outputs.length, pc, shullScience: sciOk, upload };
+  return { at, files: filed.length, of: r.outputs.length, pc, shullScience: sciOk };
 }
 
 /** Write the File request: a new request id each press, the old one kept as a dot-file (never deleted). */

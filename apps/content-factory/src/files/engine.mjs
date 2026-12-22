@@ -3,6 +3,7 @@
  * one line of JSON each (crates/engine-link). File Butler leaves bridge.json in its data folder, which says where
  * the program is and what it speaks, so nothing is run to find that out. */
 
+import { APP } from '../core/name.mjs';
 /** What this window speaks. File Butler raises its number when an older window could no longer use it. */
 export const PROTOCOL = 1;
 /** The first File Butler that answers. */
@@ -12,11 +13,11 @@ const WORDS = {
   off: ['Not open yet', ''],
   missing: ["File Butler isn't on this computer", 'Install File Butler and open it once. Then come back here.'],
   old: ['File Butler needs an update', `Your files show here from File Butler ${FIRST_VERSION}. Open File Butler, choose Settings, then Updates & help, then Update now.`],
-  newer: ['Content Factory needs an update', "This File Butler is newer than this window. Close this window and open it again: it updates itself."],
+  newer: [APP + ' needs an update', "This File Butler is newer than this window. Close this window and open it again: it updates itself."],
   starting: ['Starting File Butler…', ''],
   ready: ['Connected', ''],
   updating: ['File Butler is updating…', 'It closes for a moment and comes back by itself.'],
-  closed: ['File Butler is closed', "New files aren't filed while it is closed."],
+  closed: ['File Butler is closed', "Nothing is saved while it is closed."],
   failed: ["File Butler didn't answer", 'Try again. If it keeps happening, restart the computer, or open File Butler from the Start menu.'],
 };
 
@@ -140,6 +141,12 @@ export function makeEngine({ sys, spawn, dataDir, wait = (ms) => new Promise((r)
 
   return {
     status,
+    /** A File Butler this window can work with is on this computer. Runs nothing. */
+    async here() {
+      if (line) return true;
+      const a = await about().catch(() => null);
+      return !!a?.program && a.protocol === PROTOCOL && sys.exists(a.program);
+    },
     /** Connect, and start File Butler if it isn't running. Safe to call again and again. */
     open() {
       if (line) return Promise.resolve(true);
@@ -149,6 +156,11 @@ export function makeEngine({ sys, spawn, dataDir, wait = (ms) => new Promise((r)
         if (!ok && state === 'starting') set('failed', detail);
         return ok;
       })().finally(() => { opening = null; }));
+    },
+    /** Connect only if File Butler is running already, without a word when it isn't. */
+    look() {
+      if (line || opening || state !== 'off') return Promise.resolve(!!line);
+      return (opening = connect([]).then((ok) => { if (!ok) set('off'); return ok; }).finally(() => { opening = null; }));
     },
     /** One request. `progress` hears about it until the answer comes. */
     ask: (cmd, args, progress) => (line ? ask(line, cmd, args, progress) : Promise.reject(status().title)),

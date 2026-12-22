@@ -10,8 +10,9 @@ The app is one page (`index.html` loads `src/main.mjs`). Everything it serves is
 | `review/` | After a run: review and filing, PDF pages, the unit map |
 | `planner/` | The Planner: model, storage, views, session, scanning a week, talk to plan, the PDF, calendar files and Google Calendar |
 | `phone/` | Phone mode: requests sent from the phone, picked up by the PC |
-| `core/` | Plumbing every part uses: the desktop host, settings, setup checks, the File Butler connection, reading WorkWork, UI parts, icons |
-| `views/` | The page's tabs, split out of `main.mjs`. Each exports `install(app)`; `main.mjs` calls them in the order the code always ran, and `app` carries the shared state, helpers and every part's functions |
+| `core/` | Plumbing every part uses: the app's shown name (`name.mjs`), the desktop host, settings, setup checks, the File Butler connection, reading WorkWork, UI parts, icons |
+| `files/` | File Butler from this window: finding it and talking to it over `file-butler.exe --bridge` (ADR-0028, ONE_APP_PLAN stage 1) |
+| `views/` | The page's screens, split out of `main.mjs` (`files.mjs`: File Butler's own screens; `opencheck.mjs`: the check when the window opens, ADR-0029; `search.mjs`: one search over everything). Each exports `install(app)`; `main.mjs` calls them in the order the code always ran, and `app` carries the shared state, helpers and every part's functions |
 
 `build.mjs` (WorkWork's rule-pack builder) and `check.mjs` (the ticket schema check) are served from `packages/`; `build.mjs` here only points there for tests.
 

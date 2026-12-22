@@ -1,13 +1,11 @@
 /* Laboratory Graphite interaction pieces (Matt's Interaction and Motion brief, 2026-12-07).
- * Markup only; the look and every timing live in packages/design-system/laboratory-graphite.css.
+ * Markup only; the look and every timing live in packages/design-system/suite-look.css.
  * Rule: a percentage is shown only when something real was counted. Work with no measurable progress
  * gets an indeterminate bar, never an invented number. */
 
 import { MODELS, modelEntry } from '../content/catalog.mjs';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-
-export const PHASES = ['idle', 'queued', 'processing', 'validating', 'completed', 'failed'];
 
 /** A job's status key (runner.mjs jobStatus) as a submission phase, with the words to show. */
 export function jobPhase(key) {
@@ -16,9 +14,9 @@ export function jobPhase(key) {
     case 'generating': return { phase: 'processing', label: 'Generating' };
     case 'generated': return { phase: 'validating', label: 'File Butler is checking' };
     case 'file-requested': return { phase: 'validating', label: 'Waiting for File Butler' };
-    case 'filing': return { phase: 'validating', label: 'Filing' };
+    case 'filing': return { phase: 'validating', label: 'Saving' };
     case 'needs-review': return { phase: 'completed', label: 'Ready for review' };
-    case 'filed': return { phase: 'completed', label: 'Filed' };
+    case 'filed': return { phase: 'completed', label: 'Saved' };
     case 'cancelled': return { phase: 'idle', label: 'Cancelled' };
     case 'failed': case 'mismatch': case 'rejected': case 'filing-failed': case 'partly-filed': case 'interrupted':
       return { phase: 'failed', label: 'Needs attention' };
@@ -44,12 +42,6 @@ export function submitButton({ phase = 'idle', label, act, icon = '', reason = '
   return `<span class="submit-wrap">${btn}<span class="submit-reason" role="alert">${WARN}<span>${esc(reason)}${retryAct ? ` <button type="button" class="btn press edge" data-act="${esc(retryAct)}">${esc(retryLabel)}</button>` : ''}</span></span></span>`;
 }
 
-/** Satin bar for a counted fraction. */
-export function satinBar(done, total, label) {
-  const pct = total ? Math.round((100 * Math.min(done, total)) / total) : 0;
-  return `<div class="pbar" role="progressbar" aria-label="${esc(label)}" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${Math.min(done, total)}"><i style="width:${pct}%"></i></div>`;
-}
-
 /** Indeterminate bar: work is under way and nothing can be counted. */
 export const indeterminate = (label) => `<div class="pind" role="progressbar" aria-label="${esc(label)}" aria-busy="true"></div>`;
 
@@ -66,7 +58,7 @@ export function pipeline(stages, label) {
 
 /** Stages of one job, in the app's real order, from its status key. */
 export function jobStages(key) {
-  const order = ['Queued', 'Generating', 'Checking', 'Review', 'Filing', 'Filed'];
+  const order = ['Queued', 'Generating', 'Checking', 'Review', 'Saving', 'Saved'];
   const at = { 'not-started': 0, queued: 0, generating: 1, generated: 2, 'file-requested': 4, filing: 4, 'needs-review': 3, filed: 5,
     interrupted: 1, failed: 1, cancelled: 1, 'waiting-pictures': 1, mismatch: 2, rejected: 2, 'filing-failed': 4, 'partly-filed': 4 }[key] ?? 2;
   const bad = ['interrupted', 'failed', 'mismatch', 'rejected', 'filing-failed', 'partly-filed'].includes(key);
@@ -81,20 +73,12 @@ export function dial(done, total, label) {
   return `<svg class="dial" viewBox="0 0 44 44" role="img" aria-label="${esc(label)}: ${done} of ${total}"><circle class="track" cx="22" cy="22" r="${r}"/><circle class="val" cx="22" cy="22" r="${r}" stroke-dasharray="${c.toFixed(2)}" stroke-dashoffset="${(c * (1 - f)).toFixed(2)}"/><text x="22" y="26" text-anchor="middle">${done}</text></svg>`;
 }
 
-/** Milestone track (vertical). Each step: {label, state: 'done'|'now'|''}. */
-export function milestones(steps, label) {
-  return `<ol class="mtrack" aria-label="${esc(label)}">${steps.map((s) => `<li class="${s.state ?? ''}"${s.state === 'now' ? ' aria-current="step"' : ''}><b aria-hidden="true">${s.state === 'done' ? CHECK : ''}</b><span>${esc(s.label)}</span></li>`).join('')}</ol>`;
-}
-
-/** Skeleton placeholders. */
-export const skeleton = (lines = 3) => `<div aria-hidden="true">${Array.from({ length: lines }, (_, i) => `<span class="skel line${i === lines - 1 ? ' short' : ''}"></span>`).join('')}</div>`;
-
 /** The logo loader: the orbit turns and the waveform draws while real loading is under way. */
 export const loader = (text) => `<div class="lg-loader" role="status"><svg viewBox="0 0 256 256" aria-hidden="true">
   <g class="orbit"><circle class="ring" cx="128" cy="128" r="88"/><circle class="node" cx="189" cy="65" r="12"/><circle class="node" cx="67" cy="191" r="12"/></g>
   <path class="wave" d="M16 134 H74 L94 94 L116 178 L140 54 L164 178 L186 94 L206 134 H240"/></svg><span>${esc(text)}</span></div>`;
 
-/** The fluid-fill button (adapted from Uiverse.io, adamgiebl; see laboratory-graphite.css). */
+/** The fluid-fill button (adapted from Uiverse.io, adamgiebl; see suite-look.css). */
 export const fillButton = (inner, attrs = '') => `<button type="button" class="btn fill press" ${attrs}>${inner}<span class="btn-fill" aria-hidden="true"></span></button>`;
 
 /** Ripple on `.btn.ripple`: one ring from where it was pressed. */

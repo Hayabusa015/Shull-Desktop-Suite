@@ -38,8 +38,8 @@ export function sendBackState(job, reviews = {}) {
   const rid = filedId(r);
   if (r?.state === 'filed' && rid) return { key: 'revise', can: true, why: '', resourceId: rid };
   const pending = !!job.fileRequest && job.fileRequest.requestId !== r?.fileRequestId;
-  if (r?.state === 'filing' || pending) return { key: 'busy', can: false, why: 'File Butler is filing this. Once it is filed, send it back and the filed document is revised.' };
-  if (rid) return { key: 'busy', can: false, why: 'Part of this is filed and part is not. Press Try again under Filing first, then send it back.' };
+  if (r?.state === 'filing' || pending) return { key: 'busy', can: false, why: 'File Butler is saving this. Once it is saved, send it back and the saved document is revised.' };
+  if (rid) return { key: 'busy', can: false, why: 'Part of this is saved and part is not. Press Try again under Save first, then send it back.' };
   return { key: 'redo', can: true, why: '' };
 }
 

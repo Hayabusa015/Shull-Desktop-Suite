@@ -181,10 +181,10 @@ export function jobStatus(job, { running = false, queued = false, started = fals
     case 'ready': return { key: 'needs-review', label: 'Needs review · File Butler: ready to file', tone: 'ok', final: false };
     case 'mismatch': return { key: 'mismatch', label: "File Butler: the files don't match the ticket", tone: 'bad', final: false };
     case 'rejected': return { key: 'rejected', label: 'File Butler refused the ticket', tone: 'bad', final: false };
-    case 'filing': return { key: 'filing', label: 'File Butler is filing', tone: 'run', final: false };
-    case 'filed': return { key: 'filed', label: 'Filed', tone: 'ok', final: true };
-    case 'partly-filed': return { key: 'partly-filed', label: 'Partly filed', tone: 'bad', final: false };
-    case 'failed': return { key: 'filing-failed', label: 'Filing failed', tone: 'bad', final: false };
+    case 'filing': return { key: 'filing', label: 'Saving', tone: 'run', final: false };
+    case 'filed': return { key: 'filed', label: 'Saved', tone: 'ok', final: true };
+    case 'partly-filed': return { key: 'partly-filed', label: 'Partly saved', tone: 'bad', final: false };
+    case 'failed': return { key: 'filing-failed', label: 'Not saved', tone: 'bad', final: false };
     default: return { key: 'unknown', label: `File Butler: ${r.state}`, tone: 'wait', final: false };
   }
 }

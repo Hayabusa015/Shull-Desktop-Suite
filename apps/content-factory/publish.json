@@ -13,7 +13,7 @@
     },
     {
       "as": "theme.css",
-      "path": "packages/design-system/laboratory-graphite.css"
+      "path": "packages/design-system/suite-look.css"
     },
     {
       "as": "tokens.css",
@@ -84,8 +84,20 @@
       "path": "apps/content-factory/src/views/files.mjs"
     },
     {
+      "as": "src/views/opencheck.mjs",
+      "path": "apps/content-factory/src/views/opencheck.mjs"
+    },
+    {
+      "as": "src/views/search.mjs",
+      "path": "apps/content-factory/src/views/search.mjs"
+    },
+    {
       "as": "src/core/host.mjs",
       "path": "apps/content-factory/src/core/host.mjs"
+    },
+    {
+      "as": "src/core/name.mjs",
+      "path": "apps/content-factory/src/core/name.mjs"
     },
     {
       "as": "src/core/connect.mjs",
@@ -288,28 +300,48 @@
       "path": "apps/file-butler/dist-files/app.mjs"
     },
     {
-      "as": "files/archivo-latin-ext-wght-normal.woff2",
-      "path": "apps/file-butler/dist-files/archivo-latin-ext-wght-normal.woff2"
+      "as": "files/geist-cyrillic-ext-wght-normal.woff2",
+      "path": "apps/file-butler/dist-files/geist-cyrillic-ext-wght-normal.woff2"
     },
     {
-      "as": "files/archivo-latin-wght-normal.woff2",
-      "path": "apps/file-butler/dist-files/archivo-latin-wght-normal.woff2"
+      "as": "files/geist-cyrillic-wght-normal.woff2",
+      "path": "apps/file-butler/dist-files/geist-cyrillic-wght-normal.woff2"
     },
     {
-      "as": "files/archivo-narrow-latin-ext-wght-normal.woff2",
-      "path": "apps/file-butler/dist-files/archivo-narrow-latin-ext-wght-normal.woff2"
+      "as": "files/geist-latin-ext-wght-normal.woff2",
+      "path": "apps/file-butler/dist-files/geist-latin-ext-wght-normal.woff2"
     },
     {
-      "as": "files/archivo-narrow-latin-wght-normal.woff2",
-      "path": "apps/file-butler/dist-files/archivo-narrow-latin-wght-normal.woff2"
+      "as": "files/geist-latin-wght-normal.woff2",
+      "path": "apps/file-butler/dist-files/geist-latin-wght-normal.woff2"
     },
     {
-      "as": "files/archivo-narrow-vietnamese-wght-normal.woff2",
-      "path": "apps/file-butler/dist-files/archivo-narrow-vietnamese-wght-normal.woff2"
+      "as": "files/geist-mono-cyrillic-ext-wght-normal.woff2",
+      "path": "apps/file-butler/dist-files/geist-mono-cyrillic-ext-wght-normal.woff2"
     },
     {
-      "as": "files/archivo-vietnamese-wght-normal.woff2",
-      "path": "apps/file-butler/dist-files/archivo-vietnamese-wght-normal.woff2"
+      "as": "files/geist-mono-cyrillic-wght-normal.woff2",
+      "path": "apps/file-butler/dist-files/geist-mono-cyrillic-wght-normal.woff2"
+    },
+    {
+      "as": "files/geist-mono-latin-ext-wght-normal.woff2",
+      "path": "apps/file-butler/dist-files/geist-mono-latin-ext-wght-normal.woff2"
+    },
+    {
+      "as": "files/geist-mono-latin-wght-normal.woff2",
+      "path": "apps/file-butler/dist-files/geist-mono-latin-wght-normal.woff2"
+    },
+    {
+      "as": "files/geist-mono-symbols2-wght-normal.woff2",
+      "path": "apps/file-butler/dist-files/geist-mono-symbols2-wght-normal.woff2"
+    },
+    {
+      "as": "files/geist-mono-vietnamese-wght-normal.woff2",
+      "path": "apps/file-butler/dist-files/geist-mono-vietnamese-wght-normal.woff2"
+    },
+    {
+      "as": "files/geist-vietnamese-wght-normal.woff2",
+      "path": "apps/file-butler/dist-files/geist-vietnamese-wght-normal.woff2"
     },
     {
       "as": "files/core.mjs",

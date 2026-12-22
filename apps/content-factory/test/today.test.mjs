@@ -62,7 +62,7 @@ test('waiting: a question first, then a stopped job, then a review; anything els
     { id: 'D', name: 'D', key: 'filed', decided: true }, { id: 'E', name: 'E', key: 'needs-review', decided: true },
   ];
   assert.deepEqual(waitingOn(jobs, { id: 'C', q: 'Do you want to proceed?' }).map((w) => [w.kind, w.id, w.say]), [
-    ['asking', 'C', 'Do you want to proceed?'], ['stuck', 'B', 'It stopped with an error'], ['review', 'A', 'Ready to review'], ['review', 'E', 'Reviewed, not filed yet']]);
+    ['asking', 'C', 'Do you want to proceed?'], ['stuck', 'B', 'It stopped with an error'], ['review', 'A', 'Ready to review'], ['review', 'E', 'Reviewed, not saved yet']]);
   assert.deepEqual(waitingOn(jobs.slice(3, 4), { id: 'gone', q: 'x' }), []);
 });
 

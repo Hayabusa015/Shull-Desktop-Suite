@@ -1,6 +1,7 @@
 /* Generate, the Queue tab and the terminal, and the crew panel (playbook C5).
  * Part of the page: main.mjs calls install(app) where this code used to stand, so it runs in the same order as
  * before. `app` holds the page's shared state and helpers, and the functions every part of the page offers. */
+import { APP } from '../core/name.mjs';
 import { ready, pullWorkWork } from '../core/setup.mjs';
 import { courseList } from '../core/workwork.mjs';
 import { loadQueue, saveQueue, loadReviews, saveSettings } from '../core/settings.mjs';
@@ -61,6 +62,7 @@ export function install(app) {
     });
     await state.ctl.refresh().catch(fail);
     await state.ctl.kick().catch(fail);
+    if (state.tab === 'today') renderMain(); // its button waits for this
   }
 
   /** The dock badge: jobs running or waiting. */
@@ -126,7 +128,7 @@ export function install(app) {
   async function hideWindow() {
     if (!state.trayUp) { toast('The tray icon isn\'t up, so the window would be hard to get back. Minimize it instead: the job keeps running.'); return; }
     await state.desktop.window.hide();
-    state.desktop.notification?.show?.({ body: 'Content Factory is still working. Click its icon by the clock to bring it back.' })?.catch?.(() => {});
+    state.desktop.notification?.show?.({ body: APP + ' is still working. Click its icon by the clock to bring it back.' })?.catch?.(() => {});
   }
 
   /* ---------- the Claude model each job runs with ---------- */
@@ -192,7 +194,7 @@ export function install(app) {
    */
   async function runGenerate(make, redraw, act = 'generate') {
     const ctl = state.ctl;
-    if (!ctl) throw new Error('Content Factory isn\'t set up on this computer yet.');
+    if (!ctl) throw new Error(APP + ' isn\'t set up on this computer yet.');
     if (state.generating) return false;
     const provider = pickedProvider(), model = pickedModel(provider);
     const step = label => {
@@ -231,7 +233,7 @@ export function install(app) {
       // "Codex makes them" is a yes for this one job: the next one starts without it, and on the template's own picture style.
       if (usePictures) for (const [fam, o] of Object.entries(state.options ?? {})) if (o?.pictures) { const { pictureStyle: _s, ...rest } = o; state.options = { ...state.options, [fam]: { ...rest, pictures: '' } }; keep('options', state.options); }
       state.viewJob = jobId; keep('viewJob', jobId);
-      $('.tab[data-tab="queue"]').click();
+      app.show('queue');
       toast(ctl.running === jobId ? `Started with ${creatorName(provider, model)}.` : `Queued for ${creatorName(provider, model)}.`, { tone: 'ok' });
       return true;
     } catch (e) {
@@ -306,7 +308,7 @@ export function install(app) {
     const filed = state.ctl.jobs.filter((j) => canHide(state.ctl.statusOf(j).key));
     const gone = filed.filter(jobHidden).length, left = filed.length - gone;
     if (!filed.length) return '';
-    return `<div class="qtidy">${left ? `<button class="btn press" data-act="hide-filed">Remove all filed (${left})</button>` : ''}${gone ? `<button class="btn press" data-act="toggle-hidden" aria-pressed="${!!state.showHidden}">${state.showHidden ? 'Hide removed' : `Show removed (${gone})`}</button>` : ''}</div>`;
+    return `<div class="qtidy">${left ? `<button class="btn press" data-act="hide-filed">Remove all saved (${left})</button>` : ''}${gone ? `<button class="btn press" data-act="toggle-hidden" aria-pressed="${!!state.showHidden}">${state.showHidden ? 'Hide removed' : `Show removed (${gone})`}</button>` : ''}</div>`;
   }
 
   function queueView() {
@@ -338,7 +340,7 @@ export function install(app) {
       return `<li><button class="qitem press" data-act="view-job" data-id="${j.ticket.jobId}" aria-current="${state.viewJob === j.ticket.jobId}">
         <span class="qt">${esc(t.title)}</span><span class="qw">${esc(t.where)} · ${esc(creatorName(c.queue.runs[j.ticket.jobId]?.provider, m))}</span>
         <span class="qs"><span class="st ${st.tone}"><i></i>${esc(st.label.split(' · ')[0])}</span><span class="muted">${esc(when(j.ticket.createdAt))}</span></span></button></li>`;
-    }).join('') : `<li class="qempty">${jobs.length ? 'Nothing here now. The filed jobs you removed are still in the Library.' : 'No jobs yet. Choose a template and sections on Create, then press Generate.'}</li>`;
+    }).join('') : `<li class="qempty">${jobs.length ? 'Nothing here now. The jobs you removed are saved: find them in Files.' : 'No jobs yet. Choose a template and sections under New, then press Generate.'}</li>`;
     $('#qsum').innerHTML = queueSummary(statusModel());
     if ($('#qruns')) $('#qruns').innerHTML = app.unitRunsHtml?.() ?? '';
     const j = jobs.find((x) => x.ticket.jobId === state.viewJob);
@@ -376,7 +378,7 @@ export function install(app) {
       ${state.asking?.id === j.ticket.jobId ? `<div class="notice qasking" role="status">${icon('warn')}<span><strong>${codex ? 'Codex' : 'Claude'} is waiting for your answer.</strong> ${esc(state.asking.q)} Click in the terminal below and choose one.</span></div>` : ''}
       ${st.key === 'generating' ? '<div id="qprog"></div>' : ''}
       ${run?.startError && (a.retry || a.resume) ? `<div class="notice">${icon('warn')}<span>${esc(run.startError.message)}</span></div>` : ''}
-      ${st.key === 'waiting-pictures' ? `<div class="notice">${icon('info')}<span>Codex reached your ChatGPT limit before every picture was made. The ${c.picturesOf(j.ticket.jobId)?.doc ? 'document' : 'deck'} is already built. This job waits here and makes the rest ${c.picturesOf(j.ticket.jobId)?.resetAt ? 'by itself once the limit resets, then finishes as usual' : 'when you press <strong>Make the rest now</strong> after the limit resets'}, even if you close Content Factory and open it later. <strong>Finish without them</strong> places the pictures already made and hands the job to File Butler now; <strong>Stop</strong> ends it without them. Nothing is ever bought.</span></div>` : ''}
+      ${st.key === 'waiting-pictures' ? `<div class="notice">${icon('info')}<span>Codex reached your ChatGPT limit before every picture was made. The ${c.picturesOf(j.ticket.jobId)?.doc ? 'document' : 'deck'} is already built. This job waits here and makes the rest ${c.picturesOf(j.ticket.jobId)?.resetAt ? 'by itself once the limit resets, then finishes as usual' : 'when you press <strong>Make the rest now</strong> after the limit resets'}, even if you close ${APP} and open it later. <strong>Finish without them</strong> places the pictures already made and hands the job to File Butler now; <strong>Stop</strong> ends it without them. Nothing is ever bought.</span></div>` : ''}
       ${st.key === 'interrupted' ? '<div class="notice">' + icon('warn') + '<span>This run stopped when the window closed. <strong>Resume</strong> ' + (codex ? 'continues from saved files in a new Codex session' : 'picks up the same Claude Code conversation') + '; <strong>Start again</strong> begins a fresh one; <strong>Stop</strong> hands what was made to File Butler as cancelled.</span></div>' : ''}
       ${['mismatch', 'rejected', 'partly-filed', 'filing-failed'].includes(st.key) && j.receipt?.problems?.length ? `<div class="notice">${icon('warn')}<span>${j.receipt.problems.map((p) => esc(p.message)).join(' ')}</span></div>` : ''}`;
     $('#qfoot').innerHTML = st.key === 'generating'
@@ -389,7 +391,7 @@ export function install(app) {
 
   /* The overview under the job list: every count comes from the jobs' real statuses. */
   const SUM_GROUPS = [
-    { key: 'filed', label: 'Filed', keys: ['filed'] },
+    { key: 'filed', label: 'Saved', keys: ['filed'] },
     { key: 'review', label: 'Ready for review', keys: ['needs-review'] },
     { key: 'working', label: 'In progress', keys: ['generating', 'generated', 'file-requested', 'filing', 'waiting-pictures'] },
     { key: 'waiting', label: 'Waiting', keys: ['queued', 'not-started'] },
@@ -429,7 +431,7 @@ export function install(app) {
         ${segments(Array.from({ length: files }, (_, i) => (i < done ? 'on' : '')), 'Files written', 'mini')}
         <span class="muted">${done} of ${files} file${files === 1 ? '' : 's'} written</span></div>`;
     }
-    return `<div class="qsum-top">${dial(filed, total, 'Jobs filed')}<div><b>${filed} of ${total} filed</b><span class="muted">${m.waiting ? `${m.waiting} waiting in line` : run ? 'One running, none waiting' : 'Nothing in line'}</span></div></div>
+    return `<div class="qsum-top">${dial(filed, total, 'Jobs saved')}<div><b>${filed} of ${total} saved</b><span class="muted">${m.waiting ? `${m.waiting} waiting in line` : run ? 'One running, none waiting' : 'Nothing in line'}</span></div></div>
       <div class="qsum-bar" role="img" aria-label="Jobs by status: ${groups.filter((g) => g.n).map((g) => `${g.label} ${g.n}`).join(', ')}">${bar}</div>
       <ul class="qsum-legend">${legend}</ul>${now}`;
   }

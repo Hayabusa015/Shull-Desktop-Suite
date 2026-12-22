@@ -66,7 +66,7 @@ export async function checkConnection(sys, checks) {
   if (!outbox?.ok) add('outbox', 'File Butler has indexed this outbox', 'bad', outbox?.problem ?? "The outbox isn't made yet.", 'Make the outbox in the list above. File Butler adopts it the next time it starts.');
   else if (index.state === 'ok') add('outbox', 'File Butler has indexed this outbox', 'ok', `Index in ${outbox.dir}. Library: ${index.root}.`);
   else if (index.state === 'unreadable') add('outbox', 'File Butler has indexed this outbox', 'bad', "File Butler's index is in the outbox but couldn't be read.", 'Open File Butler so it writes the index again.');
-  else add('outbox', 'File Butler has indexed this outbox', 'wait', "File Butler hasn't written its index in this outbox yet.", fb?.ok ? 'Open File Butler with your Teaching profile. In File Butler → Settings → Storage & sync, choose this same outbox.' : undefined);
+  else add('outbox', 'File Butler has indexed this outbox', 'wait', "File Butler hasn't written its index in this outbox yet.", fb?.ok ? 'Open Library once with your Teaching library. If File Butler uses another folder, a button here puts that right.' : undefined);
 
   // 4. A Teaching profile. Only a Teaching profile watches the outbox, and only a Teaching profile writes the index.
   if (index.state === 'ok') add('profile', 'It has run from a Teaching profile', 'ok', index.rulesSource === 'built-in' ? "Yes. It is using its built-in rules, not your WorkWork clone's. Open File Butler with the clone available to change that." : 'Yes.');
@@ -85,5 +85,5 @@ export function statusLine(conn) {
   if (conn.connected) return { tone: 'ok', text: 'File Butler: connected' };
   const bad = conn.steps.find((s) => s.state === 'bad');
   if (bad) return { tone: 'warn', text: `File Butler: ${bad.id === 'installed' ? 'not installed' : bad.id === 'version' ? 'needs updating' : 'not connected'}` };
-  return { tone: '', text: 'File Butler: not watching yet' };
+  return { tone: '', text: "File Butler hasn't looked at this folder yet" };
 }

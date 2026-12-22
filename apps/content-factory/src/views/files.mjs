@@ -1,15 +1,22 @@
-/* Files tab: File Butler's own screens, inside this window (docs/architecture/ONE_APP_PLAN.md, stage 1). They are a
- * page of their own (files/, built from apps/file-butler) in a frame that stays put while the rest of this page is
- * redrawn, and everything they ask goes through src/files/engine.mjs to the File Butler running on this computer.
- * Part of the page: main.mjs calls install(app). */
+/* File Butler's own screens, inside this window (docs/architecture/ONE_APP_PLAN.md). They are a page of their own
+ * (files/, built from apps/file-butler) in a frame that stays put while the rest of this page is redrawn, and
+ * everything they ask goes through src/files/engine.mjs to the File Butler running on this computer. The menu is
+ * this window's: it says which of them is open. Part of the page: main.mjs calls install(app). */
 import { makeEngine } from '../files/engine.mjs';
 import { findFileButler } from '../core/setup.mjs';
 
 const PAGE = 'files/index.html';
+/** This window's screens that File Butler draws, and its own name for each. */
+const DRAWN = { files: 'files', inbox: 'inbox', filerules: 'rules', versions: 'revisions', duplicates: 'duplicates', onehome: 'onehome', filesettings: 'settings', backup: 'backup', activity: 'activity' };
+/** Its other screens: two shelves of the library, and the finished jobs, which Review has. */
+const BELONGS = { favorites: 'files', recent: 'files', ready: 'review' };
+const screenFor = (view) => BELONGS[view] ?? Object.keys(DRAWN).find((k) => DRAWN[k] === view);
+/** Windows writes one folder in many ways. */
+const samePath = (a, b) => { const n = (p) => String(p ?? '').replace(/[\\/]+/g, '/').replace(/\/$/, ''); return /^[a-z]:/i.test(a ?? '') ? n(a).toLowerCase() === n(b).toLowerCase() : n(a) === n(b); };
 
 export function install(app) {
   const { $, esc, icon, state } = app;
-  let engine = null, frame = null, line = null, was = 'off';
+  let engine = null, frame = null, line = null, was = 'off', view = 'files', target = null;
   /** Temp folders this window made for dropped files. Nothing else is ever cleared away. */
   const kept = new Set();
 
@@ -20,11 +27,15 @@ export function install(app) {
       spawn: (program, args) => state.desktop.childProcess.spawn(program, args),
       dataDir: async () => (await findFileButler(state.sys)).dir ?? null,
     });
-    engine.onEvent((event, payload) => line?.postMessage({ event, payload }));
+    engine.onEvent((event, payload) => {
+      line?.postMessage({ event, payload });
+      if (event === 'rules') checkFolders();
+      if (event === 'profile-changed' || (event === 'ingest' && ['drive-open', 'drive-closed', 'job'].includes(payload?.kind))) checkHome();
+    });
     engine.onStatus((s) => {
       // The screens start afresh with a File Butler that came back: what they show may have changed meanwhile.
       if (s.state === 'ready' && frame && was !== 'ready') { line = null; frame.src = PAGE; }
-      if (s.state !== 'ready') filesTold({ waiting: 0 });
+      if (s.state === 'ready') { checkFolders(); checkHome(); } else { filesTold({}); state.home = null; }
       was = s.state;
       draw();
       app.renderStatus();
@@ -75,26 +86,89 @@ export function install(app) {
     port1.onmessage = ({ data }) => {
       if (line !== port1) return; // screens that were replaced
       if (data.tell === 'status') filesTold(data.payload);
-      else if (data.tell === 'job') openJob(data.payload);
+      else if (data.tell === 'view') follow(data.payload);
+      else if (data.tell === 'search') app.openFind();
+      else if (data.tell === 'revise') app.reviseFile(data.payload);
       else if (data.cmd) answer(port1, data);
     };
     frame.contentWindow.postMessage('shull-files:line', '*', [port2]);
     port1.postMessage({ event: 'window:theme', payload: theme() });
+    turnTo();
   });
   new MutationObserver(() => line?.postMessage({ event: 'window:theme', payload: theme() })).observe(document.documentElement, { attributeFilter: ['data-theme'] });
 
-  /** What the screens say about themselves: how many files wait for a decision, on the tab. */
-  function filesTold({ waiting }) {
-    if (state.filesWaiting === waiting) return;
-    state.filesWaiting = waiting;
+  /** What the screens say about themselves: the files that wait for a decision, for the menu, and what needs a hand. */
+  function filesTold({ ok = true, text = '', inbox = 0, dupes = 0, update = null, home = null }) {
+    if (home) homeIs(home); else checkHome();
+    const now = { ok, text, inbox, dupes, update };
+    if (JSON.stringify(now) === JSON.stringify(state.filesSay)) return;
+    state.filesSay = now;
+    state.inboxCount = inbox;
+    state.duplicateCount = dupes;
     app.renderTabs();
+    app.renderStatus();
+    if (state.tab === 'today') app.renderMain();
   }
 
-  /** File Butler couldn't file a job: show it where it can be sent back or made again. */
-  function openJob(id) {
-    state.reviewJob = id;
-    app.keep('reviewJob', id);
-    $('.tab[data-tab="review"]').click();
+  /** How SHULL Science in Google Drive is (ADR-0029): from File Butler's screens while they are open, else asked for here. */
+  function homeIs(home) {
+    if (JSON.stringify(home) === JSON.stringify(state.home)) return;
+    const moved = state.home?.oneHome !== home?.oneHome;
+    state.home = home;
+    if (moved) app.renderTabs();
+    app.renderStatus();
+  }
+  /** Ask now. Says why it couldn't be told, or nothing. */
+  async function checkHome() {
+    try { homeIs(await engine.ask('home_status')); return ''; } catch (e) { homeIs(null); return String(e?.message ?? e); }
+  }
+  setInterval(() => { if (engine?.status().state === 'ready' && !line) checkHome(); }, 30_000);
+
+  /** Open the wanted screen in the frame, and there the file or folder that was asked for. */
+  function turnTo() {
+    line?.postMessage({ event: 'window:open', payload: { view, ...target } });
+    if (line) target = null;
+  }
+  /** A button on File Butler's screens went to another of them: the menu follows, or this window's own screen opens. */
+  function follow(to) {
+    const screen = screenFor(to);
+    if (!screen) return;
+    if (!DRAWN[screen]) { app.show(screen); return; }
+    view = to;
+    app.showing(screen);
+  }
+  /** Show a file or folder of a library: {library, path, file}. */
+  function openInFiles(what) {
+    view = 'files';
+    target = what;
+    app.show('files');
+  }
+
+  /** The folders File Butler uses, against this window's own. */
+  async function checkFolders() {
+    try {
+      const [out, info] = await Promise.all([engine.ask('outbox_get'), engine.ask('app_info')]);
+      const o = info?.rulePack?.origin;
+      state.filesFolders = { teaching: out.teaching, outbox: out.path, rules: o?.clonePath ?? null, live: !!o?.live, why: o?.fallbackReason ?? o?.namingDrift ?? '' };
+    } catch { state.filesFolders = null; }
+    if (['settings', 'today'].includes(state.tab)) app.renderMain();
+  }
+  /** One folder for finished documents and one WorkWork serve both. Null when they agree, or when File Butler isn't here to ask. */
+  function foldersDiffer() {
+    const f = state.filesFolders, c = state.checks;
+    if (!f?.teaching || !c || engine?.status().state !== 'ready') return null;
+    const outbox = !!c.outbox?.ok && !samePath(f.outbox, c.outbox.dir), rules = !!c.workwork?.ok && !samePath(f.rules, c.workwork.dir);
+    return outbox || rules ? { outbox, rules } : null;
+  }
+  async function useSameFolders() {
+    const d = foldersDiffer(), c = state.checks;
+    if (!d) return;
+    try {
+      if (d.outbox) await engine.ask('outbox_set', { path: c.outbox.dir });
+      if (d.rules) await engine.ask('rules_set_clone', { path: c.workwork.dir });
+      app.toast('File Butler uses the same folders now.', { tone: 'ok' });
+    } catch (e) { app.toast(String(e?.message ?? e), { tone: 'bad' }); }
+    await checkFolders();
   }
 
   function draw() {
@@ -113,29 +187,49 @@ export function install(app) {
       ${busy ? '' : `<button type="button" class="btn primary press" data-act="files-open">${icon('refresh')}${s.state === 'closed' ? 'Start File Butler' : 'Try again'}</button>`}</div>`;
   }
 
-  /** Show or hide the tab. It isn't drawn into #main, so the frame keeps its place in the library. */
-  function showFiles(on) {
+  /** Show the screen if File Butler draws it, and say so. It isn't drawn into #main, so the frame keeps its place in the library. */
+  function showFiles(screen) {
+    const on = !!DRAWN[screen];
     $('#files').hidden = !on;
-    $('#body').hidden = on;
-    if (!on) return;
+    $('#main').hidden = on;
+    if (!on) return false;
+    if (screenFor(view) !== screen) view = DRAWN[screen];
+    turnTo();
     draw();
     const s = theEngine().status().state;
     if (s === 'off') theEngine().open();
-  }
-
-  /** A click that belongs to this tab. */
-  function filesAct(act) {
-    if (act !== 'files-open') return false;
-    theEngine().open();
     return true;
   }
 
-  /** For the status bar, once this window has a line to File Butler: that says more than the files it leaves behind. */
-  function filesStatus() {
-    const s = engine?.status();
-    if (s?.state === 'ready') return { tone: 'ok', text: `File Butler ${s.version}: running` };
-    return s?.state === 'closed' ? { tone: 'warn', text: 'File Butler: closed' } : null;
+  /** At start-up: a File Butler that is running says what waits for a decision before its screens are opened. */
+  function lookForFiles() {
+    if (state.sys && state.desktop?.childProcess?.spawn) theEngine().look().catch(() => {});
   }
 
-  Object.assign(app, { showFiles, filesAct, filesStatus });
+  /** A click that belongs to these screens. */
+  function filesAct(act) {
+    if (act === 'files-open') theEngine().open();
+    else if (act === 'same-folders') useSameFolders();
+    else return false;
+    return true;
+  }
+
+  /** For the status line, once this window has a line to File Butler: that says more than the files it leaves behind. */
+  function filesStatus() {
+    const s = engine?.status(), say = state.filesSay;
+    if (s?.state === 'closed') return { tone: 'warn', text: "File Butler is closed, so nothing is saved", screen: 'files' };
+    if (s?.state !== 'ready') return null;
+    if (foldersDiffer()) return { tone: 'warn', text: 'File Butler uses another folder', screen: 'settings' };
+    const h = state.home, some = (n) => `${n} document${n === 1 ? '' : 's'}`;
+    if (h && !h.oneHome) return { tone: 'warn', text: 'Your documents are in two places', screen: 'onehome' };
+    if (h && !h.open) return { tone: 'warn', text: h.waiting.length ? `Open Google Drive: ${some(h.waiting.length)} waiting to be saved` : "Google Drive isn't open", screen: 'onehome' };
+    if (h?.waiting.length) return { tone: 'warn', text: `${some(h.waiting.length)} waiting to be saved`, screen: 'onehome' };
+    if (say && !say.ok) return { tone: 'warn', text: say.text, screen: 'filesettings' };
+    const text = h?.uploading.length ? `${some(h.uploading.length)} going up to Google` : h?.uploaded ? 'Everything is in Google Drive' : 'Everything is working';
+    return { tone: 'ok', text, version: s.version, update: say?.update ?? null };
+  }
+  /** One request to File Butler, for the search. Rejects when it isn't connected. */
+  const askFiles = (cmd, args) => (engine ? engine.ask(cmd, args) : Promise.reject(new Error('File Butler is not connected.')));
+
+  Object.assign(app, { showFiles, filesAct, filesStatus, foldersDiffer, lookForFiles, openInFiles, askFiles, checkHome, filesEngine: theEngine });
 }

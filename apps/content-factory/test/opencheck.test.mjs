@@ -1,0 +1,54 @@
+/* What the check says when the window opens (src/views/opencheck.mjs). The dialog itself is in filestab.test.mjs. */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { lines, settled } from '../src/views/opencheck.mjs';
+
+const ready = { state: 'ready' };
+const home = (x = {}) => ({ oneHome: true, open: true, folder: 'G:/SHULL Science', documents: 424, uploading: [], uploaded: 3, waiting: [], missingFolders: [], ...x });
+const states = (l) => l.map((x) => x.state).join(' ');
+
+test('all is well: every line has its tick, and nothing keeps the check open', () => {
+  const l = lines(ready, home());
+  assert.equal(states(l), 'ok ok ok');
+  assert.ok(settled(l, false));
+});
+
+test('it never says a document reached Google when that could not be told', () => {
+  assert.ok(!lines(ready, home({ uploaded: 0 })).some((l) => /reached Google/.test(l.text)));
+});
+
+test('documents on their way up are waited for, and no longer than the time allowed', () => {
+  const l = lines(ready, home({ uploading: ['Chemistry/Unit 07/C7.1 Practice Set.docx'] }));
+  assert.equal(l[1].state, 'wait');
+  assert.deepEqual(l[1].names, ['C7.1 Practice Set.docx']);
+  assert.equal(settled(l, false), false);
+  assert.equal(settled(l, true), true, 'no one has to do anything: the status line goes on saying it');
+});
+
+test('Google Drive closed: says so first, with what waits, and claims nothing else', () => {
+  const l = lines(ready, home({ open: false, uploaded: 0, waiting: ['P4.2 Quiz.docx'] }));
+  assert.equal(states(l), 'bad bad');
+  assert.match(l[0].text, /isn’t open/);
+  assert.match(l[1].text, /1 document waiting to be saved/);
+  assert.equal(settled(l, true), false);
+});
+
+test('missing unit folders can be made, and a PC that has not moved yet is shown the way', () => {
+  const l = lines(ready, home({ missingFolders: ['Chemistry/Unit 09', 'Physics/Unit 05'] }));
+  assert.match(l.at(-1).text, /^2 unit or section folders not made yet/);
+  assert.equal(l.at(-1).act[0], 'check-folders');
+  assert.equal(settled(l, true), false);
+  const two = lines(ready, home({ oneHome: false }));
+  assert.equal(states(two), 'todo');
+  assert.equal(two[0].act[0], 'check-home');
+});
+
+test('File Butler slow or gone: waits, then says it has not answered', () => {
+  assert.equal(states(lines({ state: 'starting' }, null)), 'wait');
+  assert.equal(states(lines({ state: 'starting' }, null, { late: true })), 'bad');
+  assert.equal(states(lines(ready, null)), 'wait');
+  assert.equal(states(lines(ready, null, { late: true })), 'bad');
+  const l = lines({ state: 'closed', title: 'File Butler is closed', text: '' }, null);
+  assert.equal(l[0].act[0], 'files-open');
+  assert.match(lines(ready, null, { error: 'SHULL Science holds teaching documents.' })[0].more, /teaching/);
+});

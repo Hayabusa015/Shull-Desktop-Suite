@@ -16,7 +16,6 @@ import { addDays, isDate, dayOff, weekday, partsToText } from './planner.mjs';
 import { lessonTitle } from './plannerview.mjs';
 
 export const GOOGLE = 'Google Calendar';
-export const GOOGLE_TOOLS = ['list_calendars', 'create_event', 'update_event', 'delete_event'];
 
 const compact = (date) => date.replaceAll('-', '');
 const esc = (s) => String(s ?? '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');

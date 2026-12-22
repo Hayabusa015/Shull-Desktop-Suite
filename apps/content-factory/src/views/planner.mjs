@@ -1,6 +1,7 @@
 /* Planner tab (playbook D2, plan §10; data model ADR-0024).
  * Part of the page: main.mjs calls install(app) where this code used to stand, so it runs in the same order as
  * before. `app` holds the page's shared state and helpers, and the functions every part of the page offers. */
+import { APP } from '../core/name.mjs';
 import { courseList } from '../core/workwork.mjs';
 import { renderPdf } from '../review/pdfview.mjs';
 import { plannerStore } from '../planner/plannerstore.mjs';
@@ -14,7 +15,7 @@ import { talkHtml, outHtml, icsDaysHtml, templateHtml } from '../planner/planner
 import { mondayOf, lessonNote } from '../planner/planner.mjs';
 
 export function install(app) {
-  const { $, PDFJS, esc, icon, keep, renderMain, renderTree, state, toast } = app;
+  const { $, PDFJS, esc, icon, keep, renderMain, state, toast } = app;
   // From other parts of the page, looked up when called.
   const fail = (...a) => app.fail(...a);
   const pdfLib = (...a) => app.pdfLib(...a);
@@ -36,7 +37,7 @@ export function install(app) {
         Promise.resolve(window.claude?.use?.('user')).catch(() => null),
       ]);
       const uid = await Promise.resolve(user?.id?.()).catch(() => null);
-      if (!db) { P.unavailable = "The planner keeps your plans in your private Claude storage, and that isn't switched on in this copy of Content Factory yet."; P.ready = true; return; }
+      if (!db) { P.unavailable = "The planner keeps your plans in your private Claude storage, and that isn't switched on in this copy of " + APP + " yet."; P.ready = true; return; }
       if (!uid) { P.unavailable = 'Sign in to Claude to open your plans. They are kept in your own private space, so the planner needs to know it is you.'; P.ready = true; return; }
       P.session = plannerSession(plannerStore(db, uid));
       const r = await P.session.load();
@@ -127,7 +128,7 @@ export function install(app) {
       state.sys.reveal(path)?.catch?.(() => {});
       return true;
     }
-    toast("This window can't save files. Open Content Factory in the Claude app to save it.");
+    toast("This window can't save files. Open " + APP + " in the Claude app to save it.");
     return false;
   }
   /** Ask Claude to write up what was said, and show the cards for review. Nothing is saved here. */
@@ -140,12 +141,12 @@ export function install(app) {
     plRedraw();
     try {
       const sample = await plSample();
-      if (!sample) throw new Error("Writing it up needs Claude, and that isn't switched on in this copy of Content Factory yet.");
+      if (!sample) throw new Error("Writing it up needs Claude, and that isn't switched on in this copy of " + APP + " yet.");
       const r = await sample(talkInstructions({ transcript: said, year: S.state.year, courses: plCourses(), weekOf: P.date ?? todayIso(), today: todayIso() }), { modelTier: 'complex', cache: false });
       const { cells, notes } = readTalk(r.text, { year: S.state.year, courses: plCourses() });
       P.talk = cells.length ? { stage: 'review', transcript: said, cells, notes, keep: cells.map((c) => c.key) } : { stage: 'error', transcript: said, error: notes.join(' ') || 'No lesson was found in what was said.' };
     } catch (e) {
-      P.talk = { stage: 'error', transcript: said, error: e?.code === 'rate_limited' ? 'Claude is busy right now. Try again in a minute.' : e?.code === 'not_granted' ? 'Content Factory needs your OK to ask Claude. Try again and allow it.' : String(e?.message ?? e) };
+      P.talk = { stage: 'error', transcript: said, error: e?.code === 'rate_limited' ? 'Claude is busy right now. Try again in a minute.' : e?.code === 'not_granted' ? APP + ' needs your OK to ask Claude. Try again and allow it.' : String(e?.message ?? e) };
     }
     plRedraw();
   }
@@ -179,7 +180,7 @@ export function install(app) {
     state.codes = { ...state.codes, [nk]: [code] }; keep('codes', state.codes);
     if (family) { state.template = family; keep('template', family); state.exam = 'unit'; keep('exam', 'unit'); }
     if (said && !cur.sections?.[code]?.trim()) { state.notes = { ...state.notes, [nk]: { ...cur, sections: { ...cur.sections, [code]: said } } }; keep('notes', state.notes); }
-    renderTree(); $('.tab[data-tab="create"]').click();
+    app.show('create');
   }
 
   function plannerToday() {
@@ -314,9 +315,9 @@ export function install(app) {
       });
       return true;
     }
-    if (act === 'pl-open-tab') { $('.tab[data-tab="planner"]').click(); return true; }
+    if (act === 'pl-open-tab') { app.show('planner'); return true; }
     if (!act.startsWith('pl-')) return false;
-    if (act === 'pl-day') { P.view = 'day'; keep('plView', 'day'); P.date = b.dataset.date || null; if (state.tab !== 'planner') $('.tab[data-tab="planner"]').click(); else plRedraw(); return true; }
+    if (act === 'pl-day') { P.view = 'day'; keep('plView', 'day'); P.date = b.dataset.date || null; if (state.tab !== 'planner') app.show('planner'); else plRedraw(); return true; }
     if (!S) return true;
     const report = (r) => { P.notice = r.message ?? null; if (r.conflicts?.length) toast(r.message, { tone: 'bad' }); };
     if (!['pl-remove', 'pl-dedupe', 'pl-undo'].includes(act)) P.undo = null;
@@ -446,7 +447,7 @@ export function install(app) {
       const form = document.querySelector('form[data-form="pl-lesson"]');
       const typed = form ? readEditor(new FormData(form), { lesson: P.editing, year: S.state.year }) : {};
       const sample = await plSample();
-      if (!sample) { toast("Drafting needs Claude, and that isn't switched on in this copy of Content Factory."); return true; }
+      if (!sample) { toast("Drafting needs Claude, and that isn't switched on in this copy of " + APP + "."); return true; }
       const cls = S.state.year.classes.find((c) => c.id === P.editing.classId);
       const course = plCourses().find((c) => c.slug === cls?.course);
       const sec = typed.section ?? P.editing.section;
@@ -606,7 +607,7 @@ export function install(app) {
     plRedraw();
     try {
       const sample = await plSample();
-      if (!sample) throw new Error("Reading scans needs Claude, and that isn't switched on in this copy of Content Factory yet.");
+      if (!sample) throw new Error("Reading scans needs Claude, and that isn't switched on in this copy of " + APP + " yet.");
       const limits = await Promise.resolve(sample.limits?.()).catch(() => null);
       if (limits && !limits.images) throw new Error("Claude can't take pictures in this window, so the scan can't be read here.");
       let images;
@@ -621,7 +622,7 @@ export function install(app) {
       for (const c of proposal.cells) classFor[c.course] ??= guessClass(S.state.year, c.course);
       P.scan = { stage: 'review', proposal, classFor, keep: proposal.cells.map((c) => c.key) };
     } catch (e) {
-      P.scan = { stage: 'error', message: e?.code === 'rate_limited' ? 'Claude is busy right now. Try again in a minute.' : e?.code === 'not_granted' ? 'Content Factory needs your OK to ask Claude. Try again and allow it.' : String(e?.message ?? e) };
+      P.scan = { stage: 'error', message: e?.code === 'rate_limited' ? 'Claude is busy right now. Try again in a minute.' : e?.code === 'not_granted' ? APP + ' needs your OK to ask Claude. Try again and allow it.' : String(e?.message ?? e) };
     }
     plRedraw();
   }
