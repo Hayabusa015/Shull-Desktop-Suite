@@ -108,6 +108,19 @@ test('teaching profile: the WorkWork rules are shown read-only under yours', asy
   await page.close();
 });
 
+test("Ctrl+K says when documents are still being read, instead of only 'Nothing found'", async () => {
+  const { page, errors } = await openApp();
+  await page.goto(`${URL_}?reading`);
+  await page.locator('.app').waitFor();
+  await page.keyboard.press('Control+k');
+  await page.getByRole('combobox', { name: 'Search files, resources, or units' }).fill('zzzz');
+  await page.getByText('Nothing found yet').waitFor();
+  assert.match(await page.locator('.pl-note').textContent(), /still reading 214 documents/);
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/fb-search-reading.png` });
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('Ctrl+K finds words inside documents and shows them highlighted', async () => {
   const { page, errors } = await openApp();
   await page.keyboard.press('Control+k');

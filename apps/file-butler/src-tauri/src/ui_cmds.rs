@@ -49,6 +49,12 @@ pub fn library_import(state: S, paths: Vec<String>, dest: String) -> Cmd<Vec<OpR
     Ok(out)
 }
 
+/// Files whose words can't be found yet, because File Butler hasn't read them.
+#[tauri::command]
+pub fn search_unread(state: S) -> Cmd<u32> {
+    ingest::search::unread(&lock(&state).active()?.db).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub fn library_search(state: S, query: String) -> Cmd<Vec<SearchHit>> {
     let s = lock(&state);

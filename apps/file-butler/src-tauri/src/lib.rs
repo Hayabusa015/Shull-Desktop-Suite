@@ -249,6 +249,7 @@ pub fn run() {
             ui_cmds::library_move,
             ui_cmds::library_import,
             ui_cmds::library_search,
+            ui_cmds::search_unread,
             library_cmds::library_links,
             library_cmds::library_find,
             library_cmds::sync_status,

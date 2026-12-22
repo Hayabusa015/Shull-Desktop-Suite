@@ -1,6 +1,6 @@
 # One app: evaluation and plan
 
-Status: **proposal, waiting for Matt's yes.** Written 2026-12-22 after reading the code of both apps, running them, and taking about 140 screenshots. Nothing here changes WorkWork or Design-Armoury. Overnight fixes are on the development branch only; neither installed app has changed.
+Status: **approved by Matt on 2026-12-22: build the one app.** The overnight fixes were approved too (File Butler 0.8.9 and the Content Factory update). The print pack is **not** the first feature; which one is comes from Matt. Stage 1 is built on the development branch and needs its own yes before it is merged or released. Written 2026-12-22 after reading the code of both apps, running them, and taking about 140 screenshots. Nothing here changes WorkWork or Design-Armoury.
 
 ## 1. The answer
 
@@ -126,7 +126,7 @@ Student names and records stay out of all of it.
 |---|---|---|
 | **1, Tue Dec 22** | Stage 0. File Butler and Content Factory joined through the Windows connection, with a test build. | Yes to merge and release. Install the update, run the cleanup script. |
 | **2, Wed Dec 23** | Stage 1: Files inside the one window. | One short test on his PC |
-| **3, Thu Dec 24** | Stage 2: six places, one Settings. Print pack. | Look at the new layout |
+| **3, Thu Dec 24** | Stage 2: six places, one Settings. The first feature Matt picks. | Look at the new layout |
 | **4, Fri Dec 25** | Stage 3 started: the engine runs a job with the window closed. "How did it go?" and attached documents. | nothing |
 | After the reset | Finish stage 3, tonight's queue, the Drive step, features 3 and 6 to 10. | Decisions named above |
 
@@ -167,4 +167,4 @@ Days 2 to 4 depend on the Windows test on day 2. If it fails, stage 1 uses the f
 ## 12. Decisions for Matt
 1. Go ahead with one app, as described in sections 1 and 6?
 2. Merge the overnight fixes, update Content Factory and release File Butler 0.8.9?
-3. Print pack first, or a different feature from section 8?
+3. Print pack first, or a different feature from section 8? *Answered 2026-12-22: not the print pack first. Which one is still open.*

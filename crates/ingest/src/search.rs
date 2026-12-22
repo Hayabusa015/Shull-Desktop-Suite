@@ -402,6 +402,15 @@ pub struct IndexStats {
     pub pending: u32,
 }
 
+/// How many of the library's files haven't been read for search yet, or changed since they were.
+pub fn unread(db: &ProfileDb) -> rusqlite::Result<u32> {
+    db.conn.query_row(
+        "SELECT COUNT(*) FROM library_files l LEFT JOIN fts_state s ON s.path=l.path WHERE s.id IS NULL OR s.sha256 != l.sha256",
+        [],
+        |r| r.get(0),
+    )
+}
+
 /// Bring the index up to date with `library_files` (run `index::refresh` first). Works for at most
 /// `budget`, then stops; the next call continues. Returns what is left.
 pub fn update(
@@ -782,8 +791,10 @@ mod tests {
         index::refresh(&db, &lib).unwrap();
         let st = update(&db, &lib, false, Duration::ZERO).unwrap();
         assert_eq!((st.indexed, st.pending), (0, 5));
+        assert_eq!(unread(&db).unwrap(), 5);
         let st = update(&db, &lib, false, Duration::from_secs(5)).unwrap();
         assert_eq!((st.indexed, st.pending), (5, 0));
+        assert_eq!(unread(&db).unwrap(), 0);
     }
 }
 

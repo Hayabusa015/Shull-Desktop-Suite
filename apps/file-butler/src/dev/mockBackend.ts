@@ -601,6 +601,7 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
       const hits = all.filter(e => e.name.toLowerCase().includes(a.query.toLowerCase()));
       return [p.name, p.id, hits.map(e => ({ name:e.name, path:e.path, isFolder:e.kind==='folder', inText:false, snippet:null }))];
     });
+    case 'search_unread': return new URLSearchParams(location.search).has('reading') ? 214 : 0;
     case 'library_search': {
       const all: Entry[] = []; walk(root(), '', all);
       const words = String(a.query).toLowerCase().split(/\s+/).filter(Boolean);

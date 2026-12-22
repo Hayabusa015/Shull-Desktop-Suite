@@ -36,6 +36,7 @@ const ALLOWED: &[&str] = &[
     "recent_revisions", "library_sweep", "stamping_get", "stamping_set", "duplicates_list", "duplicate_put_back",
     "duplicates_recycle", "duplicates_keep_one", "duplicates_cleanup_plan", "duplicates_cleanup", "drive_check",
     "drive_check_copy", "drive_check_reveal", "library_move", "library_import", "library_search",
+    "search_unread",
     "library_links", "library_find", "sync_status", "sync_now", "sync_follow", "sync_keep", "sync_connect",
     "setup_health", "sync_find_folders", "sync_suggest_folder", "sync_make_folder", "rename_plan",
     "renumber_check", "renumber_apply", "renumber_dismiss", "rename_apply", "thumbnail", "office_preview",

@@ -224,7 +224,10 @@ jobs:
           if (-not (Test-Path $db)) { & $diag; throw "app.db was not created at $db" }
           & $diag
           "Running; app.db created at $db"
-          Stop-Process -Id $p.Id -Force
+          # Content Factory's Files tab reaches the installed File Butler this way.
+          node scripts/bridge-smoke.mjs (Join-Path $env:APPDATA "org.shull.filebutler") $p.Id
+          if ($LASTEXITCODE -ne 0) { & $diag; throw "The installed File Butler doesn't answer Content Factory's window" }
+          Get-Process -Name $exe.BaseName -ErrorAction SilentlyContinue | Stop-Process -Force
           $un = Get-ChildItem $exe.DirectoryName -Filter "uninstall*.exe" | Select-Object -First 1
           if ($un) { & $un.FullName /S | Out-Null; "Uninstalled" }
 

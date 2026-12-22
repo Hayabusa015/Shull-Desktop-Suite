@@ -127,6 +127,7 @@ export const api = {
   move: (paths: string[], dest: string) => call<OpResult[]>('library_move', { paths, dest }),
   importPaths: (paths: string[], dest: string) => call<OpResult[]>('library_import', { paths, dest }),
   search: (query: string) => call<SearchHit[]>('library_search', { query }),
+  searchUnread: () => call<number>('search_unread'),
   renamePlan: (paths: string[], mode: RenameMode) => call<RenameRow[]>('rename_plan', { paths, mode }),
   renameApply: (items: RenameItem[]) => call<RenameResult>('rename_apply', { items }),
   renumberCheck: () => call<RenumberPlan | null>('renumber_check'),

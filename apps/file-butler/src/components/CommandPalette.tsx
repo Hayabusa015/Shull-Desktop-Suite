@@ -20,15 +20,21 @@ export function CommandPalette({ onClose, go, openFile, onView, teaching, onImpo
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [sel, setSel] = useState(0);
+  const [looking, setLooking] = useState(false);
+  const [unread, setUnread] = useState(0);
   const listRef = useRef<HTMLUListElement>(null);
+  useEffect(() => { api.searchUnread().then(setUnread).catch(() => {}); }, []);
   useEffect(() => { if (teaching) api.catalog().then(setCatalog).catch(() => {}); }, [teaching]);
   useEffect(() => {
     let live = true;
     setHits([]); setOther([]);
+    setLooking(q.trim().length >= 2);
     const t = window.setTimeout(() => {
       if (q.trim().length < 2) return;
-      api.search(q).then(rows => { if (live) setHits(rows); }).catch(() => {});
-      api.libraryFind(q).then(rows => { if (live) setOther(rows); }).catch(() => {});
+      void Promise.allSettled([
+        api.search(q).then(rows => { if (live) setHits(rows); }),
+        api.libraryFind(q).then(rows => { if (live) setOther(rows); }),
+      ]).then(() => { if (live) setLooking(false); });
     }, 100);
     return () => { live = false; window.clearTimeout(t); };
   }, [q]);
@@ -74,7 +80,7 @@ export function CommandPalette({ onClose, go, openFile, onView, teaching, onImpo
         <input autoFocus aria-label="Search files, resources, or units" placeholder="Search all libraries…" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey}
           role="combobox" aria-expanded="true" aria-controls="palette-list" aria-activedescendant={items[sel]?.key} />
         <ul id="palette-list" role="listbox" ref={listRef}>
-          {items.length === 0 && <li className="grp">{q.trim().length < 2 ? 'Type to search' : 'Nothing found'}</li>}
+          {items.length === 0 && <li className="grp">{q.trim().length < 2 ? 'Type to search' : looking ? 'Looking…' : unread ? 'Nothing found yet' : 'Nothing found'}</li>}
           {items.map((it, i) => {
             const head = it.group !== lastGroup ? <div className="grp">{it.group}</div> : null;
             lastGroup = it.group;
@@ -87,6 +93,7 @@ export function CommandPalette({ onClose, go, openFile, onView, teaching, onImpo
             );
           })}
         </ul>
+        {unread > 0 && q.trim().length >= 2 && <p className="pl-note">File Butler is still reading {unread.toLocaleString()} document{unread === 1 ? '' : 's'}. Words inside {unread === 1 ? 'it' : 'them'} can't be found yet; names can.</p>}
       </div>
     </div>
   );
