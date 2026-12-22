@@ -16,7 +16,7 @@ const TICKET_COMPANION: &str =
     include_str!("../../../../packages/generation-schema/examples/ticket-companion.json");
 
 /// A stand-in Drive for Desktop SHULL Science folder: `_Brand` and the three course folders.
-pub(crate) fn drive(e: &Env) -> PathBuf {
+pub(in crate::jobs) fn drive(e: &Env) -> PathBuf {
     let d = e.d.path().join("My Drive").join(SHULL_SCIENCE);
     for f in ["_Brand", "Chemistry", "Physics", "Geology"] {
         fs::create_dir_all(d.join(f)).unwrap();
@@ -249,7 +249,7 @@ fn a_new_job_is_filed_on_the_pc_and_in_shull_science_and_checked() {
     // Filing twice files once.
     assert!(file(&e, Some(&d), &job_id(&t))
         .unwrap_err()
-        .contains("already filed"));
+        .contains("already saved"));
     assert_eq!(count(&e, "SELECT COUNT(*) FROM resource_files"), 8);
     // History records each Drive write before it happened.
     assert_eq!(
@@ -368,11 +368,38 @@ fn a_revision_of_a_document_that_moved_on_is_refused() {
     assert_eq!(f.state, "failed");
     for o in &f.outputs {
         assert_eq!(o.error.as_ref().unwrap().code, "revision-conflict");
-        assert!(!o.error.as_ref().unwrap().retryable);
     }
+    // The one that changed can be replaced, exactly as it is now. The key didn't: it only waits.
+    let taken = |i: usize| f.outputs[i].error.as_ref().unwrap().taken.clone();
+    let there = taken(0).unwrap();
+    assert_eq!(
+        (there.path.as_str(), there.sha256.as_str()),
+        (format!("pc:{rel}").as_str(), sha.as_str())
+    );
+    assert_eq!(taken(1), None);
     assert_eq!(fs::read_to_string(&pc).unwrap(), "edited by hand");
     assert!(nothing_lost(&before, &scan(&d)).is_empty());
     assert_eq!(receipt(&dir)["problems"][0]["code"], "revision-conflict");
+
+    // A go-ahead for another version of it isn't one for this version.
+    let line = f.outputs[0].line.clone();
+    let go = |sha256: &str| {
+        vec![Replace {
+            line: line.clone(),
+            path: there.path.clone(),
+            sha256: sha256.into(),
+        }]
+    };
+    let f = file_job_replacing(&e.ctx(true), Some(&d), &job_id(&t), go(&"0".repeat(64))).unwrap();
+    assert_eq!(f.state, "failed");
+    assert_eq!(fs::read_to_string(&pc).unwrap(), "edited by hand");
+    // Matt says replace it: both are saved, and the edit is an earlier version.
+    let f = file_job_replacing(&e.ctx(true), Some(&d), &job_id(&t), go(&sha)).unwrap();
+    assert_eq!(f.state, "filed", "{f:#?}");
+    assert_ne!(fs::read_to_string(&pc).unwrap(), "edited by hand");
+    let h = resources::history(&r, &rel).unwrap().unwrap();
+    assert_eq!(h.revisions.len(), 3);
+    assert!(h.revisions[1].restorable && h.revisions[1].provenance == "restore");
 }
 
 #[test]

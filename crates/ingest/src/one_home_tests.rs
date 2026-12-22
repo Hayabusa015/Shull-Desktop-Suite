@@ -221,6 +221,11 @@ fn the_opening_check_tells_what_reached_google_and_makes_missing_unit_folders() 
     assert!(!st.missing_folders.iter().any(|f| f.starts_with("Physics/Unit 01 - ") && !f.contains("/Section")));
     assert!(!st.missing_folders.iter().any(|f| f.starts_with("Physics/") && f.contains("Section 01.2")));
     assert!(st.missing_folders.iter().any(|f| f.starts_with("Physics/Unit 01 - Motion in One Dimension/Section 01.1")));
+    // Chemistry is there without a single unit: Google Drive is still loading it. Making its folders
+    // now would leave every one of them there twice.
+    assert!(!st.missing_folders.iter().any(|f| f.starts_with("Chemistry")), "{:?}", st.missing_folders);
+    fs::create_dir_all(e.drive.join("Chemistry/Unit 03 - The Periodic Table")).unwrap();
+    let st = status_with(&e.db, &lib, &e.pack, &|_| None);
     assert!(st.missing_folders.iter().any(|f| f.starts_with("Chemistry/Unit 01")));
     let before = scan(&e.drive);
     let made = make_folders(&e.db, &lib, &e.pack).unwrap();

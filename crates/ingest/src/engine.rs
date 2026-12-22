@@ -26,8 +26,31 @@ type PendingFiles = HashMap<PathBuf, (Option<Snap>, Instant)>;
 
 const RECONCILE_EVERY: Duration = Duration::from_secs(300);
 const REINDEX_EVERY: Duration = Duration::from_secs(1800);
-/// How often a library in Google Drive is checked for Drive being opened or closed.
+/// How often a library in Google Drive is checked for Drive being opened or closed, and jobs for a
+/// save to go on with.
 const LOOK_EVERY: Duration = Duration::from_secs(5);
+/// A save File Butler goes on with by itself: how soon it's tried again, doubling up to the longest.
+const RETRY_FIRST: Duration = Duration::from_secs(30);
+const RETRY_LONGEST: Duration = Duration::from_secs(1800);
+
+/// When each waiting job may be tried again.
+#[derive(Default)]
+struct Retries(HashMap<String, (Instant, Duration)>);
+impl Retries {
+    fn due(&mut self, job: &str, now: Instant) -> bool {
+        let (at, wait) = self
+            .0
+            .get(job)
+            .copied()
+            .unwrap_or((now, RETRY_FIRST));
+        if now < at {
+            return false;
+        }
+        self.0
+            .insert(job.to_string(), (now + wait, (wait * 2).min(RETRY_LONGEST)));
+        true
+    }
+}
 
 #[derive(Debug, Clone, Serialize, TS)]
 #[ts(export)]
@@ -248,21 +271,24 @@ pub fn start(setup: EngineSetup, notify_ui: Notify) -> Engine {
                 }
             };
             refresh_index();
-            // Saves that only waited for Google Drive are made now.
-            let save_waiting = || {
-                let done = crate::jobs::filing::file_waiting(&ctx);
+            // Saves that were interrupted, or only waited for Google Drive, are gone on with.
+            let shull = || ctx.pack.and_then(|pack| crate::jobs::filing::shull_science_in_use(ctx.db, pack));
+            let go_on = |retries: &mut Retries| {
+                let done = crate::jobs::filing::file_waiting(&ctx, shull, |job| retries.due(job, Instant::now()));
                 for f in &done {
                     let id = &f.job_id[f.job_id.len().saturating_sub(6)..];
-                    emit("job", match f.state.as_str() {
-                        "filed" => format!("Google Drive is open: job {id} is saved in SHULL Science"),
-                        _ => format!("Google Drive is open, but job {id} needs a look"),
-                    });
+                    if f.state == "filed" {
+                        emit("job", format!("Job {id} is saved in SHULL Science"));
+                    } else if !f.settled() {
+                        emit("job", format!("Job {id} isn't saved completely and needs a look"));
+                    }
                 }
                 if !done.is_empty() {
                     refresh_index();
                 }
             };
-            save_waiting();
+            let mut retries = Retries::default();
+            go_on(&mut retries);
             let (mut last_reconcile, mut last_index, mut last_look) = (Instant::now(), Instant::now(), Instant::now());
 
             while !stop2.load(Ordering::SeqCst) {
@@ -275,18 +301,19 @@ pub fn start(setup: EngineSetup, notify_ui: Notify) -> Engine {
                 if stop2.load(Ordering::SeqCst) {
                     break;
                 }
-                if library.is_in_drive() && last_look.elapsed() >= LOOK_EVERY {
+                if last_look.elapsed() >= LOOK_EVERY {
                     last_look = Instant::now();
                     let was = std::mem::replace(&mut open, library.reachable());
                     if open && !was {
                         recover();
                         sweep(&db);
                         refresh_index();
-                        save_waiting();
+                        retries = Retries::default();
                         emit("drive-open", "Google Drive is open".into());
                     } else if was && !open {
                         emit("drive-closed", "Google Drive isn't open on this PC".into());
                     }
+                    go_on(&mut retries);
                 }
                 let now = Instant::now();
                 let due: Vec<PathBuf> = pending.iter().filter(|(_, (_, at))| *at <= now).map(|(p, _)| p.clone()).collect();
@@ -318,8 +345,7 @@ pub fn start(setup: EngineSetup, notify_ui: Notify) -> Engine {
                                     Err(e) => emit("failed", format!("Content Factory job folder {}: {e}", p.display())),
                                 }
                                 // Content Factory's File button (playbook A5): file the job if it asked.
-                                let drive = || ctx.pack.and_then(|pack| crate::jobs::filing::shull_science_in_use(ctx.db, pack));
-                                match crate::jobs::request::act(&ctx, &p, drive) {
+                                match crate::jobs::request::act(&ctx, &p, shull) {
                                     Ok(Some(crate::jobs::request::Answer::Filed { state, .. })) => {
                                         let id = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
                                         let id = &id[id.len().saturating_sub(6)..];

@@ -1213,11 +1213,11 @@ fn write_receipt(ctx: &Ctx, dir: &Path, job_id: &str, mut r: Receipt) -> Result<
         f.write_all(&body)?;
         f.sync_all()?;
         drop(f);
-        fs::rename(&tmp, &path)
+        crate::txn::put(&tmp, &path)
     })();
     if let Err(e) = res {
         let _ = fs::remove_file(&tmp); // our own temporary file, never anything else
-        return Err(format!("Can't write the receipt: {e}"));
+        return Err(format!("Can't write the receipt: {}", crate::txn::explain_io(&e)));
     }
     ctx.db
         .conn

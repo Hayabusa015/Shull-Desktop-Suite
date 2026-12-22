@@ -302,7 +302,7 @@ fn a_mismatched_rejected_waiting_or_filed_job_is_not_filed() {
     let rc = receipt(&dir);
     assert_eq!(rc["state"], "filed");
     assert_eq!(rc["fileRequestId"], "01M8VMB000000000000000000C");
-    assert!(request_problem(&rc).unwrap().contains("already filed"));
+    assert!(request_problem(&rc).unwrap().contains("already saved"));
     assert_eq!(count(&e, "SELECT COUNT(*) FROM revisions"), files);
     nothing_lost(&before, &scan(&d));
 }
@@ -485,7 +485,7 @@ fn an_unanswered_request_from_before_a_retry_does_not_file_the_new_run() {
         assert_eq!(receipt(&dir)["fileRequestId"], A);
         assert!(request_problem(&receipt(&dir))
             .unwrap()
-            .contains("Press File again"));
+            .contains("Press Save again"));
         assert_eq!(act_on(&e, &dir, &d), None);
         ask_at(&dir, &id(&t), &sha(&dir), B, "2026-12-05T10:00:01Z");
         assert_eq!(

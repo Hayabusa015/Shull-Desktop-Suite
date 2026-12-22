@@ -26,7 +26,7 @@ use crate::resources::{self, Identity, Provenance, Revs};
 use classify::{classify, FileFacts};
 use file_registry::routing::{self, Route};
 use file_registry::Library;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::{self, Read, Write};
 use std::sync::Mutex;
 
@@ -126,14 +126,20 @@ fn save_err(e: &crate::drive_save::SaveFail, rel: &str) -> OutputError {
     match e {
         SaveFail::NotStarted(io) => io_err(io, "Couldn't save into SHULL Science"),
         SaveFail::Taken => err("name-taken", e.message(rel), true),
-        _ => err("other", e.message(rel), true),
+        SaveFail::CutOff(_) => err(CUT_OFF, e.message(rel), true),
+        SaveFail::Changed => err("other", e.message(rel), true),
     }
 }
+
+/// A save into Google Drive that was cut off half way: File Butler finishes it by itself.
+const CUT_OFF: &str = "cut-off";
 
 /// A failure reported as text by the shared filing code.
 fn text_err(e: String) -> OutputError {
     let code = if e.starts_with("The disk is full") {
         "disk-full"
+    } else if e.ends_with(crate::drive_save::FINISHES) {
+        CUT_OFF
     } else {
         "other"
     };
@@ -311,6 +317,18 @@ pub fn set_shull_science(
 /// Is `dir` the real SHULL Science folder? It must exist and hold `_Brand` and the three course
 /// folders (ADR-0023 §2). `Err` says what's wrong, in plain words.
 pub fn check_shull_science(dir: &Path, pack: &RulePack) -> Result<(), String> {
+    match shull_science_lacks(dir, pack)?.as_slice() {
+        [] => Ok(()),
+        missing => Err(format!(
+            "{} doesn't look like SHULL Science: it has no {} folder.",
+            dir.display(),
+            missing.join(", ")
+        )),
+    }
+}
+
+/// Which of `_Brand` and the course folders SHULL Science doesn't have.
+fn shull_science_lacks(dir: &Path, pack: &RulePack) -> Result<Vec<String>, String> {
     if !dir.is_dir() {
         return Err(format!(
             "The SHULL Science folder isn't there ({}). Is Google Drive for Desktop running and signed in?",
@@ -332,19 +350,10 @@ pub fn check_shull_science(dir: &Path, pack: &RulePack) -> Result<(), String> {
     courses.sort();
     let mut need: Vec<String> = vec!["_Brand".into()];
     need.extend(courses);
-    let missing: Vec<String> = need
+    Ok(need
         .into_iter()
         .filter(|n| !kids.iter().any(|k| k.eq_ignore_ascii_case(n)))
-        .collect();
-    if missing.is_empty() {
-        Ok(())
-    } else {
-        Err(format!(
-            "{} doesn't look like SHULL Science: it has no {} folder.",
-            dir.display(),
-            missing.join(", ")
-        ))
-    }
+        .collect())
 }
 
 /// The SHULL Science folder filing uses: the one chosen in Settings, else one found automatically.
@@ -471,6 +480,9 @@ fn save(db: &file_registry::ProfileDb, job_id: &str, r: &Row) -> Result<(), Stri
         .map_err(|e| e.to_string())
 }
 
+/// The job folder's sub-folder with the documents a revision started from (Content Factory puts them there).
+const STARTED_FROM: &str = "current";
+
 /// Lines being filed: every matched output. An optional output that wasn't made stays "missing".
 fn to_file(r: &Row) -> bool {
     r.status != "missing" || r.pc_verified
@@ -554,7 +566,7 @@ pub(super) fn file_with_request(
         .pack
         .ok_or("Content Factory jobs are filed by a teaching profile; this one isn't.")?;
     let _claim = Claim::take(&format!("{}|{job_id}", ctx.db.path.display()))
-        .ok_or("This job is already being filed.")?;
+        .ok_or("This job is already being saved.")?;
     let (folder, state, ticket_sha): (String, String, Option<String>) = ctx
         .db
         .conn
@@ -573,7 +585,7 @@ pub(super) fn file_with_request(
             let now = intake(ctx, &dir)?.map(|i| i.state);
             if now.as_deref() != Some("ready") {
                 return Err(format!(
-                    "This job isn't ready to file any more ({}).",
+                    "This job isn't ready to save any more ({}).",
                     now.as_deref().unwrap_or("its folder is gone")
                 ));
             }
@@ -584,14 +596,14 @@ pub(super) fn file_with_request(
         }
         // Try again, or finishing after a power cut.
         "filing" | "partly-filed" | "failed" => {}
-        "filed" => return Err("This job is already filed.".into()),
-        other => return Err(format!("This job isn't ready to file ({other}).")),
+        "filed" => return Err("This job is already saved.".into()),
+        other => return Err(format!("This job isn't ready to save ({other}).")),
     }
     let ticket_sha = ticket_sha.ok_or("The job's ticket couldn't be read.")?;
     let bytes = fs::read(dir.join(TICKET)).map_err(|e| format!("Can't read {TICKET}: {e}"))?;
     if hex::encode(<sha2::Sha256 as sha2::Digest>::digest(&bytes)) != ticket_sha {
         return Err(
-            "The job's ticket changed after File Butler read it; nothing was filed.".into(),
+            "The job's ticket changed after File Butler read it; nothing was saved.".into(),
         );
     }
     let ticket: Ticket = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
@@ -609,7 +621,16 @@ pub(super) fn file_with_request(
             true,
         )),
         Some(d) => check_shull_science(d, pack)
-            .map_err(|m| err("drive-folder-missing", m, true))
+            .map_err(|m| {
+                let m = match shull_science_lacks(d, pack) {
+                    Ok(lacks) if one => format!(
+                        "Google Drive doesn't show the {} folder in SHULL Science yet, so nothing is saved. File Butler saves it by itself once it does.",
+                        lacks.join(", ")
+                    ),
+                    _ => m,
+                };
+                err("drive-folder-missing", m, true)
+            })
             .and_then(|_| {
                 Library::new(d)
                     .map(|l| {
@@ -636,26 +657,73 @@ pub(super) fn file_with_request(
     job.run()
 }
 
-/// File the jobs that only waited for Google Drive to be opened. Returns the jobs filed.
-pub fn file_waiting(ctx: &Ctx) -> Vec<Filing> {
-    if !ctx.lib.is_in_drive() || !ctx.lib.reachable() {
-        return vec![];
-    }
-    let ids: Vec<String> = ctx
+/// Is this job being filed right now?
+pub(super) fn running(ctx: &Ctx, job_id: &str) -> bool {
+    RUNNING
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .as_ref()
+        .is_some_and(|s| s.contains(&format!("{}|{job_id}", ctx.db.path.display())))
+}
+
+/// Does this failure only wait for Google Drive? File Butler goes on by itself then.
+fn waits(code: &str) -> bool {
+    matches!(code, "drive-folder-missing" | CUT_OFF)
+}
+
+/// Go on with the jobs nobody has to press anything for: a save that was interrupted (File Butler was
+/// closed or updated, the power went) and, for a library in Google Drive, one that only waits for
+/// Drive. Matt's go-ahead to replace a document goes with it. `due` says whether a job may be tried
+/// again yet. Returns the jobs tried.
+pub fn file_waiting(
+    ctx: &Ctx,
+    shull_science: impl Fn() -> Option<PathBuf>,
+    mut due: impl FnMut(&str) -> bool,
+) -> Vec<Filing> {
+    let Some(pack) = ctx.pack else { return vec![] };
+    let jobs: Vec<(String, String, Option<String>)> = ctx
         .db
         .conn
         .prepare(
-            "SELECT j.job_id FROM generation_jobs j WHERE j.state IN ('failed','partly-filed')
-             AND EXISTS(SELECT 1 FROM generation_job_files f WHERE f.job_id=j.job_id AND f.status='failed')
-             AND NOT EXISTS(SELECT 1 FROM generation_job_files f WHERE f.job_id=j.job_id AND f.status='failed'
-                            AND COALESCE(json_extract(f.error_json,'$.code'),'')<>'drive-folder-missing')
-             ORDER BY j.updated_at",
+            "SELECT j.job_id, j.state, (SELECT group_concat(COALESCE(json_extract(f.error_json,'$.code'),'')) FROM generation_job_files f
+                                        WHERE f.job_id=j.job_id AND f.status='failed')
+             FROM generation_jobs j WHERE j.state IN ('filing','failed','partly-filed') ORDER BY j.updated_at",
         )
-        .and_then(|mut q| q.query_map([], |r| r.get(0))?.collect())
+        .and_then(|mut q| q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect())
         .unwrap_or_default();
-    ids.iter()
-        .filter_map(|id| file_with_request(ctx, None, id, Vec::new(), None, &|_| {}).ok())
+    let (cut_off, waiting): (Vec<_>, Vec<_>) = jobs
+        .into_iter()
+        .filter(|(id, _, _)| !running(ctx, id))
+        .filter(|(_, state, codes)| {
+            state == "filing"
+                || ctx.lib.is_in_drive()
+                    && codes.as_deref().is_some_and(|c| c.split(',').all(waits))
+        })
+        .partition(|(_, state, _)| state == "filing");
+    // Only when it can work: Drive is open, its folders have loaded, and it takes what was cut off.
+    let ready = !waiting.is_empty()
+        && ctx.lib.reachable()
+        && check_shull_science(ctx.lib.root(), pack).is_ok()
+        && {
+            crate::drive_save::finish(ctx.db, ctx.lib);
+            crate::drive_save::waiting_all(ctx.db).is_empty()
+        };
+    cut_off
+        .iter()
+        .chain(waiting.iter().filter(|_| ready))
+        .filter(|(id, _, _)| due(id))
+        .filter_map(|(id, _, _)| {
+            let replace = super::request::approved(ctx, id);
+            file_with_request(ctx, shull_science().as_deref(), id, replace, None, &|_| {}).ok()
+        })
         .collect()
+}
+
+impl Filing {
+    /// Nothing for Matt to do: it's filed, or File Butler goes on with it by itself.
+    pub fn settled(&self) -> bool {
+        self.outputs.iter().filter_map(|o| o.error.as_ref()).all(|e| waits(&e.code))
+    }
 }
 
 impl Job<'_> {
@@ -685,16 +753,10 @@ impl Job<'_> {
         self.receipt("filing", &all)?;
 
         for res in &self.ticket.resources {
-            // A revision is refused if the document changed since the job started from it. Checked
-            // until this job's first revision of the resource is stored (which itself moves it on).
-            let started = all
-                .iter()
-                .any(|r| r.line.starts_with(&format!("{}.", res.line)) && r.revision_id.is_some());
-            let conflict = if res.intent == "revision" && !started {
-                self.revision_conflict(res)?
-            } else {
-                None
-            };
+            // Each document changed since the job started from it is saved over only when Matt says so,
+            // and until then nothing else of it is saved either.
+            let changed = self.changed_since(res, &all)?;
+            let asked = changed.iter().any(|(line, t)| !self.approved(line, t));
             // The resource the line's outputs belong to: the existing one, or the one its first
             // output created on an earlier try.
             let mut resource_id: Option<String> = match res.intent.as_str() {
@@ -712,9 +774,25 @@ impl Job<'_> {
                     continue;
                 }
                 let mut row = all[i].clone();
-                if let Some(c) = &conflict {
+                let stop = match changed.get(&o.line) {
+                    Some(there) if !self.approved(&o.line, there) => Some(OutputError {
+                        taken: Some(there.clone()),
+                        ..err(
+                            "revision-conflict",
+                            "This document was changed after this job started from it, so nothing was saved over it. Replace it, and the changed version is kept as an earlier one. Or start a new revision from it as it is now.",
+                            true,
+                        )
+                    }),
+                    None if asked => Some(err(
+                        "revision-conflict",
+                        "Not saved yet: another file of this document was changed after this job started.",
+                        true,
+                    )),
+                    _ => None,
+                };
+                if let Some(e) = stop {
                     row.status = "failed".into();
-                    row.error = Some(c.clone());
+                    row.error = Some(e);
                 } else {
                     self.file_output(res, o, &mut row, &mut resource_id)?;
                 }
@@ -820,31 +898,109 @@ impl Job<'_> {
         }
     }
 
-    /// The revision the job started from must still be the current one.
-    fn revision_conflict(&self, res: &TicketResource) -> Result<Option<OutputError>, String> {
-        let Some(e) = &res.existing else {
-            return Ok(None);
+    /// The documents a revision would go over that aren't the ones it started from any more, by ticket
+    /// line: edited since, in Word or on the other PC. Noticed here, before anything is written over them.
+    /// What this job saved itself doesn't count.
+    fn changed_since(
+        &self,
+        res: &TicketResource,
+        all: &[Row],
+    ) -> Result<HashMap<String, Taken>, String> {
+        let mut changed = HashMap::new();
+        let Some(from) = res.existing.as_ref().filter(|_| res.intent == "revision") else {
+            return Ok(changed);
         };
-        let st: Option<(String, String)> = self
+        for o in &res.outputs {
+            let Some(row) = all
+                .iter()
+                .find(|r| r.line == o.line && to_file(r) && r.revision_id.is_none())
+            else {
+                continue;
+            };
+            // Which document it is, and one that can't be read, are for the save itself to explain.
+            let Ok(Some(file)) = self.revision_target(&from.resource_id, o) else {
+                continue;
+            };
+            let Ok(Some(f)) = resources::up_to_date(&self.revs(), &file) else {
+                continue;
+            };
+            let Some(head) = &f.head else { continue };
+            let gone = !self.ctx.lib.resolve(&f.current_path).is_ok_and(|p| p.is_file());
+            if gone
+                || head.id == from.revision_id
+                || row.sha256.as_deref().is_some_and(|sha| self.holds(&f, sha))
+                || !self.moved_on(&f, head, &from.revision_id, &o.expected_name)?
+            {
+                continue;
+            }
+            changed.insert(
+                o.line.clone(),
+                Taken {
+                    path: self.approval_path(&f.current_path),
+                    sha256: head.sha.clone(),
+                },
+            );
+        }
+        Ok(changed)
+    }
+
+    /// Is this document's current version a later one than the job started from? The job folder keeps the
+    /// copies it started from (`current/`), so those are compared.
+    fn moved_on(
+        &self,
+        f: &resources::FileRow,
+        head: &resources::RevRow,
+        started_from: &str,
+        name: &str,
+    ) -> Result<bool, String> {
+        let copies = self.dir.join(STARTED_FROM);
+        let copy = sha256_file(&copies.join(name)).ok();
+        if copy.as_ref() == Some(&head.sha) {
+            return Ok(false);
+        }
+        let mut q = self
             .ctx
             .db
             .conn
-            .query_row(
-                "SELECT rv.state, v.resource_id FROM revisions rv JOIN resource_files f ON f.id=rv.resource_file_id
-                 JOIN variants v ON v.id=f.variant_id WHERE rv.id=?1",
-                [&e.revision_id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()
+            .prepare("SELECT id, sha256, observed_at FROM revisions WHERE resource_file_id=?1")
             .map_err(|e| e.to_string())?;
-        Ok(match st {
-            Some((s, rid)) if s == "current" && rid == e.resource_id => None,
-            _ => Some(err(
-                "revision-conflict",
-                "This document changed after the job started from it, so the job's version would overwrite newer work. Nothing was filed for it; start a new revision from the current version.",
-                false,
-            )),
-        })
+        let known: Vec<(String, String, String)> = q
+            .query_map([&f.id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .and_then(|v| v.collect())
+            .map_err(|e| e.to_string())?;
+        // It started from an earlier version of this document.
+        if known
+            .iter()
+            .any(|(id, sha, _)| id == started_from || copy.as_ref() == Some(sha))
+        {
+            return Ok(true);
+        }
+        // The document wasn't there when the job started, or its copy was altered: is the version there
+        // now from after that?
+        let time = |s: &str| chrono::DateTime::parse_from_rfc3339(s).ok();
+        let seen = known.iter().find(|(id, _, _)| *id == head.id);
+        Ok(copies.is_dir()
+            && seen
+                .and_then(|(_, _, at)| time(at))
+                .zip(time(&self.ticket.created_at))
+                .is_some_and(|(at, made)| at > made))
+    }
+
+    /// A document as a Save request names it: Drive paths as they are, PC paths with `pc:` (a colon is
+    /// illegal in a Windows file name, so the two can't be mixed up).
+    fn approval_path(&self, rel: &str) -> String {
+        if self.ctx.lib.is_in_drive() {
+            rel.to_string()
+        } else {
+            format!("pc:{rel}")
+        }
+    }
+
+    /// Did Matt say to replace exactly this document, as it is now?
+    fn approved(&self, line: &str, there: &Taken) -> bool {
+        self.replace
+            .iter()
+            .any(|r| r.line == line && r.path == there.path && r.sha256 == there.sha256)
     }
 
     /// File one output: the PC copy (unless an earlier try stored it), then the Drive copy. A library
@@ -972,7 +1128,7 @@ impl Job<'_> {
             Ok(_) => {
                 return Err(err(
                     "unreadable-file",
-                    format!("{name} changed in the job folder after it was checked; nothing was filed for it."),
+                    format!("{name} changed in the job folder after it was checked, so it wasn't saved."),
                     false,
                 ))
             }
@@ -1057,7 +1213,10 @@ impl Job<'_> {
         let mut tracked =
             resources::file_by_path(db, &rel).map_err(|e| err("other", e.to_string(), false))?;
         if let (true, Some(f)) = (one, &tracked) {
-            tracked = resources::up_to_date(&self.revs(), &f.id).map_err(text_err)?;
+            // Moved on the other PC: it isn't at this name any more, and stays where it is.
+            tracked = resources::up_to_date(&self.revs(), &f.id)
+                .map_err(text_err)?
+                .filter(|f| f.current_path == rel);
         }
         let mut saved = None;
         if dst
@@ -1088,24 +1247,17 @@ impl Job<'_> {
                 }
             }
             if tracked.is_some() || cur != sha {
-                // A colon is illegal in a Windows filename. PC approvals cannot match a
-                // Drive path, even if the two copies have identical names and bytes.
-                let path = if one {
-                    rel.clone()
-                } else {
-                    format!("pc:{rel}")
+                let there = Taken {
+                    path: self.approval_path(&rel),
+                    sha256: cur.clone(),
                 };
-                if !self
-                    .replace
-                    .iter()
-                    .any(|r| r.line == o.line && r.path == path && r.sha256 == cur)
-                {
+                if !self.approved(&o.line, &there) {
                     let mut e = err("name-taken", if one {
                         format!("SHULL Science/{rel} is already there. Replace it, and the one there now is kept as an earlier version.")
                     } else {
                         format!("On this PC, {rel} already exists. Replace it to keep the previous copy in version history.")
                     }, true);
-                    e.taken = Some(Taken { path, sha256: cur });
+                    e.taken = Some(there);
                     return Err(e);
                 }
                 let revs = self.revs();
@@ -1264,12 +1416,8 @@ impl Job<'_> {
         row: &mut Row,
     ) -> Result<(), OutputError> {
         let db = self.ctx.db;
-        let f = if self.ctx.lib.is_in_drive() {
-            resources::up_to_date(&self.revs(), file_id).map_err(text_err)?
-        } else {
-            resources::file_by_id(db, file_id).map_err(|e| err("other", e.to_string(), false))?
-        };
-        let f = f
+        let f = resources::up_to_date(&self.revs(), file_id)
+            .map_err(text_err)?
             .ok_or_else(|| {
                 err(
                     "resource-not-found",
@@ -1284,15 +1432,29 @@ impl Job<'_> {
                 f.head.as_ref().map(|h| h.id.clone()).unwrap_or_default()
             }
             None => {
-                let stamp = resources::stamping_enabled(db);
-                resources::apply(
-                    &self.revs(),
-                    file_id,
-                    src,
-                    sha,
-                    Provenance::Generated,
-                    stamp,
-                )
+                let there = Taken {
+                    path: self.approval_path(&f.current_path),
+                    sha256: f.head.as_ref().map(|h| h.sha.clone()).unwrap_or_default(),
+                };
+                if self.approved(&o.line, &there) {
+                    resources::replace_pc(
+                        &self.revs(),
+                        file_id,
+                        &f.current_path,
+                        &there.sha256,
+                        src,
+                        sha,
+                    )
+                } else {
+                    resources::apply(
+                        &self.revs(),
+                        file_id,
+                        src,
+                        sha,
+                        Provenance::Generated,
+                        resources::stamping_enabled(db),
+                    )
+                }
                 .map_err(text_err)?
             }
         };
@@ -2000,7 +2162,7 @@ pub fn write_library_index(ctx: &Ctx, outbox: &Path) -> Result<bool, String> {
         f.write_all(&bytes)?;
         f.sync_all()?;
         drop(f);
-        fs::rename(&tmp, &path)
+        crate::txn::put(&tmp, &path)
     })();
     if let Err(e) = res {
         let _ = fs::remove_file(&tmp); // our own temporary file

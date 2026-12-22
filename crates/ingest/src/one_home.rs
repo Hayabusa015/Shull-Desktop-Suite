@@ -625,7 +625,7 @@ fn status_with(
     st
 }
 
-/// Documents of jobs whose save waits for Google Drive.
+/// Documents of jobs whose save waits for Google Drive. (One that was cut off is in the caller's list.)
 fn waiting_jobs(db: &ProfileDb) -> Vec<String> {
     db.conn
         .prepare(

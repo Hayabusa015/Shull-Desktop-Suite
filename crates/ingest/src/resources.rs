@@ -22,6 +22,7 @@ use file_registry::library::{sha256_file, BUTLER_DIR};
 use file_registry::{Library, ProfileDb};
 use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use ts_rs::TS;
@@ -929,12 +930,18 @@ fn capture_in_place(r: &Revs, f: &FileRow) -> Result<Option<RevRow>, String> {
     rev_row(r.db, &rev_id).map_err(e2s)
 }
 
-/// The document as it is now: an edit made in place since the last look is recorded first.
+/// The document as it is and where it is now: the other PC (or Word, or File Explorer) may have edited,
+/// renamed or moved it since the last library check. An edit made in place is recorded first.
 pub fn up_to_date(r: &Revs, file_id: &str) -> Result<Option<FileRow>, String> {
-    if let Some(f) = file_by_id(r.db, file_id).map_err(e2s)? {
-        capture_in_place(r, &f)?;
+    let row = || file_by_id(r.db, file_id).map_err(e2s);
+    let Some(mut f) = row()? else { return Ok(None) };
+    if r.lib.reachable() && !r.lib.place(&f.current_path).exists() {
+        sweep(r)?;
+        let Some(now) = row()? else { return Ok(None) };
+        f = now;
     }
-    file_by_id(r.db, file_id).map_err(e2s)
+    capture_in_place(r, &f)?;
+    row()
 }
 
 /// How a new revision arrived.
@@ -1365,6 +1372,55 @@ pub struct SweepStats {
     pub missing: u32,
 }
 
+/// A document is at another library path now.
+fn follow(r: &Revs, file_id: &str, to: &str) -> Result<(), String> {
+    r.db.conn
+        .execute(
+            "UPDATE resource_files SET current_path=?1, location_seq=location_seq+1 WHERE id=?2",
+            params![to, file_id],
+        )
+        .map(|_| ())
+        .map_err(e2s)
+}
+
+/// Which gone documents are untracked ones now, by name alone: the same course, code, type, key,
+/// version, topic and format. Only one to one; two of either are left as they are.
+fn moved_and_edited(r: &Revs, gone: &[(String, String)]) -> Result<Vec<(String, String)>, String> {
+    if gone.is_empty() {
+        return Ok(vec![]);
+    }
+    let same = |rel: &str| {
+        let i = identity(r.pack, rel, course_of_path(r.pack, rel).as_deref());
+        teaching(&i.ident_key).then_some((i.ident_key, i.is_key, i.version, i.differentiation, i.extension))
+    };
+    let mut q = r
+        .db
+        .conn
+        .prepare("SELECT path FROM library_files WHERE path NOT IN (SELECT current_path FROM resource_files)")
+        .map_err(e2s)?;
+    let new: Vec<String> = q
+        .query_map([], |x| x.get(0))
+        .map_err(e2s)?
+        .collect::<Result<_, _>>()
+        .map_err(e2s)?;
+    let mut by: HashMap<_, (Vec<&String>, Vec<&String>)> = HashMap::new();
+    for (id, path) in gone {
+        if let Some(k) = same(path) {
+            by.entry(k).or_default().0.push(id);
+        }
+    }
+    for path in &new {
+        if let Some(e) = same(path).and_then(|k| by.get_mut(&k)) {
+            e.1.push(path);
+        }
+    }
+    Ok(by
+        .into_values()
+        .filter(|(g, n)| g.len() == 1 && n.len() == 1)
+        .map(|(g, n)| (g[0].clone(), n[0].clone()))
+        .collect())
+}
+
 /// Bring the registry in line with the library (DATA_MODEL §Integrity): adopt files that aren't
 /// tracked yet, record edits made in place, follow files moved outside File Butler, and archive
 /// resources whose files are gone. Nothing in the library is changed by a sweep.
@@ -1387,7 +1443,11 @@ pub fn sweep(r: &Revs) -> Result<SweepStats, String> {
             .map_err(e2s)?;
         v
     };
+    let mut gone: Vec<(String, String)> = vec![];
     for (id, path, size, mtime) in files {
+        if !index::loaded(r.lib, &path) {
+            continue; // Google Drive hasn't loaded that course yet: unknown, not gone
+        }
         let abs = r.lib.root().join(&path);
         if abs.exists() {
             let (s, m) = mtime_size(&abs);
@@ -1431,23 +1491,30 @@ pub fn sweep(r: &Revs) -> Result<SweepStats, String> {
         };
         match moved_to {
             Some(np) => {
-                r.db.conn
-                    .execute(
-                        "UPDATE resource_files SET current_path=?1, location_seq=location_seq+1 WHERE id=?2",
-                        params![np, id],
-                    )
-                    .map_err(e2s)?;
+                follow(r, &id, &np)?;
                 st.moved += 1;
             }
-            None => {
-                let n = r
-                    .db
-                    .conn
-                    .execute("UPDATE resources SET archived=1 WHERE archived=0 AND id=(SELECT v.resource_id FROM resource_files f JOIN variants v ON v.id=f.variant_id WHERE f.id=?1)", [&id])
-                    .map_err(e2s)?;
-                st.missing += n as u32;
-            }
+            None => gone.push((id, path)),
         }
+    }
+    // Moved and edited since the last look (both on the other PC, say): the bytes don't tell, but the
+    // name does, when one document is gone and one new one is the same document by name and course.
+    for (id, np) in moved_and_edited(r, &gone)? {
+        follow(r, &id, &np)?;
+        if let Some(f) = file_by_id(r.db, &id).map_err(e2s)? {
+            capture_in_place(r, &f)?;
+            prune(r, &id)?;
+        }
+        gone.retain(|(g, _)| *g != id);
+        st.moved += 1;
+    }
+    for (id, _) in &gone {
+        let n = r
+            .db
+            .conn
+            .execute("UPDATE resources SET archived=1 WHERE archived=0 AND id=(SELECT v.resource_id FROM resource_files f JOIN variants v ON v.id=f.variant_id WHERE f.id=?1)", [id])
+            .map_err(e2s)?;
+        st.missing += n as u32;
     }
     // Adopt untracked library files.
     let untracked: Vec<(String, String)> = {

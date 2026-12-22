@@ -96,13 +96,18 @@ fn folder_title(t: &str) -> String {
 
 /// The unit and section folders of the three courses that aren't in the library, outermost first,
 /// named as filing would name them. A unit number with more than one folder, or a folder named for
-/// another unit, is left to filing, which stops and asks.
+/// another unit, is left to filing, which stops and asks. In Google Drive a course without its folder,
+/// or without a single unit folder, is one Drive hasn't loaded yet: making them would give it two.
 pub fn missing_folders(lib: &Library, pack: &RulePack) -> Vec<String> {
+    let unit = Regex::new(r"(?i)^unit\s+\d").unwrap();
     let mut out = vec![];
     for course in pack.courses.values() {
         let dir = find_folder(lib.root(), &course.name);
         let course_dir = dir.clone().unwrap_or_else(|| course.name.clone());
         let units = children(&lib.root().join(&course_dir));
+        if lib.is_in_drive() && !units.iter().any(|(x, d)| *d && unit.is_match(x)) {
+            continue;
+        }
         for u in &course.units {
             let n = u.number;
             let re = Regex::new(&format!(r"(?i)^unit\s+0*{n}(?:\D|$)")).unwrap();

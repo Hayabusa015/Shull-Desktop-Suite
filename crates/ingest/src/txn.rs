@@ -162,6 +162,27 @@ pub(crate) fn commit_no_clobber(tmp: &Path, dst: &Path) -> Result<(), TxnError> 
     }
 }
 
+/// Put our own finished temporary file in its place. On Windows a program that has the old file open
+/// for a moment (a virus scanner, the window reading it) refuses the swap: it's tried again for about
+/// a second.
+pub(crate) fn put(tmp: &Path, dst: &Path) -> io::Result<()> {
+    let mut wait = 25;
+    loop {
+        match fs::rename(tmp, dst) {
+            // 32 and 33: Windows' "in use by another program".
+            Err(e)
+                if wait <= 400
+                    && (e.kind() == io::ErrorKind::PermissionDenied
+                        || cfg!(windows) && matches!(e.raw_os_error(), Some(32 | 33))) =>
+            {
+                std::thread::sleep(std::time::Duration::from_millis(wait));
+                wait *= 2;
+            }
+            r => return r,
+        }
+    }
+}
+
 fn flush(p: &Path) -> io::Result<()> {
     fs::OpenOptions::new()
         .read(true)

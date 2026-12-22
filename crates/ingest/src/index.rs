@@ -70,12 +70,22 @@ pub fn refresh(db: &ProfileDb, lib: &Library) -> rusqlite::Result<IndexStats> {
     if lib.is_in_drive() && (!lib.reachable() || (seen.is_empty() && !known.is_empty())) {
         return Ok(st); // Drive closed, or its folders haven't loaded yet
     }
-    for k in known.into_iter().filter(|k| !seen.contains(k)) {
+    for k in known.into_iter().filter(|k| !seen.contains(k) && loaded(lib, k)) {
         db.conn
             .execute("DELETE FROM library_files WHERE path=?1", [k])?;
         st.removed += 1;
     }
     Ok(st)
+}
+
+/// Can it be told whether the document at `rel` is there? In Google Drive, not while its course folder
+/// isn't: Drive shows folders as it loads them, and a whole course is never just gone.
+pub(crate) fn loaded(lib: &Library, rel: &str) -> bool {
+    !lib.is_in_drive()
+        || lib
+            .root()
+            .join(rel.split('/').next().unwrap_or_default())
+            .is_dir()
 }
 
 fn upsert(db: &ProfileDb, lib: &Library, rel: &str, st: &mut IndexStats) -> rusqlite::Result<()> {

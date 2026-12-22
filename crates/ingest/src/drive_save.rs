@@ -18,6 +18,9 @@ use std::sync::{Mutex, MutexGuard};
 
 const OP: &str = "drive-save";
 
+/// How every message about a save that was cut off ends.
+pub const FINISHES: &str = "File Butler finishes it by itself.";
+
 /// One save at a time in this program, so `finish` never touches one that's being made.
 static SAVING: Mutex<()> = Mutex::new(());
 
@@ -46,7 +49,7 @@ impl SaveFail {
                 format!("Couldn't save into SHULL Science: {}", explain_io(e))
             }
             SaveFail::CutOff(e) => format!(
-                "Saving SHULL Science/{rel} was cut off ({e}). The document is kept on this PC and File Butler finishes it by itself."
+                "Saving SHULL Science/{rel} was cut off ({e}). The document is kept on this PC and {FINISHES}"
             ),
         }
     }
@@ -175,12 +178,19 @@ pub fn save<'a>(
         x => x,
     };
     match written {
-        Ok(()) => Ok(Saved {
-            db,
-            id,
-            kept,
-            _one: one,
-        }),
+        Ok(()) => {
+            // Whole from here on: if it isn't there later, someone moved it.
+            let _ = db.conn.execute(
+                "UPDATE fs_journal SET inverse_json=json_set(inverse_json,'$.whole',1) WHERE id=?1",
+                [&id],
+            );
+            Ok(Saved {
+                db,
+                id,
+                kept,
+                _one: one,
+            })
+        }
         Err(e) => Err(SaveFail::CutOff(explain_io(&e))),
     }
 }
@@ -223,50 +233,89 @@ fn cut_off(dst: &Path, src: &Path) -> bool {
     d[same..].iter().all(|&b| b == 0)
 }
 
-/// Finish every save that was cut off. A document that isn't what the cut-off write left (someone
-/// changed it since) is left as it is. Returns the documents finished. Safe to run at any time.
+/// Finish every save that was cut off, from the copy kept on this PC. A document that isn't what the
+/// cut-off write left (someone changed, moved or removed it since) is left as it is. Returns the
+/// documents finished. Safe to run at any time.
 pub fn finish(db: &ProfileDb, lib: &Library) -> Vec<String> {
     if !lib.is_in_drive() || !lib.reachable() || waiting_all(db).is_empty() {
         return vec![];
     }
     let _one = SAVING.lock().unwrap_or_else(|p| p.into_inner());
-    let rows: Vec<(String, String, String, String)> = {
-        let q = db.conn.prepare("SELECT id, src, dst, expected_sha256 FROM fs_journal WHERE state='pending' AND op=?1 ORDER BY created_at");
+    struct Cut {
+        id: String,
+        kept: PathBuf,
+        rel: String,
+        sha: String,
+        over: Option<String>,
+        whole: bool,
+    }
+    let rows: Vec<Cut> = {
+        let q = db.conn.prepare("SELECT id, src, dst, expected_sha256, json_extract(inverse_json,'$.over'), json_extract(inverse_json,'$.whole') IS NOT NULL FROM fs_journal WHERE state='pending' AND op=?1 ORDER BY created_at");
         let Ok(mut q) = q else { return vec![] };
-        q.query_map([OP], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
-            .map(|v| v.flatten().collect())
-            .unwrap_or_default()
+        q.query_map([OP], |r| {
+            Ok(Cut {
+                id: r.get(0)?,
+                kept: PathBuf::from(r.get::<_, String>(1)?),
+                rel: r.get(2)?,
+                sha: r.get(3)?,
+                over: r.get(4)?,
+                whole: r.get(5)?,
+            })
+        })
+        .map(|v| v.flatten().collect())
+        .unwrap_or_default()
     };
     let mut finished = vec![];
-    for (id, kept, rel, sha) in rows {
-        let kept = PathBuf::from(kept);
+    for Cut { id, kept, rel, sha, over, whole } in rows {
         let Ok(dst) = lib.resolve(&rel) else { continue };
-        if !dst.exists() {
-            close(db, &id, "rolled-back", &kept); // never started, or taken away since
-            continue;
-        }
-        let Ok(cur) = sha256_file(&dst) else { continue };
-        if cur != sha {
-            if !cut_off(&dst, &kept) {
+        let there = dst.exists();
+        if there {
+            let Ok(cur) = sha256_file(&dst) else { continue }; // can't be read just now
+            if cur == sha {
+                close(db, &id, "done", &kept);
+                continue;
+            }
+            // Still the version it was replacing (Drive closed before it had any of the new one), or
+            // the start of the new one: finish it. Anything else is someone's own change.
+            if over.as_deref() != Some(cur.as_str()) && !cut_off(&dst, &kept) {
                 close(db, &id, "rolled-back", &kept);
                 continue;
             }
-            let again = fs::OpenOptions::new()
-                .write(true)
-                .truncate(true)
-                .open(&dst)
-                .and_then(|f| write_all(&kept, f))
-                .and_then(|()| check(&dst, &sha));
-            if again.is_err() {
-                continue; // tried again at the next check
-            }
+        } else if over.is_some() || whole {
+            close(db, &id, "rolled-back", &kept); // the document was moved or taken out since
+            continue;
+        }
+        // Nothing is opened for writing unless the kept copy is whole.
+        if sha256_file(&kept).ok().as_deref() != Some(sha.as_str()) {
+            close(db, &id, "rolled-back", &kept);
             let _ = db.log_activity(
-                "drive.finished",
-                &format!("Finished saving SHULL Science/{rel}, which had been cut off"),
+                "drive.unfinished",
+                &format!("SHULL Science/{rel} wasn't saved completely, and the copy kept on this PC is gone. Save it again."),
                 None,
             );
-            finished.push(rel);
+            continue;
         }
+        let mut to = fs::OpenOptions::new();
+        to.write(true);
+        let again = if there {
+            to.truncate(true);
+            Ok(())
+        } else {
+            to.create_new(true); // Drive closed before it had any of it
+            dst.parent().map_or(Ok(()), fs::create_dir_all)
+        }
+        .and_then(|()| to.open(&dst))
+        .and_then(|f| write_all(&kept, f))
+        .and_then(|()| check(&dst, &sha));
+        if again.is_err() {
+            continue; // tried again at the next check
+        }
+        let _ = db.log_activity(
+            "drive.finished",
+            &format!("Finished saving SHULL Science/{rel}, which had been cut off"),
+            None,
+        );
+        finished.push(rel);
         close(db, &id, "done", &kept);
     }
     finished
@@ -392,6 +441,76 @@ mod tests {
             assert_eq!(sha256_file(&dst).unwrap(), e.sha);
             assert_eq!((kept(&e), waiting_all(&e.db).len()), (0, 0));
         }
+    }
+
+    /// Google Drive closed in the middle of a save and, when it opened again, had none of it: a new
+    /// document isn't there, a replaced one is the older version again. It's still finished.
+    #[test]
+    fn a_save_google_drive_lost_completely_is_still_finished() {
+        for replace in [false, true] {
+            let e = env(&vec![7u8; 200_000]);
+            let dst = e.lib.resolve(REL).unwrap();
+            let old = replace.then(|| {
+                fs::create_dir_all(dst.parent().unwrap()).unwrap();
+                fs::write(&dst, b"older").unwrap();
+                sha256_file(&dst).unwrap()
+            });
+            cut::next();
+            assert!(save(&e.db, &e.lib, REL, &e.src, &e.sha, old.as_deref()).is_err());
+            if replace {
+                fs::write(&dst, b"older").unwrap();
+            } else {
+                fs::remove_dir_all(dst.parent().unwrap()).unwrap();
+            }
+            assert_eq!(finish(&e.db, &e.lib), [REL], "replace: {replace}");
+            assert_eq!(sha256_file(&dst).unwrap(), e.sha);
+            assert_eq!((kept(&e), waiting_all(&e.db).len()), (0, 0));
+        }
+    }
+
+    #[test]
+    fn a_document_moved_after_a_cut_off_replacement_is_not_made_a_second_time() {
+        let e = env(&vec![7u8; 200_000]);
+        let dst = e.lib.resolve(REL).unwrap();
+        fs::create_dir_all(dst.parent().unwrap()).unwrap();
+        fs::write(&dst, b"older").unwrap();
+        let old = sha256_file(&dst).unwrap();
+        cut::next();
+        assert!(save(&e.db, &e.lib, REL, &e.src, &e.sha, Some(&old)).is_err());
+        fs::rename(&dst, dst.with_file_name("moved.docx")).unwrap();
+        assert!(finish(&e.db, &e.lib).is_empty());
+        assert_eq!(files(&e), ["moved.docx"]);
+        assert!(waiting_all(&e.db).is_empty());
+    }
+
+    /// File Butler stopped after the document was whole and before it was recorded; by the next
+    /// start the other PC had moved it.
+    #[test]
+    fn a_whole_document_moved_before_it_was_recorded_is_not_made_again() {
+        let e = env(b"new document");
+        drop(save(&e.db, &e.lib, REL, &e.src, &e.sha, None).unwrap()); // stopped before `done`
+        assert_eq!(waiting_all(&e.db), [REL]);
+        let dst = e.lib.resolve(REL).unwrap();
+        fs::rename(&dst, dst.with_file_name("moved.docx")).unwrap();
+        assert!(finish(&e.db, &e.lib).is_empty());
+        assert_eq!(files(&e), ["moved.docx"]);
+        assert_eq!((kept(&e), waiting_all(&e.db).len()), (0, 0));
+    }
+
+    #[test]
+    fn a_document_is_never_opened_for_writing_when_the_kept_copy_is_gone() {
+        let e = env(&vec![7u8; 200_000]);
+        let dst = e.lib.resolve(REL).unwrap();
+        fs::create_dir_all(dst.parent().unwrap()).unwrap();
+        fs::write(&dst, b"older").unwrap();
+        let old = sha256_file(&dst).unwrap();
+        cut::next();
+        assert!(save(&e.db, &e.lib, REL, &e.src, &e.sha, Some(&old)).is_err());
+        fs::write(&dst, b"older").unwrap();
+        fs::remove_dir_all(e.lib.own_dir().join("saving")).unwrap();
+        assert!(finish(&e.db, &e.lib).is_empty());
+        assert_eq!(fs::read(&dst).unwrap(), b"older");
+        assert!(waiting_all(&e.db).is_empty());
     }
 
     #[test]
