@@ -28,7 +28,7 @@ If the pipe can't work on Matt's PC, the fallback is the folder of small files t
 
 - Files are safe: nothing is overwritten or deleted, every copy is read back and compared, versions are kept, and moves can be undone.
 - Names, folders and course facts come from WorkWork, read live, by WorkWork's own code.
-- The Queue shows who is working and how far they are. Every document gets a finish check, a font and text check, and one automatic send-back.
+- The Queue shows who is working and how far they are. Every job gets a finish check before it is handed over.
 - Review puts the student copy beside the key, with eight automatic checks.
 - Planner: scan a week, talk to plan, Google Calendar, both PCs and the phone.
 - Search looks inside documents. The PC and Drive check finds what is missing on either side.
@@ -55,7 +55,8 @@ If the pipe can't work on Matt's PC, the fallback is the folder of small files t
 3. **Alerts:** a job finished, stopped or needs an answer; a tray icon; "Hide and keep working".
 4. **Today:** what is waiting, what the next two teaching days need, one button that makes everything missing, and what is due in two weeks.
 5. **"Make it" from a lesson** carries the topic and the I can statement.
-6. **Clearer screens:** one status in Review, "Finished" no longer looks like the next step while a job runs, Library search, Settings spacing, whole file names in File Butler, and a status bar that no longer says "All systems operational" beside "Google Drive: not set up".
+6. **Font and text check** inside every Word, PowerPoint and PDF file, with one automatic send-back, and standing notes: a note written in Review can apply to every new document of that type.
+7. **Clearer screens:** one status in Review, "Finished" no longer looks like the next step while a job runs, Library search, Settings spacing, whole file names in File Butler, and a status bar that no longer says "All systems operational" beside "Google Drive: not set up".
 
 ## 5. Six places
 

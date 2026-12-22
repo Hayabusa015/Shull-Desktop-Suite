@@ -1,5 +1,5 @@
-/* Matt's standing notes: a correction he wrote once in Review and chose to have on every new document of that type.
- * Kept in this computer's settings. Nothing is ever added by itself: only his press of the button adds one, and the
+/* Matt's standing notes: a correction written once in Review and chosen for every new document of that type.
+ * Kept in this computer's settings. Nothing is ever added by itself: only a press of the button adds one, and the
  * Rules tab lists them all with a way to remove each. They go into the prompt of new documents, never revisions.
  * WorkWork stays the authority: a note that disagrees with it is reported, not obeyed. */
 
