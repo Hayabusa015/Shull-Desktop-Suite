@@ -8,6 +8,7 @@ import { createInterface } from 'node:readline';
 import { makePdf } from './pdf.mjs';
 import { makeDocx } from './docx.mjs';
 const a = process.argv.slice(2);
+if (a[0] === '--version') { console.log('2.1.4 (Claude Code)'); process.exit(0); }
 // The one-time outbox trust step (`claude --no-chrome /exit`, started in the outbox): the real one asks its
 // trust question and exits. This one notes where it ran, then exits.
 if (a.length === 2 && a[0] === '--no-chrome' && a[1] === '/exit') {
@@ -21,7 +22,9 @@ const swallowed = a.slice(at + 1).findIndex((x) => x.startsWith('--'));
 if (swallowed !== 0 && a.slice(at + 1, swallowed < 0 ? undefined : at + 1 + swallowed).length > 1) { process.stderr.write('Error: the prompt was read as a value of --add-dir\n'); process.exit(2); }
 appendFileSync(join(dir, '.fake-claude-args.log'), `${JSON.stringify(a)}\n`);
 const t = JSON.parse(readFileSync(join(dir, 'job.json'), 'utf8'));
-for (const r of t.resources) for (const o of r.outputs) writeFileSync(join(dir, o.expectedName), o.format === 'pdf' ? makePdf(o.expectedName.replace(/\.pdf$/, ''), t.type === 'Practice_Set' ? 2 : 1) : o.format === 'docx' ? makeDocx(o.expectedName.replace(/\.docx$/, '')) : `made for ${o.line}\n`);
+// FAKE_CLAUDE_UNIQUE: every job's documents differ, as real ones do.
+const mark = process.env.FAKE_CLAUDE_UNIQUE ? ` (${t.jobId.slice(-8)})` : '';
+for (const r of t.resources) for (const o of r.outputs) writeFileSync(join(dir, o.expectedName), o.format === 'pdf' ? makePdf(o.expectedName.replace(/\.pdf$/, '') + mark, t.type === 'Practice_Set' ? 2 : 1) : o.format === 'docx' ? makeDocx(o.expectedName.replace(/\.docx$/, '') + mark) : `made for ${o.line}${mark}\n`);
 process.stdout.write(`Saved ${t.resources.flatMap((r) => r.outputs).length} files.\n`);
 // FAKE_CLAUDE_DONE: write the prompt's last-step marker, as a finished run does.
 if (process.env.FAKE_CLAUDE_DONE) writeFileSync(join(dir, '.done.json'), '{"done": true}\n');

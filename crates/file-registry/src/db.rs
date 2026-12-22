@@ -88,6 +88,15 @@ fn checksum(sql: &str) -> String {
     hex::encode(Sha256::digest(sql.replace("\r\n", "\n").as_bytes()))
 }
 
+/// The window, the engine, the library check and the backup write to the same file, each over its own
+/// connection. One that finds another writing asks again every few milliseconds, for half a minute at
+/// most. SQLite's own waiting asks ten times a second and gives up after 5 seconds, so a part that
+/// writes a lot (the first look at a large library) could keep a save out until it failed.
+fn wait_for_turn(asked: i32) -> bool {
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    asked < 6000
+}
+
 /// Open (creating if needed) a SQLite file with File Butler's pragmas and apply pending migrations.
 pub fn open_with_migrations(
     path: &Path,
@@ -99,13 +108,16 @@ pub fn open_with_migrations(
         })?;
     }
     let mut conn = Connection::open(path)?;
+    conn.busy_handler(Some(wait_for_turn))?;
     conn.execute_batch(
         "PRAGMA foreign_keys = ON;
          PRAGMA journal_mode = WAL;
-         PRAGMA synchronous = FULL;
-         PRAGMA busy_timeout = 5000;",
+         PRAGMA synchronous = FULL;",
     )?;
     migrate(&mut conn, migrations)?;
+    // Every transaction takes the write lock before it reads anything, and so waits its turn. One that
+    // reads first is refused at once ("database is locked") when another connection wrote in between.
+    conn.set_transaction_behavior(rusqlite::TransactionBehavior::Immediate);
     Ok(conn)
 }
 
@@ -269,6 +281,53 @@ mod tests {
         assert_eq!(count, 1);
         let rows: i64 = db.query_row("SELECT COUNT(*) FROM example", [], |r| r.get(0)).unwrap();
         assert_eq!(rows, 0);
+    }
+
+    /// The window, the engine, the library check and the backup each have their own connection.
+    #[test]
+    fn a_change_that_reads_first_waits_its_turn() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("p.db");
+        let db = open_profile_db(&p).unwrap();
+        let add = "INSERT INTO profile_settings (key, value_json) VALUES (?1,'1')";
+        let tx = db.conn.unchecked_transaction().unwrap();
+        tx.query_row("SELECT COUNT(*) FROM profile_settings", [], |r| r.get::<_, i64>(0))
+            .unwrap();
+        let other = std::thread::spawn(move || {
+            open_profile_db(&p).unwrap().conn.execute(add, ["theirs"]).map(|_| ())
+        });
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        tx.execute(add, ["mine"]).unwrap();
+        tx.commit().unwrap();
+        other.join().unwrap().unwrap();
+    }
+
+    /// The first look at a large library leaves only moments in between: a save gets in at one of them.
+    #[test]
+    fn a_save_gets_its_turn_while_another_part_keeps_writing() {
+        use std::time::{Duration, Instant};
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("p.db");
+        let db = open_profile_db(&p).unwrap();
+        let (started, going) = std::sync::mpsc::channel();
+        let other = std::thread::spawn(move || {
+            let db = open_profile_db(&p).unwrap();
+            loop {
+                let tx = db.conn.unchecked_transaction().unwrap();
+                if started.send(()).is_err() {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(340));
+                tx.commit().unwrap();
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        });
+        going.recv().unwrap();
+        let at = Instant::now();
+        db.log_activity("test", "a save", None).unwrap();
+        assert!(at.elapsed() < Duration::from_millis(1400), "{:?}", at.elapsed());
+        drop(going);
+        other.join().unwrap();
     }
 
     #[test]

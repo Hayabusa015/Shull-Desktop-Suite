@@ -651,3 +651,61 @@ fn file_errors_read_plainly_whichever_step_they_come_from() {
         "{via_lib}"
     );
 }
+
+/// Writes a line in the activity list over and over, on a connection of its own, as the window, the engine
+/// and the backup have. Gives the number of lines and the longest wait for one.
+fn meanwhile<R>(x: &T, f: impl FnOnce() -> R) -> (R, u32, std::time::Duration) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let (stop, p) = (std::sync::Arc::new(AtomicBool::new(false)), x.db.path.clone());
+    let other = std::thread::spawn({
+        let stop = stop.clone();
+        move || {
+            let db = open_profile_db(&p).unwrap();
+            let (mut n, mut longest) = (0, std::time::Duration::ZERO);
+            while !stop.load(Ordering::SeqCst) {
+                let at = std::time::Instant::now();
+                db.log_activity("test", "another part of File Butler", None).unwrap();
+                longest = longest.max(at.elapsed());
+                n += 1;
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            (n, longest)
+        }
+    });
+    let done = f();
+    stop.store(true, Ordering::SeqCst);
+    let (n, longest) = other.join().unwrap();
+    (done, n, longest)
+}
+
+#[test]
+fn documents_are_recorded_while_other_parts_of_file_butler_write() {
+    let x = t();
+    let (n, lines, _) = meanwhile(&x, || {
+        let at = std::time::Instant::now();
+        let mut n = 0;
+        while n < 20 || (n < 81 && at.elapsed() < std::time::Duration::from_secs(1)) {
+            let section = format!("{}.{}", n / 9 + 1, n % 9 + 1);
+            n += 1;
+            // The key joins the student copy's document: that is looked up first, then written.
+            for of in ["Lab", "Lab Key"] {
+                x.reg(&format!("Physics/{section} {of} - Motion Graphs.pdf"), format!("{of} {n}").as_bytes());
+            }
+        }
+        n
+    });
+    assert!(lines > 10, "{lines}");
+    assert_eq!(x.count("SELECT COUNT(*) FROM resource_files"), 2 * n);
+    assert_eq!(x.count("SELECT COUNT(*) FROM resources"), n);
+}
+
+#[test]
+fn the_library_check_lets_other_parts_of_file_butler_write() {
+    let x = t();
+    for n in 1..=700 {
+        x.put(&format!("Physics/1.{n} Lab - Motion Graphs.pdf"), n.to_string().as_bytes());
+    }
+    let (st, _, longest) = meanwhile(&x, || sweep(&x.r()).unwrap());
+    assert_eq!(st.adopted, 700);
+    assert!(longest < std::time::Duration::from_secs(3), "{longest:?}");
+}

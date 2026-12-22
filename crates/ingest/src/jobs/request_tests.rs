@@ -371,7 +371,7 @@ fn a_request_left_while_file_butler_was_closed_is_acted_on_when_it_starts() {
         .lock()
         .unwrap()
         .iter()
-        .any(|e| e.starts_with("job: ") && e.contains("is filed")));
+        .any(|e| e.starts_with("job: ") && e.contains("is saved")));
     assert_eq!(count(&e, "SELECT COUNT(*) FROM revisions"), 8);
     nothing_lost(&before, &scan(&d));
 }

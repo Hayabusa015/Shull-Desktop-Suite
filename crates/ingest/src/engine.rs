@@ -32,6 +32,8 @@ const LOOK_EVERY: Duration = Duration::from_secs(5);
 /// A save File Butler goes on with by itself: how soon it's tried again, doubling up to the longest.
 const RETRY_FIRST: Duration = Duration::from_secs(30);
 const RETRY_LONGEST: Duration = Duration::from_secs(1800);
+/// How often a job folder that couldn't be read is looked at again before the next full check.
+const LOOK_AGAIN: u32 = 5;
 
 /// When each waiting job may be tried again.
 #[derive(Default)]
@@ -289,6 +291,8 @@ pub fn start(setup: EngineSetup, notify_ui: Notify) -> Engine {
             };
             let mut retries = Retries::default();
             go_on(&mut retries);
+            // Job folders that couldn't be read or answered, and how often each was tried.
+            let mut again: HashMap<PathBuf, u32> = HashMap::new();
             let (mut last_reconcile, mut last_index, mut last_look) = (Instant::now(), Instant::now(), Instant::now());
 
             while !stop2.load(Ordering::SeqCst) {
@@ -331,36 +335,55 @@ pub fn start(setup: EngineSetup, notify_ui: Notify) -> Engine {
                             }
                             Some(s) if Some(s) == prev => {
                                 pending.remove(&p);
-                                match crate::jobs::intake(&ctx, &p) {
+                                let looked = match crate::jobs::intake(&ctx, &p) {
                                     Ok(Some(j)) if j.receipt_written => {
                                         let id = &j.job_id[j.job_id.len() - 6..];
                                         let msg = match j.state.as_str() {
-                                            "ready" => format!("Content Factory job {id} is ready to file"),
+                                            "ready" => format!("Content Factory job {id} is ready to save"),
                                             "waiting" => format!("Content Factory job {id} is waiting for its documents"),
                                             _ => format!("Content Factory job {id} needs a look: {}", j.problems.first().map(|x| x.message.as_str()).unwrap_or("")),
                                         };
                                         emit("job", msg);
+                                        Ok(())
                                     }
-                                    Ok(_) => {}
-                                    Err(e) => emit("failed", format!("Content Factory job folder {}: {e}", p.display())),
-                                }
-                                // Content Factory's File button (playbook A5): file the job if it asked.
-                                match crate::jobs::request::act(&ctx, &p, shull) {
+                                    Ok(_) => Ok(()),
+                                    Err(e) => Err(format!("Content Factory job folder {}: {e}", p.display())),
+                                };
+                                let id = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                                let id = &id[id.len().saturating_sub(6)..];
+                                // Content Factory's Save button (playbook A5): save the job if it asked.
+                                let asked = match crate::jobs::request::act(&ctx, &p, shull) {
                                     Ok(Some(crate::jobs::request::Answer::Filed { state, .. })) => {
-                                        let id = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                                        let id = &id[id.len().saturating_sub(6)..];
                                         emit("job", match state.as_str() {
-                                            "filed" => format!("Content Factory job {id} is filed"),
-                                            "partly-filed" => format!("Content Factory job {id} is partly filed"),
-                                            _ => format!("Content Factory job {id} couldn't be filed"),
+                                            "filed" => format!("Content Factory job {id} is saved"),
+                                            "partly-filed" => format!("Content Factory job {id} is partly saved"),
+                                            _ => format!("Content Factory job {id} couldn't be saved"),
                                         });
+                                        Ok(())
                                     }
                                     Ok(Some(crate::jobs::request::Answer::Refused { reason, .. })) => {
-                                        let id = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                                        emit("job", format!("Content Factory job {}: {reason}", &id[id.len().saturating_sub(6)..]));
+                                        emit("job", format!("Content Factory job {id}: {reason}"));
+                                        Ok(())
                                     }
-                                    Ok(None) => {}
-                                    Err(e) => emit("failed", format!("Content Factory File request {}: {e}", p.display())),
+                                    Ok(None) => Ok(()),
+                                    Err(e) => Err(format!("Content Factory job {id} couldn't be saved: {e}")),
+                                };
+                                // Something was in the way (a file held open by another program, say): it's
+                                // looked at again soon, a few times, and at every full check after that.
+                                match looked.and(asked) {
+                                    Ok(()) => {
+                                        again.remove(&p);
+                                    }
+                                    Err(e) => {
+                                        let n = again.entry(p.clone()).or_insert(0);
+                                        *n += 1;
+                                        if *n == 1 {
+                                            emit("failed", e);
+                                        }
+                                        if *n <= LOOK_AGAIN {
+                                            pending.insert(p, (None, now + LOOK_EVERY));
+                                        }
+                                    }
                                 }
                             }
                             Some(s) => {

@@ -25,7 +25,13 @@ use serde::Serialize;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 use ts_rs::TS;
+
+/// How long the library check keeps everything else that writes waiting at a time, and the pause in which
+/// that gets its turn.
+const LOCKED_AT_MOST: Duration = Duration::from_secs(1);
+const TURN: Duration = Duration::from_millis(20);
 
 /// Previous revisions kept per resource file, besides the current one and any pinned ones.
 pub const KEEP_PREVIOUS: usize = 5;
@@ -743,28 +749,42 @@ fn mtime_size(p: &Path) -> (i64, i64) {
     )
 }
 
-/// A savepoint: works on its own or inside a caller's transaction (the sweep batches adoptions).
-/// Rolled back unless committed.
+/// Changes that are kept together: on their own, or inside a caller's transaction (the sweep batches
+/// adoptions). Rolled back unless committed.
 struct Savepoint<'a> {
     db: &'a ProfileDb,
+    /// Not inside another transaction. It takes the write lock at once then, and waits its turn for it:
+    /// changes that read first are refused ("database is locked") when another connection wrote in between.
+    alone: bool,
     done: bool,
 }
 
 impl<'a> Savepoint<'a> {
     fn new(db: &'a ProfileDb) -> Result<Self, String> {
-        db.conn.execute_batch("SAVEPOINT reg").map_err(e2s)?;
-        Ok(Savepoint { db, done: false })
+        let alone = db.conn.is_autocommit();
+        db.conn
+            .execute_batch(if alone { "BEGIN IMMEDIATE" } else { "SAVEPOINT reg" })
+            .map_err(e2s)?;
+        Ok(Savepoint { db, alone, done: false })
     }
     fn commit(mut self) -> Result<(), String> {
+        self.db
+            .conn
+            .execute_batch(if self.alone { "COMMIT" } else { "RELEASE reg" })
+            .map_err(e2s)?;
         self.done = true;
-        self.db.conn.execute_batch("RELEASE reg").map_err(e2s)
+        Ok(())
     }
 }
 
 impl Drop for Savepoint<'_> {
     fn drop(&mut self) {
         if !self.done {
-            let _ = self.db.conn.execute_batch("ROLLBACK TO reg; RELEASE reg");
+            let _ = self.db.conn.execute_batch(if self.alone {
+                "ROLLBACK"
+            } else {
+                "ROLLBACK TO reg; RELEASE reg"
+            });
         }
     }
 }
@@ -788,9 +808,37 @@ pub fn register(
     stamp: bool,
     adopt: bool,
 ) -> Result<Registered, String> {
+    let seen = Seen::read(&r.lib.resolve(rel).map_err(e2s)?);
+    register_seen(r, rel, sha, id, attach, stamp, adopt, &seen)
+}
+
+/// What a document says about itself. Read before anything is locked: opening a file can take a while.
+struct Seen {
+    modified: Option<String>,
+    revision: Option<String>,
+}
+
+impl Seen {
+    fn read(abs: &Path) -> Self {
+        Seen {
+            modified: docprops::read(abs).and_then(|p| p.modified),
+            revision: docprops::read_stamp(abs).and_then(|s| s.revision),
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn register_seen(
+    r: &Revs,
+    rel: &str,
+    sha: &str,
+    id: &Identity,
+    attach: Option<&str>,
+    stamp: bool,
+    adopt: bool,
+    seen: &Seen,
+) -> Result<Registered, String> {
     let abs = r.lib.resolve(rel).map_err(e2s)?;
-    let props = docprops::read(&abs);
-    let claimed = docprops::read_stamp(&abs).and_then(|s| s.revision);
     let tx = Savepoint::new(r.db)?;
     let resource_id = match attach {
         Some(a) => a.to_string(),
@@ -801,14 +849,15 @@ pub fn register(
         // Two library files can't both be this variant+format: keep the newcomer as its own resource.
         drop(tx);
         if attach.is_some() {
-            return register(r, rel, sha, id, None, stamp, adopt);
+            return register_seen(r, rel, sha, id, None, stamp, adopt, seen);
         }
         return Err("that variant already has a file in this format".into());
     }
     let (file_id, rev_id) = if teaching(&id.ident_key) {
         let f = shared_id(r.db, "resource_files", &[&variant, &id.extension]);
         // A document File Butler stamped on another PC says which version it is.
-        let v = claimed
+        let v = seen
+            .revision
             .clone()
             .filter(|c| adopt && ulid::Ulid::from_string(c).is_ok() && free_id(r.db, "revisions", c))
             .unwrap_or_else(|| shared_id(r.db, "revisions", &[&f, sha]));
@@ -842,7 +891,7 @@ pub fn register(
         .execute(
             "INSERT INTO revisions (id, resource_file_id, parent_revision_id, sha256, size, store_path, device_id, observed_at, doc_modified_at, provenance, pinned, state, file_name, claimed_parent, store_kind)
              VALUES (?1,?2,NULL,?3,?4,?5,?6,?7,?8,?9,0,'current',?10,?11,?12)",
-            params![rev_id, file_id, final_sha, size, srel, device_id(r.db), now(), props.as_ref().and_then(|p| p.modified.clone()), if adopt { "manual" } else { "ingest" }, name_of(rel), claimed, kind],
+            params![rev_id, file_id, final_sha, size, srel, device_id(r.db), now(), seen.modified, if adopt { "manual" } else { "ingest" }, name_of(rel), seen.revision, kind],
         )
         .map_err(e2s)?;
     note_hash(r.db, &final_sha, size, &rev_id).map_err(e2s)?;
@@ -1530,50 +1579,62 @@ pub fn sweep(r: &Revs) -> Result<SweepStats, String> {
             .map_err(e2s)?;
         v
     };
-    // Adoption in batches: one commit per 250 files instead of one per file.
-    let mut in_batch = 0usize;
-    let batching = r.db.conn.is_autocommit() && r.db.conn.execute_batch("BEGIN IMMEDIATE").is_ok();
-    for (path, sha) in untracked {
-        if batching && in_batch >= 250 {
-            r.db.conn
-                .execute_batch("COMMIT; BEGIN IMMEDIATE")
-                .map_err(e2s)?;
-            in_batch = 0;
-        }
-        in_batch += 1;
-        let course = course_of_path(r.pack, &path);
-        let id = identity(r.pack, &path, course.as_deref());
-        // Adoption attaches formats/variants to a resource only when exactly one resource has this
-        // identity; it never turns a file into a revision of another.
-        let attach: Option<String> = {
-            let mut q =
-                r.db.conn
-                    .prepare("SELECT id FROM resources WHERE ident_key=?1 AND archived=0 LIMIT 2")
+    // Adoption in batches, each in one commit. What the files say about themselves is read before the
+    // lock is taken, and it's held for a moment only: a document being saved meanwhile waits for it.
+    let mut left = &untracked[..];
+    while !left.is_empty() {
+        let batch = &left[..left.len().min(250)];
+        let seen: Vec<Option<Seen>> = batch
+            .iter()
+            .map(|(path, _)| r.lib.resolve(path).ok().map(|p| Seen::read(&p)))
+            .collect();
+        let alone = r.db.conn.is_autocommit();
+        let tx = alone.then(|| r.db.conn.unchecked_transaction().ok()).flatten();
+        let (since, mut n) = (Instant::now(), 0);
+        for ((path, sha), seen) in batch.iter().zip(&seen) {
+            if n > 0 && since.elapsed() > LOCKED_AT_MOST {
+                break;
+            }
+            n += 1;
+            let course = course_of_path(r.pack, path);
+            let id = identity(r.pack, path, course.as_deref());
+            // Adoption attaches formats/variants to a resource only when exactly one resource has this
+            // identity; it never turns a file into a revision of another.
+            let attach: Option<String> = {
+                let mut q =
+                    r.db.conn
+                        .prepare("SELECT id FROM resources WHERE ident_key=?1 AND archived=0 LIMIT 2")
+                        .map_err(e2s)?;
+                let v: Vec<String> = q
+                    .query_map([&id.ident_key], |x| x.get(0))
+                    .map_err(e2s)?
+                    .collect::<Result<_, _>>()
                     .map_err(e2s)?;
-            let v: Vec<String> = q
-                .query_map([&id.ident_key], |x| x.get(0))
-                .map_err(e2s)?
-                .collect::<Result<_, _>>()
-                .map_err(e2s)?;
-            if v.len() == 1 {
-                v.into_iter().next()
-            } else {
-                None
-            }
-        };
-        match register(r, &path, &sha, &id, attach.as_deref(), false, true) {
-            Ok(_) => st.adopted += 1,
-            Err(e) => {
-                let _ = r.db.log_activity(
-                    "resource.warning",
-                    &format!("Couldn't start tracking {path}: {e}"),
-                    None,
-                );
+                if v.len() == 1 {
+                    v.into_iter().next()
+                } else {
+                    None
+                }
+            };
+            let Some(seen) = seen else { continue };
+            match register_seen(r, path, sha, &id, attach.as_deref(), false, true, seen) {
+                Ok(_) => st.adopted += 1,
+                Err(e) => {
+                    let _ = r.db.log_activity(
+                        "resource.warning",
+                        &format!("Couldn't start tracking {path}: {e}"),
+                        None,
+                    );
+                }
             }
         }
-    }
-    if batching {
-        r.db.conn.execute_batch("COMMIT").map_err(e2s)?;
+        if let Some(tx) = tx {
+            tx.commit().map_err(e2s)?;
+        }
+        left = &left[n..];
+        if alone && !left.is_empty() {
+            std::thread::sleep(TURN);
+        }
     }
     // A document that's back in the library (put back, or copied in again) is one of its documents
     // again, with the history it had.

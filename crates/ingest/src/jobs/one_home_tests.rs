@@ -324,6 +324,35 @@ fn a_save_google_drive_cut_off_is_finished_without_a_press() {
     assert_eq!(docs(&e, "SELECT COUNT(*) FROM revisions"), 8);
 }
 
+/// The library check or the backup held File Butler's records for longer than a save waits for them.
+#[test]
+fn a_save_that_found_file_butler_busy_goes_on_by_itself() {
+    let x = err("other", "database is locked", false);
+    assert_eq!((x.code.as_str(), x.retryable), (BUSY, true));
+    assert!(!x.message.contains("database"), "{}", x.message);
+    let (e, d) = one_home();
+    let t = ticket();
+    let dir = job_with(&e, &t, "x");
+    e.intake(&dir);
+    save(&e, &job_id(&t));
+    // Its last document was saved in SHULL Science but not recorded.
+    let of = "(SELECT id FROM resource_files ORDER BY id DESC LIMIT 1)";
+    let row: String = e.db.conn.query_row(&format!("SELECT current_path FROM resource_files WHERE id={of}"), [], |r| r.get(0)).unwrap();
+    let name = row.rsplit('/').next().unwrap();
+    e.db.conn.execute_batch(&format!("PRAGMA foreign_keys=OFF; DELETE FROM revisions WHERE resource_file_id={of}; DELETE FROM resource_files WHERE id={of}; PRAGMA foreign_keys=ON")).unwrap();
+    e.db.conn.execute("UPDATE generation_jobs SET state='partly-filed'", []).unwrap();
+    let n = e.db.conn.execute(
+        "UPDATE generation_job_files SET status='failed', pc_path=NULL, pc_verified=0, filed_at=NULL, revision_id=NULL, error_json=?1 WHERE file_name=?2",
+        params![serde_json::to_string(&x).unwrap(), name],
+    ).unwrap();
+    assert_eq!(n, 1);
+    let done = waiting(&e);
+    assert_eq!((done.len(), done[0].state.as_str()), (1, "filed"), "{done:#?}");
+    assert_eq!(receipt(&dir)["state"], "filed");
+    assert_eq!(scan(&d).keys().filter(|k| !k.ends_with('/')).count(), 8);
+    assert_eq!(docs(&e, "SELECT COUNT(*) FROM resource_files"), 8);
+}
+
 /// Drive is open but shows its folders one by one as it loads them.
 #[test]
 fn a_save_waits_for_the_course_folders_to_load() {

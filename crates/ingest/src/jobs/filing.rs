@@ -99,6 +99,12 @@ pub struct Replace {
 
 fn err(code: &str, message: impl Into<String>, retryable: bool) -> OutputError {
     let mut message: String = message.into();
+    let (code, retryable) = if message.ends_with("database is locked") {
+        message = "File Butler was busy with something else. It saves this by itself in a moment.".into();
+        (BUSY, true)
+    } else {
+        (code, retryable)
+    };
     if message.chars().count() > 400 {
         message = message.chars().take(399).collect::<String>() + "…";
     }
@@ -139,6 +145,9 @@ fn save_err(e: &crate::drive_save::SaveFail, rel: &str) -> OutputError {
 
 /// A save into Google Drive that was cut off half way: File Butler finishes it by itself.
 const CUT_OFF: &str = "cut-off";
+
+/// Another part of File Butler was writing its records for longer than a save waits.
+const BUSY: &str = "busy";
 
 /// A failure reported as text by the shared filing code.
 fn text_err(e: String) -> OutputError {
@@ -672,9 +681,9 @@ pub(super) fn running(ctx: &Ctx, job_id: &str) -> bool {
         .is_some_and(|s| s.contains(&format!("{}|{job_id}", ctx.db.path.display())))
 }
 
-/// Does this failure only wait for Google Drive? File Butler goes on by itself then.
+/// Does this failure only wait, for Google Drive or for File Butler itself? It goes on by itself then.
 fn waits(code: &str) -> bool {
-    matches!(code, "drive-folder-missing" | CUT_OFF)
+    matches!(code, "drive-folder-missing" | CUT_OFF | BUSY)
 }
 
 /// Go on with the jobs nobody has to press anything for: a save that was interrupted (File Butler was
@@ -844,7 +853,7 @@ impl Job<'_> {
         let n = filing.len();
         let msg = match state {
             "filed" => format!(
-                "Filed Content Factory job {}: {n} document{} {}",
+                "Saved Content Factory job {}: {n} document{} {}",
                 short(&self.job_id),
                 if n == 1 { "" } else { "s" },
                 if self.ctx.lib.is_in_drive() {
@@ -857,9 +866,9 @@ impl Job<'_> {
                 "Content Factory job {} {}: {}",
                 short(&self.job_id),
                 if state == "failed" {
-                    "couldn't be filed"
+                    "couldn't be saved"
                 } else {
-                    "is partly filed"
+                    "is partly saved"
                 },
                 problems.first().map(|p| p.message.as_str()).unwrap_or("")
             ),

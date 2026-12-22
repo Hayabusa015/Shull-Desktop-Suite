@@ -414,7 +414,7 @@ pub fn intake(ctx: &Ctx, dir: &Path) -> Result<Option<Intake>, String> {
     let written = write_receipt(ctx, dir, &job_id, receipt)?;
     if written && state_now.as_deref() != Some(state) {
         let msg = match state {
-            "ready" => format!("Content Factory job {} is ready to file", short(&job_id)),
+            "ready" => format!("Content Factory job {} is ready to save", short(&job_id)),
             "waiting" => format!(
                 "Content Factory job {} is waiting for its documents",
                 short(&job_id)

@@ -573,19 +573,6 @@ pub fn note_for(db: &ProfileDb, path: &str) -> Option<String> {
         .flatten()
 }
 
-/// Whether either search index is damaged (FTS5's own integrity check). The index is built from
-/// the library, so damage loses nothing: `rebuild_index` starts it again.
-pub fn index_damaged(db: &ProfileDb) -> bool {
-    ["fts_docs", "fts_private"].iter().any(|t| {
-        db.conn
-            .execute(
-                &format!("INSERT INTO {t}({t}) VALUES('integrity-check')"),
-                [],
-            )
-            .is_err()
-    })
-}
-
 /// Throw the search index away and start again: both full-text tables are recreated exactly as
 /// the schema defines them (read from the migration, the one place their definition lives) and
 /// every file is read again in the background. Library files, history and backups are untouched.
@@ -609,7 +596,7 @@ pub fn rebuild_index(db: &ProfileDb) -> rusqlite::Result<()> {
 /// Called when a library worker starts: a damaged index is rebuilt and the repair is logged.
 /// Returns true when it rebuilt.
 pub fn repair_if_damaged(db: &ProfileDb) -> bool {
-    if !index_damaged(db) {
+    if !db.search_index_damaged() {
         return false;
     }
     match rebuild_index(db) {
@@ -887,7 +874,7 @@ mod rebuild_tests {
         std::fs::write(lib.root().join("notes.txt"), b"avogadro molar mass").unwrap();
         crate::index::refresh(&db, &lib).unwrap();
         update(&db, &lib, false, Duration::from_secs(10)).unwrap();
-        assert!(!index_damaged(&db));
+        assert!(!db.search_index_damaged());
         assert_eq!(query(&db, false, "avogadro", 5).unwrap().len(), 1);
         // Damage the index's own storage the way a crash or disk fault would.
         db.conn
@@ -896,9 +883,9 @@ mod rebuild_tests {
                 [],
             )
             .unwrap();
-        assert!(index_damaged(&db), "FTS5's integrity check notices");
+        assert!(db.search_index_damaged(), "FTS5's integrity check notices");
         assert!(repair_if_damaged(&db));
-        assert!(!index_damaged(&db));
+        assert!(!db.search_index_damaged());
         // Rebuilt from the library: the file is found again, and the file itself is untouched.
         update(&db, &lib, false, Duration::from_secs(10)).unwrap();
         assert_eq!(query(&db, false, "avogadro", 5).unwrap().len(), 1);

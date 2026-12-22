@@ -537,7 +537,7 @@ fn jobs_that_arrive_while_file_butler_is_closed_are_read_when_it_starts() {
         .lock()
         .unwrap()
         .iter()
-        .any(|e| e.starts_with("job: ") && e.contains("ready to file")));
+        .any(|e| e.starts_with("job: ") && e.contains("ready to save")));
     receipt(&dir);
     receipt(&dir2);
 }

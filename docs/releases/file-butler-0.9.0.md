@@ -12,7 +12,7 @@ Finished documents now live in one place, the SHULL Science folder in Google Dri
 
 ## Do this once on each PC
 
-1. Open Google Drive on the PC and sign in to your school account.
+1. Open Google Drive on the PC and sign in to the account that has SHULL Science.
 2. Install this update, then open Files and choose SHULL Science.
 3. File Butler lists what only that PC has, or has in a different version. Untick anything you don't want, then choose Copy and use SHULL Science.
 
