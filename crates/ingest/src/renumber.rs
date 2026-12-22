@@ -115,6 +115,12 @@ pub struct RenumberResult {
 // ------------------------------------------------------------------------------------------------
 // Detect
 
+/// A section title without the text WorkWork's reader used to run on into (packages/rule-pack/build.mjs,
+/// `sectionTitle`). Rules stored before that was fixed still hold the longer titles.
+fn title_only(t: &str) -> &str {
+    [" *", " #", " >", " ---"].iter().filter_map(|m| t.find(m)).min().map_or(t, |i| &t[..i]).trim_end()
+}
+
 /// Units that moved number between `old` and `new`, per course. A unit counts as moved only when its
 /// number now has a different title and exactly one other number has its old title, exactly.
 pub fn detect(old: &RulePack, new: &RulePack) -> Vec<UnitMove> {
@@ -130,7 +136,7 @@ pub fn detect(old: &RulePack, new: &RulePack) -> Vec<UnitMove> {
             let [nu] = hits.as_slice() else { continue };
             let mut sections = BTreeMap::new();
             for os in &ou.sections {
-                let found: Vec<_> = nu.sections.iter().filter(|s| s.title == os.title).collect();
+                let found: Vec<_> = nu.sections.iter().filter(|s| title_only(&s.title) == title_only(&os.title)).collect();
                 if let [ns] = found.as_slice() {
                     sections.insert(os.code.clone(), ns.code.clone());
                 }
@@ -161,12 +167,12 @@ pub fn detect_sections(old: &RulePack, new: &RulePack, units: &[UnitMove]) -> Ve
                 continue;
             }
             for os in &ou.sections {
-                if live.iter().any(|x| x.code == os.code && x.title == os.title) {
+                if live.iter().any(|x| x.code == os.code && title_only(&x.title) == title_only(&os.title)) {
                     continue;
                 }
-                let hits: Vec<_> = live.iter().filter(|x| x.title == os.title && x.code != os.code).collect();
+                let hits: Vec<_> = live.iter().filter(|x| title_only(&x.title) == title_only(&os.title) && x.code != os.code).collect();
                 if let [ns] = hits.as_slice() {
-                    out.push(SectionMove { course: slug.clone(), course_name: nc.name.clone(), from: os.code.clone(), to: ns.code.clone(), title: os.title.clone() });
+                    out.push(SectionMove { course: slug.clone(), course_name: nc.name.clone(), from: os.code.clone(), to: ns.code.clone(), title: title_only(&os.title).to_string() });
                 }
             }
         }
@@ -776,6 +782,28 @@ mod tests {
         assert_eq!(gone.status, "check");
         let odd = rows.iter().find(|r| r.from == "Unit 07 - My mole stuff").unwrap();
         assert_eq!(odd.status, "check");
+    }
+
+    #[test]
+    fn rules_stored_with_the_longer_titles_still_match() {
+        let new = RulePack::embedded();
+        let mut old = new.clone();
+        let c = old.courses.get_mut("chemistry").unwrap();
+        let last = c.units.iter_mut().find(|u| u.number == 15).unwrap().sections.last_mut().unwrap();
+        let code = last.code.clone();
+        last.title.push_str(" ### Note on an older numbering system Earlier project notes --- ## Course sequencing rules");
+        assert!(detect_sections(&old, &new, &detect(&old, &new)).is_empty(), "the same section has not moved");
+        // The unit moves to 14 as a whole: its last section goes with it.
+        let mut moved = new.clone();
+        let c = moved.courses.get_mut("chemistry").unwrap();
+        c.units.retain(|u| u.number != 14);
+        let u = c.units.iter_mut().find(|u| u.number == 15).unwrap();
+        u.number = 14;
+        for s in &mut u.sections {
+            s.code = s.code.replacen("15.", "14.", 1);
+        }
+        let m = detect(&old, &moved).into_iter().find(|m| m.from == 15).unwrap();
+        assert_eq!(m.sections.get(&code), Some(&code.replacen("15.", "14.", 1)));
     }
 
     #[test]

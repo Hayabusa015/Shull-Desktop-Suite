@@ -6,7 +6,6 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { loadCourses, checkWorkWork, pointNodeModule, courseList } from '../src/core/workwork.mjs';
-import { sectionTitle } from '../src/core/titles.mjs';
 import { buildPack } from '../../../packages/rule-pack/build.mjs';
 import { nodeSys, workworkDir, dataUrl } from './helpers.mjs';
 
@@ -21,13 +20,8 @@ test('the app reads the same course tree as Node running WorkWork directly', { s
   const cur = await import(pathToFileURL(join(ww, 'app/curriculum.mjs')).href);
   const naming = createRequire(join(ww, 'templates/'))('./shull_name.cjs');
   const want = buildPack({ cur, naming, read: (p) => readFileSync(join(ww, p), 'utf8'), commit: pack.commit, committedAt: pack.committedAt });
-  // The same tree, except that a title stops where the section list does (core/titles.mjs).
-  for (const c of Object.values(want.courses)) for (const u of c.units) for (const s of u.sections) {
-    const title = sectionTitle(s.title);
-    assert.ok(s.title === title || /^\s+([*#>]|---)/.test(s.title.slice(title.length)), s.code);
-    s.title = title;
-  }
   assert.deepEqual(pack.courses, want.courses);
+  // A title stops where the section list does, though WorkWork's own reader runs on (build.mjs, sectionTitle).
   for (const c of courseList(pack)) for (const u of c.units) for (const s of u.sections) assert.ok(s.title && s.title.length <= 70 && !/[*#>]|---/.test(s.title), `${c.slug} ${s.code}: ${s.title.slice(0, 80)}`);
   assert.deepEqual(pack.types, want.types);
   assert.match(pack.commit, /^[0-9a-f]{40}$/);

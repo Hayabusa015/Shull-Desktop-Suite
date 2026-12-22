@@ -14,7 +14,7 @@
  *
  * Dates are 'YYYY-MM-DD' strings handled in UTC, so a time zone can never shift a day. */
 
-import { sectionTitle } from '../core/titles.mjs';
+import { sectionTitle } from '../build.mjs';
 
 export const PLANNER_VERSION = 1;
 

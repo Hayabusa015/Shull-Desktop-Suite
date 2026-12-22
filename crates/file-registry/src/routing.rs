@@ -569,6 +569,29 @@ mod tests {
     }
 
     #[test]
+    fn every_section_of_every_course_has_a_folder_name_windows_accepts() {
+        // WorkWork's reader ran the last section of a unit on into the text after the list: "Section 15.6 - …" came
+        // out 5,000 characters long, and the first document filed there failed (build.mjs, sectionTitle).
+        let (_d, lib, pack) = setup();
+        let mut seen = 0;
+        for course in pack.courses.values() {
+            for s in course.units.iter().flat_map(|u| &u.sections) {
+                let name = format!("{}{} Practice Set - Topic.docx", course.letter, s.code);
+                let p = match place(&lib, &pack, &name, None) {
+                    Route::Place(p) => p,
+                    other => panic!("{name}: {other:?}"),
+                };
+                let folder = p.folder.rsplit('/').next().unwrap();
+                assert!(folder.starts_with("Section ") && folder.chars().count() <= 90, "{} characters: {:.120}", folder.chars().count(), folder);
+                assert!(!folder.contains("Section count") && !folder.contains("out of 10"), "{folder}");
+                fs::create_dir_all(lib.root().join(&p.folder)).unwrap();
+                seen += 1;
+            }
+        }
+        assert!(seen > 150, "{seen} sections");
+    }
+
+    #[test]
     fn a_practice_set_goes_in_its_section_and_leaves_the_unit_new_layout() {
         let (_d, lib, pack) = setup();
         let ud = unit_dir(&pack, "physics", 1);

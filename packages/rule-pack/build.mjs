@@ -10,6 +10,12 @@
  */
 export const COURSES = ['chemistry', 'physics', 'geology'];
 
+/* WorkWork's reader runs a unit's last section on into whatever follows the list: a note, the section count,
+ * or, for a course's last section, the rest of the decisions file. That text always starts with Markdown (*, #,
+ * > or ---), which a section title never holds, so the title ends there. The words are WorkWork's; only the text
+ * that isn't part of the title is dropped. Once WorkWork's reader stops at the list, this does nothing. */
+export const sectionTitle = (title) => String(title ?? '').split(/\s+(?=[*#>]|---)/)[0].trim();
+
 export function buildPack({ cur, naming, read, commit, committedAt }) {
   const types = cur.documentTypes(read('standards/NAMING.md'));
   if (!types.length) throw new Error('No document types could be read from standards/NAMING.md');
@@ -38,7 +44,7 @@ export function buildPack({ cur, naming, read, commit, committedAt }) {
         title: u.title,
         short: u.short ?? null,
         warning: u.warning ?? null,
-        sections: u.sections.map((s) => ({ code: s.code, title: s.title, short: s.short ?? null })),
+        sections: u.sections.map((s) => ({ code: s.code, title: sectionTitle(s.title), short: s.short ?? null })),
       })),
     };
   }
