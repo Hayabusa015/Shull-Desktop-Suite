@@ -28,3 +28,21 @@ agent needs on top of it, and restates nothing from it.
 - Before opening it, run what CI runs (`.github/workflows/ci.yml`): the Rust tests and clippy
   with warnings as errors, and the JavaScript tests. List what you ran and the results in the pull
   request.
+
+## Changing the app's name or look
+
+Start from the latest `main`: the window, the menu and the way documents are saved changed there on
+2026-12-22 (ADR-0028, ADR-0029).
+
+- **Name.** The shown name is `APP` in `apps/content-factory/src/core/name.mjs`, and the title, brand
+  and loading line in `apps/content-factory/index.html`. Don't rename the outbox or settings folders,
+  the `file-butler.exe` program, its app identifier or the updater's address: installed copies need
+  them to find their files and updates.
+- **Look.** Colour and motion values are in `packages/design-system/suite-tokens.json`. After a change
+  run `packages/design-system/gen-tokens.mjs` with WorkWork checked out at the pinned commit, as
+  `ci.yml` does. Shapes, type and shared styles are in `packages/design-system/suite-look.css`. The mark is `logo.svg` in the same folder.
+  Course colours come from WorkWork and stay.
+- **Every file the page loads** must be in `apps/content-factory/publish.json`, or the app stops at
+  its loading line.
+- **Not part of a look change:** teaching documents are saved once, in SHULL Science. Don't bring back
+  a PC copy, backup or sync screen for them, and keep Review's single Approve & Save button.

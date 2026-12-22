@@ -1,6 +1,6 @@
 # ADR-0028: One window with a side menu, near-black with one orange accent
 
-Status: built on the development branch (2026-12-22). Supersedes the Laboratory Graphite palette of ADR-0026.
+Status: accepted (2026-12-22, in File Butler 0.9.0). A new name and look are coming from Matt's work with Codex. Supersedes the Laboratory Graphite palette of ADR-0026.
 
 ## Why
 With File Butler's screens inside Content Factory's window, 17 tabs became one row that no longer fitted. Matt asked for
@@ -18,7 +18,7 @@ darker background. The colors etc. It feels more professional than mine."
    Green, amber and red mean ok, look at this, and wrong, always with a sign or a word.
 5. **Type**: Geist for text, Geist Mono for codes, paths and small labels. Both are part of the app, so nothing is fetched
    from Google Fonts.
-6. The values are in `packages/design-system/suite-tokens.json` and nowhere else. The light theme stays.
+6. The colour values are in `packages/design-system/suite-tokens.json` and nowhere else. The light theme stays.
 
 This is the look of the app on a screen. It changes nothing about printed documents, which follow WorkWork's `brand/`.
 

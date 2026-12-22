@@ -1,6 +1,6 @@
 # ADR-0029: One home for teaching documents: SHULL Science in Google Drive
 
-Status: built on the development branch (2026-12-22). Merging, releasing and moving a PC over each need Matt's yes.
+Status: accepted (2026-12-22). Matt said yes to merging and releasing it as File Butler 0.9.0. Moving a PC over is done on that PC.
 Amends ADR-0022 §4 and ADR-0023 §3 to §6 for a teaching library in SHULL Science. Replaces home and school sync
 (ADR-0018) and backup (ADR-0017) for that library. Both stay for a library kept on a PC, and for Personal.
 
@@ -17,9 +17,9 @@ behind. Nothing had failed loudly. More copies hid the gap instead of closing it
 ## Decision
 1. **The teaching library is the `SHULL Science` folder in Google Drive for desktop.** Every PC opens the same folder.
    Google moves the files. File Butler keeps no second copy of the library, no link folder and no backup of it.
-2. **Save writes a document once**, into its unit and section folder. The write is prepared beside the target, read back,
-   and put in place in one step. A journal line is written first, so a save cut off by a crash or by Drive closing is
-   finished later, never half there.
+2. **Save writes a document once**, into its unit and section folder. It is written into the file itself, never
+   beside it and swapped in, so Google keeps the document's link and earlier versions, and then read back. The bytes are
+   kept on the PC and noted in a journal first, so a save cut off by a crash or by Drive closing is finished later.
 3. **Google Drive closed: nothing is lost and nothing is claimed.** The save waits, the app says so, and it goes in by
    itself when Drive is open. A different drive letter is found again.
 4. **"Reached Google" is only said when Drive says so.** Drive for desktop keeps each file's Drive id in the stream

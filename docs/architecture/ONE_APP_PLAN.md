@@ -1,6 +1,6 @@
 # One app: evaluation and plan
 
-Status: **approved by Matt on 2026-12-22: build the one app.** The overnight fixes were approved too (File Butler 0.8.9 and the Content Factory update). The print pack is **not** the first feature; which one is comes from Matt. Stage 1 is built on the development branch and needs its own yes before it is merged or released. Written 2026-12-22 after reading the code of both apps, running them, and taking about 140 screenshots. Nothing here changes WorkWork or Design-Armoury.
+Status: **approved by Matt on 2026-12-22: build the one app.** The overnight fixes were approved too (File Butler 0.8.9 and the Content Factory update). The print pack is **not** the first feature; which one is comes from Matt. Stages 1 and 2 and the one home in SHULL Science were approved for release the same day; a new name and look are coming from Matt's work with Codex. Written 2026-12-22 after reading the code of both apps, running them, and taking about 140 screenshots. Nothing here changes WorkWork or Design-Armoury.
 
 ## 1. The answer
 
@@ -102,7 +102,7 @@ Section 8, in order.
 
 **SHULL Science in Google Drive is the one place teaching documents are kept, and both PCs open that same folder** (ADR-0029, Matt, 2026-12-22). Save writes a document there once. Nothing has to be matched between the PCs, so the link folder and the backup go away for teaching documents. The check when the app opens says whether Google Drive is open, whether anything waits, whether new documents have reached Google and whether every unit has its folders.
 
-Built on the development branch. Each PC moves over once, from one screen that lists what only that PC has. Nothing on the PC is moved or deleted. Before it goes to Matt's PCs: Matt's yes to release it, one short test on a real PC, and a WorkWork change record, because WorkWork's Drive standard still says a document is filed "on the PC and in `SHULL Science/`".
+Released in File Butler 0.9.0, on Matt's yes of 2026-12-22. Each PC moves over once, from one screen that lists what only that PC has. Nothing on the PC is moved or deleted. It hasn't been tried on a real PC with Google Drive for desktop yet, so one PC goes first. WorkWork's Drive standard says the same since SHULL-CHG-0203.
 
 ## 8. Features, in order of what they save
 

@@ -1,13 +1,26 @@
 # Shull File Butler 0.9.0
 
-## Your files inside Content Factory
+## One place for every document: SHULL Science
 
-Content Factory has a new Files tab with everything you have here: your library, the Inbox, Ready, Revisions, Backup and Settings. You can work in one window.
+Finished documents now live in one place, the SHULL Science folder in Google Drive. Both PCs open that same folder, so there is nothing to keep matched.
 
-- File Butler still runs near the clock and does all the filing, syncing and backing up. If it's closed, the Files tab starts it.
-- Its own window is still there: choose Open File Butler from its icon near the clock. Signing in to Google is done in that window.
-- If a document couldn't be filed, a button in the Files tab opens its job so you can make it again.
+- Saving puts a document straight into its unit and section folder, once, and reads it back to be sure. There is no second copy on the PC.
+- If the PC goes to sleep or Google Drive closes in the middle of a save, the document is kept and the save is finished by itself.
+- Teaching documents no longer use Backup or Home and school sync. Google Drive does that job, and keeps earlier versions for 30 days.
+- Moving, renaming or deleting a document in the app does the same in SHULL Science, on both PCs. A deleted document can be put back from the bin for 30 days.
+
+## Do this once on each PC
+
+1. Open Google Drive on the PC and sign in to your school account.
+2. Install this update, then open Files and choose SHULL Science.
+3. File Butler lists what only that PC has, or has in a different version. Untick anything you don't want, then choose Copy and use SHULL Science.
+
+Nothing on the PC is moved or deleted. Your old folder stays where it is. Do one PC first and look through a few units before you do the other.
+
+## Everything in one window
+
+Your library, the Inbox and Settings are now inside the main app, under Files. File Butler still runs near the clock and does the saving. If it's closed, the app starts it. When the app opens it checks that Google Drive is open, that new documents reached Google, and that every unit and section has its folder.
 
 ## Updating
 
-Install this update on both PCs: open Settings → Updates & help and choose Update now. The Files tab needs it.
+Install this update on both PCs: open Settings → Updates & help and choose Update now. Until a PC is updated and moved over, it keeps its own copies as before.

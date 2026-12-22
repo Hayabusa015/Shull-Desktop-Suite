@@ -11,8 +11,8 @@ export const DONE_FILE = '.done.json';
 export const overseerLine = (what = 'a classroom deliverable') =>
   `Start with the Overseer (\`.claude/agents/overseer.md\`). This is ${what}, so it routes through the Overseer from the start.`;
 
-/** How a Content Factory job is filed (WorkWork SHULL-CHG-0149), said to every new job and exam. */
-export const FILING_LINE = 'This is a Content Factory job. Its filing follows `standards/DRIVE_ARCHITECTURE.md` §8 item 8 (SHULL-CHG-0149): the files go in the job folder, Matt approves by pressing File in Content Factory, and File Butler files them. Do not wait in this session for approval to file, and do not route to the Librarian.';
+/** How a Content Factory job is filed (WorkWork SHULL-CHG-0149 and 0203), said to every new job and exam. */
+export const FILING_LINE = 'This is a Content Factory job. Its filing follows `standards/DRIVE_ARCHITECTURE.md` §8 item 8 (SHULL-CHG-0149, SHULL-CHG-0203): the files go in the job folder, Matt approves by pressing Approve & Save in the app, and File Butler saves them in SHULL Science. Do not wait in this session for approval to file, and do not route to the Librarian.';
 
 /** The opening of a new job's or an exam's prompt: the Overseer, then how it is filed. */
 export const promptHead = () => [overseerLine(), '', FILING_LINE, ''];
