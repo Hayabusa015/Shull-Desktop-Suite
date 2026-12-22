@@ -62,11 +62,12 @@ test('writeFileRequest refuses a stopped job before touching the folder', async 
 
 test('only current filing retries can write requests for older stopped runs', async () => {
   for (const outcome of ['failed', 'cancelled']) {
-    for (const state of ['partly-filed', 'failed']) {
+    // "filing" from an old receipt: saving was interrupted, so it can be asked for again.
+    for (const state of ['partly-filed', 'failed', 'filing']) {
       const j = job({ finished: { outcome }, receipt: receipt({ state }) });
       assert.equal(fileState(j).key, 'try-again');
       assert.equal(canDecide(j, 'approved', {}).can, true);
-      assert.deepEqual(needsReview([j], {}), [j]);
+      assert.deepEqual(needsReview([j], {}), state === 'filing' ? [] : [j]);
       const writes = [];
       const sys = {
         join, exists: async () => false,
@@ -82,7 +83,7 @@ test('only current filing retries can write requests for older stopped runs', as
       assert.equal(writes.length, 1);
     }
     for (const state of ['filing', 'filed']) {
-      const j = job({ finished: { outcome }, receipt: receipt({ state }) });
+      const j = job({ finished: { outcome }, receipt: receipt({ state, writtenAt: new Date().toISOString() }) });
       assert.equal(canDecide(j, 'approved', {}).can, true);
       assert.equal(fileState(j).can, false);
     }

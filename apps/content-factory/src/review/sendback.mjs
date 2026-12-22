@@ -9,7 +9,7 @@
  * While File Butler is filing, or has been asked to, neither is offered: half a document could be filed.
  *
  * Codex pictures are never run again for a redo: the last attempt's pictures are already in its files,
- * and a new set would use Matt's ChatGPT allowance without him asking. Plain functions; the view calls them. */
+ * and a new set would use Matt's ChatGPT allowance without being asked to. Plain functions; the view calls them. */
 import { FILES, PREVIOUS, CURRENT, REFERENCE } from '../run/runner.mjs';
 import { EARLIER } from '../create/earlier.mjs';
 import { ticketHead } from '../content/ticket.mjs';
@@ -91,7 +91,7 @@ export function redoPrompt({ prompt, oldJobId, oldDir, notes, previous, sep = '/
     L.push(`If you rebuild a document from its spec, the last attempt's specs and pictures are in \`${oldDir}${sep}${PIC_DIR}\`. Read them from there and don't change that folder.`);
   }
   L.push('');
-  L.push("Matt's notes (his words, quoted):");
+  L.push("Matt's notes (quoted word for word):");
   for (const line of String(notes).trim().slice(0, NOTES_MAX).split(/\r?\n/)) L.push(`> ${line}`);
   const section = L.join('\n');
   for (const h of ['## Where things are', '## The current files', '## Files to make', '## Done when']) {

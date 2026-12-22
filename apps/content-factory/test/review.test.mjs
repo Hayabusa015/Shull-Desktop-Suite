@@ -78,7 +78,11 @@ test('the File button: each state of the receipt says what it can do and why', (
   assert.equal(fileState(R('ready')).can, true);
   assert.equal(fileState(R('ready', {}, '0.7.0')).key, 'old-file-butler');
   assert.equal(fileState(R('ready', {}, '0.7.0')).can, false);
-  assert.equal(fileState(R('filing')).key, 'filing');
+  assert.equal(fileState(R('filing', { writtenAt: new Date().toISOString() })).key, 'filing');
+  // Closed or cut off part way: File Butler goes on by itself, and Try again is there too.
+  const cut = fileState(R('filing', { writtenAt: new Date(Date.now() - 180000).toISOString() }));
+  assert.deepEqual([cut.key, cut.can, cut.label], ['try-again', true, 'Try again']);
+  assert.match(cut.why, /interrupted.*by itself/);
   assert.equal(fileState(R('filed')).key, 'filed');
   assert.deepEqual([fileState(R('failed')).key, fileState(R('failed')).label, fileState(R('partly-filed')).can], ['try-again', 'Try again', true]);
   const asked = { ...R('ready'), fileRequest: { requestId: newRequestId() } };
@@ -137,11 +141,14 @@ test('decisions: only you approve, and only what File Butler marked ready; kept 
   assert.equal(needsReview([rdy], r).length, 0);
 });
 
-test('Replace the older copy: only for name-taken with the taken file, and the request names exactly that file', async () => {
+test('Replace: only a document File Butler found in the way, and the request names exactly that one', async () => {
   const taken = { path: 'Physics/Unit 03 - Forces and Motion/Section 03.6 - Frictional Forces/P3.6 Practice Set.docx', sha256: 'c'.repeat(64) };
   const rc = (state, outputs) => ({ schema: 'shull.generation/1', kind: 'receipt', jobId: ticket.jobId, state, outputs, problems: [] });
   const bad = (line, code, t) => ({ line, status: 'failed', error: { code, message: 'x', retryable: true, ...(t ? { taken: t } : {}) } });
   assert.deepEqual(replaceable(job({ receipt: rc('failed', [bad('r1.o1', 'name-taken', taken), bad('r1.o2', 'name-taken'), bad('r1.o3', 'access-denied', taken)]) })),
+    [{ line: 'r1.o1', ...taken }]);
+  // Changed on the other PC after the revision started: the one that changed can be replaced, the rest wait for it.
+  assert.deepEqual(replaceable(job({ receipt: rc('failed', [bad('r1.o1', 'revision-conflict', taken), bad('r1.o2', 'revision-conflict')]) })),
     [{ line: 'r1.o1', ...taken }]);
   const pc = { ...taken, path: 'pc:' + taken.path };
   assert.deepEqual(replaceable(job({ receipt: rc('failed', [bad('r1.o1', 'name-taken', pc), bad('r1.o2', 'name-taken', taken)]) })),

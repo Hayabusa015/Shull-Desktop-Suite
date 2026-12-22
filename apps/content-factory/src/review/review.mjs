@@ -149,10 +149,11 @@ const stopped = (job) => ['failed', 'cancelled'].includes(job.finished?.outcome)
 // An older File Butler could start filing before it checked the generation outcome.
 // A current receipt owns that filing lifecycle, including retries of failed copies.
 const filingRetry = (state) => state === 'partly-filed' || state === 'failed';
+const filingBegun = (state) => state === 'filing' || filingRetry(state);
 const retryGeneration = 'Generation did not complete. Retry in the queue before saving.';
 
 /** What the Save button does and says, from the receipt and any request already written. */
-export function fileState(job) {
+export function fileState(job, now = Date.now()) {
   const r = job.receipt && !job.receipt.stale ? job.receipt : null;
   const req = job.fileRequest ?? null;
   const pending = !!req && req.requestId !== r?.fileRequestId;
@@ -162,18 +163,21 @@ export function fileState(job) {
   if (!r || r.state === 'waiting') return { key: 'waiting', can: false, label: 'Save', why: 'File Butler needs to be open. It checks the files first, then Save works.' };
   if (r.state === 'rejected' || r.state === 'mismatch') return { key: 'blocked', can: false, label: 'Save', why: "File Butler found a problem with the files (see the checks). Nothing is saved until that's fixed." };
   if (r.state === 'filed') return { key: 'filed', can: false, label: 'Saved', why: '' };
-  if (r.state === 'filing') return { key: 'filing', can: false, label: 'Saving…', why: '' };
-  const again = filingRetry(r.state);
+  // File Butler writes the receipt again after every document, so a quiet one was interrupted.
+  const cut = r.state === 'filing' && now - Date.parse(r.writtenAt) > INTERRUPTED;
+  if (r.state === 'filing' && !cut) return { key: 'filing', can: false, label: 'Saving…', why: '' };
+  const again = cut || filingRetry(r.state);
   if (pending) return { key: 'requested', can: false, label: 'Saving…', why: 'File Butler needs to be open to save this. Nothing is lost if it is closed: it saves when it next starts.' };
   if (!supported) return { key: 'old-file-butler', can: false, label: 'Save', why: `This File Butler (${r.fileButler?.version ?? 'unknown'}) can't be asked from here yet. Press Save in File Butler, or update it to ${FILE_REQUEST_FROM}.` };
-  return { key: again ? 'try-again' : 'ready', can: true, label: again ? 'Try again' : 'Save', why: '' };
+  return { key: again ? 'try-again' : 'ready', can: true, label: again ? 'Try again' : 'Save', why: cut ? 'Saving was interrupted. File Butler goes on with it by itself once it is open.' : '' };
 }
+const INTERRUPTED = 120000;
 
-/** Outputs File Butler refused because an older file it didn't make already has the name: each can be replaced on Matt's press. */
+/** Outputs File Butler wouldn't save over the document that is there: another one with the name, or the one being revised, changed since the job started. Each is replaced only on Matt's press. */
 export function replaceable(job) {
   const r = job.receipt && !job.receipt.stale ? job.receipt : null;
   if (!r || !['partly-filed', 'failed'].includes(r.state)) return [];
-  return r.outputs.filter((o) => o.error?.code === 'name-taken' && o.error.taken?.path && o.error.taken?.sha256)
+  return r.outputs.filter((o) => ['name-taken', 'revision-conflict'].includes(o.error?.code) && o.error.taken?.path && o.error.taken?.sha256)
     .map((o) => ({ line: o.line, path: o.error.taken.path, sha256: o.error.taken.sha256 }));
 }
 
@@ -192,7 +196,7 @@ export function filedBadge(job) {
 
 /** Write the File request: a new request id each press, the old one kept as a dot-file (never deleted). */
 export async function writeFileRequest(sys, job, { version, now = new Date(), id = newRequestId(now.getTime()), replace = [] } = {}) {
-  if (stopped(job) && (job.receipt?.stale || !filingRetry(job.receipt?.state))) throw new Error(retryGeneration);
+  if (stopped(job) && (job.receipt?.stale || !filingBegun(job.receipt?.state))) throw new Error(retryGeneration);
   const dir = job.dir, p = sys.join(dir, FILE_REQUEST);
   if (await sys.exists(p)) await sys.rename(p, sys.join(dir, `.file-request-${job.fileRequest?.requestId ?? Date.now().toString(36)}.json`));
   const req = { schema: 'shull.generation/1', kind: 'file-request', jobId: job.ticket.jobId, ticketSha256: job.ticketSha256, requestId: id, requestedAt: now.toISOString().replace(/\.\d{3}Z$/, 'Z'), requestedBy: { app: 'content-factory', version } };
@@ -212,7 +216,7 @@ export function decide(reviews, jobId, state, note = '', now = new Date()) {
 /** Approve and Ready for class need the job ready to file or filed: only you approve, and only what exists. */
 export function canDecide(job, state, reviews) {
   const r = job.receipt && !job.receipt.stale ? job.receipt : null;
-  const filingStarted = ['filing', 'filed'].includes(r?.state) || filingRetry(r?.state);
+  const filingStarted = r?.state === 'filed' || filingBegun(r?.state);
   if (state === 'needs-revision') return { can: !!job.finished, why: job.finished ? '' : 'The job has to finish first.' };
   if (!filingStarted && stopped(job)) return { can: false, why: retryGeneration };
   if (!filingStarted && r?.state !== 'ready') return { can: false, why: 'File Butler has to mark the files ready first.' };

@@ -732,7 +732,7 @@ import { install as installToday } from './views/today.mjs';
           if (!f.can || f.key !== 'ready') throw new Error(f.why || 'It is approved. Look at how saving went below.');
           await writeFileRequest(state.sys, job, { version: CF_VERSION });
           await state.ctl.refresh();
-          toast('Approved. Waiting for File Butler to confirm both copies.');
+          toast('Approved. Waiting for File Butler to save it.');
         } else toast(`${DECISIONS[b.dataset.d]}.`);
       } else if (act === 'file') {
         const job = state.ctl.jobs.find((j) => j.ticket.jobId === b.dataset.id);
@@ -749,7 +749,7 @@ import { install as installToday } from './views/today.mjs';
         if (!one.length) throw new Error('That file is no longer in the way. Press Try again.');
         await writeFileRequest(state.sys, job, { version: CF_VERSION, replace: one });
         await state.ctl.refresh();
-        toast('Asked File Butler to replace the older copy and file it. It needs to be open.');
+        toast('Asked File Butler to replace it. It needs to be open.');
       } else if (act === 'generate') {
         await generate();
       } else if (act === 'generate-exam') {
