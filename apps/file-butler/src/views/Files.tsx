@@ -10,7 +10,7 @@ import { cached, invalidate, load, onInvalidate, prefetch } from '../lib/cache';
 import { useDnd } from '../lib/dnd';
 import { useSmoothScroll } from '../lib/smooth';
 import { previewFor } from '../lib/preview';
-import { bytes, when } from '../lib/format';
+import { bytes, when, whenShort } from '../lib/format';
 import { remember, toggleFavorite, isFavorite } from './QuickFiles';
 import { readPref, writePref } from '../lib/prefs';
 import { ContextMenu, type MenuItem } from '../components/ContextMenu';
@@ -382,7 +382,7 @@ export function Files({ profile, cwd, go, notify, onView, filterText, onImport }
                               <span role="gridcell"><span className={`check${sel ? ' on' : ''}`}>{sel ? <Check size={12} strokeWidth={3} className="draw" /> : null}</span></span>
                               <span className="nm" role="gridcell">{e.course && !cwd ? <CourseIcon course={e.course} size={21} /> : <FileIcon kind={e.kind} />}<span title={e.name}>{e.name}</span></span>
                               <span className="muted" role="gridcell">{e.kind === 'folder' ? 'Folder' : typeLabel(e.kind, e.extension)}</span>
-                              <span className="muted" role="gridcell">{when(e.modified)}</span>
+                              <span className="muted" role="gridcell" title={when(e.modified)}>{whenShort(e.modified)}</span>
                               <span className="muted num" role="gridcell">{e.kind === 'folder' ? '' : bytes(e.size)}</span>
                               <span role="gridcell">{e.kind === 'folder' ? null : revs[e.path] ? (
                                 <span className={`rev${revs[e.path] > 1 ? ' many' : ''}`} aria-label={`${revs[e.path]} version${revs[e.path] === 1 ? '' : 's'} kept`}>v{revs[e.path]}</span>

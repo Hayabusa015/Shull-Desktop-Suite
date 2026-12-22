@@ -128,7 +128,7 @@ export function App() {
     api.intake().then((s) => {
       setInbox(s.inbox);
       api.integrity().then((r) => setHealth(r.ok
-        ? { ok: true, msg: s.watched ? (s.running ? `All systems operational · watching ${s.watched} folder${s.watched === 1 ? '' : 's'}` : 'Watching paused') : 'All systems operational · no folders watched' }
+        ? { ok: true, msg: s.watched ? (s.running ? `Watching ${s.watched} folder${s.watched === 1 ? '' : 's'} for new files` : 'Watching paused') : 'Ready · no folders are being watched' }
         : onlySearchIndex(r) ? { ok: false, msg: 'Search index damaged: Settings › Updates & help › Database can rebuild it (your files are fine)' }
         : { ok: false, msg: 'Database check found problems (see Settings)' })).catch(() => {});
     }).catch(() => {});
