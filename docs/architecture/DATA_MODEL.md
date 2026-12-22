@@ -74,7 +74,7 @@ Job states: `queued`, `retry` (with `next_attempt_at` and backoff), `paused` (si
 Rules (`classification_rules`) gain no columns: `match_json` adds `namePattern` and `nameExcludes`, and `action_json` adds `mode` (`file`/`suggest`), all optional and backward compatible.
 
 ## Integrity and recovery
-- `PRAGMA integrity_check` and `foreign_key_check` run at startup (quick) and weekly (full). Results go to Activity.
+- `PRAGMA integrity_check` and `foreign_key_check` run when a library opens and from Settings › Updates & help. Problems go to Activity.
 - A consistency sweep checks that every `resource_files.current_path` exists with the hash of its current revision. Drift such as an external edit or delete is registered as a revision or surfaced for review. It's never silently "fixed".
 - The DB is backed up nightly with the SQLite online backup API into `.butler\db-backups\` (7 kept). It's never copied while live.
 - **DB lost**: Backup → **Rebuild from backup** reads the manifests at the destination and recreates resources, variants, files and revision chains with their original ids (acceptance test 15), reuses any surviving version-store copies, restores missing files, then sweeps. See `docs/user/FILE_BUTLER_GUIDE.md` §Backup.

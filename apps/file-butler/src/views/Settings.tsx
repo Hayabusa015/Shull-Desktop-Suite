@@ -26,11 +26,11 @@ export type SettingsPage = typeof pages[number][0] | 'google' | 'profiles';
 // In Content Factory's window: its own settings have the WorkWork folder and the look.
 const shownPages = where === 'joined' ? pages.filter(([key]) => key !== 'rules') : pages;
 
-export function Settings({ profiles, onProfiles, theme, setTheme, notify, page, select, onView, sync, onSync }: {
+export function Settings({ profiles, onProfiles, theme, setTheme, onChecked, notify, page, select, onView, sync, onSync }: {
   sync: SyncInfo | null; onSync: (info: SyncInfo) => void;
   page: SettingsPage; select: (page: SettingsPage) => void;
   onView: (view: 'backup' | 'ready' | 'onehome') => void;
-  profiles: ProfileSummary[]; onProfiles: () => Promise<unknown> | void; theme: 'dark' | 'light'; setTheme: (t: 'dark' | 'light') => void; notify: (m: string, undo?: () => void) => void;
+  profiles: ProfileSummary[]; onProfiles: () => Promise<unknown> | void; theme: 'dark' | 'light'; setTheme: (t: 'dark' | 'light') => void; onChecked: (r: IntegrityReport) => void; notify: (m: string, undo?: () => void) => void;
 }) {
   const active = profiles.find((p) => p.active);
   useEffect(() => {
@@ -60,6 +60,7 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify, page, 
   const summary = backupSummary(backup);
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [integrity, setIntegrity] = useState<IntegrityReport | null>(null);
+  const check = async () => { const r = await api.integrity(); setIntegrity(r); onChecked(r); };
   const [checking, setChecking] = useState(false);
   const [report, setReport] = useState<string | null>(null);
   const [stamp, setStamp] = useState<boolean | null>(null);
@@ -249,7 +250,7 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify, page, 
         <section hidden={page !== 'support'} className="card">
           <UpdatesCard prefs={prefs} setPref={setPref} notify={notify} />
           <h2 className="section">Database</h2>
-          <AsyncButton disabled={checking} onRun={async () => { setChecking(true); try { setIntegrity(await api.integrity()); } finally { setChecking(false); } }}>
+          <AsyncButton disabled={checking} onRun={async () => { setChecking(true); try { await check(); } finally { setChecking(false); } }}>
             <ShieldCheck size={16} /> Run integrity check
           </AsyncButton>
           {integrity && (integrity.ok || !onlySearchIndex(integrity)) && (
@@ -261,7 +262,7 @@ export function Settings({ profiles, onProfiles, theme, setTheme, notify, page, 
             <div className="notice" role="status" style={{ marginTop: 8 }}>
               <TriangleAlert size={16} aria-hidden />
               <span><strong>The search index is damaged.</strong> Your files, their history and backups are fine: the index only helps Ctrl+K find words inside documents, and File Butler builds it from your files. Rebuild it and searching works again as files are read in the background.
-                <span style={{ display: 'block', marginTop: 8 }}><AsyncButton onRun={async () => { await api.searchRebuild(); setIntegrity(await api.integrity()); notify('Search index rebuilt. Files are being read again in the background.'); }}>Rebuild search index</AsyncButton></span>
+                <span style={{ display: 'block', marginTop: 8 }}><AsyncButton onRun={async () => { await api.searchRebuild(); await check(); notify('Search index rebuilt. Files are being read again in the background.'); }}>Rebuild search index</AsyncButton></span>
               </span>
             </div>
           )}

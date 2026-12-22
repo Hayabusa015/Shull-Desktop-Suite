@@ -114,3 +114,16 @@ export function modelSelect(current, { attrs = 'data-model-pick', label = 'Claud
   const opts = list.map((m) => `<option value="${esc(m.id)}"${m.id === cur ? ' selected' : ''}>${esc(m.label)}</option>`).join('');
   return `<label class="modelpick" title="${esc(modelEntry(cur).note)}"><span>${esc(words)}</span><select ${attrs} aria-label="${esc(label)}">${opts}</select></label>`;
 }
+
+/** Put text on the clipboard. A page inside another window can be refused that; the older way needs only the press. */
+export async function copyText(text) {
+  try { return await navigator.clipboard.writeText(text); } catch { /* refused */ }
+  const box = Object.assign(document.createElement('textarea'), { value: text, readOnly: true }), had = document.activeElement;
+  box.style.cssText = 'position:fixed;top:0;opacity:0';
+  document.body.append(box);
+  box.select();
+  const copied = document.execCommand('copy');
+  box.remove();
+  had?.focus?.();
+  if (!copied) throw new Error("Couldn't copy.");
+}

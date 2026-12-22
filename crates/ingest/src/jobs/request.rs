@@ -159,6 +159,7 @@ pub fn act(
         );
     };
     if answered.as_deref() == Some(req.request_id.as_str()) {
+        say_so(ctx, dir, &job_id)?; // the answer didn't get into the receipt if File Butler was closed right then
         return Ok(None); // already answered: once per request
     }
     let id = Some(req.request_id.as_str());
@@ -219,8 +220,6 @@ pub fn act(
         }
     }
 
-    // Recorded before filing, so every receipt from here on answers this request.
-    record(ctx, &job_id, id, None, None)?;
     let _ = ctx.db.log_activity(
         "job.file-request",
         &format!("Fenix asked to save job {}", short(&job_id)),
@@ -232,7 +231,7 @@ pub fn act(
         shull_science().as_deref(),
         &job_id,
         replace,
-        Some(&req.requested_at),
+        Some((&req.request_id, &req.requested_at)),
         &|_| {},
     ) {
         Ok(f) => Ok(Some(Answer::Filed {
@@ -278,6 +277,18 @@ fn record(
         .map_err(|e| e.to_string())
 }
 
+/// Write the receipt on disk again as it is, with the request's answer as recorded. One that says it already is left alone.
+fn say_so(ctx: &Ctx, dir: &Path, job_id: &str) -> Result<(), String> {
+    match fs::read(dir.join(RECEIPT))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Receipt>(&b).ok())
+        .filter(|r| r.job_id == job_id)
+    {
+        Some(r) => write_receipt(ctx, dir, job_id, r).map(|_| ()),
+        None => Ok(()),
+    }
+}
+
 /// File nothing, and say why in the receipt.
 fn refuse(
     ctx: &Ctx,
@@ -303,12 +314,8 @@ fn refuse(
         "waiting" | "rejected" | "mismatch" | "ready"
     ) {
         intake(ctx, dir)?;
-    } else if let Some(r) = fs::read(dir.join(RECEIPT))
-        .ok()
-        .and_then(|b| serde_json::from_slice::<Receipt>(&b).ok())
-        .filter(|r| r.job_id == job_id)
-    {
-        write_receipt(ctx, dir, job_id, r)?;
+    } else {
+        say_so(ctx, dir, job_id)?;
     }
     let _ = ctx.db.log_activity(
         "job.file-request",

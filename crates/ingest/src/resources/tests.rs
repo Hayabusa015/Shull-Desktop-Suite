@@ -709,3 +709,45 @@ fn the_library_check_lets_other_parts_of_file_butler_write() {
     assert_eq!(st.adopted, 700);
     assert!(longest < std::time::Duration::from_secs(3), "{longest:?}");
 }
+
+/// The engine and the backup each look through the library when File Butler starts: what one has just
+/// started tracking is no trouble to the other.
+#[test]
+fn two_library_checks_at_once_warn_of_nothing() {
+    let x = t();
+    for n in 1..=300 {
+        x.put(&format!("Physics/1.{n} Lab - Motion Graphs.pdf"), n.to_string().as_bytes());
+    }
+    index::refresh(&x.db, &x.lib).unwrap(); // both know the files, neither tracks them yet
+    let both = std::sync::Barrier::new(2);
+    let adopted: u32 = std::thread::scope(|s| {
+        let one = || {
+            let db = open_profile_db(&x.db.path).unwrap();
+            both.wait();
+            sweep(&Revs { db: &db, lib: &x.lib, pack: Some(&x.pack), release: &x.bin }).unwrap().adopted
+        };
+        let (a, b) = (s.spawn(one), s.spawn(one));
+        a.join().unwrap() + b.join().unwrap()
+    });
+    assert_eq!(adopted, 300, "each is started once");
+    assert_eq!(x.count("SELECT COUNT(*) FROM activity_events WHERE kind='resource.warning'"), 0);
+    assert_eq!(x.count("SELECT COUNT(*) FROM resource_files"), 300);
+}
+
+#[test]
+fn a_recycled_document_or_folder_is_off_the_list_at_once() {
+    let x = t();
+    let all = ["Physics/Unit 1/1.1 Lab - A.pdf", "Physics/Unit 1/1.2 Lab - B.pdf", "Physics/Unit 10/10.1 Lab - C.pdf", "Physics/2.1 Lab - D.pdf"];
+    for rel in all {
+        x.put(rel, rel.as_bytes());
+    }
+    sweep(&x.r()).unwrap();
+    on_recycled(&x.db, "Physics/2.1 Lab - D.pdf");
+    assert_eq!(x.count("SELECT COUNT(*) FROM library_files"), 3);
+    on_recycled(&x.db, "Physics/Unit 1");
+    assert_eq!(x.count("SELECT COUNT(*) FROM library_files WHERE path LIKE 'Physics/Unit 10/%'"), 1);
+    assert_eq!(x.count("SELECT COUNT(*) FROM library_files"), 1);
+    // They were put back: the next check has them, with the history they had.
+    let s = sweep(&x.r()).unwrap();
+    assert_eq!((s.adopted, s.missing, x.count("SELECT COUNT(*) FROM library_files")), (0, 0, 4), "{s:?}");
+}

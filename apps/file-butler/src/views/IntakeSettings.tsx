@@ -38,7 +38,7 @@ export function IntakeSettings({ profile, notify }: { profile: ProfileSummary; n
       {folders.map((f) => (
         <div key={f.id} className="watch-row">
           <div className="wpath"><strong>{KIND_LABEL[f.kind] ?? f.kind}</strong> · <span className="mono">{f.path}</span></div>
-          <button className="icon-btn" aria-label={`Stop watching ${f.path}`} title="Stop watching" onClick={() => act(() => api.removeWatched(f.id), 'Stopped watching')}><Trash2 size={16} /></button>
+          <button className="btn icon ghost press" aria-label={`Stop watching ${f.path}`} title="Stop watching" onClick={() => act(() => api.removeWatched(f.id), 'Stopped watching')}><Trash2 size={16} /></button>
           <div className="wopts">
             <label className="check"><input type="checkbox" checked={f.enabled} onChange={(e) => act(() => api.updateWatched(f.id, e.target.checked, f.recursive, f.courseHint))} /> On</label>
             <label className="check"><input type="checkbox" checked={f.recursive} onChange={(e) => act(() => api.updateWatched(f.id, f.enabled, e.target.checked, f.courseHint))} /> Include subfolders</label>
@@ -86,7 +86,7 @@ export function IntakeSettings({ profile, notify }: { profile: ProfileSummary; n
       {rules.length === 0 ? <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>None yet. Tick "Always file … here" when filing from the Inbox to make one. Write and test rules in the Rules tab.</p> : rules.map((r) => (
         <div key={r.id} className="watch-row">
           <div className="wpath">{r.name}</div>
-          <button className="icon-btn" aria-label={`Delete rule ${r.name}`} onClick={() => act(() => api.ruleRemove(r.id), 'Rule deleted')}><Trash2 size={16} /></button>
+          <button className="btn icon ghost press" aria-label={`Delete rule ${r.name}`} onClick={() => act(() => api.ruleRemove(r.id), 'Rule deleted')}><Trash2 size={16} /></button>
           <div className="wopts"><label className="check"><input type="checkbox" checked={r.enabled} onChange={(e) => act(() => api.ruleSetEnabled(r.id, e.target.checked))} /> On</label></div>
         </div>
       ))}

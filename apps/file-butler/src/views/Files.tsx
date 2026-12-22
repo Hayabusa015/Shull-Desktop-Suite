@@ -11,6 +11,7 @@ import { useDnd } from '../lib/dnd';
 import { useSmoothScroll } from '../lib/smooth';
 import { previewFor } from '../lib/preview';
 import { bytes, when, whenShort } from '../lib/format';
+import { copyText } from '../lib/copy';
 import { remember, toggleFavorite, isFavorite } from './QuickFiles';
 import { readPref, writePref } from '../lib/prefs';
 import { ContextMenu, type MenuItem } from '../components/ContextMenu';
@@ -181,7 +182,7 @@ export function Files({ profile, cwd, go, notify, onView, filterText, onImport }
     remember(profile.id,e.path,e.kind === 'folder');
   });
   const reveal = (e: Entry) => act(() => api.reveal(e.path));
-  const copyPath = (e: Entry) => act(async () => navigator.clipboard.writeText(await api.absolutePath(e.path)), 'Path copied');
+  const copyPath = (e: Entry) => act(async () => copyText(await api.absolutePath(e.path)), 'Path copied');
   const addFiles = async () => {
     const files = await pickFiles();
     if (!files.length) return;
@@ -219,7 +220,7 @@ export function Files({ profile, cwd, go, notify, onView, filterText, onImport }
     { label: 'Add files…', icon: <Plus size={16} />, onSelect: addFiles, disabled: !isLive },
     { label: 'Find & import files…', icon: <Search size={16} />, onSelect: onImport },
     { label: 'Show in Explorer', icon: <FolderOpen size={16} />, onSelect: () => act(() => api.reveal(cwd)), disabled: !cwd },
-    { label: 'Copy path', icon: <ClipboardCopy size={16} />, onSelect: () => act(async () => navigator.clipboard.writeText(await api.absolutePath(cwd)), 'Path copied') },
+    { label: 'Copy path', icon: <ClipboardCopy size={16} />, onSelect: () => act(async () => copyText(await api.absolutePath(cwd)), 'Path copied') },
     'separator',
     { label: 'Refresh', icon: <RefreshCw size={16} />, onSelect: () => invalidate() },
   ] });

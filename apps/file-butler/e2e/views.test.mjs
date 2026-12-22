@@ -296,6 +296,13 @@ test('Files: the right-click menu opens where you click and never moves the layo
   // The window layout is untouched: the status bar stays at the bottom.
   const sb = await page.locator('.statusbar').boundingBox();
   assert.ok(Math.abs(sb.y + sb.height - 900) < 2, `status bar at the bottom (${sb.y + sb.height})`);
+  // Copy path works also where the page may not use the clipboard by itself.
+  await menu.getByRole('menuitem', { name: 'Copy path' }).click();
+  await page.getByText('Path copied').waitFor();
+  await page.evaluate(() => document.body.append(Object.assign(document.createElement('textarea'), { id: 'pasted' })));
+  await page.locator('#pasted').focus();
+  await page.keyboard.press('Control+v');
+  assert.match(await page.locator('#pasted').inputValue(), /^[A-Z]:\\.+/);
   await page.close();
 });
 

@@ -5,6 +5,7 @@
  * Nothing in WorkWork changes until Matt approves a change record here, and then only through WorkWork's
  * own Secretary (governance/CHANGE_CONTROL.md §1a). Board edits are a draft kept on this computer. */
 import { APP } from '../core/name.mjs';
+import { copyText } from '../core/ui.mjs';
 import { courseList, cloneState } from '../core/workwork.mjs';
 import { pullWorkWork } from '../core/setup.mjs';
 import { readRoadmap, startBoard, edit, replay, proposedText, readsBack, lineDiff } from '../curriculum/board.mjs';
@@ -373,7 +374,7 @@ export function install(app) {
         const step = c.stage === 'pending' || c.stage === 'decision-failed' ? null : 'record';
         if (!step) throw new Error('Type your decision and press Approve or Reject in the app that can open a terminal.');
         const text = `cd ${shellQuote(state.sys.platform, state.checks.workwork.dir)}\n${claudeCommandLine({ platform: state.sys.platform, claude: state.checks.claude.path, jobDir: c.dir, promptPath: state.sys.join(c.dir, CHANGE_FILES.prompt), sessionId: newSessionId() }).replace(/; exit \$\S+$/, '')}`;
-        await navigator.clipboard.writeText(text).then(() => toast('Command copied. Run it in a terminal.'), () => toast("Couldn't copy."));
+        await copyText(text).then(() => toast('Command copied. Run it in a terminal.'), () => toast("Couldn't copy."));
       }
       renderMain();
     } catch (x) { fail(x); renderMain(); }

@@ -41,6 +41,10 @@ test('the library list filters by course and text and says which resources can b
   assert.ok(listResources(index.resources, { course: 'geology' }).every((r) => r.course === 'geology'));
   const hit = listResources(index.resources, { text: 'acceleration practice' });
   assert.ok(hit.length >= 1 && hit.every((r) => /acceleration/i.test(r.title)));
+  // Found by what its files and their folders are called too, whatever the document itself is called.
+  const plain = index.resources.map((r) => ({ ...r, title: 'Untitled' }));
+  assert.ok(listResources(plain, { text: 'practice set acceleration' }).length >= 1);
+  assert.ok(listResources(plain, { text: '1D motion' }).length >= 1);
   assert.equal(familyOf('Practice_Set').id, 'worksheet');
   assert.equal(familyOf('Nonsense'), null);
   assert.equal(all.find((r) => r.type === 'Practice_Set').canRevise, true);

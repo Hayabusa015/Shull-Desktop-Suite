@@ -36,6 +36,22 @@ test('Revise lists what is saved while File Butler is connected, and something s
     assert.equal(await page.locator('.libitem').count(), 1);
     list([doc('9', 'P1.2 Practice Set - Acceleration'), doc('A', 'P1.2 Practice Set - Speeding Up')]);
     await page.locator('.libitem', { hasText: 'Speeding Up' }).waitFor({ timeout: 9000 });
+
+    // Search everything: what the page knows itself, then File Butler's answers.
+    const find = async (text) => { await page.keyboard.press('Control+k'); await page.locator('#find-q').fill(text); };
+    const row = (text) => page.locator('#find-list [role=option]', { hasText: text });
+    await find('accel');
+    await row('P1.2 Practice Set - Acceleration.pdf').waitFor();
+    assert.deepEqual(await page.locator('#find-list .side-label').allInnerTexts().then((all) => all.map((x) => x.toLowerCase())), ['units and sections', 'files', 'inside documents']);
+    assert.equal(await row('2.2 Quiz.docx').locator('.fsnip').innerHTML(), 'the <mark>acceleration</mark> of a &lt;cart&gt;');
+    assert.equal(await page.locator('#find-note').innerText(), '2 documents are still being read.');
+    assert.equal(await row('1.2').first().getAttribute('aria-selected'), 'true');
+    await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowUp'); await page.keyboard.press('Enter');
+    await page.locator('.tcard').first().waitFor(); // a section: a new document for it
+    await find('phys u2'); await row('Physics Unit 2').click();
+    await page.locator('h2', { hasText: 'Physics · Unit 2' }).waitFor(); // a unit: its page on the unit map
+    await find('queue'); await page.keyboard.press('Enter');
+    await page.locator('h1', { hasText: 'Queue' }).waitFor();
     assert.deepEqual(errors.filter((e) => !/not in the stand-in/.test(e)), []);
     await page.close();
   } finally {

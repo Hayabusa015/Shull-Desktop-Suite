@@ -302,6 +302,42 @@ fn an_interrupted_save_goes_on_by_itself() {
     }
 }
 
+/// File Butler killed between any two steps of a save (Windows restarts, the power goes): the press
+/// is never lost, and Fenix is never left with a receipt that says Saving.
+#[test]
+fn killed_at_any_step_a_save_is_finished_at_the_next_start() {
+    for at in ["before it saves", "as it starts to save", "as it finishes"] {
+        let (e, d) = one_home();
+        let t = ticket();
+        let dir = job_with(&e, &t, "x");
+        e.intake(&dir);
+        press_save(&dir, "01M8VMB000000000000000000A");
+        CRASH_AT.with(|c| *c.borrow_mut() = Some(at));
+        let act = || request::act(&e.ctx(true), &dir, || None);
+        assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(act)).is_err(), "{at}");
+        // The next start: what was cut off goes on, and the outbox is read.
+        waiting(&e);
+        intake(&e.ctx(true), &dir).unwrap();
+        act().unwrap();
+        let rc = receipt(&dir);
+        assert_eq!((rc["state"].as_str(), rc["fileRequestId"].as_str()), (Some("filed"), Some("01M8VMB000000000000000000A")), "killed {at}: {rc:#}");
+        assert_eq!(docs(&e, "SELECT COUNT(*) FROM generation_jobs WHERE state='filed'"), 1, "killed {at}");
+        assert_eq!(scan(&d).keys().filter(|k| !k.ends_with('/')).count(), 8, "killed {at}");
+        assert_eq!(docs(&e, "SELECT COUNT(*) FROM revisions"), 8, "killed {at}");
+    }
+}
+
+/// Fenix's Save button.
+fn press_save(dir: &Path, request_id: &str) {
+    let job = fs::read(dir.join(TICKET)).unwrap();
+    let t: Value = serde_json::from_slice(&job).unwrap();
+    let r = json!({"schema": "shull.generation/1", "kind": "file-request", "jobId": job_id(&t),
+        "ticketSha256": hex::encode(<sha2::Sha256 as sha2::Digest>::digest(&job)), "requestId": request_id,
+        "requestedAt": "2026-12-22T15:00:00Z", "requestedBy": {"app": "content-factory", "version": "0.4.0"}});
+    fs::write(dir.join(".file-request.json.tmp"), serde_json::to_vec(&r).unwrap()).unwrap();
+    fs::rename(dir.join(".file-request.json.tmp"), dir.join(FILE_REQUEST)).unwrap();
+}
+
 #[test]
 fn a_save_google_drive_cut_off_is_finished_without_a_press() {
     let (e, d) = one_home();
@@ -536,6 +572,23 @@ fn a_document_moved_and_edited_on_the_other_pc_keeps_its_history() {
     assert_eq!((s.moved, s.missing, s.adopted, s.in_place), (0, 0, 0, 0));
 }
 
+/// `2.5 Practice Set Key.docx` sorts before `2.5 Practice Set.docx`, so it is the first one read.
+#[test]
+fn a_document_with_a_key_is_listed_by_its_own_name() {
+    let (e, d) = one_home();
+    let section = d.join("Physics/Unit 02 - Motion in Two Dimensions/Section 02.5 - Projectile Motion");
+    fs::create_dir_all(&section).unwrap();
+    for n in ["2.5 Practice Set Key.docx", "2.5 Practice Set.docx", "2.5 Quiz Key.docx"] {
+        fs::write(section.join(n), n).unwrap();
+    }
+    assert_eq!(sweep(&e).adopted, 3);
+    write_library_index(&e.ctx(true), &e.outbox).unwrap();
+    let list: Value = serde_json::from_slice(&fs::read(e.outbox.join(LIBRARY_INDEX)).unwrap()).unwrap();
+    let mut titles: Vec<&str> = list["resources"].as_array().unwrap().iter().map(|r| r["title"].as_str().unwrap()).collect();
+    titles.sort();
+    assert_eq!(titles, ["2.5 Practice Set", "2.5 Quiz Key"], "the key's name only where there is nothing else");
+}
+
 /// Files being written are left alone for a while. The Save button's request is not one of them.
 #[test]
 fn pressing_save_saves_at_once() {
@@ -563,17 +616,51 @@ fn pressing_save_saves_at_once() {
         std::sync::Arc::new(|_| {}),
     );
     std::thread::sleep(std::time::Duration::from_millis(1000));
-    let r = json!({"schema": "shull.generation/1", "kind": "file-request", "jobId": job_id(&t),
-        "ticketSha256": sha256_file(&dir.join("job.json")).unwrap(), "requestId": "01M8VMB000000000000000000A",
-        "requestedAt": "2026-12-22T15:00:00Z", "requestedBy": {"app": "content-factory", "version": "0.4.0"}});
-    fs::write(dir.join(".file-request.json.tmp"), serde_json::to_vec(&r).unwrap()).unwrap();
-    fs::rename(dir.join(".file-request.json.tmp"), dir.join("file-request.json")).unwrap();
+    press_save(&dir, "01M8VMB000000000000000000A");
     let from = std::time::Instant::now();
     while receipt(&dir)["state"] != "filed" {
         assert!(from.elapsed().as_secs() < 20, "{:#}", receipt(&dir));
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
     drop(engine);
+}
+
+/// Only the PDF went to the Recycle Bin: the Word file keeps its history, and the PDF comes back beside
+/// it when the document is made again.
+#[test]
+fn a_document_whose_pdf_was_binned_is_still_the_same_document() {
+    for swept in [false, true] {
+        let (e, d) = one_home();
+        file_new(&e, &d);
+        let (rel, _, _) = current(&e, STUDENT);
+        let pdf = rel.replace(".docx", ".pdf");
+        fs::remove_file(d.join(&pdf)).unwrap();
+        resources::on_recycled(&e.db, &pdf);
+        if swept {
+            sweep(&e);
+        }
+        let mut t = ticket();
+        t["jobId"] = "01M8VMBVZ04S1YT4S2B1D9CQWP".into();
+        let dir = job_with(&e, &t, "made again");
+        e.intake(&dir);
+        let asks = save(&e, &job_id(&t));
+        let replace: Vec<Replace> = asks
+            .outputs
+            .iter()
+            .filter_map(|o| Some((o, o.error.as_ref()?.taken.clone()?)))
+            .map(|(o, k)| Replace { line: o.line.clone(), path: k.path, sha256: k.sha256 })
+            .collect();
+        assert_eq!(replace.len(), 7, "the binned one is saved without a question: {asks:#?}");
+        let f = file_job_replacing(&e.ctx(true), None, &job_id(&t), replace).unwrap();
+        assert_eq!(f.state, "filed", "{swept} {f:#?}");
+        assert!(d.join(&pdf).exists());
+        assert_eq!(docs(&e, "SELECT COUNT(*) FROM resource_files"), 8, "{swept}");
+        assert_eq!(docs(&e, "SELECT COUNT(*) FROM resources"), 2, "{swept}");
+        let h = resources::history(&revs(&e), &rel).unwrap().unwrap();
+        assert_eq!(h.revisions.len(), 2, "{swept}: the Word file's earlier version is kept");
+        let s = sweep(&e);
+        assert_eq!((s.adopted, s.in_place, s.missing, s.moved), (0, 0, 0, 0), "{swept}");
+    }
 }
 
 /// Two gone and one new (or the other way round) can't be told apart by name: nothing is guessed.

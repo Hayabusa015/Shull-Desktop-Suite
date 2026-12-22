@@ -276,15 +276,13 @@ pub fn integrity_check(state: S) -> Cmd<IntegrityReport> {
     let s = lock(&state);
     let p = s.active()?;
     let r = p.db.integrity_check().map_err(|e| e.to_string())?;
-    let _ = p.db.log_activity(
-        "db.integrity",
-        if r.ok {
-            "Database integrity check passed"
-        } else {
-            "Database integrity check found problems"
-        },
-        None,
-    );
+    if !r.ok {
+        let _ = p.db.log_activity(
+            "db.integrity",
+            "Database integrity check found problems",
+            None,
+        );
+    }
     Ok(r)
 }
 
@@ -306,7 +304,9 @@ pub fn recent_activity(state: S, limit: u32) -> Cmd<Vec<ActivityEvent>> {
         .db
         .conn
         .prepare(
-            "SELECT id, at, kind, summary FROM activity_events ORDER BY at DESC, id DESC LIMIT ?1",
+            // Before 0.9.0 every check that passed was written here, several a minute.
+            "SELECT id, at, kind, summary FROM activity_events
+             WHERE summary <> 'Database integrity check passed' ORDER BY at DESC, id DESC LIMIT ?1",
         )
         .map_err(|e| e.to_string())?;
     let rows = q

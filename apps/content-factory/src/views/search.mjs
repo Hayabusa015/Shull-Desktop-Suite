@@ -119,7 +119,8 @@ export function install(app) {
   }
 
   $('#find-open').addEventListener('click', openFind);
-  addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') { e.preventDefault(); openFind(); } });
+  // On the way down, so a terminal that has the keyboard doesn't take the key first.
+  addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') { e.preventDefault(); e.stopPropagation(); openFind(); } }, true);
   box.addEventListener('input', look);
   box.addEventListener('keydown', (e) => {
     const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];

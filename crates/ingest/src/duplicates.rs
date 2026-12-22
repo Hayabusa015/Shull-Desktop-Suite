@@ -273,9 +273,6 @@ pub fn keep_one(
         {
             release.release(&abs).map_err(|e| format!("{p}: {e}"))?;
             resources::on_recycled(db, p);
-            db.conn
-                .execute("DELETE FROM library_files WHERE path=?1", [p])
-                .map_err(e2s)?;
             n += 1;
         }
     }

@@ -10,7 +10,7 @@ import { exec as execCb, spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { at, go, menu, workworkDir } from './helpers.mjs';
+import { at, go, menu, pasted, workworkDir } from './helpers.mjs';
 import { writeSession } from './fixtures/crewlog.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -410,6 +410,10 @@ test('notes, options and forms feed a preview of the names, the prompt and the t
   await page.getByRole('button', { name: 'Use the new prompt' }).click();
   assert.doesNotMatch(await prompt(), /My own line\./);
   assert.match(await prompt(), /P1\.2 Practice Set A - Acceleration\.docx/);
+  // Copy works also where the page may not use the clipboard by itself
+  await page.locator('[data-act=copy-prompt]').click();
+  await page.getByText('Prompt copied.').waitFor();
+  assert.equal(await pasted(page), await prompt());
   // three versions instead of two: ticking A, B and C unticks A and B, and adds version C
   await page.locator('[data-form=abc]').check();
   assert.equal(await page.locator('[data-form=ab]').isChecked(), false);
@@ -477,6 +481,12 @@ test('Generate: the ticket is written, Claude Code runs in the terminal, Finishe
   // The Queue tab: the job is running in the terminal.
   await page.locator('.qitem[aria-current=true]').waitFor();
   await page.waitForFunction(() => document.querySelector('#term')?.textContent.includes('Saved 2 files'), null, { timeout: 15000 });
+  // Ctrl+K searches from everywhere, also while the terminal has the keyboard.
+  await page.locator('#term textarea').focus();
+  await page.keyboard.press('Control+k');
+  await page.locator('#find-q').waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('#find-q').waitFor({ state: 'hidden' });
   const [jobId] = (await fs.readdir(outbox)).filter((n) => /^[0-9A-Z]{26}$/.test(n));
   const dir = join(outbox, jobId);
   const ticket = JSON.parse(readFileSync(join(dir, 'job.json'), 'utf8'));

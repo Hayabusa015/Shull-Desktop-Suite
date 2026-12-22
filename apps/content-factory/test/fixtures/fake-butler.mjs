@@ -7,6 +7,12 @@ const ANSWERS = {
   hello: { protocol: 1, version: '0.9.0', commands: [] },
   home_status: HOME,
   list_profiles: [{ id: 'p', name: 'Teaching', kind: 'teaching', rootPath: HOME.folder, inDrive: true, ownPath: '/own', active: true }],
+  library_search: [
+    { path: 'Physics/Unit 01/P1.2 Practice Set - Acceleration.pdf', name: 'P1.2 Practice Set - Acceleration.pdf', isFolder: false, inText: false, snippet: null },
+    { path: 'Physics/Unit 02/2.2 Quiz.docx', name: '2.2 Quiz.docx', isFolder: false, inText: true, snippet: 'the «acceleration» of a <cart>' },
+  ],
+  library_find: [],
+  search_unread: 2,
 };
 createInterface({ input: process.stdin }).on('line', (l) => {
   const { id, cmd } = JSON.parse(l);

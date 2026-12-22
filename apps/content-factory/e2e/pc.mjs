@@ -12,7 +12,7 @@ import { spawn, exec as execCb, execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
-import { promises as fs, existsSync, readFileSync, mkdirSync, writeFileSync, readdirSync, statSync, symlinkSync, unlinkSync, chmodSync, lstatSync } from 'node:fs';
+import { promises as fs, existsSync, readFileSync, mkdirSync, writeFileSync, readdirSync, statSync, renameSync, symlinkSync, unlinkSync, chmodSync, lstatSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve, dirname, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -51,8 +51,9 @@ export class Drive {
   /** `store`: the folder that holds what is in Google Drive. Two PCs on one store are always up to date. */
   constructor(store) { this.store = store; this.links = new Set(); mkdirSync(store, { recursive: true }); }
   plug(at) { mkdirSync(dirname(at), { recursive: true }); this.links.add(at); this.open(at); }
-  open(at) { if (!existsSync(at)) { try { lstatSync(at); unlinkSync(at); } catch { /* nothing there */ } symlinkSync(this.store, at, win ? 'junction' : 'dir'); } }
-  close(at) { unlinkSync(at); }
+  open(at) { if (existsSync(`${this.store} (closed)`)) renameSync(`${this.store} (closed)`, this.store); if (!existsSync(at)) { try { lstatSync(at); unlinkSync(at); } catch { /* nothing there */ } symlinkSync(this.store, at, win ? 'junction' : 'dir'); } }
+  /** File Butler keeps the folder's real path, so on the only PC that has it the folder itself goes, as G: does. */
+  close(at) { unlinkSync(at); if (this.links.size === 1) renameSync(this.store, `${this.store} (closed)`); }
 }
 
 /** The page exactly as it is published (publish.json), on a local address. */

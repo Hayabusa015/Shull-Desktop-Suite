@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Undo2 } from './lib/icons';
-import type { BackupStatus, DriveStatus, Preferences, ProfileSummary, RulePackInfo } from '@shull/shared-types';
+import type { BackupStatus, DriveStatus, IntakeStatus, IntegrityReport, Preferences, ProfileSummary, RulePackInfo } from '@shull/shared-types';
 import { backupSummary } from './lib/backup';
 import { api, type SyncInfo, isLive, where, onExternalDrop, onIngest, onProfileChanged, onRules, onUpdateAvailable, onlySearchIndex, subscribe } from './api';
 import { hear, tell } from './link';
@@ -92,7 +92,12 @@ export function App() {
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [inbox, setInbox] = useState(0);
   const [ready, setReady] = useState(0);
-  const [health, setHealth] = useState<{ ok: boolean; msg: string }>({ ok: true, msg: 'Checking…' });
+  const [intake, setIntake] = useState<IntakeStatus | null>(null);
+  const [database, setDatabase] = useState<IntegrityReport | null>(null);
+  const health = useMemo(() => (!intake || !database ? { ok: true, msg: 'Checking…' }
+    : database.ok ? { ok: true, msg: intake.watched ? (intake.running ? `Watching ${intake.watched} folder${intake.watched === 1 ? '' : 's'} for new files` : 'Watching paused') : 'Ready · no folders are being watched' }
+    : onlySearchIndex(database) ? { ok: false, msg: 'Search index damaged: Settings › Updates & help › Database can rebuild it (your files are fine)' }
+    : { ok: false, msg: 'Database check found problems (see Settings)' }), [intake, database]);
   const [files, setFiles] = useState<number | null>(null);
   const [palette, setPalette] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -140,13 +145,7 @@ export function App() {
   useEffect(() => { setBackup(null); }, [active?.id]);
   const refreshStatus = useCallback(() => {
     if (!active) return;
-    api.intake().then((s) => {
-      setInbox(s.inbox);
-      api.integrity().then((r) => setHealth(r.ok
-        ? { ok: true, msg: s.watched ? (s.running ? `Watching ${s.watched} folder${s.watched === 1 ? '' : 's'} for new files` : 'Watching paused') : 'Ready · no folders are being watched' }
-        : onlySearchIndex(r) ? { ok: false, msg: 'Search index damaged: Settings › Updates & help › Database can rebuild it (your files are fine)' }
-        : { ok: false, msg: 'Database check found problems (see Settings)' })).catch(() => {});
-    }).catch(() => {});
+    api.intake().then((s) => { setIntake(s); setInbox(s.inbox); }).catch(() => {});
     if (active.kind === 'teaching') api.jobsList().then((j) => setReady(j.filter((x) => x.state === 'ready').length)).catch(() => {}); else setReady(0);
     api.summary('').then((x) => setFiles(x.files)).catch(() => {});
     api.duplicates().then((d) => setDupes(d.quarantined.length + d.groups.length)).catch(() => {});
@@ -157,6 +156,9 @@ export function App() {
     }).catch(() => { if (backupRequest.current === request) setBackup(null); });
   }, [active?.id, checkHome]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { refreshStatus(); }, [refreshStatus]);
+  // The whole database is read for this, and nothing else answers meanwhile: when a library opens, not at every document.
+  const checkDatabase = useCallback(() => { if (active) api.integrity().then(setDatabase).catch(() => {}); }, [active?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setDatabase(null); checkDatabase(); }, [checkDatabase]);
   useEffect(() => { if (active) api.prefs().then(setPrefs).catch(() => {}); }, [active?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const finishSetup = (importNow: boolean) => {
     setPrefs((p) => (p ? { ...p, setupDone: true } : p));
@@ -166,8 +168,9 @@ export function App() {
   useEffect(() => subscribe(onIngest((e) => {
       if (!active || e.profileId !== active.id) return;
       invalidate(); refreshStatus();
+      if (e.kind === 'search-rebuilt') checkDatabase();
       if (['filed', 'revised', 'review', 'duplicate', 'failed', 'watch-error', 'sync', 'recovered', 'backup-stopped', 'search-rebuilt', 'job', 'drive-open', 'drive-closed'].includes(e.kind)) notify(e.summary);
-    })), [active?.id, refreshStatus, notify]); // eslint-disable-line react-hooks/exhaustive-deps
+    })), [active?.id, refreshStatus, checkDatabase, notify]); // eslint-disable-line react-hooks/exhaustive-deps
   // The rules in use (WorkWork clone or built in), shown in the status bar; reloaded live.
   const [rules, setRules] = useState<RulePackInfo | null>(null);
   useEffect(() => {
@@ -277,7 +280,7 @@ export function App() {
             {view === 'inbox' && <Page k="inbox"><Inbox key={active.id} profile={active} notify={notify} onView={setView} onCount={setInbox} /></Page>}
             {(view === 'favorites' || view === 'recent') && <Page k={view}><QuickFiles kind={view} profiles={profiles} jump={switchProfile}/></Page>}
             {view === 'activity' && <Page k="activity"><Activity profile={active} /></Page>}
-            {view === 'settings' && <Page k="settings"><Settings sync={sync} onSync={setSync} key={active.id} page={settingsPage} select={setSettingsPage} onView={setView} profiles={profiles} onProfiles={reload} theme={theme} setTheme={chooseTheme} notify={notify} /></Page>}
+            {view === 'settings' && <Page k="settings"><Settings sync={sync} onSync={setSync} key={active.id} page={settingsPage} select={setSettingsPage} onView={setView} profiles={profiles} onProfiles={reload} theme={theme} setTheme={chooseTheme} onChecked={setDatabase} notify={notify} /></Page>}
             {view === 'revisions' && <Page k="revisions"><Revisions go={(p) => { setView('files'); go(p); }} /></Page>}
             {view === 'duplicates' && <Page k="duplicates"><DuplicatesView notify={notify} onCount={setDupes} /></Page>}
             {view === 'onehome' && active.kind === 'teaching' && <Page k="onehome"><OneHome key={active.id} profile={active} onProfiles={async () => { await reload(); refreshStatus(); }} notify={notify} /></Page>}

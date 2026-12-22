@@ -1403,8 +1403,13 @@ pub fn on_moved(db: &ProfileDb, old: &str, new: &str) {
     );
 }
 
-/// A library file or folder went to the Recycle Bin: its resources are archived (history stays).
+/// A library file or folder went to the Recycle Bin: its resources are archived (history stays), and
+/// the lists of what's in the library no longer have it.
 pub fn on_recycled(db: &ProfileDb, rel: &str) {
+    let _ = db.conn.execute(
+        "DELETE FROM library_files WHERE path = ?1 OR substr(path, 1, length(?1) + 1) = ?1 || '/'",
+        [rel],
+    );
     let _ = db.conn.execute(
         "UPDATE resources SET archived=1 WHERE id IN (SELECT v.resource_id FROM resource_files f JOIN variants v ON v.id=f.variant_id WHERE f.current_path = ?1 OR substr(f.current_path, 1, length(?1) + 1) = ?1 || '/')",
         [rel],
@@ -1596,6 +1601,16 @@ pub fn sweep(r: &Revs) -> Result<SweepStats, String> {
                 break;
             }
             n += 1;
+            // The engine and the backup look through the library side by side: what the other one has
+            // started tracking meanwhile is done.
+            let tracked: bool = r
+                .db
+                .conn
+                .query_row("SELECT EXISTS(SELECT 1 FROM resource_files WHERE current_path=?1)", [path], |x| x.get(0))
+                .map_err(e2s)?;
+            if tracked {
+                continue;
+            }
             let course = course_of_path(r.pack, path);
             let id = identity(r.pack, path, course.as_deref());
             // Adoption attaches formats/variants to a resource only when exactly one resource has this

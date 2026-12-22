@@ -63,7 +63,8 @@ export function listResources(resources, { course = '', text = '' } = {}) {
   return resources
     .filter((r) => !course || r.course === course)
     .filter((r) => {
-      const hay = `${r.title} ${typeLabel(r.type)} ${r.sections?.join(' ')} unit ${r.unit}`.toLowerCase();
+      // The files' own names and folders too: they have the topic, and the unit's and section's titles.
+      const hay = `${r.title} ${typeLabel(r.type)} ${r.sections?.join(' ')} unit ${r.unit} ${r.files.map((f) => f.path).join(' ')}`.toLowerCase();
       return q.every((w) => hay.includes(w));
     })
     .map((r) => ({

@@ -417,6 +417,16 @@ fn power_cut(point: &'static str) -> Result<(), String> {
     Ok(())
 }
 
+/// In tests, File Butler is killed at `point`: nothing after it runs, not even dealing with an error.
+fn killed(point: &'static str) {
+    #[cfg(test)]
+    if CRASH_AT.with(|c| *c.borrow() == Some(point)) {
+        CRASH_AT.with(|c| *c.borrow_mut() = None);
+        std::panic::panic_any(CRASHED);
+    }
+    let _ = point;
+}
+
 // ---------------------------------------------------------------------------------------------
 // One output line, as recorded.
 
@@ -539,6 +549,8 @@ struct Job<'a> {
     drive: Result<Library, OutputError>,
     /// Older copies in SHULL Science that Matt said to replace (File request `replace`).
     replace: Vec<Replace>,
+    /// The Save request this answers, if it was asked for with one.
+    request_id: Option<String>,
 }
 
 /// File a job: the File button, and Try again. `shull_science` is the Drive for Desktop folder
@@ -569,12 +581,13 @@ pub fn file_job_observed(
     file_with_request(ctx, shull_science, job_id, replace, None, progress)
 }
 
+/// `request`: the Save request it answers, and when that was pressed.
 pub(super) fn file_with_request(
     ctx: &Ctx,
     shull_science: Option<&Path>,
     job_id: &str,
     replace: Vec<Replace>,
-    requested_at: Option<&str>,
+    request: Option<(&str, &str)>,
     progress: &dyn Fn([usize; 3]),
 ) -> Result<Filing, String> {
     let pack = ctx
@@ -605,7 +618,7 @@ pub(super) fn file_with_request(
                 ));
             }
             // Ready can still mean a newer attempt than the one act() saw.
-            if let Some(press) = requested_at {
+            if let Some((_, press)) = request {
                 super::request::check_time(ctx, job_id, press)?;
             }
         }
@@ -668,6 +681,7 @@ pub(super) fn file_with_request(
         ticket_sha,
         drive,
         replace,
+        request_id: request.map(|(id, _)| id.to_string()),
     };
     job.run()
 }
@@ -753,12 +767,18 @@ impl Job<'_> {
 
     fn run(&self) -> Result<Filing, String> {
         let db = self.ctx.db;
+        killed("before it saves");
+        // The press is answered in the same step as saving begins: killed before it, the next start finds
+        // the request unanswered; after it, a save to go on with.
         db.conn
             .execute(
-                "UPDATE generation_jobs SET state='filing', updated_at=?1 WHERE job_id=?2",
-                params![now(), self.job_id],
+                "UPDATE generation_jobs SET state='filing', updated_at=?1, file_request_id=COALESCE(?3, file_request_id),
+                    file_request_problem=CASE WHEN ?3 IS NULL THEN file_request_problem END,
+                    file_request_state=CASE WHEN ?3 IS NULL THEN file_request_state END WHERE job_id=?2",
+                params![now(), self.job_id, self.request_id],
             )
             .map_err(|e| e.to_string())?;
+        killed("as it starts to save");
         let mut all = rows(db, &self.job_id)?;
         for r in all.iter_mut().filter(|r| to_file(r) && r.status != "filed") {
             r.status = "filing".into();
@@ -838,6 +858,9 @@ impl Job<'_> {
                 })
             })
             .collect();
+        // The receipt first: a save File Butler has done with is never looked at again, so Fenix has to know by then.
+        self.receipt(state, &all)?;
+        killed("as it finishes");
         db.conn
             .execute(
                 "UPDATE generation_jobs SET state=?1, problems_json=?2, updated_at=?3 WHERE job_id=?4",
@@ -849,7 +872,6 @@ impl Job<'_> {
                 ],
             )
             .map_err(|e| e.to_string())?;
-        self.receipt(state, &all)?;
         let n = filing.len();
         let msg = match state {
             "filed" => format!(
@@ -2068,7 +2090,7 @@ pub fn write_library_index(ctx: &Ctx, outbox: &Path) -> Result<bool, String> {
     let mut st = db
         .conn
         .prepare(
-            "SELECT r.id, r.title, r.doc_type, r.ident_key, v.is_key, v.version_letter, v.differentiation,
+            "SELECT r.id, r.doc_type, r.ident_key, v.is_key, v.version_letter, v.differentiation,
                     f.extension, f.current_path, f.current_revision_id, rv.sha256
              FROM resources r JOIN variants v ON v.resource_id=r.id JOIN resource_files f ON f.variant_id=v.id
              LEFT JOIN revisions rv ON rv.id=f.current_revision_id
@@ -2080,7 +2102,6 @@ pub fn write_library_index(ctx: &Ctx, outbox: &Path) -> Result<bool, String> {
         )
         .map_err(|e| e.to_string())?;
     type Line = (
-        String,
         String,
         Option<String>,
         String,
@@ -2098,14 +2119,13 @@ pub fn write_library_index(ctx: &Ctx, outbox: &Path) -> Result<bool, String> {
                 r.get(0)?,
                 r.get(1)?,
                 r.get(2)?,
-                r.get(3)?,
-                r.get::<_, i64>(4)? != 0,
+                r.get::<_, i64>(3)? != 0,
+                r.get(4)?,
                 r.get(5)?,
                 r.get(6)?,
                 r.get(7)?,
                 r.get(8)?,
                 r.get(9)?,
-                r.get(10)?,
             ))
         })
         .map_err(|e| e.to_string())?
@@ -2114,7 +2134,10 @@ pub fn write_library_index(ctx: &Ctx, outbox: &Path) -> Result<bool, String> {
     let sep = std::path::MAIN_SEPARATOR.to_string();
     let mut resources: Vec<serde_json::Value> = Vec::new();
     for l in lines {
-        let (id, title, doc_type, key, is_key, version, topic, ext, path, rev, sha) = l;
+        let (id, doc_type, key, is_key, version, topic, ext, path, rev, sha) = l;
+        // Named after its first file, and student copies come first: never after the key while there is one.
+        let name = path.rsplit('/').next().unwrap_or(&path);
+        let title = classify::parse::strip_decorations(name.rsplit_once('.').map_or(name, |(n, _)| n));
         let file = serde_json::json!({
             "role": if is_key { "key" } else { "student" },
             "version": version,

@@ -26,7 +26,7 @@ export function QuickFiles({kind,profiles,jump}:{kind:Kind; profiles:ProfileSumm
         {folder ? <Folder size={22}/> : <FileText size={22}/>}
         <div><button className="linkish" onClick={() => jump(id,path,!folder)}>{path.split('/').pop()}</button>
           <div className="ppath">{profiles.find(p=>p.id===id)?.name} / {path}</div></div>
-        <button className="icon-btn" aria-label={'Remove shortcut to '+path} onClick={() => {
+        <button className="btn icon ghost press" aria-label={'Remove shortcut to '+path} onClick={() => {
           const next = without(kind,id,path); writePref(kind,next); setItems(next);
         }}><X size={16}/></button>
       </div>)}

@@ -529,7 +529,7 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
     case 'absolute_path': return `${active().rootPath}\\${a.path.replaceAll('/', '\\')}`;
     case 'diagnostics_save': return 'C:\\Users\\Teacher\\Desktop\\File Butler diagnostics 2026-11-27 10-00.txt';
     case 'diagnostics_reveal': return null;
-    case 'integrity_check': return { ok: true, schemaVersion: 1, integrity: [], foreignKeys: [], pendingJournal: 0, checkedAt: new Date().toISOString() };
+    case 'integrity_check': performance.mark('integrity_check'); return { ok: true, schemaVersion: 1, integrity: [], foreignKeys: [], pendingJournal: 0, checkedAt: new Date().toISOString() };
     case 'recent_activity': return activity.slice(0, a.limit ?? 100);
     case 'import_sources': return [
       { path: DL, label: 'Downloads', kind: 'downloads' },

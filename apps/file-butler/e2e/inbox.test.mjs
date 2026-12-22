@@ -175,6 +175,7 @@ test('drag an inbox card onto a sidebar folder to file it there', async () => {
   await page.mouse.up();
   await expectNames(page, ['2.3 Lab.pdf', 'SHULL_GEO_U02_S2.3_Activity.docx']);
   await page.getByRole('status').filter({ hasText: 'Filed scan0001.pdf' }).waitFor();
+  assert.equal(await page.evaluate(() => performance.getEntriesByName('integrity_check').length), 1, 'the whole database is read when the library opens, not for every document');
   await page.close();
 });
 

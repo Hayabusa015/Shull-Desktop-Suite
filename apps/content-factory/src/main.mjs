@@ -17,7 +17,7 @@ import { CF_VERSION } from './create/job.mjs';
 import { BUILD } from './core/build-info.mjs';
 import { readTemplateList, useTemplates, tickForm } from './content/templates.mjs';
 import { loadGallery } from './create/gallery.mjs';
-import { installRipple, providerTabs, modelSelect } from './core/ui.mjs';
+import { copyText, installRipple, providerTabs, modelSelect } from './core/ui.mjs';
 import { HELPER_STEPS, HELPER_MODELS, helperModels, cleanAlias } from './content/catalog.mjs';
 import { PICTURE_CAP, cleanCap, usageEstimate } from './run/pictures.mjs';
 import { anyCodexPictures } from './content/templates.mjs';
@@ -719,7 +719,7 @@ import { install as installToday } from './views/today.mjs';
       } else if (act === 'reset-prompt') {
         state.promptEdit = null; renderPreview();
       } else if (act === 'copy-prompt') {
-        await navigator.clipboard.writeText($('#prompt').value).then(() => toast('Prompt copied.'), () => toast("Couldn't copy. Select the text and copy it."));
+        await copyText($('#prompt').value).then(() => toast('Prompt copied.'), () => toast("Couldn't copy. Select the text and copy it."));
       } else if (act === 'view-review') {
         state.reviewJob = b.dataset.id; keep('reviewJob', state.reviewJob); renderMain();
       } else if (act === 'decide' || act === 'approve-save') {
@@ -768,7 +768,7 @@ import { install as installToday } from './views/today.mjs';
       } else if (act === 'copy-xprompt') {
         const { course } = currentUnit();
         const j = currentExams(course).find((x) => x.kindId === b.dataset.k);
-        await navigator.clipboard.writeText(j?.prompt ?? '').then(() => toast('Prompt copied.'), () => toast("Couldn't copy. Select the text and copy it."));
+        await copyText(j?.prompt ?? '').then(() => toast('Prompt copied.'), () => toast("Couldn't copy. Select the text and copy it."));
       } else if (act === 'map-exam') {
         state.exam = b.dataset.v; keep('exam', state.exam); state.promptEdit = null;
         app.show('create');
@@ -854,7 +854,7 @@ import { install as installToday } from './views/today.mjs';
           : state.ctl?.queue.runs[b.dataset.id]?.provider === 'codex'
           ? codexCommandLine({ platform: state.sys.platform, workwork: state.checks.workwork.dir, jobDir: dir, model: state.ctl.modelOf(b.dataset.id), copy: true })
           : `cd ${shellQuote(state.sys.platform, state.checks.workwork.dir)}\n${claudeCommandLine({ platform: state.sys.platform, claude: state.checks.claude.path, jobDir: dir, promptPath: state.sys.join(dir, FILES.prompt), sessionId: crypto.randomUUID(), model: state.ctl?.modelOf(b.dataset.id) ?? '' }).replace(/; exit \$\S+$/, '')}`;
-        await navigator.clipboard.writeText(text).then(
+        await copyText(text).then(
           () => toast(act === 'copy-job-prompt' ? 'Prompt copied.' : 'Command copied. Run it in a terminal; when the creator is done, press “I ran it myself” here.'),
           () => toast("Couldn't copy."));
       } else if (act === 'open-folder') {

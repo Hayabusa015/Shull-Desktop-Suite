@@ -48,3 +48,10 @@ export async function go(page, screen) {
 }
 /** Wait until the window shows a screen. */
 export const at = (page, screen, opts) => page.locator(`${menu(screen)}[aria-current="page"]`).waitFor(opts);
+/** What was copied. Found by pasting it, because reading the clipboard needs a permission. */
+export async function pasted(page) {
+  await page.evaluate(() => document.body.append(Object.assign(document.createElement('textarea'), { id: 'pasted' })));
+  await page.locator('#pasted').focus();
+  await page.keyboard.press('Control+v');
+  return page.locator('#pasted').evaluate((t) => { t.remove(); return t.value; });
+}
