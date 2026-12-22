@@ -15,7 +15,7 @@ const NAMES = {
   folder: 'FolderOpen', terminal: 'TerminalWindow', caret: 'CaretRight', sidebar: 'SidebarSimple',
   flask: 'Flask', atom: 'Atom', mountains: 'Mountains', cloud: 'Cloud', git: 'GitBranch', refresh: 'ArrowsClockwise',
   package: 'Package', python: 'FileCode', office: 'FileDoc', download: 'DownloadSimple', info: 'Info',
-  kanban: 'Kanban', lock: 'LockSimple', pencil: 'PencilSimple', trash: 'Trash', plus: 'Plus', dots: 'DotsSixVertical',
+  kanban: 'Kanban', lock: 'LockSimple', pencil: 'PencilSimple', trash: 'Trash', plus: 'Plus', dots: 'DotsSixVertical', sun: 'Sun',
 };
 const req = createRequire(join(here, '../../file-butler/package.json'));
 const defsDir = join(dirname(req.resolve('@phosphor-icons/react')), 'defs');

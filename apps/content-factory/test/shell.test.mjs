@@ -565,6 +565,53 @@ test('Generate: the ticket is written, Claude Code runs in the terminal, Finishe
   await page.close();
 });
 
+test('every unit of every course opens in Create with every template, and on the Unit map', { skip: ww ? false : 'no WorkWork checkout' }, async () => {
+  const home = freshHome();
+  const settingsDir = join(home, '.config', 'shull-content-factory');
+  mkdirSync(settingsDir, { recursive: true });
+  mkdirSync(join(home, 'Documents', 'Shull', 'Content Factory Outbox'), { recursive: true });
+  await fs.writeFile(join(settingsDir, 'settings.json'), JSON.stringify({ workwork: ww, setupDone: true, claude: join(here, 'fixtures', 'fake-claude.mjs') }));
+  const { page, errors } = await open({ home, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git (fetch|merge --ff-only)': { stdout: 'Already up to date.' } } });
+  await page.locator('#tree .tree-row').first().waitFor({ timeout: 60000 });
+  await page.locator('.tab[data-tab="create"]').click();
+  await page.locator('.tcard .tprev img').first().waitFor();
+  const r = await page.evaluate(async () => {
+    const tick = () => new Promise((ok) => setTimeout(ok, 0));
+    const press = async (sel) => { const b = document.querySelector(sel); if (!b) return false; b.click(); await tick(); await tick(); return true; };
+    const main = document.querySelector('#main'), toast = document.querySelector('#toast');
+    const bad = [], seen = { units: 0, combos: 0 };
+    const look = (where) => {
+      if (!toast.hidden && /Cannot read|is not a function|undefined|is not defined/.test(toast.textContent)) bad.push(`${where}: ${toast.textContent.trim()}`);
+      const odd = main.innerText.match(/.{0,40}\b(undefined|NaN|\[object Object\])\b.{0,20}/);
+      if (odd) bad.push(`${where}: the page says "${odd[0]}"`);
+      toast.hidden = true;
+    };
+    const courses = [...document.querySelectorAll('.cchip[data-c]')].map((x) => x.dataset.c);
+    for (const c of courses) {
+      await press(`.cchip[data-c="${c}"]`);
+      const units = [...document.querySelectorAll('.ucard[data-u]')].map((x) => x.dataset.u);
+      for (const u of units) {
+        seen.units += 1;
+        await press(`.ucard[data-c="${c}"][data-u="${u}"]`);
+        for (const b of [...document.querySelectorAll('.sec[aria-pressed="false"]')].map((x) => x.dataset.code)) await press(`.sec[data-code="${b}"]`);
+        look(`${c} unit ${u}`);
+        for (const x of document.querySelectorAll('.sec')) if (x.textContent.length > 220) bad.push(`${c} ${x.dataset.code}: the section's name runs on`);
+        for (const f of [...document.querySelectorAll('[data-act="pick"][data-fam]')].map((x) => x.dataset.fam)) {
+          if (document.querySelector(`[data-act="pick"][data-fam="${f}"]`)?.getAttribute('aria-pressed') !== 'true') await press(`[data-act="pick"][data-fam="${f}"]`);
+          seen.combos += 1;
+          if (document.querySelector(`[data-act="pick"][data-fam="${f}"]`)?.getAttribute('aria-pressed') !== 'true') bad.push(`${c} unit ${u} ${f}: it can't be chosen`);
+          look(`${c} unit ${u} ${f}`);
+        }
+      }
+    }
+    return { bad, ...seen };
+  });
+  assert.deepEqual(r.bad, []);
+  assert.ok(r.units >= 30 && r.combos > r.units * 5, `${r.units} units, ${r.combos} pairs looked at`);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('Exam mode: from the Unit map, pick units, tick a multiple-choice and a written test with sliders, and get one job each', { skip: ww ? false : 'no WorkWork checkout' }, async () => {
   const home = freshHome();
   const settingsDir = join(home, '.config', 'shull-content-factory');
@@ -1368,6 +1415,70 @@ test('Planner on the desktop: sections come from WorkWork, Make it opens Create,
   await page.locator('.tab[data-tab="map"]').click();
   await page.locator('.dcard.today').waitFor();
   assert.match(await page.locator('.dcard.today').textContent(), /Chemistry – Period 2/);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('Today: what the next two teaching days need, one press makes what is missing, and what waits on Matt', { skip: ww ? false : 'no WorkWork checkout' }, async () => {
+  const home = freshHome();
+  const settingsDir = join(home, '.config', 'shull-content-factory');
+  const outbox = join(home, 'Documents', 'Shull', 'Content Factory Outbox'), root = join(home, 'Library');
+  mkdirSync(settingsDir, { recursive: true }); mkdirSync(outbox, { recursive: true }); mkdirSync(join(root, 'Chem'), { recursive: true });
+  await fs.writeFile(join(root, 'Chem', 'notes.pdf'), 'x');
+  await fs.writeFile(join(settingsDir, 'settings.json'), JSON.stringify({ workwork: ww, setupDone: true, claude: join(here, 'fixtures', 'fake-claude.mjs') }));
+  const { page, errors } = await open({ home, planner: true, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git (fetch|merge --ff-only)': { stdout: 'Already up to date.' } } });
+  await page.locator('#tree .tree-row').first().waitFor({ timeout: 60000 });
+  await page.locator('.tab[data-tab="today"]').click();
+  await page.getByText('Add your school year to see each day here.').waitFor();
+  await page.getByRole('button', { name: 'Open the Planner' }).click();
+  const { start, end } = plannerDates();
+  await page.getByLabel('First day').fill(start);
+  await page.getByLabel('Last day').fill(end);
+  await page.getByRole('button', { name: 'Create the year' }).click();
+  await page.locator('form[data-form="pl-class"]').getByLabel('Name').fill('Chemistry – Period 2');
+  await page.getByRole('button', { name: 'Add class' }).click();
+  await page.locator('.week').waitFor();
+  // Nothing planned yet: Today says so, and "Plan it" opens a new lesson on that day.
+  await page.locator('.tab[data-tab="today"]').click();
+  await page.locator('.td-class').first().waitFor();
+  assert.equal(await page.locator('.td-class').count(), 2, 'the next two teaching days');
+  assert.match(await page.locator('.today .lede').textContent(), /2 classes have nothing planned/);
+  await page.getByRole('button', { name: 'Plan it' }).first().click();
+  await page.locator('.tab[data-tab="planner"][aria-current="page"]').waitFor();
+  await page.locator('#pl-unit').selectOption('6');
+  await page.locator('#pl-section').selectOption('6.4');
+  await page.locator('form[data-form="pl-lesson"] [name="f:topic"]').fill('Naming acids from their anions');
+  await page.locator('form[data-form="pl-lesson"] [name="f:lesson"]').fill('Notes: acid names from the anion\nPractice: name twenty acids\nWork time: finish the lab');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.locator('.lcard', { hasText: 'Naming acids' }).waitFor();
+  // The notes are filed; the practice set is not. Work time needs no document.
+  await fs.writeFile(join(outbox, 'library-index.json'), JSON.stringify({
+    schema: 'shull.generation/1', kind: 'library-index', writtenAt: '2026-12-04T10:00:00Z', fileButler: { version: '0.8.8', rules: 'x' }, libraryRoot: root,
+    resources: [{ resourceId: 'R1', title: 'C6.4 Guided Notes', course: 'chemistry', scope: 'section', unit: 6, sections: ['6.4'], type: 'Guided_Notes', files: ['docx', 'pdf'].map((f) => ({ role: 'student', version: '', topic: 'x', format: f, path: `Chem/notes.${f}`, revisionId: null, sha256: null })) }],
+  }));
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await page.locator('.tab[data-tab="today"]').click();
+  await page.locator('.td-need .have', { hasText: 'Guided notes' }).waitFor();
+  assert.deepEqual((await page.locator('.td-need li').allTextContents()).map((x) => x.trim()), ['Guided notesOpen', 'Practice setnot made yet']);
+  assert.match(await page.locator('.today .lede').textContent(), /1 document is still to make/);
+  await shot(page, 'cf-today');
+  await page.locator('.td-doc button').click();
+  assert.equal(await page.evaluate(() => window.__opened), join(root, 'Chem', 'notes.pdf'), 'the PDF opens, ready to print');
+  // One press: the practice set goes to the queue, with what the lesson says.
+  await page.getByRole('button', { name: 'Make the missing practice set' }).click();
+  await page.locator('.tab[data-tab="queue"][aria-current="page"]').waitFor({ timeout: 20000 });
+  await page.locator('.qdetail .st.big', { hasText: 'Generating' }).waitFor({ timeout: 20000 });
+  const job = (await fs.readdir(outbox)).find((x) => /^[0-9A-Z]{26}$/.test(x));
+  const ticket = JSON.parse(await fs.readFile(join(outbox, job, 'job.json'), 'utf8'));
+  assert.deepEqual([ticket.course, ticket.unit, ticket.type, ticket.resources[0].sections[0]], ['chemistry', 6, 'Practice_Set', '6.4']);
+  assert.match(await fs.readFile(join(outbox, job, 'prompt.md'), 'utf8'), /Naming acids from their anions/);
+  await page.locator('.tab[data-tab="today"]').click();
+  await page.locator('.td-need .way', { hasText: 'Practice set' }).waitFor();
+  assert.equal(await page.getByRole('button', { name: /^Make the/ }).count(), 0, 'nothing is left to make');
+  assert.match(await page.locator('.today .lede').textContent(), /1 document is on the way/);
+  if (process.env.DUMP_PLAN) await fs.writeFile(process.env.DUMP_PLAN, await page.evaluate(() => JSON.stringify([...window.__db.docs], null, 1)));
+  // The app opens on Today once there is a plan.
+  assert.equal(await page.evaluate(() => localStorage.getItem('cf.hasPlan')), 'true');
   assert.deepEqual(errors, []);
   await page.close();
 });

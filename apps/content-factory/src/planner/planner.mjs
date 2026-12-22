@@ -14,6 +14,8 @@
  *
  * Dates are 'YYYY-MM-DD' strings handled in UTC, so a time zone can never shift a day. */
 
+import { sectionTitle } from '../core/titles.mjs';
+
 export const PLANNER_VERSION = 1;
 
 /* ---------- dates ---------- */
@@ -435,7 +437,7 @@ export function unitMoves(snapshot, courses) {
     if (hits.length !== 1) continue;
     const sections = {};
     for (const os of old.sections) {
-      const m = hits[0].sections.filter((x) => x.title === os.title);
+      const m = hits[0].sections.filter((x) => x.title === sectionTitle(os.title));
       if (m.length === 1) sections[os.code] = m[0].code;
     }
     out.push({ course: old.course, from: old.number, to: hits[0].number, title: old.title, sections });
@@ -457,9 +459,10 @@ export function sectionMoves(snapshot, courses, units = unitMoves(snapshot, cour
     if (!course?.units?.length) continue;
     const live = course.units.flatMap((u) => u.sections.map((x) => ({ ...x, unit: u.number })));
     for (const os of old.sections) {
-      if (live.find((x) => x.code === os.code)?.title === os.title) continue;
-      const hits = live.filter((x) => x.title === os.title && x.code !== os.code);
-      if (hits.length === 1) out.push({ course: old.course, from: os.code, to: hits[0].code, unit: hits[0].unit, title: os.title });
+      const title = sectionTitle(os.title); // a year saved before titles were cleaned holds the longer text
+      if (live.find((x) => x.code === os.code)?.title === title) continue;
+      const hits = live.filter((x) => x.title === title && x.code !== os.code);
+      if (hits.length === 1) out.push({ course: old.course, from: os.code, to: hits[0].code, unit: hits[0].unit, title });
     }
   }
   return out;

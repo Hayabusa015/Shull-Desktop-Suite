@@ -43,7 +43,7 @@ export function install(app) {
       if (!r.ok) P.unavailable = r.message;
       P.ready = true;
     })();
-    plOpening.then(() => { if (state.tab === 'planner' || state.tab === 'map') renderMain(); });
+    plOpening.then(() => { keep('hasPlan', !!state.planner.session?.state.year?.classes.length); if (['planner', 'map', 'today'].includes(state.tab)) renderMain(); });
     return plOpening;
   }
   function plannerView() {
@@ -168,6 +168,19 @@ export function install(app) {
       P.stab = 'ics'; P.settingsOpen = true; plRedraw();
     }).catch(fail);
   });
+
+  /**
+   * Open Create on a lesson's section, with its template when one is given. The lesson's topic and checked I can
+   * statement go along as that section's note; a note already typed there stays.
+   */
+  function createFor({ course, unit, code, family = null }, lesson) {
+    const nk = `${course}:${unit}`, cur = state.notes[nk] ?? { overall: '', sections: {} }, said = lessonNote(lesson);
+    state.sel = { course, unit }; keep('sel', state.sel);
+    state.codes = { ...state.codes, [nk]: [code] }; keep('codes', state.codes);
+    if (family) { state.template = family; keep('template', family); state.exam = 'unit'; keep('exam', 'unit'); }
+    if (said && !cur.sections?.[code]?.trim()) { state.notes = { ...state.notes, [nk]: { ...cur, sections: { ...cur.sections, [code]: said } } }; keep('notes', state.notes); }
+    renderTree(); $('.tab[data-tab="create"]').click();
+  }
 
   function plannerToday() {
     const P = state.planner;
@@ -448,15 +461,9 @@ export function install(app) {
     } else if (act === 'pl-make') {
       const sec = P.editing?.section;
       if (!sec?.code || !state.pack || state.mode !== 'ready') { toast('Make it needs the desktop app with WorkWork set up.'); return true; }
-      state.sel = { course: sec.course, unit: sec.unit }; keep('sel', state.sel);
-      state.codes = { ...state.codes, [`${sec.course}:${sec.unit}`]: [sec.code] }; keep('codes', state.codes);
-      // The lesson's topic and checked I can statement go along as that section's note. A note already typed there stays.
       const form = document.querySelector('form[data-form="pl-lesson"]');
-      const typed = form ? readEditor(new FormData(form), { lesson: P.editing, year: S.state.year }) : {};
-      const said = lessonNote({ ...P.editing, ...typed });
-      const nk = `${sec.course}:${sec.unit}`, cur = state.notes[nk] ?? { overall: '', sections: {} };
-      if (said && !cur.sections?.[sec.code]?.trim()) { state.notes = { ...state.notes, [nk]: { ...cur, sections: { ...cur.sections, [sec.code]: said } } }; keep('notes', state.notes); }
-      renderTree(); $('.tab[data-tab="create"]').click(); return true;
+      createFor(sec, { ...P.editing, ...(form ? readEditor(new FormData(form), { lesson: P.editing, year: S.state.year }) : {}) });
+      return true;
     }
     plRedraw();
     return true;
@@ -659,5 +666,5 @@ export function install(app) {
     plannerAct('pl-res', { dataset: { res: id } }).catch(fail);
   });
 
-  Object.assign(app, { plannerAct, plannerSubmit, plannerToday, plannerView });
+  Object.assign(app, { createFor, openPlanner, todayIso, plannerAct, plannerSubmit, plannerToday, plannerView });
 }

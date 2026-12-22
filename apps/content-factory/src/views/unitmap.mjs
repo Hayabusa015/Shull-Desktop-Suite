@@ -46,7 +46,7 @@ export function install(app) {
     if (sig === signature) return;
     signature = sig;
     renderTree();
-    if (state.tab === 'map') { const y = $('#main').scrollTop; renderMain(); $('#main').scrollTop = y; }
+    if (state.tab === 'map' || state.tab === 'today') { const y = $('#main').scrollTop; renderMain(); $('#main').scrollTop = y; }
   }
 
   function mapView() {
@@ -89,7 +89,7 @@ export function install(app) {
       <fieldset class="opt forms"><legend>Columns</legend><div class="checks">${show}</div></fieldset>
       <h2 class="sub">What's missing in this unit</h2>
       ${gaps.length ? `<ul class="gaps">${gaps.map((g) => `<li><b>${esc(g.code)}</b> ${esc(g.title)}<span class="muted"> · no ${g.types.map((t) => esc(typeLabel(t))).join(', ')}</span></li>`).join('')}</ul>` : '<p class="muted">Every square in these columns has been started.</p>'}
-      <p class="muted">"What's missing for the next two weeks" needs the pacing dates from the planner, which isn't built yet.</p></div>`;
+      <p class="muted">Today shows what your planned lessons still need in the next two weeks.</p></div>`;
   }
 
   /** A square was clicked: see it, review it, revise it or make it. */
@@ -111,5 +111,5 @@ export function install(app) {
     renderTree(); $('.tab[data-tab="create"]').click();
   }
 
-  Object.assign(app, { forgetMapSignature, mapCell, mapView, refreshMap, ring, unitProgress });
+  Object.assign(app, { forgetMapSignature, mapCell, mapData, mapView, refreshMap, ring, unitProgress });
 }

@@ -279,7 +279,7 @@ test('a run that writes .done.json closes itself once the terminal is quiet; off
   // A retry sets the old marker aside, so the new attempt doesn't close at once.
   await off.ctl.retry(b.jobId);
   await until(() => off.ctl.running === b.jobId);
-  assert.ok(readdirSync(db).some((n) => /^\.done-attempt-1-/.test(n)), 'the earlier marker is kept aside');
+  await until(() => readdirSync(db).some((n) => /^\.done-attempt-1-/.test(n))); // the earlier marker is kept aside
   await until(() => !off.ctl.running);
 });
 

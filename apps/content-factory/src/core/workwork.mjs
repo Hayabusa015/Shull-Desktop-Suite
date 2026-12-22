@@ -9,6 +9,7 @@
  * module already loaded from the clone, and nothing else (as File Butler's embedded engine does).
  */
 import { buildPack, COURSES } from '../build.mjs';
+import { sectionTitle } from './titles.mjs';
 
 export const WORKWORK_URL = 'https://github.com/Hayabusa015/WorkWork.git';
 const FILES = ['app/curriculum.mjs', 'templates/shull_name.cjs', 'standards/NAMING.md', ...COURSES.map((c) => `courses/${c}/DECISIONS.md`)];
@@ -79,6 +80,7 @@ export async function loadCourses(sys, dir, toUrl) {
       commit: state.commit ?? 'unknown',
       committedAt: state.committedAt ?? new Date(0).toISOString(),
     });
+    for (const c of Object.values(pack.courses)) for (const u of c.units) for (const s of u.sections) s.title = sectionTitle(s.title);
     const loaded = { ...pack, origin: { dir, localChanges: state.localChanges } };
     // WorkWork's own naming module, for expected file names (documentName). Not part of the tree.
     Object.defineProperty(loaded, 'naming', { value: naming, enumerable: false });

@@ -218,3 +218,12 @@ test('a lesson\'s note for its document: topic and a checked I can statement, ne
   assert.equal(lessonNote({ fields: {} }), '');
   assert.equal(lessonNote(null), '');
 });
+
+test('a year saved with the old, longer section titles still follows a unit that moves', async () => {
+  const { unitMoves, sectionMoves } = await import('../src/planner/planner.mjs');
+  const old = [{ course: 'chemistry', number: 15, title: 'Nuclear Chemistry', sections: [{ code: '15.6', title: 'Applications, Risks & Benefits ### Note on an older numbering system Earlier project notes' }] }];
+  const at = (n) => [{ slug: 'chemistry', units: [{ number: n, title: 'Nuclear Chemistry', sections: [{ code: `${n}.6`, title: 'Applications, Risks & Benefits' }] }] }];
+  assert.deepEqual(unitMoves(old, at(15)), []);
+  assert.deepEqual(sectionMoves(old, at(15)), [], 'the same section with a clean title has not moved');
+  assert.deepEqual(unitMoves(old, at(14))[0].sections, { '15.6': '14.6' });
+});

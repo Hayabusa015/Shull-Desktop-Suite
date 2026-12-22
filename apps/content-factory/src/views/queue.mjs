@@ -118,6 +118,7 @@ export function install(app) {
       tell(`${j ? jobName(j.ticket) : 'The job'} is waiting for your answer: ${a.q}`, '', ['queue']);
     }
     renderTabs(); renderQueueParts(); tray();
+    if (state.tab === 'today') renderMain();
   }
   setInterval(() => { try { watchForQuestions(); } catch { /* the next look tries again */ } }, 1500);
 

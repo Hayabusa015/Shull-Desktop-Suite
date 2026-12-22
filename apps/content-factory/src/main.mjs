@@ -33,6 +33,7 @@ import { install as installRules } from './views/rules.mjs';
 import { install as installPhone } from './views/phone.mjs';
 import { install as installPlanner } from './views/planner.mjs';
 import { install as installBoard } from './views/board.mjs';
+import { install as installToday } from './views/today.mjs';
 {
   const $ = (s) => document.querySelector(s);
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -45,6 +46,7 @@ import { install as installBoard } from './views/board.mjs';
   const COURSE_ICON = { chemistry: 'flask', physics: 'atom', geology: 'mountains' };
 
   const TABS = [
+    { id: 'today', label: 'Today', icon: 'sun' },
     { id: 'create', label: 'Create', icon: 'pulse' },
     { id: 'planner', label: 'Planner', icon: 'calendar' },
     { id: 'map', label: 'Unit map', icon: 'grid' },
@@ -64,7 +66,7 @@ import { install as installBoard } from './views/board.mjs';
   const state = {
     mode: 'opening', // opening | browser | phone | gate | setup | ready
     desktop: null, sys: null, settings: {}, checks: null, pack: null, packError: null,
-    permission: null, tab: pref('tab', 'create'), sel: pref('sel', null), open: pref('open', {}),
+    permission: null, tab: pref('hasPlan', false) ? 'today' : pref('tab', 'create'), sel: pref('sel', null), open: pref('open', {}),
     busy: {}, editing: null, installState: null,
     notes: pref('notes', {}), options: pref('options', {}), forms: {}, refs: {}, refError: null, promptEdit: null, device: 'this-computer',
     hiddenTypes: pref('hiddenTypes', []), revise: null, libFilter: { course: '', text: '' },
@@ -303,6 +305,7 @@ import { install as installBoard } from './views/board.mjs';
     if (state.tab === 'queue') { m.innerHTML = queueView(); mountTerminal(); return; }
     if (state.tab === 'review') { m.innerHTML = reviewView(); loadReviewPdfs(); return; }
     if (state.tab === 'library') { m.innerHTML = libraryView(); return; }
+    if (state.tab === 'today') { m.innerHTML = app.todayView(); return; }
     if (state.tab === 'map') { m.innerHTML = mapView(); return; }
     if (state.tab === 'curriculum') { m.innerHTML = app.boardView(); app.mountBoard(); return; }
     const [title, what] = LATER[state.tab];
@@ -652,6 +655,7 @@ import { install as installBoard } from './views/board.mjs';
       b.setAttribute('aria-busy', 'true');
     }
     try {
+      if (await app.todayAct(act, b)) return;
       if (await plannerAct(act, b)) return;
       if (await phoneAct(act, b)) return;
       if (act?.startsWith('zoom-') && zoomAct(act, b)) return;
@@ -908,6 +912,7 @@ import { install as installBoard } from './views/board.mjs';
   installPhone(app);
 
   installPlanner(app);
+  installToday(app);
 
   /* ---------- start ---------- */
   renderTabs();
