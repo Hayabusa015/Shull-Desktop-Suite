@@ -11,6 +11,7 @@ members = [
   "crates/shell-preview",
   "crates/ocr",
   "crates/github-provider",
+  "crates/engine-link",
   "apps/file-butler/src-tauri",
 ]
 

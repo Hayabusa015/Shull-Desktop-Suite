@@ -14,6 +14,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The connection between the one window and the running File Butler (docs/architecture/ONE_APP_PLAN.md). Its risk
+  # is Windows' own pipes, so its tests run there too. The Linux run is part of the workspace tests below.
+  engine-link-windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test -p engine-link --locked
+
   check:
     runs-on: ubuntu-24.04
     timeout-minutes: 40

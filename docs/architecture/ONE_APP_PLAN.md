@@ -140,7 +140,7 @@ Days 2 to 4 depend on the Windows test on day 2. If it fails, stage 1 uses the f
 | Review | Too many overlapping choices (Approve, Approve & Save, Ready for class, File, Send back, Needs revision) | stage 2 |
 | Review | "Approved" and "Needs review" at once | fixed on the branch |
 | Queue | "Finished" is the big green button while a job is still running | fixed on the branch |
-| Queue | "Saving the last touches" stays up while a job waits at a question | day 1 |
+| Queue | "Saving the last touches" stayed up while a job waited at a question | fixed on the branch |
 | Queue | The failed-run message is hard to read | stage 2 |
 | Library | Search box tiny and unstyled | fixed on the branch |
 | Library | Its course buttons can disagree with the sidebar | stage 2 |
