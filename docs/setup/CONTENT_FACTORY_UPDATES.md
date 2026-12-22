@@ -11,7 +11,7 @@ The one thing that has to happen is the publish, and it always goes the same way
    - a file in `publish.json` is missing
    - a published module imports a file that isn't published
    - the title isn't the name on the page
-   Otherwise it stamps the build (version, commit, date) into a copy of `src/core/build-info.mjs` in `~/.shull-content-factory-release`, copies there any file the publish tool won't take as it is (a link, or a file with more than one hard link, such as `vendor/xterm.css` from `node_modules`), and prints the publish list.
+   Otherwise it stamps the build (version, commit, date) into a copy of `src/core/build-info.mjs` in `target/fenix-release`, copies there any file the publish tool won't take as it is (a link, or a file with more than one hard link, such as `vendor/xterm.css` from `node_modules`), and prints the publish list.
 3. Publish exactly that list with the artifact publish tool: the printed `slug` (the one artifact in `publish.json`, never a new one), `title` (the installed app is named after it), `label`, and every `files` entry as `as` plus `path`. When a file was taken out of `publish.json` since the last publish, name its served path under `remove`, so it leaves the app too.
 4. The bottom of the installed app's menu then shows **Version** and the commit, which is how Matt can see which version is installed.
 

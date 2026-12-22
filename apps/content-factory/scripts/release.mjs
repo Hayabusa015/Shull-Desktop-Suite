@@ -11,16 +11,15 @@
  * published file imports is published too, and the title is the page's own (a publish under another
  * title renames the installed app). The stamp (version, commit, date) goes into a copy of
  * src/core/build-info.mjs outside the repository, so the repository's copy stays the unstamped one.
- * The publish tool refuses files under /tmp, links and files with more than one hard link (pnpm links
- * node_modules files), so the stamp and every such file are staged as plain copies in a folder under
- * the home directory.
+ * The publish tool refuses files outside the project, links and files with more than one hard link (pnpm
+ * links node_modules files), so the stamp and every such file are staged as plain copies in target/fenix-release,
+ * which git ignores.
  * File Butler's screens (the Files tab) are built first, into apps/file-butler/dist-files, which isn't committed;
  * every file of that build has to be in publish.json too.
  * The printed JSON is what a Claude session passes to the artifact publish tool: slug, title, label
  * and files ({ as, path }). */
 import { readFileSync, existsSync, mkdirSync, writeFileSync, lstatSync, copyFileSync, rmSync, readdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { homedir } from 'node:os';
 import { dirname, join, resolve, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -107,7 +106,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
 
   const version = JSON.parse(readFileSync(join(ROOT, 'apps/content-factory/package.json'), 'utf8')).version;
   const info = { version, commit: state.head, committedAt: git(['log', '-1', '--format=%cI'], ROOT), publishedAt: new Date().toISOString() };
-  const dir = join(homedir(), '.shull-content-factory-release');
+  const dir = join(ROOT, 'target/fenix-release');
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   const stamped = join(dir, 'build-info.mjs');
