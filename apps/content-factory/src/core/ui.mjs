@@ -33,11 +33,11 @@ const WARN = '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"
  *   idle: a primary button that runs `act`; queued/processing/validating: busy, an indeterminate bar, not clickable;
  *   completed: a drawn check and the label; failed: the label, the reason beneath and a Retry that runs `retryAct`.
  */
-export function submitButton({ phase = 'idle', label, act, icon = '', reason = '', retryAct = '', retryLabel = 'Try again', attrs = '' }) {
+export function submitButton({ phase = 'idle', label, act, icon = '', reason = '', retryAct = '', retryLabel = 'Try again', attrs = '', ignite = false, generating = false }) {
   const busy = ['queued', 'processing', 'validating'].includes(phase);
   const inner = phase === 'completed' ? `${CHECK}${esc(label)}` : phase === 'failed' ? `${WARN}${esc(label)}` : `${busy ? '' : icon}${esc(label)}`;
-  const btn = `<button type="button" class="btn primary press submit sweep" data-phase="${phase}" data-act="${busy || phase === 'completed' ? '' : esc(phase === 'failed' && retryAct ? retryAct : act)}"
-    ${busy ? 'aria-busy="true" aria-disabled="true"' : ''} ${attrs}><span class="submit-label">${inner}</span>${busy ? '<span class="submit-ind" aria-hidden="true"></span>' : ''}</button>`;
+  const btn = `<button type="button" class="btn primary press submit sweep${ignite && phase === 'idle' ? ' fx-ignite' : ''}" data-phase="${phase}" data-act="${busy || phase === 'completed' ? '' : esc(phase === 'failed' && retryAct ? retryAct : act)}"
+    ${busy ? 'aria-busy="true" aria-disabled="true"' : ''} ${attrs}>${busy && generating ? '<span class="fx-busy-title">Generating…</span>' : ''}<span class="submit-label">${inner}</span>${busy ? '<span class="submit-ind" aria-hidden="true"></span>' : ''}</button>`;
   if (phase !== 'failed' || !reason) return btn;
   return `<span class="submit-wrap">${btn}<span class="submit-reason" role="alert">${WARN}<span>${esc(reason)}${retryAct ? ` <button type="button" class="btn press edge" data-act="${esc(retryAct)}">${esc(retryLabel)}</button>` : ''}</span></span></span>`;
 }

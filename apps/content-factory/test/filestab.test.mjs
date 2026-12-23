@@ -12,7 +12,7 @@ import { at, go, menu } from './helpers.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../..');
 const map = JSON.parse(readFileSync(join(here, '../publish.json'), 'utf8')).files;
-const TYPES = { woff2: 'font/woff2', svg: 'image/svg+xml', html: 'text/html', css: 'text/css', mjs: 'text/javascript' };
+const TYPES = { js: 'text/javascript', webp: 'image/webp', png: 'image/png', mp3: 'audio/mpeg', woff2: 'font/woff2', svg: 'image/svg+xml', html: 'text/html', css: 'text/css', mjs: 'text/javascript' };
 const SHOT = process.env.SHOT_DIR;
 let server, browser, url;
 before(async () => {
@@ -32,8 +32,8 @@ const DATA = '/home/t/.local/share/org.shull.filebutler';
 const SET_UP = { [`${DATA}/bridge.json`]: JSON.stringify({ protocol: 1, version: '0.9.0', program: '/opt/file-butler', startedAt: 'one' }), '/opt/file-butler': '' };
 
 /** The window with a pretend computer: a File Butler that answers from its preview backend, and nothing else set up. */
-async function open({ files = SET_UP, theme = 'dark', query = '', data = DATA } = {}) {
-  const page = await browser.newPage({ viewport: { width: 1360, height: 860 }, colorScheme: theme, deviceScaleFactor: SHOT ? 2 : 1 });
+async function open({ reducedMotion = 'reduce', files = SET_UP, theme = 'dark', query = '', data = DATA } = {}) {
+  const page = await browser.newPage({ reducedMotion, viewport: { width: 1360, height: 860 }, colorScheme: theme, deviceScaleFactor: SHOT ? 2 : 1 });
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   await page.addInitScript(({ files, data }) => {
@@ -102,6 +102,27 @@ test("File Butler's screens open in the window, in its look, with its one title 
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
   await page.locator(`${menu('inbox')} .tabcount`).waitFor();
   await shot(page, 'cf-files');
+  await screens.getByRole('button', { name: /Expand sidebar/ }).click();
+  await screens.locator('.tree-row', { hasText: 'Chemistry' }).first().click();
+  await screens.locator('.tree-row', { hasText: 'Unit 07' }).first().click();
+  await screens.getByRole('button', { name: /Collapse sidebar/ }).click();
+  await screens.locator('.trow', { hasText: 'Unit 7 Reading' }).click();
+  await screens.locator('.details .d-name').waitFor();
+  for (const [width, height] of [[1320, 860], [1360, 860], [1040, 830], [800, 700], [640, 650]]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(100);
+    const fit = await screens.locator('.workspace').evaluate(el => {
+      const rect = selector => el.querySelector(selector).getBoundingClientRect();
+      const selection = rect('.sel-bar'), rows = rect('.scroller'), panel = rect('.details');
+      return { width: el.clientWidth, scroll: el.scrollWidth, right: panel.right, window: innerWidth,
+        separate: rows.bottom <= selection.top + 1 && (rows.right <= panel.left + 1 || rows.bottom <= panel.top + 1) };
+    });
+    assert.ok(fit.separate && fit.scroll <= fit.width + 1 && fit.right <= fit.window + 1, `${width}: ${JSON.stringify(fit)}`);
+    await shot(page, `cf-library-${width}`);
+  }
+  await screens.getByRole('button', { name: 'Close details' }).click();
+  await screens.locator('.details').waitFor({ state: 'detached' });
+  await page.setViewportSize({ width: 1360, height: 860 });
   // Another tab and back: the screens are still where they were.
   await pc(page, () => { document.querySelector('iframe[name="shull-files"]').dataset.same = 'yes'; });
   await go(page, 'settings');
@@ -161,6 +182,29 @@ test('File Butler closed or missing: it says so, and starts it when asked', asyn
 /** A computer that has been set up: the window opens ready, so the check runs. */
 const READY = { ...SET_UP, '/home/t/.config/shull-content-factory/settings.json': '{"setupDone":true}' };
 const check = (page) => page.locator('#opencheck');
+
+test('FENIX releases startup exactly once on skip, reduced motion, and normal completion', async () => {
+  for (const end of ['Escape', 'pointer', 'reduce', 'change', 'complete']) {
+    const { page, errors } = await open({ files: READY, query: '?drive=closed', reducedMotion: end === 'reduce' ? 'reduce' : 'no-preference' });
+    const canvas = page.locator('.fenix-opening');
+    if (end !== 'reduce') {
+      await canvas.waitFor({ state: 'attached' });
+      assert.equal(await page.locator('#app').evaluate(el => el.inert), true);
+      assert.equal(await check(page).isVisible(), false);
+      if (end === 'Escape') await page.keyboard.press('Escape');
+      if (end === 'pointer') await page.mouse.click(300, 270);
+      if (end === 'change') await page.emulateMedia({ reducedMotion: 'reduce' });
+    } else assert.equal(await canvas.count(), 0);
+    await page.evaluate(() => window.fenixOpeningDone);
+    assert.equal(await canvas.count(), 0);
+    assert.equal(await page.locator('#app').evaluate(el => el.inert || !!el.style.opacity), false);
+    assert.equal(await page.locator('.brand-name').evaluate(el => el.style.clipPath), '');
+    await check(page).getByText('Google Drive isn’t open on this PC').waitFor();
+    assert.equal(await pc(page, () => window.__pc.runs.filter(r => r.includes('--start')).length), 1);
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+});
 
 test('when the window opens it starts File Butler, checks, and closes by itself when all is well', async () => {
   const { page, errors } = await open({ files: READY });

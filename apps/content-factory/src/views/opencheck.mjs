@@ -82,12 +82,16 @@ export function install(app) {
     if (!usable) { await files.open(); if (files.status().state === 'missing') return; }
     if (box.open) return;
     begun = Date.now(); error = ''; drawn = '';
-    if (!document.querySelector('dialog[open]')) box.showModal();
-    draw();
+    // Connect immediately. Only the native dialog must wait for the wings to land or be skipped.
     const stop = files.onStatus((s) => { if (s.state === 'starting') begun = Date.now(); draw(); });
-    if (usable) await files.open();
-    await watch();
-    stop();
+    try {
+      const show = Promise.resolve(window.fenixOpeningDone).then(() => {
+        if (!document.querySelector('dialog[open]')) box.showModal();
+        draw();
+      });
+      await Promise.all([show, usable && files.open()]);
+      await watch();
+    } finally { stop(); }
   }
 
   async function checkAct(act) {

@@ -8,13 +8,25 @@
 <link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="app.css">
 <link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="generate-fire.css">
+<script src="opening.js" defer></script>
+<script src="generate-fire.js" defer></script>
 </head>
 <body>
+<svg width="0" height="0" aria-hidden="true" style="position:absolute">
+  <defs><linearGradient id="fenix-ring" x2="1" y2="1">
+    <stop stop-color="var(--accent)"/><stop offset=".45" stop-color="var(--fx-fire)"/>
+    <stop offset=".65" stop-color="var(--fx-ice)"/><stop offset="1" stop-color="var(--sds-sky)"/>
+  </linearGradient></defs>
+</svg>
 <div class="app" id="app">
   <aside class="side">
     <div class="brand">
       <div class="brand-tile" aria-hidden="true"><img src="logo.png" alt="" width="32" height="32"></div>
-      <div class="brand-name">Fenix</div>
+      <div>
+        <img class="brand-name" src="fenix/wordmark.svg" alt="FENIX" width="110" height="18">
+        <div class="fenix-tag">Create. Organize. Evolve.</div>
+      </div>
     </div>
     <button type="button" class="findbtn press" id="find-open" hidden></button>
     <nav class="places" id="tabs" aria-label="Main"></nav>

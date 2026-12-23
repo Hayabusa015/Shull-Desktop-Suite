@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Cloud, CloudOff, ExternalLink, FolderOpen, GitCompare, History, Link, MoreHorizontal, PenLine, RefreshCw } from '../lib/icons';
+import { Cloud, CloudOff, ExternalLink, FolderOpen, GitCompare, History, Link, MoreHorizontal, PenLine, RefreshCw, X } from '../lib/icons';
 import { FiledBadge } from '../components/FiledBadge';
 import { useHistory, versionCount, VersionHistory } from './VersionHistory';
 import type { ActivityEvent, FiledBadge as FiledBadgeT, Entry, FolderSummary, NameInfo, ProfileSummary, Properties } from '@shull/shared-types';
@@ -14,8 +14,8 @@ import { useRef } from 'react';
 
 const COURSE: Record<string, string> = { chemistry: 'Chemistry', physics: 'Physics', geology: 'Geology' };
 
-export function DetailsPanel({ entry, count, profile, summary, onOpen, onReveal, onRename, menuFor, onView, notify, go }: {
-  entry: Entry | null; count: number; profile: ProfileSummary; summary: FolderSummary | null;
+export function DetailsPanel({ entry, count, onClose, profile, summary, onOpen, onReveal, onRename, menuFor, onView, notify, go }: {
+  entry: Entry | null; count: number; onClose: () => void; profile: ProfileSummary; summary: FolderSummary | null;
   onOpen: (e: Entry) => void; onReveal: (e: Entry) => void; onRename: (e: Entry) => void;
   menuFor: (e: Entry, x: number, y: number) => void; onView: (v: 'revisions' | 'backup') => void;
   notify: (m: string, undo?: () => void) => void; go: (p: string) => void;
@@ -56,9 +56,16 @@ export function DetailsPanel({ entry, count, profile, summary, onOpen, onReveal,
     api.activity(300).then((ev) => setEvents(ev.filter((x) => x.summary.includes(entry.name)))).catch(() => setEvents([]));
   }, [tab, entry?.path]);
 
+  const heading = (
+    <div className="details-heading">
+      <strong>{entry?.kind === 'folder' ? 'Folder details' : 'File details'}</strong>
+      <button type="button" className="btn ghost icon press" aria-label="Close details" onClick={onClose}><X size={16} /></button>
+    </div>
+  );
   if (!entry) {
     return (
       <aside className="panel details" aria-label="Details">
+        {heading}
         <div className="d-body">
           <div className="empty" style={{ paddingTop: 80 }}>
             <FileIcon kind="folder" size={44} />
@@ -76,6 +83,7 @@ export function DetailsPanel({ entry, count, profile, summary, onOpen, onReveal,
   const paper = img && (entry.kind === 'pdf' || entry.kind === 'document');
   return (
     <aside className="panel details enter" key={entry.path} aria-label="Details" data-course={entry.course ?? undefined}>
+      {heading}
       <div className="details-top">
         <div className={`preview${paper ? ' paper' : ''}`}>
           {img ? <img src={img} alt={`Preview of ${entry.name}`} draggable={false} /> : entry.kind === 'folder' ? <CourseIcon course={entry.course} size={54} /> : (

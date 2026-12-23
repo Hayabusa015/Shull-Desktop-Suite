@@ -1,6 +1,7 @@
 /* Generate, the Queue tab and the terminal, and the crew panel (playbook C5).
  * Part of the page: main.mjs calls install(app) where this code used to stand, so it runs in the same order as
  * before. `app` holds the page's shared state and helpers, and the functions every part of the page offers. */
+import { documents } from '../review/review.mjs';
 import { APP } from '../core/name.mjs';
 import { ready } from '../core/setup.mjs';
 import { courseList } from '../core/workwork.mjs';
@@ -57,7 +58,13 @@ export function install(app) {
       size: () => term.size(),
       autoFinish: () => state.settings.autoFinish !== false,
       standing: (ticket) => standingFor(state.settings, ticket),
-      onChange: () => { alerts(); renderQueueParts(); badge(); renderReviewParts(); refreshMap(); pushStatus(); },
+      onChange: () => {
+        // Drop a finished creator's question before drawing the next stage or announcing a new job.
+        // The terminal poll can still be 1.5 seconds away. setAsking redraws the queue itself.
+        if (state.asking && state.asking.id !== state.ctl.running) setAsking(null);
+        else renderQueueParts();
+        alerts(); badge(); renderReviewParts(); refreshMap(); pushStatus();
+      },
       onData: (id, d) => { if (state.viewJob === id) term.write(d); },
       still: () => app.workStill(),
     });
@@ -178,12 +185,20 @@ export function install(app) {
   /** A picker inside `el` has the focus (open, or being changed with the keyboard). */
   const choosing = (el) => !!el && document.activeElement?.tagName === 'SELECT' && el.contains(document.activeElement);
 
+  function soundChoice() {
+    const mode = window.fenixGenerateSound?.();
+    if (!mode) return '';
+    const choices = [['full', 'Hover + click'], ['click', 'Click only'], ['off', 'Silent']];
+    return `<select class="fx-sound" aria-label="Generate sound" title="Generate sound">${choices.map(([value, label]) =>
+      `<option value="${value}" ${value === mode ? 'selected' : ''}>${label}</option>`).join('')}</select>`;
+  }
+
   /** The Generate control: idle, busy while really checking and queuing, or failed with the reason and a retry. The model picker sits beside it. */
   function genButton(act, busyNow) {
     const label = busyNow ? 'Add to the queue' : 'Generate';
-    if (state.generating) return submitButton({ phase: 'queued', label: state.generateStep || 'Preparing job', act });
+    if (state.generating) return submitButton({ phase: 'queued', label: state.generateStep || 'Preparing job', act, generating: !busyNow });
     if (state.genError?.act === act) return providerTabs(pickedProvider()) + submitButton({ phase: 'failed', label: "Couldn't generate", act, reason: state.genError.message, retryAct: act });
-    return `${providerTabs(pickedProvider())}<span data-creator-model>${creatorModel()}</span>${submitButton({ phase: 'idle', label, act, icon: icon('pulse', { size: 16 }) })}`;
+    return `${providerTabs(pickedProvider())}<span data-creator-model>${creatorModel()}</span>${busyNow ? '' : soundChoice()}${submitButton({ phase: 'idle', label, act, ignite: !busyNow, icon: icon('pulse', { size: 16 }) })}`;
   }
 
   /**
@@ -217,6 +232,7 @@ export function install(app) {
         await readCourses();
         if (!state.pack) throw new Error(state.packError ?? "WorkWork couldn't be read.");
         if (state.pack.commit !== before) {
+          window.stopFenixFire?.();
           toast(`WorkWork changed (${before.slice(0, 7)} → ${state.pack.commit.slice(0, 7)}). Check the preview, then press Generate again.`);
           return;
         }
@@ -239,6 +255,7 @@ export function install(app) {
       toast(ctl.running === jobId ? `Started with ${creatorName(provider, model)}.` : `Queued for ${creatorName(provider, model)}.`, { tone: 'ok' });
       return true;
     } catch (e) {
+      window.stopFenixFire?.();
       state.genError = { act, message: String(e?.message ?? e).replace(/^E[A-Z]+:\s*/, '') };
       throw e;
     } finally {
@@ -313,13 +330,33 @@ export function install(app) {
     return `<div class="qtidy">${left ? `<button class="btn press" data-act="hide-filed">Remove all saved (${left})</button>` : ''}${gone ? `<button class="btn press" data-act="toggle-hidden" aria-pressed="${!!state.showHidden}">${state.showHidden ? 'Hide removed' : `Show removed (${gone})`}</button>` : ''}</div>`;
   }
 
+  const jobIcons = new Map([['slide', 'slides'], ['slides', 'slides'], ['notes', 'guided-notes'], ['mc', 'exam'], ['written', 'exam'],
+      ['quiz', 'quiz'], ['lab', 'lab'], ['test', 'exam'], ['reading', 'reading']]);
+  function jobIcon(template) {
+    return `<img class="place-icon" width="26" height="26" alt="" src="fenix/${jobIcons.get(template) ?? 'worksheet'}.webp">`;
+  }
+
+  function outputList(outputs) {
+    if (!outputs.length) return '';
+    const confirmed = outputs.every(o => o.receipt?.file);
+    return `<section class="qoutputs"><h3>${confirmed ? 'Output files' : 'Expected files'} <span class="muted">${outputs.length}</span></h3>
+      <ul>${outputs.map(o => {
+        const file = o.receipt?.file ?? o.expectedName;
+        const format = String(o.format ?? '').toLowerCase();
+        return `<li><b class="file-kind" data-format="${esc(format)}">${esc(format.toUpperCase())}</b><span>${esc(file)}</span></li>`;
+      }).join('')}</ul></section>`;
+  }
+
   function queueView() {
     if (!state.ctl) {
       return `<h1 class="page-title">Queue</h1><div class="card placeholder"><p class="lede" style="margin:0">${state.desktop?.pty ? 'The queue opens once Claude Code, WorkWork and the outbox are set up.' : "This window can't open a terminal, so jobs can't run here. Copy the prompt from Create and run Claude Code yourself."}</p></div>`;
     }
     return `<div class="qhead"><h1 class="page-title">Queue</h1><div id="qbar"></div></div>
-      <div class="qgrid"><div class="qside"><div id="qtidy"></div><ul class="qlist" id="qlist" aria-label="Jobs"></ul><section class="qsum card" id="qsum" aria-label="Queue progress"></section><div id="qruns"></div></div>
-        <section class="qdetail"><div id="qjob"></div><div id="qcrew"></div><div class="termwrap"><div id="term-slot"></div></div><div id="qfoot"></div></section></div>`;
+      <div class="qgrid"><div class="qside"><section class="qsum card" id="qsum" aria-label="Queue progress"></section><div id="qtidy"></div><ul class="qlist" id="qlist" aria-label="Jobs"></ul><div id="qruns"></div></div>
+        <section class="qdetail"><div id="qjob"></div><div id="qcrew"></div>
+          <details id="run-details"><summary>Run details</summary>
+            <div class="termwrap"><div id="term-slot"></div></div><div id="qfoot"></div>
+          </details></section></div>`;
   }
 
   function renderQueueParts() {
@@ -340,16 +377,27 @@ export function install(app) {
     $('#qlist').innerHTML = listed.length ? listed.map((j) => {
       const st = c.statusOf(j), t = jobTitle(j.ticket), m = c.modelOf(j.ticket.jobId);
       return `<li><button class="qitem press" data-act="view-job" data-id="${j.ticket.jobId}" aria-current="${state.viewJob === j.ticket.jobId}">
-        <span class="qt">${esc(t.title)}</span><span class="qw">${esc(t.where)} · ${esc(creatorName(c.queue.runs[j.ticket.jobId]?.provider, m))}</span>
+        <span class="qt">${jobIcon(j.ticket.template)}${esc(t.title)}</span><span class="qw">${esc(t.where)} · ${esc(creatorName(c.queue.runs[j.ticket.jobId]?.provider, m))}</span>
         <span class="qs"><span class="st ${st.tone}"><i></i>${esc(st.label.split(' · ')[0])}</span><span class="muted">${esc(when(j.ticket.createdAt))}</span></span></button></li>`;
     }).join('') : `<li class="qempty">${jobs.length ? 'Nothing here now. The jobs you removed are saved: find them in Files.' : 'No jobs yet. Choose a template and sections under New, then press Generate.'}</li>`;
     $('#qsum').innerHTML = queueSummary(statusModel());
     if ($('#qruns')) $('#qruns').innerHTML = app.unitRunsHtml?.() ?? '';
     const j = jobs.find((x) => x.ticket.jobId === state.viewJob);
-    if (!j) { document.documentElement.dataset.creator = ''; $('#qjob').innerHTML = ''; $('#qfoot').innerHTML = ''; showTerm(null); return; }
+    const details = $('#run-details');
+    details.hidden = !j;
+    if (!j) { $('#qcrew').innerHTML = ''; document.documentElement.dataset.creator = ''; $('#qjob').innerHTML = ''; $('#qfoot').innerHTML = ''; showTerm(null); return; }
     if (choosing($('#qjob'))) return;
     const st = c.statusOf(j), a = c.actionsOf(j), t = jobTitle(j.ticket), run = c.queue.runs[j.ticket.jobId];
-    const outs = j.ticket.resources.flatMap((r) => r.outputs);
+    // Keep the user's choice across progress updates. Reopen the terminal on a new question or error.
+    const asking = state.asking?.id === j.ticket.jobId;
+    const stage = `${j.ticket.jobId}/${st.key}/${asking}`;
+    if (details.dataset.stage !== stage) {
+      details.dataset.stage = stage;
+      const failed = jobStages(st.key).some(s => s.state === 'fail') || !!run?.startError;
+      if (failed) window.stopFenixFire?.();
+      details.open = asking || st.key === 'generating' || failed;
+    }
+    const outs = documents(j).flatMap(r => r.outputs);
     const m = c.modelOf(j.ticket.jobId);
     // The model can change on any job that will still run: waiting in line, or stopped and offered Resume or Start again.
     const canModel = st.key !== 'generating' && (a.cancel || a.retry || a.resume);
@@ -361,16 +409,17 @@ export function install(app) {
       ? `<div class="qmodel">${modelSelect(m, { attrs: `data-model-for="${esc(j.ticket.jobId)}"`, label: 'Claude model this job runs with', words: st.key === 'queued' ? 'Runs with' : 'Next run uses' })}</div>`
       : '';
     const btn = (act, label, cls = '') => `<button class="btn press ${cls}" data-act="${act}" data-id="${j.ticket.jobId}">${label}</button>`;
-    $('#qjob').innerHTML = `<div class="qjtop"><div><h2 class="sub" style="margin:0">${esc(t.title)}</h2><p class="muted" style="margin:2px 0 0">${esc(t.where)} · ${outs.length} file${outs.length === 1 ? '' : 's'} · ${run?.attempt ? `attempt ${run.attempt}` : 'not started'} · ${esc(st.key === 'generating' ? `running with ${creator}` : creator)}</p></div>
+    $('#qjob').innerHTML = `<div class="qjtop" data-course="${esc(j.ticket.course)}"><div><h2 class="sub" style="margin:0">${esc(t.title)}</h2><p class="muted" style="margin:2px 0 0">${esc(t.where)} · ${outs.length} file${outs.length === 1 ? '' : 's'} · ${run?.attempt ? `attempt ${run.attempt}` : 'not started'} · ${esc(st.key === 'generating' ? `running with ${creator}` : creator)}</p></div>
       <span class="st big ${st.tone}"><i></i>${esc(st.label)}</span></div>
       ${pipeline(jobStages(st.key), 'Where this job is')}
       ${pictureStatus(c.picturesOf?.(j.ticket.jobId)) ? `<p class="muted qpics">${esc(pictureStatus(c.picturesOf(j.ticket.jobId)).replaceAll('Claude Code', codex ? 'Codex' : 'Claude Code'))}</p>` : ''}
       ${switcher}${modelLine}
       <div class="qacts">
+        ${st.key === 'needs-review' ? `<button class="btn primary press" data-act="td-job" data-kind="review" data-id="${esc(j.ticket.jobId)}">Review files ${icon('review', { size: 16 })}</button>` : ''}
         ${st.key === 'generating' && c.stage !== 'pictures' ? btn('finish-job', `${icon('check', { size: 16 })}Finished – hand to File Butler`, state.settings.autoFinish === false ? 'primary' : '') : ''}
-        ${a.resume ? btn('resume', st.key === 'waiting-pictures' ? 'Make the rest now' : 'Resume', st.key === 'interrupted' ? 'primary' : '') : ''}
+        ${a.resume ? btn('resume', st.key === 'waiting-pictures' ? 'Make the rest now' : 'Resume', 'primary') : ''}
         ${a.finishPictures ? btn('finish-pictures', 'Finish without them') : ''}
-        ${a.retry ? btn('retry', a.resume ? 'Start again' : 'Start') : ''}
+        ${a.retry ? btn('retry', a.resume ? 'Start again' : 'Start', a.resume ? '' : 'primary') : ''}
         ${a.stop ? btn('stop', 'Stop') : ''}
         ${a.done ? btn('done', 'I ran it myself – hand to File Butler') : ''}
         ${a.cancel ? btn('cancel', `${icon('x', { size: 16 })}Cancel`) : ''}
@@ -379,10 +428,11 @@ export function install(app) {
       </div>
       ${state.asking?.id === j.ticket.jobId ? `<div class="notice qasking" role="status">${icon('warn')}<span><strong>${codex ? 'Codex' : 'Claude'} is waiting for your answer.</strong> ${esc(state.asking.q)} Click in the terminal below and choose one.</span></div>` : ''}
       ${st.key === 'generating' ? '<div id="qprog"></div>' : ''}
-      ${run?.startError && (a.retry || a.resume) ? `<div class="notice">${icon('warn')}<span>${esc(run.startError.message)}</span></div>` : ''}
+      ${run?.startError && (a.retry || a.resume) ? `<div class="notice" role="alert">${icon('warn')}<span>${esc(run.startError.message)}</span></div>` : ''}
       ${st.key === 'waiting-pictures' ? `<div class="notice">${icon('info')}<span>Codex reached your ChatGPT limit before every picture was made. The ${c.picturesOf(j.ticket.jobId)?.doc ? 'document' : 'deck'} is already built. This job waits here and makes the rest ${c.picturesOf(j.ticket.jobId)?.resetAt ? 'by itself once the limit resets, then finishes as usual' : 'when you press <strong>Make the rest now</strong> after the limit resets'}, even if you close ${APP} and open it later. <strong>Finish without them</strong> places the pictures already made and hands the job to File Butler now; <strong>Stop</strong> ends it without them. Nothing is ever bought.</span></div>` : ''}
       ${st.key === 'interrupted' ? '<div class="notice">' + icon('warn') + '<span>This run stopped when the window closed. <strong>Resume</strong> ' + (codex ? 'continues from saved files in a new Codex session' : 'picks up the same Claude Code conversation') + '; <strong>Start again</strong> begins a fresh one; <strong>Stop</strong> hands what was made to File Butler as cancelled.</span></div>' : ''}
-      ${['mismatch', 'rejected', 'partly-filed', 'filing-failed'].includes(st.key) && j.receipt?.problems?.length ? `<div class="notice">${icon('warn')}<span>${j.receipt.problems.map((p) => esc(p.message)).join(' ')}</span></div>` : ''}`;
+      ${['mismatch', 'rejected', 'partly-filed', 'filing-failed'].includes(st.key) && j.receipt?.problems?.length ? `<div class="notice">${icon('warn')}<span>${j.receipt.problems.map((p) => esc(p.message)).join(' ')}</span></div>` : ''}
+      ${outputList(outs)}`;
     $('#qfoot').innerHTML = st.key === 'generating'
       ? `<p class="muted">The selected creator runs in the terminal above. You can type to it. ${state.settings.autoFinish === false ? 'When it says it\'s done, press <strong>Finished</strong> (or type <code>/exit</code>) and File Butler checks the files.' : 'It closes by itself when it\'s done, and File Butler checks the files. Press <strong>Finished</strong> only if it gets stuck.'}</p>`
       : `<p class="muted">${c.output(j.ticket.jobId) ? 'What the terminal showed in this window.' : 'No terminal output from this window.'} Files: <code>${esc(j.dir)}</code></p>`;
@@ -593,7 +643,7 @@ export function install(app) {
         shown = id;
         xt.reset();
         if (id) xt.write(state.ctl.output(id));
-        if (id && id === state.ctl?.running) xt.focus();
+        if (id && id === state.ctl?.running) xt.textarea?.focus({ preventScroll: true });
       },
     };
   })();
