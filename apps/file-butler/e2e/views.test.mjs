@@ -414,6 +414,7 @@ test('however often a folder changes while it is counted, it is counted once mor
     await page.getByRole('menuitem', { name: 'Refresh' }).click();
     await page.waitForTimeout(120);
   }
+  await page.waitForFunction(() => window.counts.size);
   assert.equal(await counts(), 1);
   await page.evaluate(() => { window.counting = false; });
   await page.waitForFunction(() => window.counts.size === 2);
@@ -428,18 +429,20 @@ test('a late answer about the document selected before is not shown at the one s
   await toUnit7(page);
   await enter(page, 'Worksheets');
   await page.evaluate(() => {
-    window.asked = '';
-    window.previewHold = (cmd, a) => { if (cmd === 'filed_badge') window.asked = a.path.split('/').pop(); return cmd === 'filed_badge' && a.path.endsWith('7.2 Practice Set.docx'); };
+    window.asked = new Set(); // all of them: the one kept waiting is asked about again and again
+    window.previewHold = (cmd, a) => { if (cmd === 'filed_badge') window.asked.add(a.path.split('/').pop()); return cmd === 'filed_badge' && a.path.endsWith('7.2 Practice Set.docx'); };
   });
   const row = (name) => page.locator('.scroller:not(.fresh) .trow').filter({ has: page.locator(`[title="${name}"]`) });
   for (const name of ['7.2 Practice Set.docx', '7.2 Practice Set Key.docx']) {
     await row(name).click();
-    await page.waitForFunction((n) => window.asked === n, name);
+    await page.waitForFunction((n) => window.asked.has(n), name);
   }
-  await page.waitForTimeout(100);
   const badge = page.getByTestId('filed-badge');
-  await page.evaluate(() => { delete window.previewHold; });
-  await page.waitForTimeout(200);
+  // Let the answer go, and look once the page has had it.
+  await page.evaluate(() => new Promise((had) => {
+    const kept = window.previewHold;
+    window.previewHold = (cmd, a) => { if (kept(cmd, a)) { delete window.previewHold; setTimeout(had, 100); } return false; };
+  }));
   assert.equal(await badge.count(), 0);
   await row('7.2 Practice Set.docx').click();
   await badge.waitFor();
