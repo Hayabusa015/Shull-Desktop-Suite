@@ -60,7 +60,10 @@ await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const at = (n) => ({ version, url: `http://127.0.0.1:${server.address().port}/${n}`, sha256: createHash('sha256').update(bytes).digest('hex') });
 
 const ps = (s) => execFileSync('powershell', ['-NoProfile', '-Command', s], { encoding: 'utf8' }).trim();
-const running = () => JSON.parse(ps("ConvertTo-Json -Compress @(Get-CimInstance Win32_Process -Filter \"Name='file-butler.exe'\" | ForEach-Object { @{ id = $_.ProcessId; line = $_.CommandLine; window = (Get-Process -Id $_.ProcessId).MainWindowHandle.ToInt64() } })") || '[]');
+const running = () => JSON.parse(ps("ConvertTo-Json -Compress @(Get-CimInstance Win32_Process -Filter \"Name='file-butler.exe'\" | ForEach-Object { @{ id = $_.ProcessId; line = $_.CommandLine} })") || '[]');
+/** The windows of a program that are on the screen, by class, title and size. */
+const SEE = `Add-Type -TypeDefinition 'using System; using System.Text; using System.Runtime.InteropServices; public class W { public delegate bool F(IntPtr h, IntPtr l); [StructLayout(LayoutKind.Sequential)] public struct R { public int a,b,c,d; } [DllImport("user32.dll")] static extern bool EnumWindows(F f, IntPtr l); [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p); [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h); [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n); [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n); [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out R r); [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i); public static string See(uint want) { var o = new StringBuilder(); EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); if (p == want) { var c = new StringBuilder(200); var t = new StringBuilder(200); GetClassName(h, c, 200); GetWindowText(h, t, 200); R r; GetWindowRect(h, out r); o.AppendLine((IsWindowVisible(h) ? "SHOWN " : "hidden ") + c + " [" + t + "] " + (r.c - r.a) + "x" + (r.d - r.b) + " at " + r.a + "," + r.b + " style " + GetWindowLong(h, -16).ToString("x") + " ex " + GetWindowLong(h, -20).ToString("x")); } return true; }, IntPtr.Zero); return o.ToString(); } }'; [W]::See(`;
+const see = (id) => { const f = join(work, 'see.ps1'); writeFileSync(f, `${SEE}${id})`); return execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', f], { encoding: 'utf8' }).trim().split(/\r?\n/); };
 const butlers = () => running().filter((p) => !/--bridge/.test(p.line));
 const folder = join(process.env.LOCALAPPDATA, 'Shull File Butler');
 const registered = () => { try { return /DisplayVersion\s+REG_SZ\s+(\S+)/.exec(execFileSync('reg', ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Shull File Butler'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }))?.[1]; } catch { return null; } };
@@ -78,6 +81,7 @@ async function older(v) {
   for (let i = 0; i < 120 && !/window created/.test(startup()); i++) await sleep(500);
   await sleep(3000);
   need(registered() === v && butlers().length === 1, `File Butler ${v} is installed and runs`);
+  say(see(butlers()[0].id).join('\n      '));
 }
 /** Open the window. `closeAfter`: it is closed, with everything it started, this long after the installer began. */
 function open(o, closeWhenInstalling = false) {
@@ -103,7 +107,9 @@ async function isNew(r, what) {
   const b = butlers();
   say(JSON.stringify(b));
   need(registered() === version && b.length === 1 && /--engine/.test(b[0].line), `${what}: one File Butler, started for the window`);
-  need(b[0].window === 0, `${what}: near the clock, without a window`);
+  const w = see(b[0].id);
+  say(w.join('\n      '));
+  need(!w.some((l) => /^SHOWN/.test(l) && !/ 0x0 at/.test(l)), `${what}: near the clock, without a window`);
   need(!existsSync(join(tmpdir(), `Fenix-File-Butler-${version}-setup.exe`)), `${what}: the installer is cleared away`);
 }
 

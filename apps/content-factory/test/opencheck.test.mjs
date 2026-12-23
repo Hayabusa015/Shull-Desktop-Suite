@@ -61,3 +61,19 @@ test('File Butler slow or gone: waits, then says it has not answered', () => {
   assert.deepEqual(lines({ state: 'old', title: 'File Butler needs an update', text: '' }, null)[0].act, ['files-open', 'Try again'], 'it runs already');
   assert.match(lines(ready, null, { error: 'SHULL Science holds teaching documents.' })[0].more, /teaching/);
 });
+
+test('WorkWork and Fenix itself have a line of their own, and only a real problem keeps the check open', () => {
+  const with_ = (...also) => lines(ready, home(), { also });
+  assert.equal(with_(null, undefined, false).length, 3);
+  const busy = with_({ state: 'wait', text: 'Checking WorkWork…' });
+  assert.deepEqual([settled(busy, false), settled(busy, true)], [false, true], 'a slow connection holds no one up');
+  assert.ok(settled(with_({ state: 'ok', text: 'WorkWork is up to date' }), false));
+  assert.ok(settled(with_({ state: 'note', text: 'GitHub didn’t answer' }), false));
+  assert.equal(settled(with_({ state: 'bad', text: 'WorkWork couldn’t be brought up to date' }), true), false);
+});
+
+test('while Fenix updates itself the check waits, however long it takes', () => {
+  const l = lines({ state: 'updating', title: 'Fenix is updating…', text: 'Nothing to press.' }, null, { late: true });
+  assert.equal(states(l), 'wait');
+  assert.equal(l[0].act, undefined);
+});

@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, mkdirSync, symlinkSync, linkSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readMap, checkMap, refuse, releaseFiles, buildInfoSource, BUILD_INFO_AS, ROOT } from '../scripts/release.mjs';
+import { appPublicKey } from '../../../scripts/updater-key.mjs';
+import { readMap, checkMap, refuse, releaseFiles, buildInfoSource, engineInfo, BUILD_INFO_AS, ROOT } from '../scripts/release.mjs';
 
 test('the real publish map is complete: every file exists and every import a published module makes is published', () => {
   assert.deepEqual(checkMap(readMap()), []);
@@ -72,4 +73,10 @@ test('a linked or hard-linked file (as pnpm leaves in node_modules) is published
   assert.equal(readFileSync(files[0].path, 'utf8'), 'a{}');
   assert.equal(files[1].path, join(stage, 'files', 'hard.css'));
   assert.equal(files[2].path, join(root, 'plain.css'));
+});
+
+test('a window is published only with a released, rightly signed File Butler of its own version', () => {
+  const latest = { version: '0.9.1', platforms: { 'windows-x86_64': { url: 'https://x/a.exe', signature: 'bm90IGEgc2lnbmF0dXJl' } } };
+  assert.throws(() => engineInfo({ version: '0.9.2', latest, data: Buffer.from('x'), publicKey: appPublicKey() }), /isn't released yet/);
+  assert.throws(() => engineInfo({ version: '0.9.1', latest, data: Buffer.from('x'), publicKey: appPublicKey() }), /isn't signed/);
 });

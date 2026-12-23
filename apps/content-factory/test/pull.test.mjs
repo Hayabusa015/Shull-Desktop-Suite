@@ -31,6 +31,14 @@ test('a clone that is only behind is fast-forwarded', async () => {
   const r = await pullWorkWork(sys(), pc);
   assert.equal(r.ok, true);
   assert.equal(sh(pc, 'git rev-parse HEAD'), sh(other, 'git rev-parse HEAD'));
+  assert.equal(r.commit, sh(pc, 'git rev-parse HEAD'));
+});
+
+test('GitHub out of reach is told apart from a clone that needs a hand', async () => {
+  const { pc } = setup(); who(pc);
+  sh(pc, 'git remote set-url origin /nowhere/hub.git');
+  const r = await pullWorkWork(sys(), pc);
+  assert.deepEqual([r.ok, r.offline], [false, true]);
 });
 
 test("this PC's own commits are kept and put on top of GitHub's, loose files and all", async () => {
