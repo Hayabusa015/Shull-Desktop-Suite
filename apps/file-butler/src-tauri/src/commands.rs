@@ -2,12 +2,13 @@
 //! active profile's root and resolves it through `Library`, which refuses anything outside it.
 
 use crate::state::AppState;
-use classify::RulePackInfo;
-use file_registry::{Entry, IntegrityReport, Properties};
+use classify::{RulePack, RulePackInfo};
+use file_registry::{Entry, IntegrityReport, Library, Properties};
+use ingest::{resources::Revs, txn::RecycleBin};
 use serde::Serialize;
-use settings::{ProfileKind, ProfileSummary};
+use settings::{OpenProfile, ProfileKind, ProfileSummary};
 use std::sync::Mutex;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Manager, Runtime, State};
 use ts_rs::TS;
 
 type Cmd<T> = Result<T, String>;
@@ -15,6 +16,66 @@ type S<'a> = State<'a, Mutex<AppState>>;
 
 fn lock<'a>(s: &'a S) -> std::sync::MutexGuard<'a, AppState> {
     s.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// Do something slow on a thread of its own. The other commands take turns on the window's thread, and all
+/// of them need the app's lock: whatever waits there for Windows, for Google Drive or for a long read keeps
+/// every screen waiting with it. So a slow command comes here, and lets go of the lock before the slow part.
+pub(crate) async fn off_thread<T: Send + 'static>(
+    f: impl FnOnce() -> Cmd<T> + Send + 'static,
+) -> Cmd<T> {
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// The open library on a connection of its own, and the rules in use, for `off_thread`.
+pub(crate) fn apart<R: Runtime>(app: &AppHandle<R>) -> Cmd<(OpenProfile, RulePack)> {
+    let state = app.state::<Mutex<AppState>>();
+    let s = lock(&state);
+    Ok((s.active_apart()?, s.pack.clone()))
+}
+
+/// Change documents in the open library, off the window's thread, one change at a time: a second one waits
+/// until the first is done. The app's lock used to see to that, and kept every screen waiting along with it.
+/// What only looks never comes here, so it never waits.
+pub(crate) async fn change<R: Runtime, T: Send + 'static>(
+    app: AppHandle<R>,
+    f: impl FnOnce(&OpenProfile, &RulePack) -> Cmd<T> + Send + 'static,
+) -> Cmd<T> {
+    static TURN: Mutex<()> = Mutex::new(());
+    let asked_for = folder(&app)?;
+    off_thread(move || {
+        let _turn = TURN.lock().unwrap_or_else(|p| p.into_inner());
+        let (p, pack) = apart(&app)?;
+        if p.library.root() != asked_for.root() {
+            return Err("The library changed meanwhile, so nothing was done. Try again.".into());
+        }
+        f(&p, &pack)
+    })
+    .await
+}
+
+/// The rules for this library: only a teaching library has any.
+pub(crate) fn rules<'a>(p: &OpenProfile, pack: &'a RulePack) -> Option<&'a RulePack> {
+    (p.kind == ProfileKind::Teaching).then_some(pack)
+}
+
+/// What the document commands in `ingest` work with. What they replace goes to the Recycle Bin.
+pub(crate) fn revs<'a>(p: &'a OpenProfile, pack: &'a RulePack) -> Revs<'a> {
+    Revs {
+        db: &p.db,
+        lib: &p.library,
+        pack: rules(p, pack),
+        release: &RecycleBin,
+    }
+}
+
+/// The open library's folder, for `off_thread`.
+pub(crate) fn folder<R: Runtime>(app: &AppHandle<R>) -> Cmd<Library> {
+    let state = app.state::<Mutex<AppState>>();
+    let s = lock(&state);
+    Ok(s.active()?.library.clone())
 }
 
 #[derive(Serialize, TS)]
@@ -140,106 +201,122 @@ pub fn allow_assets(app: &AppHandle, s: &AppState) {
 }
 
 #[tauri::command]
-pub fn library_list(state: S, path: String) -> Cmd<Vec<Entry>> {
-    lock(&state)
-        .active()?
-        .library
-        .list_dir(&path)
-        .map_err(|e| e.to_string())
+pub async fn library_list<R: Runtime>(app: AppHandle<R>, path: String) -> Cmd<Vec<Entry>> {
+    off_thread(move || folder(&app)?.list_dir(&path).map_err(|e| e.to_string())).await
 }
 
 #[tauri::command]
-pub fn library_tree(state: S, path: String) -> Cmd<Vec<Entry>> {
-    lock(&state)
-        .active()?
-        .library
-        .tree_children(&path)
-        .map_err(|e| e.to_string())
+pub async fn library_tree(app: AppHandle, path: String) -> Cmd<Vec<Entry>> {
+    off_thread(move || {
+        folder(&app)?
+            .tree_children(&path)
+            .map_err(|e| e.to_string())
+    })
+    .await
+}
+
+/// `with_hash` reads the whole file, which Google Drive may have to fetch first.
+#[tauri::command]
+pub async fn library_properties(
+    app: AppHandle,
+    path: String,
+    with_hash: bool,
+) -> Cmd<Properties> {
+    off_thread(move || {
+        folder(&app)?
+            .properties(&path, with_hash)
+            .map_err(|e| e.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn library_properties(state: S, path: String, with_hash: bool) -> Cmd<Properties> {
-    lock(&state)
-        .active()?
-        .library
-        .properties(&path, with_hash)
-        .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-pub fn library_create_folder(state: S, parent: String, name: String) -> Cmd<Entry> {
-    let s = lock(&state);
-    let p = s.active()?;
-    let e = p
-        .library
-        .create_folder(&parent, &name)
-        .map_err(|e| e.to_string())?;
-    let _ = p.db.log_activity(
-        "library.folder-created",
-        &format!("Folder created: {}", e.path),
-        None,
-    );
-    Ok(e)
-}
-
-#[tauri::command]
-pub fn library_rename(state: S, path: String, new_name: String) -> Cmd<Entry> {
-    let s = lock(&state);
-    let p = s.active()?;
-    let e = p
-        .library
-        .rename(&path, &new_name)
-        .map_err(|e| e.to_string())?;
-    // Identity and history follow the file to its new name.
-    ingest::library_ops::reindex_prefix(&p.db, &path, &e.path);
-    let _ = p.db.log_activity(
-        "library.renamed",
-        &format!("Renamed {path} → {}", e.path),
-        None,
-    );
-    Ok(e)
-}
-
-#[tauri::command]
-pub fn library_recycle(state: S, paths: Vec<String>) -> Cmd<u32> {
-    let s = lock(&state);
-    let p = s.active()?;
-    let mut n = 0;
-    for path in &paths {
-        p.library
-            .move_to_recycle_bin(path)
-            .map_err(|e| format!("{path}: {e}"))?;
-        ingest::resources::on_recycled(&p.db, path);
+pub async fn library_create_folder(app: AppHandle, parent: String, name: String) -> Cmd<Entry> {
+    change(app, move |p, _| {
+        let e = p
+            .library
+            .create_folder(&parent, &name)
+            .map_err(|e| e.to_string())?;
         let _ = p.db.log_activity(
-            "library.recycled",
-            &format!("Moved to Recycle Bin: {path}"),
+            "library.folder-created",
+            &format!("Folder created: {}", e.path),
             None,
         );
-        n += 1;
-    }
-    Ok(n)
+        Ok(e)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn library_rename(app: AppHandle, path: String, new_name: String) -> Cmd<Entry> {
+    change(app, move |p, _| {
+        let e = p
+            .library
+            .rename(&path, &new_name)
+            .map_err(|e| e.to_string())?;
+        // Identity and history follow the file to its new name.
+        ingest::library_ops::reindex_prefix(&p.db, &path, &e.path);
+        let _ = p.db.log_activity(
+            "library.renamed",
+            &format!("Renamed {path} → {}", e.path),
+            None,
+        );
+        Ok(e)
+    })
+    .await
+}
+
+/// Windows can ask about this one too (a file its Recycle Bin can't hold).
+#[tauri::command]
+pub async fn library_recycle(app: AppHandle, paths: Vec<String>) -> Cmd<u32> {
+    change(app, move |p, _| {
+        let mut n = 0;
+        for path in &paths {
+            p.library
+                .move_to_recycle_bin(path)
+                .map_err(|e| format!("{path}: {e}"))?;
+            ingest::resources::on_recycled(&p.db, path);
+            let _ = p.db.log_activity(
+                "library.recycled",
+                &format!("Moved to Recycle Bin: {path}"),
+                None,
+            );
+            n += 1;
+        }
+        Ok(n)
+    })
+    .await
 }
 
 /// Open with the default app (Word, PowerPoint, Acrobat...). Office is not required by Butler itself.
+///
+/// With no program chosen for a kind of file yet, Windows asks which one to use, and says that the file is
+/// open only once that's answered: minutes later, when the question came up behind another window.
 #[tauri::command]
-pub fn open_entry(state: S, path: String) -> Cmd<()> {
-    let abs = lock(&state)
-        .active()?
-        .library
-        .resolve(&path)
-        .map_err(|e| e.to_string())?;
-    tauri_plugin_opener::open_path(abs, None::<&str>).map_err(|e| e.to_string())
+pub async fn open_entry(app: AppHandle, path: String) -> Cmd<()> {
+    off_thread(move || {
+        let abs = folder(&app)?.resolve(&path).map_err(|e| e.to_string())?;
+        match tauri_plugin_opener::open_path(abs, None::<&str>) {
+            Err(tauri_plugin_opener::Error::Io(e)) if closed_unanswered(&e) => Ok(()),
+            r => r.map_err(|e| e.to_string()),
+        }
+    })
+    .await
+}
+
+/// The question which program to use was closed without an answer (ERROR_CANCELLED): nothing went wrong.
+fn closed_unanswered(e: &std::io::Error) -> bool {
+    cfg!(windows) && e.raw_os_error() == Some(1223)
 }
 
 /// Show in Windows Explorer with the item selected.
 #[tauri::command]
-pub fn reveal_entry(state: S, path: String) -> Cmd<()> {
-    let abs = lock(&state)
-        .active()?
-        .library
-        .resolve(&path)
-        .map_err(|e| e.to_string())?;
-    tauri_plugin_opener::reveal_item_in_dir(abs).map_err(|e| e.to_string())
+pub async fn reveal_entry(app: AppHandle, path: String) -> Cmd<()> {
+    off_thread(move || {
+        let abs = folder(&app)?.resolve(&path).map_err(|e| e.to_string())?;
+        tauri_plugin_opener::reveal_item_in_dir(abs).map_err(|e| e.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -271,19 +348,22 @@ pub fn search_rebuild(state: S) -> Cmd<()> {
     Ok(())
 }
 
+/// Reads the whole database.
 #[tauri::command]
-pub fn integrity_check(state: S) -> Cmd<IntegrityReport> {
-    let s = lock(&state);
-    let p = s.active()?;
-    let r = p.db.integrity_check().map_err(|e| e.to_string())?;
-    if !r.ok {
-        let _ = p.db.log_activity(
-            "db.integrity",
-            "Database integrity check found problems",
-            None,
-        );
-    }
-    Ok(r)
+pub async fn integrity_check(app: AppHandle) -> Cmd<IntegrityReport> {
+    off_thread(move || {
+        let (p, _) = apart(&app)?;
+        let r = p.db.integrity_check().map_err(|e| e.to_string())?;
+        if !r.ok {
+            let _ = p.db.log_activity(
+                "db.integrity",
+                "Database integrity check found problems",
+                None,
+            );
+        }
+        Ok(r)
+    })
+    .await
 }
 
 #[derive(Serialize, TS)]
@@ -322,22 +402,29 @@ pub fn recent_activity(state: S, limit: u32) -> Cmd<Vec<ActivityEvent>> {
     rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
 }
 
+/// Looks for SHULL Science under every drive letter, which can take long (see `backup_view`).
 #[tauri::command]
-pub fn default_library_root(app: AppHandle, state: S, kind: ProfileKind) -> Cmd<String> {
-    if kind == ProfileKind::Teaching {
-        let s = lock(&state);
-        if let Some(d) = ingest::jobs::filing::detect_shull_science(&s.pack) {
-            let taken = s
-                .store
-                .library_roots()
-                .map_err(|e| e.to_string())?
-                .iter()
-                .any(|(_, r)| file_registry::paths::overlaps(r, &d));
-            if !taken {
-                return Ok(d.to_string_lossy().into());
+pub async fn default_library_root(app: AppHandle, kind: ProfileKind) -> Cmd<String> {
+    off_thread(move || {
+        if kind == ProfileKind::Teaching {
+            let (roots, pack) = {
+                let state = app.state::<Mutex<AppState>>();
+                let s = lock(&state);
+                let roots = s.store.library_roots().map_err(|e| e.to_string())?;
+                (roots, s.pack.clone())
+            };
+            if let Some(d) = ingest::jobs::filing::detect_shull_science(&pack) {
+                if !roots.iter().any(|(_, r)| file_registry::paths::overlaps(r, &d)) {
+                    return Ok(d.to_string_lossy().into());
+                }
             }
         }
-    }
+        in_documents(&app, kind)
+    })
+    .await
+}
+
+fn in_documents(app: &AppHandle, kind: ProfileKind) -> Cmd<String> {
     // Windows always has Documents; fall back to <home>/Documents where a platform reports none.
     let docs = match app.path().document_dir() {
         Ok(d) => d,
@@ -356,4 +443,126 @@ pub fn default_library_root(app: AppHandle, state: S, kind: ProfileKind) -> Cmd<
         .join(leaf)
         .to_string_lossy()
         .into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::future::{poll_fn, Future};
+    use std::path::Path;
+    use std::pin::Pin;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc::channel;
+    use std::sync::Arc;
+    use std::task::Poll;
+    use std::time::Duration;
+    use tauri::async_runtime::{block_on, spawn};
+    use tauri::test::MockRuntime;
+
+    const LONG: Duration = Duration::from_secs(10);
+
+    /// The app with two libraries, "Home" open and "Club" beside it. Each holds one document.
+    fn app(dir: &Path) -> (tauri::App<MockRuntime>, [String; 2]) {
+        let mut s = AppState::new(dir.join("data"), Arc::new(|_| {})).unwrap();
+        let ids = ["Home", "Club"].map(|name| {
+            let root = dir.join(name);
+            std::fs::create_dir_all(&root).unwrap();
+            std::fs::write(root.join(format!("{name}.txt")), name).unwrap();
+            let p = s.store.create_profile(name, ProfileKind::Personal, &root, None);
+            p.unwrap().id
+        });
+        s.activate(&ids[0]).unwrap();
+        let app = tauri::test::mock_app();
+        app.manage(Mutex::new(s));
+        (app, ids)
+    }
+
+    /// The answer, or a failed test: never a test that hangs.
+    fn soon<T: Send + 'static>(f: impl Future<Output = T> + Send + 'static) -> T {
+        let (tx, rx) = channel();
+        spawn(async move {
+            let _ = tx.send(f.await);
+        });
+        rx.recv_timeout(LONG / 2).expect("kept waiting")
+    }
+
+    /// Asked for now, answered later.
+    async fn asked<T>(f: impl Future<Output = Cmd<T>>) -> Pin<Box<impl Future<Output = Cmd<T>>>> {
+        let mut f = Box::pin(f);
+        poll_fn(|cx| {
+            assert!(f.as_mut().poll(cx).is_pending());
+            Poll::Ready(())
+        })
+        .await;
+        f
+    }
+
+    /// Windows asked which program opens a PDF, and no folder was shown until that was answered. A long
+    /// copy did the same.
+    #[test]
+    fn folders_are_shown_while_a_change_goes_on() {
+        let d = tempfile::tempdir().unwrap();
+        let (app, _) = app(d.path());
+        let app = app.handle().clone();
+        let ((began, busy), (go_on, wait)) = (channel(), channel::<()>());
+        let long = spawn(change(app.clone(), move |_, _| {
+            began.send(()).unwrap();
+            let _ = wait.recv_timeout(LONG);
+            Ok("done")
+        }));
+        busy.recv_timeout(LONG).unwrap();
+        let files = soon(library_list(app.clone(), String::new())).unwrap();
+        assert_eq!(files.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["Home.txt"]);
+        // Nor does it hold the lock that everything else in the app needs.
+        assert!(app.state::<Mutex<AppState>>().try_lock().is_ok());
+        go_on.send(()).unwrap();
+        assert_eq!(block_on(long).unwrap(), Ok("done"));
+    }
+
+    #[test]
+    fn two_changes_never_run_at_the_same_time() {
+        let d = tempfile::tempdir().unwrap();
+        let (app, _) = app(d.path());
+        let app = app.handle().clone();
+        let at_work = Arc::new(AtomicBool::new(false));
+        let changes: Vec<_> = (0..4)
+            .map(|n| {
+                let at_work = at_work.clone();
+                spawn(change(app.clone(), move |_, _| {
+                    let alone = !at_work.swap(true, Ordering::SeqCst);
+                    std::thread::sleep(Duration::from_millis(60));
+                    at_work.store(false, Ordering::SeqCst);
+                    alone.then_some(n).ok_or_else(|| "two at once".to_string())
+                }))
+            })
+            .collect();
+        for (n, c) in changes.into_iter().enumerate() {
+            assert_eq!(block_on(c).unwrap(), Ok(n));
+        }
+    }
+
+    /// The paths a change is about belong to the library that was on screen when it was asked for.
+    #[test]
+    fn a_change_that_had_to_wait_is_not_made_in_another_library() {
+        let d = tempfile::tempdir().unwrap();
+        let (app, [_, club]) = app(d.path());
+        let app = app.handle().clone();
+        let ((began, busy), (go_on, wait)) = (channel(), channel::<()>());
+        block_on(async {
+            let at_work = asked(change(app.clone(), move |p, _| {
+                began.send(()).unwrap();
+                let _ = wait.recv_timeout(LONG);
+                Ok(p.name.clone())
+            }))
+            .await;
+            busy.recv_timeout(LONG).unwrap();
+            let waiting = asked(change(app.clone(), |p, _| Ok(p.name.clone()))).await;
+            lock(&app.state()).activate(&club).unwrap();
+            go_on.send(()).unwrap();
+            assert_eq!(at_work.await.unwrap(), "Home", "what was at work goes on where it was");
+            assert!(waiting.await.unwrap_err().contains("The library changed"));
+            let next = change(app.clone(), |p, _| Ok(p.name.clone())).await;
+            assert_eq!(next.unwrap(), "Club");
+        });
+    }
 }

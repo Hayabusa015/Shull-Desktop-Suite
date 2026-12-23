@@ -6,7 +6,8 @@ import {
 } from '../lib/icons';
 import type { Entry, FolderSummary, IntakeStatus, ProfileSummary } from '@shull/shared-types';
 import { api, isLive, pickFiles } from '../api';
-import { cached, invalidate, load, onInvalidate, prefetch } from '../lib/cache';
+import { cached, count, invalidate, load, onInvalidate, prefetch } from '../lib/cache';
+import { oneAtATime } from '../lib/turns';
 import { useDnd } from '../lib/dnd';
 import { useSmoothScroll } from '../lib/smooth';
 import { previewFor } from '../lib/preview';
@@ -17,6 +18,7 @@ import { readPref, writePref } from '../lib/prefs';
 import { ContextMenu, type MenuItem } from '../components/ContextMenu';
 import { ConfirmDialog, NameDialog } from '../components/Dialogs';
 import { CourseIcon, FileIcon, typeLabel } from '../components/FileIcon';
+import { Loading } from '../components/Loading';
 import { DetailsPanel } from './DetailsPanel';
 import type { View } from '../components/TitleBar';
 import { BulkRename } from '../components/BulkRename';
@@ -107,17 +109,25 @@ export function Files({ profile, cwd, go, notify, onView, filterText, onImport }
   useEffect(() => onInvalidate(() => setVersion((v) => v + 1)), []);
   useSmoothScroll(scrollRef, [cwd, mode, tab]);
 
+  const place = `${profile.id}|${cwd}`;
+  const placeNow = useRef(place); placeNow.current = place;
+  const summarize = useMemo(() => oneAtATime(() => count(profile.id, cwd)
+    .then((s) => { if (placeNow.current === place) setSummary(s); }, () => { if (placeNow.current === place) setSummary(null); })), [place]); // eslint-disable-line react-hooks/exhaustive-deps
+  const listed = useRef(place); // the place whose files are on screen
   useEffect(() => {
     let live = true;
+    const show = (e: Entry[]) => { listed.current = place; setEntries(e); };
     const c = cached(cwd);
-    if (c) { setEntries(c); setLoading(false); } else setLoading(true);
+    if (c) { show(c); setLoading(false); } else setLoading(true);
+    // The last folder's files stay a moment, so a quick answer doesn't flash. A slow one doesn't leave them under this folder's name.
+    const late = c || listed.current === place ? undefined : setTimeout(() => show([]), 400);
     setError(null);
-    load(cwd).then((e) => { if (!live) return; setEntries(e); setLoading(false); setSelected((s) => new Set([...s].filter((p) => e.some((x) => x.path === p)))); })
-      .catch((e) => { if (live) { setError(String(e)); setEntries([]); setLoading(false); } });
-    api.summary(cwd).then((s) => live && setSummary(s)).catch(() => live && setSummary(null));
+    load(cwd).then((e) => { if (!live) return; clearTimeout(late); show(e); setLoading(false); setSelected((s) => new Set([...s].filter((p) => e.some((x) => x.path === p)))); })
+      .catch((e) => { if (live) { clearTimeout(late); setError(String(e)); show([]); setLoading(false); } });
+    summarize();
     if (!cwd) api.intake().then((s) => live && setIntake(s)).catch(() => {});
-    return () => { live = false; };
-  }, [cwd, profile.id, version]);
+    return () => { live = false; clearTimeout(late); };
+  }, [place, version]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setSelected(new Set()); anchor.current = null; setTab('resources'); setFilter(''); }, [cwd]);
   useEffect(() => { scrollRef.current?.scrollTo({ top: 0 }); }, [cwd]);
 
@@ -367,7 +377,7 @@ export function Files({ profile, cwd, go, notify, onView, filterText, onImport }
                   </div>
                 )}
                 {tab === 'resources' && (error ? <div className="empty" role="alert">{error}</div>
-                  : loading && !entries.length ? <div className="empty">Loading…</div>
+                  : loading && !entries.length ? <Loading className="empty" />
                   : shown.length === 0 ? (
                     <div className="empty">
                       <FileIcon kind="folder" size={40} />

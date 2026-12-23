@@ -25,7 +25,7 @@ pub mod sync;
 pub mod txn;
 pub mod watched;
 
-pub use engine::{start, Engine, EngineEvent, EngineSetup, Notify};
+pub use engine::{start, start_after, Engine, EngineEvent, EngineSetup, Notify};
 pub use pipeline::{
     file_item, ignore_item, inbox, preview, process, Ctx, FileTarget, InboxItem, Outcome, Proposal,
     WatchedFolder,

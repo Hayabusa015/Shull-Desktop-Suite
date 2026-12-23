@@ -25,11 +25,20 @@ pub struct AppState {
     pub rules_fingerprint: Option<String>,
     pub data_dir: PathBuf,
     pub active: Option<OpenProfile>,
-    /// The last Find & Import plan, waiting for the user to confirm it.
-    pub import_plan: Option<ingest::import_wizard::ImportPlan>,
+    /// The last Find & Import plan, waiting for the user to confirm it, and the library it's for.
+    pub import_plan: Option<(String, ingest::import_wizard::ImportPlan)>,
     engines: HashMap<String, Engine>,
     backups: HashMap<String, crate::backup_worker::BackupWorker>,
     notify: Notify,
+}
+
+/// Where a library in Google Drive is now, when its folder isn't where it was: Drive for Desktop can come up
+/// under another drive letter. Looks under all of them, which can take long: not with the app's lock.
+pub fn drive_moved(p: &settings::ProfileSummary, pack: &RulePack) -> Option<PathBuf> {
+    if !p.in_drive || std::path::Path::new(&p.root_path).is_dir() {
+        return None;
+    }
+    ingest::jobs::filing::detect_shull_science(pack)
 }
 
 impl AppState {
@@ -54,7 +63,11 @@ impl AppState {
             notify,
         };
         for p in s.store.list_profiles().map_err(|e| e.to_string())? {
-            s.locate_drive(&p)?;
+            if let Some(found) = drive_moved(&p, &s.pack) {
+                s.store
+                    .drive_folder_is_at(&p.id, &found)
+                    .map_err(|e| e.to_string())?;
+            }
         }
         if let Some(id) = s.store.active_profile_id().map_err(|e| e.to_string())? {
             s.activate(&id)?;
@@ -70,37 +83,15 @@ impl AppState {
         Ok(s)
     }
 
-    /// A library in Google Drive whose folder isn't where it was: Drive for Desktop can come up under
-    /// another drive letter. When SHULL Science is found elsewhere on this PC, follow it. Returns
-    /// whether it did.
-    fn locate_drive(&self, p: &settings::ProfileSummary) -> Result<bool, String> {
-        if !p.in_drive || std::path::Path::new(&p.root_path).is_dir() {
-            return Ok(false);
-        }
-        let Some(found) = ingest::jobs::filing::detect_shull_science(&self.pack) else {
-            return Ok(false);
-        };
+    /// The open library's folder in Google Drive is at another place now (`drive_moved`): open it there.
+    pub fn follow_drive(&mut self, id: &str, found: &std::path::Path) -> Result<(), String> {
         self.store
-            .drive_folder_is_at(&p.id, &found)
+            .drive_folder_is_at(id, found)
             .map_err(|e| e.to_string())?;
-        Ok(true)
-    }
-
-    /// `locate_drive` for a library already in use: it's opened again where it is now.
-    pub fn follow_drive(&mut self, id: &str) -> Result<bool, String> {
-        let all = self.store.list_profiles().map_err(|e| e.to_string())?;
-        let Some(p) = all.iter().find(|p| p.id == id) else {
-            return Ok(false);
-        };
-        if !self.locate_drive(p)? {
-            return Ok(false);
-        }
-        if p.active {
-            self.activate(id)?;
-        }
+        self.activate(id)?;
         self.restart_backup(id);
         self.restart_engine(id);
-        Ok(true)
+        Ok(())
     }
 
     /// Put newly loaded rules into use: every teaching profile's course list is brought up to date
@@ -113,14 +104,6 @@ impl AppState {
             self.restart_engine(&id);
             self.restart_backup(&id);
         }
-    }
-
-    /// Load the rules again from the clone now (Settings: Reload rules, or a new clone folder).
-    pub fn reload_rules(&mut self) {
-        let dir = clone_dir(&self.store);
-        let fp = dir.as_deref().and_then(live_rules::fingerprint);
-        let pack = live_rules::load(dir.as_deref());
-        self.apply_rules(pack, fp);
     }
 
     /// Courses, units and short titles in each teaching profile follow the rules in use.
@@ -164,11 +147,23 @@ impl AppState {
 
     /// (Re)start the background watcher for one profile from its current watched folders. A profile
     /// with no enabled folders has no engine. The engine gets its own database connection.
+    ///
+    /// The old one isn't waited for here: it may be reading a whole library, and nothing on screen gets
+    /// an answer while this runs. The new one begins when the old one has stopped.
     pub fn restart_engine(&mut self, profile_id: &str) {
-        self.engines.remove(profile_id); // Drop stops and joins the old thread first
-        let Ok(p) = self.store.open_profile(profile_id, &self.pack) else {
-            return;
+        let old = self.engines.remove(profile_id);
+        let engine = match self.engine_setup(profile_id) {
+            Some(setup) => Some(ingest::start_after(old, setup, self.notify.clone())),
+            None => old.inspect(|e| e.stop()), // kept until it's gone, for whoever has to wait for that
         };
+        if let Some(e) = engine {
+            self.engines.insert(profile_id.to_string(), e);
+        }
+    }
+
+    /// What a profile's watcher works with. None when it has nothing to watch.
+    fn engine_setup(&mut self, profile_id: &str) -> Option<EngineSetup> {
+        let p = self.store.open_profile(profile_id, &self.pack).ok()?;
         let mut folders = ingest::watched::list(&p.db).unwrap_or_default();
         self.outboxes.remove(profile_id);
         if p.kind == ProfileKind::Teaching {
@@ -183,30 +178,27 @@ impl AppState {
             folders.iter().map(|f| PathBuf::from(&f.path)).collect(),
         );
         if !folders.iter().any(|f| f.enabled) {
-            return;
+            return None;
         }
-        let thresholds = ingest::watched::thresholds(&p.db);
-        let pack = (p.kind == ProfileKind::Teaching).then(|| self.pack.clone());
-        let setup = EngineSetup {
+        Some(EngineSetup {
             profile_id: profile_id.to_string(),
+            thresholds: ingest::watched::thresholds(&p.db),
+            pack: (p.kind == ProfileKind::Teaching).then(|| self.pack.clone()),
             db: p.db,
             library: p.library,
-            pack,
-            thresholds,
             folders,
-        };
-        self.engines.insert(
-            profile_id.to_string(),
-            ingest::start(setup, self.notify.clone()),
-        );
+        })
     }
 
     /// (Re)start the library worker for one profile: it keeps the registry and the search index up
     /// to date, and runs backups when a destination is set. It gets its own database connection and
-    /// never serves the UI.
+    /// never serves the UI. As with `restart_engine`, the old one isn't waited for here.
     pub fn restart_backup(&mut self, profile_id: &str) {
-        self.backups.remove(profile_id); // Drop stops and joins the old thread first
+        let old = self.backups.remove(profile_id);
         let Ok(p) = self.store.open_profile(profile_id, &self.pack) else {
+            if let Some(w) = old.inspect(|w| w.stop()) {
+                self.backups.insert(profile_id.to_string(), w);
+            }
             return;
         };
         let pack = (p.kind == ProfileKind::Teaching).then(|| self.pack.clone());
@@ -222,7 +214,8 @@ impl AppState {
             }
         }
         let oauth = crate::backup_worker::oauth_client(&self.store);
-        let w = crate::backup_worker::start(
+        let w = crate::backup_worker::start_after(
+            old,
             profile_id.to_string(),
             p.db,
             p.library,
@@ -328,8 +321,17 @@ impl AppState {
         (!shared).then(|| o.clone())
     }
 
-    pub fn stop_backup(&mut self, profile_id: &str) {
-        self.backups.remove(profile_id);
+    /// Take a profile's watcher away, for the caller to drop after letting go of the state lock (see
+    /// `forget_profile`): then it has stopped, and another library may watch its folders next.
+    #[must_use]
+    pub fn take_engine(&mut self, profile_id: &str) -> impl Send + 'static {
+        self.engines.remove(profile_id)
+    }
+
+    /// The same for its library worker: documents are about to be moved, or a sync folder set up.
+    #[must_use]
+    pub fn take_backup(&mut self, profile_id: &str) -> impl Send + 'static {
+        self.backups.remove(profile_id)
     }
 
     pub fn poke_backup(&self, profile_id: &str) {
@@ -339,7 +341,7 @@ impl AppState {
     }
 
     pub fn watching(&self, profile_id: &str) -> bool {
-        self.engines.contains_key(profile_id)
+        self.engines.get(profile_id).is_some_and(|e| !e.stopping())
     }
 }
 
@@ -348,5 +350,83 @@ pub fn clone_dir(store: &AppStore) -> Option<PathBuf> {
     match store.get(CLONE_KEY).ok().flatten() {
         Some(serde_json::Value::String(p)) if !p.is_empty() => Some(PathBuf::from(p)),
         _ => live_rules::default_clone_dir(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc::channel;
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
+
+    /// Every time Fenix opens it brings the WorkWork rules up to date, and both background workers of every
+    /// library start again with them. While one was looking through a library, that kept the whole app
+    /// waiting: 82 s for one of 2,000 documents.
+    #[test]
+    fn new_rules_keep_nobody_waiting_for_the_background_workers() {
+        let d = tempfile::tempdir().unwrap();
+        let folder = |name: &str| {
+            let f = d.path().join(name);
+            std::fs::create_dir_all(&f).unwrap();
+            f
+        };
+        // The watcher stands still, busy, the first time it has started, and the library worker the first
+        // time it has made a backup.
+        let said = Arc::new(Mutex::new(Vec::<String>::new()));
+        let (go_on, wait) = channel::<()>();
+        let (said2, wait) = (said.clone(), Mutex::new(wait));
+        let notify: Notify = Arc::new(move |ev| {
+            if ev.kind != "started" && ev.kind != "backup" {
+                return;
+            }
+            let first = {
+                let mut s = said2.lock().unwrap();
+                s.push(ev.kind.clone());
+                s.iter().filter(|k| **k == ev.kind).count() == 1
+            };
+            if first {
+                let _ = wait.lock().unwrap().recv_timeout(Duration::from_secs(10));
+            }
+        });
+        let until = |what: &[&str]| {
+            let deadline = Instant::now() + Duration::from_secs(15);
+            loop {
+                let mut now = said.lock().unwrap().clone();
+                now.sort();
+                if now == what {
+                    return;
+                }
+                assert!(Instant::now() < deadline, "{now:?}, not {what:?}");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        let mut s = AppState::new(folder("data"), notify).unwrap();
+        std::fs::write(folder("Home").join("notes.txt"), "notes").unwrap();
+        let id = s
+            .store
+            .create_profile("Home", ProfileKind::Personal, &folder("Home"), None)
+            .unwrap()
+            .id;
+        s.activate(&id).unwrap();
+        let (downloads, drive) = (folder("Downloads"), folder("Drive"));
+        let db = &s.active().unwrap().db;
+        ingest::watched::add(db, &downloads.to_string_lossy(), "downloads", false, None, 200).unwrap();
+        let now = file_registry::time::now_rfc3339();
+        drive_provider::DesktopFolder::new(&drive).claim(&id, "t", &now).unwrap();
+        ingest::backup::set_destination(db, "drive-desktop", &drive.to_string_lossy(), "Drive", "t").unwrap();
+        s.restart_engine(&id);
+        s.restart_backup(&id);
+        until(&["backup", "started"]);
+
+        let asked = Instant::now();
+        s.apply_rules(RulePack::embedded(), None);
+        assert!(asked.elapsed() < Duration::from_secs(2), "kept waiting for {:?}", asked.elapsed());
+        assert!(s.watching(&id));
+        std::thread::sleep(Duration::from_millis(300));
+        until(&["backup", "started"]); // the new ones wait for the old ones, which are still at work
+        go_on.send(()).unwrap();
+        go_on.send(()).unwrap();
+        until(&["backup", "started", "started"]);
     }
 }

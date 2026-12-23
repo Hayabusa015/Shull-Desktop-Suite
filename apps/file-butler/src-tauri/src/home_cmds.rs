@@ -2,7 +2,8 @@
 //! to the SHULL Science folder in Google Drive. The slow parts run off the window's thread on their
 //! own database connection, so the app stays usable while documents are compared or copied.
 
-use crate::state::AppState;
+use crate::commands::{apart, change, off_thread};
+use crate::state::{drive_moved, AppState};
 use classify::RulePack;
 use ingest::jobs::filing;
 use ingest::one_home::{self, DriveStatus, MoveFailure, MovePick, MovePlan};
@@ -24,20 +25,11 @@ fn lock(app: &AppHandle) -> MutexGuard<'_, AppState> {
         .unwrap_or_else(|p| p.into_inner())
 }
 
-/// The open teaching library on a connection of its own, and the rules in use.
-fn teaching(app: &AppHandle) -> Cmd<(OpenProfile, RulePack)> {
-    let s = lock(app);
-    let p = s.active()?;
+fn teaching(p: &OpenProfile) -> Cmd<()> {
     if p.kind != ProfileKind::Teaching {
         return Err(TEACHING_ONLY.into());
     }
-    Ok((s.active_apart()?, s.pack.clone()))
-}
-
-async fn off_thread<T: Send + 'static>(f: impl FnOnce() -> Cmd<T> + Send + 'static) -> Cmd<T> {
-    tauri::async_runtime::spawn_blocking(f)
-        .await
-        .map_err(|e| e.to_string())?
+    Ok(())
 }
 
 /// Is Google Drive open, has every new document reached Google, is every unit folder there. Finds
@@ -45,18 +37,20 @@ async fn off_thread<T: Send + 'static>(f: impl FnOnce() -> Cmd<T> + Send + 'stat
 #[tauri::command]
 pub async fn home_status(app: AppHandle) -> Cmd<DriveStatus> {
     off_thread(move || {
-        {
+        let (open, pack) = {
+            let s = lock(&app);
+            let all = s.store.list_profiles().map_err(|e| e.to_string())?;
+            (all.into_iter().find(|p| p.active), s.pack.clone())
+        };
+        if let Some((p, found)) = open.and_then(|p| drive_moved(&p, &pack).map(|f| (p, f))) {
             let mut s = lock(&app);
-            let p = s.active()?;
-            if p.kind != ProfileKind::Teaching {
-                return Err(TEACHING_ONLY.into());
-            }
-            let id = p.id.clone();
-            if s.follow_drive(&id)? {
+            if s.active()?.id == p.id {
+                s.follow_drive(&p.id, &found)?;
                 crate::commands::allow_assets(&app, &s);
             }
         }
-        let (p, pack) = teaching(&app)?;
+        let (p, pack) = apart(&app)?;
+        teaching(&p)?;
         Ok(one_home::status(&p.db, &p.library, &pack))
     })
     .await
@@ -65,12 +59,12 @@ pub async fn home_status(app: AppHandle) -> Cmd<DriveStatus> {
 /// Make the unit and section folders WorkWork names that SHULL Science doesn't have yet.
 #[tauri::command]
 pub async fn home_make_folders(app: AppHandle) -> Cmd<Vec<String>> {
-    off_thread(move || {
-        let (p, pack) = teaching(&app)?;
+    change(app, move |p, pack| {
+        teaching(p)?;
         if !p.library.is_in_drive() {
             return Err("This library isn't in SHULL Science yet.".into());
         }
-        one_home::make_folders(&p.db, &p.library, &pack)
+        one_home::make_folders(&p.db, &p.library, pack)
     })
     .await
 }
@@ -79,7 +73,8 @@ pub async fn home_make_folders(app: AppHandle) -> Cmd<Vec<String>> {
 #[tauri::command]
 pub async fn home_plan(app: AppHandle) -> Cmd<MovePlan> {
     off_thread(move || {
-        let (p, pack) = teaching(&app)?;
+        let (p, pack) = apart(&app)?;
+        teaching(&p)?;
         if p.library.is_in_drive() {
             return Err("This library is already in SHULL Science.".into());
         }
@@ -111,15 +106,15 @@ pub async fn home_move(
     picks: Vec<MovePick>,
     on_progress: Channel<[usize; 2]>,
 ) -> Cmd<HomeMoved> {
-    off_thread(move || {
-        let (p, pack) = teaching(&app)?;
+    change(app.clone(), move |p, pack| {
+        teaching(p)?;
         if p.library.is_in_drive() {
             return Err("This library is already in SHULL Science.".into());
         }
         // Nothing may be filed into the old folder while it's being left.
         let workers = lock(&app).forget_profile(&p.id);
         drop(workers);
-        let result = carry_and_switch(&app, &p, &pack, &picks, &on_progress);
+        let result = carry_and_switch(&app, p, pack, &picks, &on_progress);
         let mut s = lock(&app);
         if s.active.as_ref().is_some_and(|a| a.id == p.id) {
             s.activate(&p.id)?;
@@ -127,8 +122,10 @@ pub async fn home_move(
         s.restart_backup(&p.id);
         s.restart_engine(&p.id);
         crate::commands::allow_assets(&app, &s);
-        crate::tray::refresh(&app, &s);
+        // The tray's menu can only be made on the window's thread, and that may be waiting for the lock.
         drop(s);
+        let tray = app.clone();
+        let _ = app.run_on_main_thread(move || crate::tray::refresh(&tray, &lock(&tray)));
         let _ = app.emit("profile-changed", ());
         result
     })

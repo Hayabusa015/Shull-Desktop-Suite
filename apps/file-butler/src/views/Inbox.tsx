@@ -10,6 +10,7 @@ import { useDnd } from '../lib/dnd';
 import { bytes, whenIso } from '../lib/format';
 import type { View } from '../components/TitleBar';
 import { AsyncButton } from '../components/AsyncButton';
+import { Loading } from '../components/Loading';
 
 const COURSE_NAME: Record<string, string> = { chemistry: 'Chemistry', physics: 'Physics', geology: 'Geology' };
 
@@ -219,7 +220,7 @@ export function Inbox({ profile, notify, onView, onCount }: { profile: ProfileSu
           <span className="route-note">{items.length} waiting{grouped ? ': decide a whole group at once' : ''}</span>
         </div>
       )}
-      {items && items.length > 0 && grouped ? <InboxGroups notify={notify} onChanged={load} /> : !items ? <p>Loading…</p> : items.length === 0 ? (
+      {items && items.length > 0 && grouped ? <InboxGroups notify={notify} onChanged={load} /> : !items ? <Loading /> : items.length === 0 ? (
         <div className="empty"><Check size={26} aria-hidden /><div>Nothing waiting.</div></div>
       ) : (
         <ul className="inbox-list" aria-label="Files waiting">

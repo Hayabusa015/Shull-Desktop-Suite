@@ -380,3 +380,69 @@ test('suite navigation fits both themes and opening details leaves the folder in
     await page.close();
   }
 });
+
+test('a folder that takes long shows none of the last one\'s files, and says what may be going on', async () => {
+  const { page, errors } = await openApp();
+  await page.clock.install();
+  await page.evaluate(() => { window.previewHold = (cmd) => cmd === 'library_list'; });
+  await page.locator('.trow', { hasText: 'Chemistry' }).first().dblclick();
+  const waits = page.locator('.scroller [role=status]');
+  await waits.waitFor();
+  assert.equal(await page.locator('.trow').count(), 0);
+  assert.equal(await waits.innerText(), 'Loading…');
+  await page.clock.fastForward(8000);
+  await waits.getByText('This is taking longer than usual.').waitFor();
+  await page.evaluate(() => { delete window.previewHold; });
+  await page.locator('.trow', { hasText: 'Unit 07' }).first().waitFor();
+  assert.equal(await waits.count(), 0);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('however often a folder changes while it is counted, it is counted once more', async () => {
+  const { page, errors } = await openApp();
+  await enter(page, 'Chemistry');
+  await page.locator('.scroller:not(.fresh) .trow', { hasText: 'Unit 07' }).waitFor();
+  await page.evaluate(() => {
+    window.counts = new Set(); window.counting = true;
+    window.previewHold = (cmd, a) => cmd === 'folder_summary' && a.path === 'Chemistry' && !!window.counts.add(a) && window.counting;
+  });
+  const counts = () => page.evaluate(() => window.counts.size);
+  for (let i = 0; i < 4; i++) {
+    const { x, y, width, height } = await page.locator('.scroller').boundingBox();
+    await page.mouse.click(x + width / 2, y + height - 12, { button: 'right' });
+    await page.getByRole('menuitem', { name: 'Refresh' }).click();
+    await page.waitForTimeout(120);
+  }
+  assert.equal(await counts(), 1);
+  await page.evaluate(() => { window.counting = false; });
+  await page.waitForFunction(() => window.counts.size === 2);
+  await page.waitForTimeout(300);
+  assert.equal(await counts(), 2);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('a late answer about the document selected before is not shown at the one selected now', async () => {
+  const { page, errors } = await openApp();
+  await toUnit7(page);
+  await enter(page, 'Worksheets');
+  await page.evaluate(() => {
+    window.asked = '';
+    window.previewHold = (cmd, a) => { if (cmd === 'filed_badge') window.asked = a.path.split('/').pop(); return cmd === 'filed_badge' && a.path.endsWith('7.2 Practice Set.docx'); };
+  });
+  const row = (name) => page.locator('.scroller:not(.fresh) .trow').filter({ has: page.locator(`[title="${name}"]`) });
+  for (const name of ['7.2 Practice Set.docx', '7.2 Practice Set Key.docx']) {
+    await row(name).click();
+    await page.waitForFunction((n) => window.asked === n, name);
+  }
+  await page.waitForTimeout(100);
+  const badge = page.getByTestId('filed-badge');
+  await page.evaluate(() => { delete window.previewHold; });
+  await page.waitForTimeout(200);
+  assert.equal(await badge.count(), 0);
+  await row('7.2 Practice Set.docx').click();
+  await badge.waitFor();
+  assert.deepEqual(errors, []);
+  await page.close();
+});

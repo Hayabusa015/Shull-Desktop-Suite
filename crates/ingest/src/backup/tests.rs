@@ -218,6 +218,8 @@ fn refuses_shull_science_as_a_destination() {
 struct Flaky {
     script: Mutex<Vec<ProviderError>>,
     puts: Mutex<u32>,
+    /// What goes on elsewhere in the app while a file is being sent.
+    meanwhile: Box<dyn Fn() + Send + Sync>,
 }
 impl BackupProvider for Flaky {
     fn kind(&self) -> drive_provider::ProviderKind {
@@ -238,6 +240,7 @@ impl BackupProvider for Flaky {
             return Err(e);
         }
         *self.puts.lock().unwrap() += 1;
+        (self.meanwhile)();
         Ok(PutOutcome::Confirmed {
             remote_id: format!("drive-{}", job.resource_file_id),
         })
@@ -287,6 +290,7 @@ fn offline_sign_in_and_errors_keep_jobs_queued_and_never_claim_success() {
             ProviderError::Offline("no network".into()),
         ]),
         puts: Mutex::new(0),
+        meanwhile: Box::new(|| {}),
     };
     let st = run(&a.r(), &p, &dest, "P", 10).unwrap();
     assert_eq!(st.stopped.as_deref(), Some("offline"));
@@ -317,6 +321,43 @@ fn offline_sign_in_and_errors_keep_jobs_queued_and_never_claim_success() {
     assert_eq!(st.verified, 1);
     assert_eq!(*p.puts.lock().unwrap(), 1);
     assert_eq!(status(&a.db).unwrap().verified, 1);
+}
+
+/// Nobody waits for the worker when the backup is turned off or gets another place: it notices by itself.
+#[test]
+fn nothing_more_is_sent_once_the_backup_goes_elsewhere() {
+    for elsewhere in [false, true] {
+        let d = tempfile::tempdir().unwrap();
+        let a = computer(d.path(), "a");
+        for n in 1..=3u8 {
+            a.file(&format!("Physics/1.{n} Lab - Number {n}.pdf"), &[n; 8]);
+        }
+        let dest = set_destination(&a.db, "drive-api", "FOLDER1", "One", "t").unwrap();
+        let dbpath = a.dbpath.clone();
+        let p = Flaky {
+            script: Mutex::new(vec![]),
+            puts: Mutex::new(0),
+            meanwhile: Box::new(move || {
+                let db = open_profile_db(&dbpath).unwrap();
+                if elsewhere {
+                    set_destination(&db, "drive-api", "FOLDER2", "Two", "t").unwrap();
+                } else {
+                    clear_destination(&db).unwrap();
+                }
+            }),
+        };
+        run(&a.r(), &p, &dest, "P", 25).unwrap();
+        assert_eq!(*p.puts.lock().unwrap(), 1, "it went on sending to the old place");
+        // The file that was under way isn't taken for one that's in the new place.
+        let s = status(&a.db).unwrap();
+        assert_eq!((s.verified, s.written), (0, 0));
+        assert_eq!(s.destination.is_some(), elsewhere);
+        let left: i64 =
+            a.db.conn
+                .query_row("SELECT (SELECT COUNT(*) FROM remote_mappings) + (SELECT COUNT(*) FROM backup_manifests)", [], |r| r.get(0))
+                .unwrap();
+        assert_eq!(left, 0);
+    }
 }
 
 #[test]

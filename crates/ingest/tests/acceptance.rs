@@ -14,6 +14,7 @@ use ingest::txn::{Options, Release};
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -169,6 +170,104 @@ fn at1_download_is_organised_and_renamed_through_the_real_watcher() {
             )
             .unwrap();
     assert!(filed.contains("as P1.3 Lab - Motion Graphs.pdf"), "{filed}");
+}
+
+/// What the watchers of one library said, in order: "first started", "first review", "second started".
+type Said = Arc<Mutex<Vec<String>>>;
+
+/// A watcher for this library in place of `old`. `hold`: the kind of event at which it stands still, busy,
+/// until it's let go on.
+fn watcher(
+    e: &Env,
+    name: &'static str,
+    old: Option<ingest::Engine>,
+    said: &Said,
+    hold: Option<(&'static str, Receiver<()>)>,
+) -> ingest::Engine {
+    let said = said.clone();
+    let hold = hold.map(|(kind, go_on)| (kind, Mutex::new(go_on)));
+    ingest::start_after(
+        old,
+        ingest::EngineSetup {
+            profile_id: "p".into(),
+            db: open_profile_db(&e.d.path().join("t.db")).unwrap(),
+            library: Library::new(e.lib.root()).unwrap(),
+            pack: Some(RulePack::embedded()),
+            thresholds: Thresholds::default(),
+            folders: vec![e.folder.clone()],
+        },
+        Arc::new(move |ev| {
+            said.lock().unwrap().push(format!("{name} {}", ev.kind));
+            if let Some((_, go_on)) = hold.as_ref().filter(|(kind, _)| *kind == ev.kind) {
+                let _ = go_on.lock().unwrap().recv_timeout(Duration::from_secs(10));
+            }
+        }),
+    )
+}
+
+fn until(said: &Said, what: impl Fn(&[String]) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while !what(&said.lock().unwrap()) {
+        assert!(Instant::now() < deadline, "{:?}", said.lock().unwrap());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// New rules restart the watcher, also while it looks through the library for the first time. Everything on
+/// screen used to wait for that: 82 s for a library of 2,000 documents.
+#[test]
+fn a_new_watcher_waits_for_the_old_one_by_itself() {
+    let e = env();
+    let said = Said::default();
+    let (go_on, wait) = channel();
+    let first = watcher(&e, "first", None, &said, Some(("started", wait)));
+    until(&said, |s| s == ["first started"]);
+    let asked = Instant::now();
+    let second = watcher(&e, "second", Some(first), &said, None);
+    let third = watcher(&e, "third", Some(second), &said, None);
+    assert!(
+        asked.elapsed() < Duration::from_secs(1),
+        "kept waiting for {:?}",
+        asked.elapsed()
+    );
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!(
+        *said.lock().unwrap(),
+        ["first started"],
+        "two watchers at work in one library"
+    );
+    go_on.send(()).unwrap();
+    until(&said, |s| s.len() > 1);
+    drop(third);
+    assert_eq!(*said.lock().unwrap(), ["first started", "third started"]);
+}
+
+#[test]
+fn a_watcher_that_is_replaced_finishes_the_file_in_hand_and_leaves_the_rest() {
+    let e = env();
+    for n in 1..=4 {
+        e.drop_file(&format!("scan000{n}.pdf"), &[n; 64]);
+    }
+    let said = Said::default();
+    let (go_on, wait) = channel();
+    let first = watcher(&e, "first", None, &said, Some(("review", wait)));
+    until(&said, |s| s.contains(&"first review".into()));
+    let second = watcher(&e, "second", Some(first), &said, None);
+    go_on.send(()).unwrap();
+    until(&said, |s| s.iter().filter(|x| x.ends_with("review")).count() == 4);
+    drop(second);
+    assert_eq!(
+        *said.lock().unwrap(),
+        [
+            "first started",
+            "first review",
+            "second started",
+            "second review",
+            "second review",
+            "second review"
+        ]
+    );
+    assert_eq!(inbox(&e.db).unwrap().len(), 4, "each file waits once");
 }
 
 #[test]

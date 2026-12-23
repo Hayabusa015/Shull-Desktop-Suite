@@ -4,14 +4,15 @@
 //! `AppState::active()`. Long network work runs off the UI thread.
 
 use crate::backup_worker::{built_in_client, oauth_client, provider_for};
+use crate::commands::{apart, change, off_thread, revs};
 use crate::state::AppState;
 use drive_api::{CredentialStore, DriveApi, Endpoints, OAuthClient, Options, TokenStore};
 use drive_provider::{destination_folder_name, detect_drive_roots, DesktopFolder};
 use ingest::backup::{self, BackupStatus, NewerInBackup, RebuildStats};
 use ingest::resources::{self, Revs};
-use ingest::txn::RecycleBin;
 use serde::Serialize;
-use settings::ProfileKind;
+use classify::RulePack;
+use settings::OpenProfile;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -40,31 +41,38 @@ pub struct BackupView {
     pub signed_in: bool,
 }
 
+/// Looks for Google Drive under every drive letter: one that stands for a network drive which isn't there
+/// just now takes Windows a long time to give up on.
 #[tauri::command]
-pub fn backup_view(state: S) -> Cmd<BackupView> {
-    let s = lock(&state);
-    let p = s.active()?;
-    let status = backup::status(&p.db)?;
-    let signed_in = CredentialStore::for_profile(&p.id).get().is_some();
-    Ok(BackupView {
-        status,
-        drive_roots: detect_drive_roots()
-            .into_iter()
-            .map(|p| p.display().to_string())
-            .collect(),
-        folder_name: destination_folder_name(&p.name),
-        google_available: oauth_client(&s.store).is_some(),
-        signed_in,
+pub async fn backup_view(app: AppHandle) -> Cmd<BackupView> {
+    off_thread(move || {
+        let (id, name, status, google_available) = {
+            let state = app.state::<Mutex<AppState>>();
+            let s = lock(&state);
+            let p = s.active()?;
+            let google = oauth_client(&s.store).is_some();
+            (p.id.clone(), p.name.clone(), backup::status(&p.db)?, google)
+        };
+        Ok(BackupView {
+            status,
+            drive_roots: detect_drive_roots()
+                .into_iter()
+                .map(|p| p.display().to_string())
+                .collect(),
+            folder_name: destination_folder_name(&name),
+            google_available,
+            signed_in: CredentialStore::for_profile(&id).get().is_some(),
+        })
     })
+    .await
 }
 
 /// Back up into a Google Drive for Desktop folder. `root` is the Drive folder ("G:\My Drive");
 /// File Butler uses its own "Shull File Butler\<profile>" folder inside it.
 #[tauri::command]
-pub fn backup_use_folder(state: S, root: String) -> Cmd<BackupStatus> {
-    let mut s = lock(&state);
-    let (pid, status) = {
-        let p = s.active()?;
+pub async fn backup_use_folder(app: AppHandle, root: String) -> Cmd<BackupStatus> {
+    off_thread(move || {
+        let (p, _) = apart(&app)?;
         let root = PathBuf::from(root.trim());
         if !root.is_dir() {
             return Err(format!(
@@ -74,7 +82,7 @@ pub fn backup_use_folder(state: S, root: String) -> Cmd<BackupStatus> {
         }
         let dest =
             root.join(destination_folder_name(&p.name).replace('/', std::path::MAIN_SEPARATOR_STR));
-        s.outside_links(&dest)?;
+        lock(&app.state()).outside_links(&dest)?;
         drive_provider::check_destination_name(&dest.to_string_lossy())
             .map_err(|e| e.to_string())?;
         if file_registry::paths::overlaps(&dest, p.library.root()) {
@@ -96,10 +104,10 @@ pub fn backup_use_folder(state: S, root: String) -> Cmd<BackupStatus> {
             &dest.to_string_lossy(),
             &token,
         )?;
-        (p.id.clone(), backup::status(&p.db)?)
-    };
-    s.restart_backup(&pid);
-    Ok(status)
+        lock(&app.state()).restart_backup(&p.id);
+        backup::status(&p.db)
+    })
+    .await
 }
 
 /// Sign in to Google in the browser, then use "Shull File Butler/<profile>" in My Drive.
@@ -187,60 +195,56 @@ pub fn backup_file_states(state: S, folder: String) -> Cmd<BTreeMap<String, Stri
     backup::file_states(&lock(&state).active()?.db, &folder)
 }
 
-/// Run `f` with the active profile and its provider, off the UI thread.
-async fn with_provider<T: Send + 'static>(
-    app: AppHandle,
+/// Run `f` with the open library and its backup.
+fn with_provider<T>(
+    app: &AppHandle,
+    p: &OpenProfile,
+    pack: &RulePack,
     f: impl FnOnce(
-            &Revs,
-            &dyn drive_provider::BackupProvider,
-            &backup::Destination,
-            &str,
-        ) -> Result<T, String>
-        + Send
-        + 'static,
+        &Revs,
+        &dyn drive_provider::BackupProvider,
+        &backup::Destination,
+        &str,
+    ) -> Result<T, String>,
 ) -> Cmd<T> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let st = app.state::<Mutex<AppState>>();
-        let s = st.lock().unwrap_or_else(|p| p.into_inner());
-        let p = s.active()?;
-        if p.library.is_in_drive() {
-            return Err("This library is in Google Drive, which is its backup.".into());
-        }
-        let dest = backup::destination(&p.db)?.ok_or("Backup isn't set up for this profile.")?;
-        let provider = provider_for(&dest, &p.id, oauth_client(&s.store).as_ref())?;
-        let pack = (p.kind == ProfileKind::Teaching).then_some(&s.pack);
-        let r = Revs {
-            db: &p.db,
-            lib: &p.library,
-            pack,
-            release: &RecycleBin,
-        };
-        f(&r, provider.as_ref(), &dest, &p.id)
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    if p.library.is_in_drive() {
+        return Err("This library is in Google Drive, which is its backup.".into());
+    }
+    let dest = backup::destination(&p.db)?.ok_or("Backup isn't set up for this profile.")?;
+    let oauth = oauth_client(&lock(&app.state()).store);
+    let provider = provider_for(&dest, &p.id, oauth.as_ref())?;
+    f(&revs(p, pack), provider.as_ref(), &dest, &p.id)
 }
 
 #[tauri::command]
 pub async fn backup_verify(app: AppHandle) -> Cmd<BTreeMap<String, u32>> {
-    with_provider(app, |r, p, d, _| backup::verify_all(r, p, d)).await
+    off_thread(move || {
+        let (p, pack) = apart(&app)?;
+        with_provider(&app, &p, &pack, |r, p, d, _| backup::verify_all(r, p, d))
+    })
+    .await
 }
 
 /// Files whose backup has a newer version made on another computer.
 #[tauri::command]
 pub async fn backup_newer(app: AppHandle) -> Cmd<Vec<NewerInBackup>> {
-    with_provider(app, |r, p, _, pid| {
-        let ms = backup::read_manifests(p, pid)?;
-        backup::newer_in_backup(r.db, &ms)
+    off_thread(move || {
+        let (p, pack) = apart(&app)?;
+        with_provider(&app, &p, &pack, |r, p, _, pid| {
+            let ms = backup::read_manifests(p, pid)?;
+            backup::newer_in_backup(r.db, &ms)
+        })
     })
     .await
 }
 
 #[tauri::command]
 pub async fn backup_refresh(app: AppHandle, file_id: String) -> Cmd<String> {
-    with_provider(app, move |r, p, _, pid| {
-        let ms = backup::read_manifests(p, pid)?;
-        backup::refresh(r, p, &ms, &file_id)
+    change(app.clone(), move |p, pack| {
+        with_provider(&app, p, pack, |r, p, _, pid| {
+            let ms = backup::read_manifests(p, pid)?;
+            backup::refresh(r, p, &ms, &file_id)
+        })
     })
     .await
 }
@@ -249,7 +253,7 @@ pub async fn backup_refresh(app: AppHandle, file_id: String) -> Cmd<String> {
 /// back any files missing from the library. Refused if this profile already tracks files.
 #[tauri::command]
 pub async fn backup_recover(app: AppHandle) -> Cmd<RebuildStats> {
-    with_provider(app, |r, p, d, pid| {
+    change(app.clone(), move |p, pack| with_provider(&app, p, pack, |r, p, d, pid| {
         let tracked: i64 = r.db.conn.query_row("SELECT COUNT(*) FROM revisions", [], |x| x.get(0)).map_err(|e| e.to_string())?;
         let ms = backup::read_manifests(p, pid)?;
         if ms.is_empty() {
@@ -269,7 +273,7 @@ pub async fn backup_recover(app: AppHandle) -> Cmd<RebuildStats> {
         }
         let _ = resources::sweep(r);
         Ok(st)
-    })
+    }))
     .await
 }
 

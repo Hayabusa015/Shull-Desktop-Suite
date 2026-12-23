@@ -380,7 +380,8 @@ fn read_cf(settings: Option<PathBuf>) -> Option<CfSnap> {
     })
 }
 
-fn snapshot(app: &AppHandle, st: &AppState) -> Cmd<Snapshot> {
+/// What the app itself knows: every library, and the SHULL Science folder the open one uses, if it says.
+fn known(st: &AppState) -> Cmd<(Vec<LibrarySnap>, Option<PathBuf>)> {
     let active = st.active.as_ref();
     let mut libraries = Vec::new();
     for p in st.store.list_profiles().map_err(|e| e.to_string())? {
@@ -406,19 +407,29 @@ fn snapshot(app: &AppHandle, st: &AppState) -> Cmd<Snapshot> {
         }
         libraries.push(lib);
     }
+    let chosen = active
+        .filter(|o| o.kind == ProfileKind::Teaching)
+        .and_then(|o| {
+            if o.library.is_in_drive() {
+                return Some(o.library.root().to_path_buf());
+            }
+            filing::shull_science(&o.db).map(PathBuf::from)
+        });
+    Ok((libraries, chosen))
+}
+
+/// Looks for Google Drive under every drive letter, which can take long: only `known` needs the lock.
+fn snapshot(app: &AppHandle) -> Cmd<Snapshot> {
+    let ((libraries, chosen), pack) = {
+        let st = app.state::<Mutex<AppState>>();
+        let st = st.lock().unwrap_or_else(|p| p.into_inner());
+        (known(&st)?, st.pack.clone())
+    };
     let (shull_science, shull_science_problem) = {
-        let chosen = active
-            .filter(|o| o.kind == ProfileKind::Teaching)
-            .and_then(|o| {
-                if o.library.is_in_drive() {
-                    return Some(o.library.root().to_path_buf());
-                }
-                filing::shull_science(&o.db).map(PathBuf::from)
-            });
-        let in_use = chosen.or_else(|| filing::detect_shull_science(&st.pack));
+        let in_use = chosen.or_else(|| filing::detect_shull_science(&pack));
         let problem = match &in_use {
             None => Some("No SHULL Science folder was found in Google Drive for Desktop. If it's somewhere else, choose it.".to_string()),
-            Some(d) => filing::check_shull_science(d, &st.pack).err(),
+            Some(d) => filing::check_shull_science(d, &pack).err(),
         };
         // A folder that fails the check is still SHULL Science for the library-overlap test.
         (
@@ -443,13 +454,7 @@ fn snapshot(app: &AppHandle, st: &AppState) -> Cmd<Snapshot> {
 /// Look across both apps and every library, and say what is wrong.
 #[tauri::command]
 pub async fn setup_health(app: AppHandle) -> Cmd<SetupHealth> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let st = app.state::<Mutex<AppState>>();
-        let s = st.lock().unwrap_or_else(|p| p.into_inner());
-        snapshot(&app, &s).map(|snap| diagnose(&snap))
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    crate::commands::off_thread(move || snapshot(&app).map(|snap| diagnose(&snap))).await
 }
 
 #[cfg(test)]

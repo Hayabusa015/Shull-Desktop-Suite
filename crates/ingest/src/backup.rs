@@ -216,6 +216,10 @@ pub fn run(
     };
     let mut touched = HashSet::new();
     for j in jobs {
+        // Turned off meanwhile, or changed to another place: nothing more goes to this one.
+        if destination(r.db)?.map(|d| d.id).as_ref() != Some(&dest.id) {
+            return Ok(st);
+        }
         match run_one(r, provider, dest, profile_id, &j) {
             Ok(Some((verified, resource_id))) => {
                 if verified {

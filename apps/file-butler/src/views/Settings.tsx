@@ -13,6 +13,7 @@ import { ContentFactorySettings } from './ContentFactorySettings';
 import { AsyncButton } from '../components/AsyncButton';
 import { ConfirmDialog } from '../components/Dialogs';
 import { UpdatesCard } from '../components/UpdatesCard';
+import { Loading } from '../components/Loading';
 
 const pages = [
   ['storage', HardDrive, 'Storage & sync', 'Fenix, Drive, backup'],
@@ -242,7 +243,7 @@ export function Settings({ profiles, onProfiles, theme, setTheme, onChecked, not
                 </div>
               )}
             </>
-          ) : <p>Loading…</p>}
+          ) : <Loading />}
 
         </section>
         <section hidden={!on('google')} className="card">

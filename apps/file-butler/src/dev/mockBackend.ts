@@ -446,6 +446,9 @@ function rulePack() {
 
 export async function mockCall(cmd: string, a: Record<string, any> = {}): Promise<unknown> {
   await new Promise((r) => setTimeout(r, 30));
+  // A test can keep a command waiting, as a slow disk or a question from Windows would.
+  const held = window as { previewHold?: (cmd: string, args: Record<string, unknown>) => boolean };
+  while (held.previewHold?.(cmd, a)) await new Promise((r) => setTimeout(r, 30));
   switch (cmd) {
     case 'app_info':
       return { version: '0.1.0-preview', deviceId: 'PREVIEW', dataDir: '(preview: in memory)', rulePack: rulePack() };

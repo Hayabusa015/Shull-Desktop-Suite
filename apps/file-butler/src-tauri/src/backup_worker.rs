@@ -75,19 +75,27 @@ impl BackupWorker {
     pub fn poke(&self) {
         let _ = self.wake.send(());
     }
+
+    /// Tell it to stop. Doesn't wait until it has: dropping it does.
+    pub fn stop(&self) {
+        self.stop.store(true, Ordering::SeqCst);
+        let _ = self.wake.send(());
+    }
 }
 
 impl Drop for BackupWorker {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::SeqCst);
-        let _ = self.wake.send(());
+        self.stop();
         if let Some(h) = self.handle.take() {
             let _ = h.join();
         }
     }
 }
 
-pub fn start(
+/// Start a library's worker in place of `old`: it begins when that one has stopped, and waits for it in its
+/// own thread (see `ingest::start_after`).
+pub fn start_after(
+    old: Option<BackupWorker>,
     profile_id: String,
     db: ProfileDb,
     library: Library,
@@ -95,12 +103,20 @@ pub fn start(
     oauth: Option<OAuthClient>,
     notify: Notify,
 ) -> BackupWorker {
+    if let Some(w) = &old {
+        w.stop();
+    }
     let stop = Arc::new(AtomicBool::new(false));
     let (tx, rx) = channel::<()>();
     let stop2 = stop.clone();
     let handle = std::thread::Builder::new()
         .name(format!("backup-{profile_id}"))
         .spawn(move || {
+            drop(old);
+            let stopping = || stop2.load(Ordering::SeqCst);
+            if stopping() {
+                return;
+            }
             let emit = |kind: &str, summary: String| notify(EngineEvent { profile_id: profile_id.clone(), kind: kind.into(), summary });
             let release = RecycleBin;
             let mut last_stop: Option<String> = None;
@@ -112,9 +128,12 @@ pub fn start(
             }
             let _ = ingest::search::forget_unread_scans(&db, pack.is_none());
             let mut answered = None;
-            while !stop2.load(Ordering::SeqCst) {
+            while !stopping() {
                 let revs = Revs { db: &db, lib: &library, pack: pack.as_ref(), release: &release };
                 let _ = resources::sweep(&revs);
+                if stopping() {
+                    break;
+                }
                 // A library in Google Drive is already the same folder on every PC, and Google keeps
                 // its earlier versions: no Home and school sync, no backup copy (ADR-0029).
                 let one = library.is_in_drive();
@@ -132,7 +151,7 @@ pub fn start(
                 let private = pack.is_none();
                 let mut more = true;
                 for _ in 0..30 {
-                    if stop2.load(Ordering::SeqCst) || !more {
+                    if stopping() || !more {
                         break;
                     }
                     more = matches!(ingest::search::update(&db, &library, private, Duration::from_secs(4)), Ok(s) if s.pending > 0);
@@ -142,7 +161,7 @@ pub fn start(
                         Ok(p) => {
                             let (mut done, mut stopped) = (0u32, None);
                             for _ in 0..200 {
-                                if stop2.load(Ordering::SeqCst) {
+                                if stopping() {
                                     break;
                                 }
                                 match backup::run(&revs, p.as_ref(), &dest, &profile_id, 25) {
@@ -161,6 +180,9 @@ pub fn start(
                                         break;
                                     }
                                 }
+                            }
+                            if stopping() {
+                                break; // the backup folder may be another one by now
                             }
                             if done > 0 {
                                 emit("backup", format!("Backed up {done} file{}", if done == 1 { "" } else { "s" }));
@@ -188,7 +210,7 @@ pub fn start(
                 if report.is_some() {
                     // Wake for a revision request without re-scanning the library on each poll.
                     for _ in 0..30 {
-                        if stop2.load(Ordering::SeqCst) || !matches!(rx.recv_timeout(Duration::from_secs(2)), Err(RecvTimeoutError::Timeout)) || ingest::sync::request(&db) != answered {
+                        if stopping() || !matches!(rx.recv_timeout(Duration::from_secs(2)), Err(RecvTimeoutError::Timeout)) || ingest::sync::request(&db) != answered {
                             break;
                         }
                     }

@@ -7,6 +7,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import type { GroupBy, InboxGroup, ManyResult } from '@shull/shared-types';
 import { api, onInboxMany } from '../api';
 import { FolderChooser } from '../components/FolderChooser';
+import { Loading } from '../components/Loading';
 import { ArrowRight, Check, CircleAlert, EyeOff, FileStack, FolderOpen, ListChecks } from '../lib/icons';
 import { soft } from '../lib/motion';
 
@@ -128,7 +129,7 @@ export function InboxGroups({ notify, onChanged }: { notify: (m: string) => void
         </div>
         {groups && <span className="route-note">{groups.length} group{groups.length === 1 ? '' : 's'} · {groups.reduce((n, g) => n + g.count, 0)} files</span>}
       </div>
-      {!groups ? <p>Loading…</p> : groups.length === 0 ? (
+      {!groups ? <Loading /> : groups.length === 0 ? (
         <div className="empty"><Check size={26} aria-hidden /><div>Nothing waiting.</div></div>
       ) : (
         <ul className="groups" aria-label="Groups of waiting files">

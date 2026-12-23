@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Cloud, CloudOff, ExternalLink, FolderOpen, GitCompare, History, Link, MoreHorizontal, PenLine, RefreshCw, X } from '../lib/icons';
 import { FiledBadge } from '../components/FiledBadge';
 import { useHistory, versionCount, VersionHistory } from './VersionHistory';
@@ -10,7 +10,6 @@ import { previewFor } from '../lib/preview';
 import { useSmoothScroll } from '../lib/smooth';
 import { CourseIcon, FileIcon, typeLabel } from '../components/FileIcon';
 import type { MenuItem } from '../components/ContextMenu';
-import { useRef } from 'react';
 
 const COURSE: Record<string, string> = { chemistry: 'Chemistry', physics: 'Physics', geology: 'Geology' };
 
@@ -22,7 +21,10 @@ export function DetailsPanel({ entry, count, onClose, profile, summary, onOpen, 
 }) {
   const [history, reloadHistory] = useHistory(entry);
   const [filed, setFiled] = useState<FiledBadgeT | null>(null);
-  const loadFiled = useCallback(() => (!entry || entry.kind === 'folder' ? Promise.resolve(null) : api.filedBadge(entry.path)).then(setFiled).catch(() => setFiled(null)), [entry?.path, entry?.kind]);
+  const shown = useRef<string>();
+  shown.current = entry?.path;
+  const loadFiled = useCallback(() => (!entry || entry.kind === 'folder' ? Promise.resolve(null) : api.filedBadge(entry.path)).catch(() => null)
+    .then((f) => { if (shown.current === entry?.path) setFiled(f); }), [entry?.path, entry?.kind]);
   useEffect(() => { setFiled(null); loadFiled(); }, [loadFiled]);
   const versions = versionCount(history);
   const [bk, setBk] = useState<string | undefined>(undefined);

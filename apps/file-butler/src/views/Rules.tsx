@@ -9,6 +9,7 @@ import { api } from '../api';
 import { AsyncButton } from '../components/AsyncButton';
 import { ConfirmDialog } from '../components/Dialogs';
 import { FolderChooser } from '../components/FolderChooser';
+import { Loading } from '../components/Loading';
 import { ArrowDown, ArrowUp, Check, CircleAlert, ListChecks, PenLine, Plus, Trash2, X } from '../lib/icons';
 import { soft } from '../lib/motion';
 
@@ -131,7 +132,7 @@ export function Rules({ profile, notify }: { profile: ProfileSummary; notify: (m
       </div>
       <p className="page-sub">Your rules run first, top to bottom: the first one that matches decides. Test a rule on real file names before you turn it on.{teaching ? ' Anything your rules don’t catch goes to the Ember rules.' : ''}</p>
 
-      {rules === null ? <div className="route-note">Loading…</div> : rules.length === 0 ? (
+      {rules === null ? <Loading /> : rules.length === 0 ? (
         <div className="empty card"><ListChecks size={34} weight="duotone" /><div style={{ color: 'var(--text)', fontWeight: 650 }}>No rules yet</div>
           <div>Make one here, or tick “Always file … here” when you file something from the Inbox.</div></div>
       ) : (
