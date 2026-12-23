@@ -626,6 +626,8 @@ test('Generate: the ticket is written, Claude Code runs in the terminal, Finishe
   await page.evaluate(() => { window.__told = []; });
   await page.getByRole('button', { name: /Finished – hand to File Butler/ }).click();
   await page.locator('.qdetail .st.big', { hasText: 'waiting for File Butler' }).waitFor();
+  assert.equal(await page.locator('.qasking').count(), 0, 'handoff clears the pending question immediately');
+  assert.equal(await page.locator('#run-details').evaluate(el => el.open), false);
   const fin = JSON.parse(readFileSync(join(dir, 'finished.json'), 'utf8'));
   assert.deepEqual([fin.outcome, fin.claudeExitCode, fin.attempt], ['completed', 0, 1]);
   // File Butler writes its receipt: the job shows as ready to save.

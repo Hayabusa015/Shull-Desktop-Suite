@@ -58,7 +58,13 @@ export function install(app) {
       size: () => term.size(),
       autoFinish: () => state.settings.autoFinish !== false,
       standing: (ticket) => standingFor(state.settings, ticket),
-      onChange: () => { alerts(); renderQueueParts(); badge(); renderReviewParts(); refreshMap(); pushStatus(); },
+      onChange: () => {
+        // Drop a finished creator's question before drawing the next stage or announcing a new job.
+        // The terminal poll can still be 1.5 seconds away. setAsking redraws the queue itself.
+        if (state.asking && state.asking.id !== state.ctl.running) setAsking(null);
+        else renderQueueParts();
+        alerts(); badge(); renderReviewParts(); refreshMap(); pushStatus();
+      },
       onData: (id, d) => { if (state.viewJob === id) term.write(d); },
     });
     await state.ctl.refresh().catch(fail);
