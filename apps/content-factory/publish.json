@@ -88,6 +88,14 @@
       "path": "apps/content-factory/src/views/opencheck.mjs"
     },
     {
+      "as": "src/views/limits.mjs",
+      "path": "apps/content-factory/src/views/limits.mjs"
+    },
+    {
+      "as": "src/run/limits.mjs",
+      "path": "apps/content-factory/src/run/limits.mjs"
+    },
+    {
       "as": "src/views/search.mjs",
       "path": "apps/content-factory/src/views/search.mjs"
     },

@@ -29,8 +29,8 @@ before(async () => {
 });
 after(async () => { await browser?.close(); server?.closeAllConnections(); await new Promise((ok) => server.close(ok)); });
 
-async function open() {
-  const page = await browser.newPage({ viewport: { width: 1360, height: 860 }, colorScheme: 'dark', reducedMotion: 'reduce' });
+async function open({ limits = null, scale = 1 } = {}) {
+  const page = await browser.newPage({ viewport: { width: 1360, height: 860 }, colorScheme: 'dark', reducedMotion: 'reduce', deviceScaleFactor: scale });
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   // Isolate curriculum loading only: use the committed rule pack, without fetching or altering WorkWork.
@@ -62,6 +62,21 @@ async function open() {
       pty:{spawn:()=>{throw Error('Layout tests must not start a job');}},
       shell:{openPath:async()=>{},showItemInFolder:async()=>{}}
     };
+    window.__limits = ${JSON.stringify(limits)};
+    if (window.__limits) {
+      const plain = desktop.childProcess.exec;
+      window.__asked = [];
+      desktop.childProcess.exec = async (c, o) => {
+        if (c.includes('/usage')) { window.__asked.push('claude'); return {code:0,stderr:'',stdout:window.__limits.claude}; }
+        return c === 'codex login status' ? {code:0,stdout:'Logged in using ChatGPT',stderr:''} : plain(c, o);
+      };
+      desktop.childProcess.spawn = (cmd) => {
+        const hear = [], say = (m) => setTimeout(() => hear.forEach((f) => f(JSON.stringify(m) + '\\n')), 5);
+        if (cmd === 'codex app-server') window.__asked.push('codex');
+        return { pid: Promise.resolve(1), stdout: {on:(_, f) => hear.push(f)}, stderr: {on(){}}, on(){}, kill: async () => { window.__asked.push('ended'); },
+          stdin: { end: async () => {}, write: async (l) => { const m = JSON.parse(l); if (cmd !== 'codex app-server') return; if (m.id === 1) say({id:1,result:{}}); if (m.id === 2) say({id:2,result:{rateLimits:window.__limits.codex}}); } } };
+      };
+    }
     window.claude={use:async n=>n==='desktop'?desktop:n==='db'?db.db:n==='user'?{id:async()=> 'layout-user'}:null};
   ` });
   await page.goto(url);
@@ -158,6 +173,43 @@ test('Queue paths wrap with fallback fonts in a narrow window', async () => {
     await fits(page, 'fallback Queue');
     const foot = await page.locator('#qfoot').evaluate(el => ({width:el.clientWidth, scroll:el.scrollWidth}));
     assert.ok(foot.scroll <= foot.width + 1, 'the job folder path wraps inside its panel');
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});
+
+test("the plans' limits show at the foot of the menu, and a press reads them again", async () => {
+  const soon = new Date(Date.now() + 2 * 3600e3), later = new Date(Date.now() + 4 * 864e5);
+  const said = (d) => `${d.toLocaleString('en-US', { month: 'short' })} ${d.getDate()} at ${d.getHours() % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')}${d.getHours() < 12 ? 'am' : 'pm'}`;
+  const report = (five, week) => `Current session: ${five}% used · resets ${said(soon)} (UTC)\nCurrent week (all models): ${week}% used · resets ${said(later)} (UTC)\n`;
+  const codex = { primary: { usedPercent: 81, windowDurationMins: 300, resetsAt: Math.round(soon / 1000) }, secondary: { usedPercent: 12, windowDurationMins: 10080, resetsAt: Math.round(later / 1000) } };
+  const { page, errors } = await open({ limits: { claude: report(38, 93), codex }, scale: process.env.SHOT_DIR ? 2 : 1 });
+  try {
+    const card = page.locator('#limits');
+    await page.waitForFunction(() => document.querySelectorAll('#limits .limwho').length === 2 && !document.querySelector('#limits').textContent.includes('Checking'));
+    assert.deepEqual(await card.locator('.lim b').allTextContents(), ['38%', '93%', '81%', '12%']);
+    assert.deepEqual(await card.locator('.lim').evaluateAll((l) => l.map((x) => x.dataset.level)), ['ok', 'high', 'warn', 'ok']);
+    assert.match(await card.locator('.lim').first().getAttribute('title'), /^Claude, 5 hours: 38% used, starts over /);
+    await capture(page, 'limits');
+    for (const width of [1360, 1000]) for (const height of [860, 640]) {
+      await page.setViewportSize({ width, height });
+      const cut = await card.locator('.lim > span:not(.sr-only):not(.limbar)').evaluateAll((l) => l.filter((x) => x.scrollWidth > x.clientWidth + 1).map((x) => x.textContent));
+      assert.deepEqual(cut, [], `${width}x${height}: cut off`);
+      const [a, b] = [await card.boundingBox(), await page.locator('#status').boundingBox()];
+      assert.ok(a.y + a.height <= b.y, 'above the status, not over it');
+      assert.ok(b.y + b.height <= height, `${width}x${height}: the status is off the bottom (${Math.round(b.y + b.height)})`);
+      await capture(page, `limits-${width}x${height}`);
+    }
+    await page.evaluate((r) => { window.__limits.claude = r; }, report(40, 94));
+    await card.click();
+    await page.waitForFunction(() => document.querySelector('#limits .lim b').textContent === '40%');
+    // Codex stops answering: its last figures stay for now, and nothing is made up.
+    await page.evaluate(() => { window.__limits.codex = null; });
+    await page.waitForFunction(() => !document.querySelector('#limits').textContent.includes('Checking'));
+    await card.click();
+    await page.waitForFunction(() => window.__asked.filter((x) => x === 'ended').length === 3 && !document.querySelector('#limits').textContent.includes('Checking'));
+    assert.equal(await card.locator('.lim b').nth(2).textContent(), '81%');
+    await page.setViewportSize({ width: 560, height: 800 });
+    assert.equal(await card.isVisible(), false, 'not in the narrow bar');
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
