@@ -355,7 +355,7 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
   :root:not([data-theme="light"]) :is(.hero, .qjtop, .td-class)[data-course="geology"] { --subject-art: url("./fenix/geology.webp"); }
   :is(.hero, .qjtop, .td-class)[data-course] {
     background-color: var(--surface);
-    background-image: linear-gradient(90deg, var(--surface) 26%, transparent 88%), var(--subject-art, none);
+    background-image: linear-gradient(90deg, var(--surface) var(--art-from, 26%), transparent var(--art-to, 88%)), var(--subject-art, none);
     background-size: 100% 100%, auto 100%;
     background-blend-mode: normal, screen;
     background-position: right center;
@@ -363,7 +363,7 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
     border-radius: var(--r-lg);
   }
   @media (max-width: 620px) { /* the words reach over the picture here */
-    .qjtop[data-course] { background-image: linear-gradient(90deg, var(--surface) 62%, transparent 135%), var(--subject-art, none); }
+    .qjtop[data-course] { --art-from: 62%; --art-to: 135%; }
   }
   .tab[aria-current], .tree-row[aria-current="true"], .qitem[aria-current=true], .trow[aria-selected=true] {
     background: linear-gradient(100deg, color-mix(in srgb, var(--fx-fire) 11%, var(--surface)), var(--surface));

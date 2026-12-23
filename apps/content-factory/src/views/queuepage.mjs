@@ -109,14 +109,16 @@ export function install(app) {
     el.dataset.id = run?.id ?? '';
     if (!run) { patch(el, ''); return; }
     const { job } = run, attempt = c.queue.runs[run.id]?.attempt ?? 1, n = named(run);
-    patch(el, `<div class="qjtop" data-course="${esc(job.ticket.course)}" data-job="${esc(run.id)}"><div class="qjob"></div><div id="qprog"></div><div id="qteam" class="qteam"></div><div class="qsay"></div></div>
+    // Only the title and the buttons lie on the course picture. What moves goes under it: how far it is, who is on it, and a question.
+    patch(el, `<div class="qjtop" data-course="${esc(job.ticket.course)}" data-job="${esc(run.id)}"><div class="qjob"></div><div class="qsay"></div></div>
+      <div id="qprog"></div><div id="qteam" class="qteam"></div><div class="qask"></div>
       <div class="qouts"></div><div class="qhost" data-id="${esc(run.id)}"></div>`);
     patch(el.querySelector('.qjob'), `${jobIcon(job.ticket.template, 48)}<div><span class="st big ${run.tone}"><i></i>${esc(run.label)}</span>
       <h2>${n.both}</h2><p class="muted">${esc(n.where)} · ${count(outputsOf(job).length, 'file')} · ${esc(creatorOf(run))}${attempt > 1 ? ` · attempt ${attempt}` : ''}</p>${picturesLine(run)}</div>`);
     const asked = state.asking?.id === run.id;
     el.classList.toggle('asking', asked);
-    patch(el.querySelector('.qsay'), `${asked ? notice(`<strong>${c.queue.runs[run.id]?.provider === 'codex' ? 'Codex' : 'Claude'} is waiting for your answer.</strong> ${esc(state.asking.q)} Click in the terminal below and choose one.`, { cls: 'qasking', role: 'status' }) : ''}
-      <div class="qacts">${c.stage !== 'pictures' ? btn(run, 'finish-job', `${icon('check', { size: 16 })}Finished – hand to Nest`, state.settings.autoFinish === false ? 'primary' : '') : ''}
+    patch(el.querySelector('.qask'), asked ? notice(`<strong>${c.queue.runs[run.id]?.provider === 'codex' ? 'Codex' : 'Claude'} is waiting for your answer.</strong> ${esc(state.asking.q)} Click in the terminal below and choose one.`, { cls: 'qasking', role: 'status' }) : '');
+    patch(el.querySelector('.qsay'), `<div class="qacts">${c.stage !== 'pictures' ? btn(run, 'finish-job', `${icon('check', { size: 16 })}Finished – hand to Nest`, state.settings.autoFinish === false ? 'primary' : '') : ''}
         ${btn(run, 'cancel', `${icon('x', { size: 16 })}Cancel`)}${watchButton(run, 'Watch it work')}</div>`);
     // While he watches, the files it has to make stand above the crew and the terminal. A question needs the terminal in sight.
     patch(el.querySelector('.qouts'), watching === run.id && !asked ? filesHtml(run) : '');

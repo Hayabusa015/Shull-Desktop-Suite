@@ -601,6 +601,12 @@ test('Generate: the ticket is written, Claude Code runs in the terminal, Finishe
   // The progress bar: an estimate, labelled so, that moves once the files exist.
   await page.locator('#qprog .prog .pseg').waitFor();
   assert.match(await page.locator('#qprog').textContent(), /so far/);
+  // The course picture stays clear (Matt, 2026-12-23): the bar, the helpers and a question start under it.
+  const underPicture = async (what) => {
+    const [pic, part] = await Promise.all(['#qnow .qjtop', what].map((s) => page.locator(s).first().boundingBox()));
+    assert.ok(part.y >= pic.y + pic.height, `${what} starts ${Math.round(pic.y + pic.height - part.y)}px up the picture`);
+  };
+  await underPicture('#qprog .prog');
   await page.waitForFunction(() => /Checking and finishing/.test(document.querySelector('#qprog')?.textContent ?? ''), null, { timeout: 15000 });
   // Only counted files show as progress (Matt, 2026-12-07: no invented percentages).
   assert.match(await page.locator('#qprog').textContent(), /2 of 2 files written/);
@@ -625,6 +631,7 @@ test('Generate: the ticket is written, Claude Code runs in the terminal, Finishe
   assert.match(await page.locator('#qcrew .crewhead').textContent(), /4 agents/);
   // The card itself says in one line who is busy, whether or not he watches.
   assert.match(await page.locator('#qteam').textContent(), /Designer\s*Writing P1\.2 Practice Set - Acceleration\.docx/);
+  await underPicture('#qteam .qmate');
   await page.locator('#qcrew').scrollIntoViewIfNeeded();
   await shot(page, 'cf-queue-crew');
   assert.equal(await page.evaluate(() => window.__badge), '1');
@@ -635,6 +642,7 @@ test('Generate: the ticket is written, Claude Code runs in the terminal, Finishe
   await page.evaluate((i) => window.__ptyEvent(i, 'data', '\r\n\u001b[1mBash command\u001b[0m\r\nDo you want to proceed?\r\n\u001b[36m❯\u001b[1C1.\u001b[1CYes\u001b[0m\r\n  2. No, and tell Claude what to do differently (esc)\r\n'), id);
   await page.locator('.qasking').waitFor({ timeout: 12000 });
   assert.match(await page.locator('.qasking').textContent(), /Claude is waiting for your answer\. Do you want to proceed\?/);
+  await underPicture('.qasking');
   await page.waitForFunction(() => document.querySelector('#qprog .progtop b')?.textContent === 'Waiting for your answer', null, { timeout: 5000 });
   assert.equal(await page.locator(`${menu('queue')} .tabcount.ask`).count(), 1);
   assert.deepEqual(await page.evaluate(() => window.__told), ['Practice Set (Physics · Unit 1 · Section 1.2) is waiting for your answer: Do you want to proceed?']);
