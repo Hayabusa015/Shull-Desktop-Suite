@@ -26,7 +26,7 @@ Open a course and a unit. Choose **Unit Overview** to see section cards in the c
 
 Nothing on the PC is moved or deleted. The old folder stays where it is, and isn't used any more. Do this once on each PC. The first time, Google Drive downloads every document so it can be searched. That can take a while.
 
-**After that there is nothing to sync.** Save a document at school, and it's in the same folder at home once Google Drive has it. The **SHULL Science** screen, and the check when the app opens, say:
+**After that there is nothing to sync.** Save a document at school, and it's in the same folder at home once Google Drive has it. The **Sync** screen (under Files), and the check when the app opens, say:
 
 - whether Google Drive is open on this PC
 - whether anything waits to be saved

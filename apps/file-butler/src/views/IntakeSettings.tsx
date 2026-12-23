@@ -30,7 +30,7 @@ export function IntakeSettings({ profile, notify }: { profile: ProfileSummary; n
 
   return (
     <section className="card" aria-labelledby="s-intake">
-      <h2 className="section" id="s-intake" style={{ marginTop: 0 }}>Watched folders · {profile.name}</h2>
+      <h2 className="section titled" id="s-intake" style={{ marginTop: 0 }}>Watched folders · {profile.name}</h2>
       <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 0 }}>
         New files here are organized once they finish downloading. A folder belongs to one profile only, and a library can't be watched.
       </p>

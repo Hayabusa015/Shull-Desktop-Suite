@@ -253,6 +253,42 @@ test('a PC that still has its own library: the check shows the way to SHULL Scie
   await page.close();
 });
 
+test('the Sync screen says what the opening check said, and Sync now asks again', async () => {
+  const { page, errors } = await open({ files: READY, query: '?drive=closed' });
+  await check(page).getByRole('button', { name: 'Continue' }).click();
+  await go(page, 'files');
+  await go(page, 'sync');
+  await at(page, 'sync');
+  const sync = page.locator('.syncpage'), asked = () => pc(page, () => window.__pc.asked.filter(([c]) => c === 'home_status').length);
+  await sync.getByRole('heading', { name: '2 things need a look' }).waitFor();
+  await sync.getByText('P4.2 Quiz.docx').waitFor();
+  assert.equal(await page.locator('.screen[data-screen=onehome], .screen[data-screen=backup]').count(), 0);
+  await shot(page, 'cf-sync-closed');
+  const before = await asked();
+  await sync.getByRole('button', { name: 'Sync now' }).click();
+  await sync.locator('[data-act=sync-now]:not([disabled])').waitFor();
+  assert.ok(await asked() > before);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('the settings for files are one screen of parts that open, without a menu of their own', async () => {
+  const { page, errors, screens } = await open({ files: READY, query: '?two' });
+  await check(page).getByRole('button', { name: 'Continue' }).click();
+  await go(page, 'files');
+  await screens.getByRole('button', { name: /Expand sidebar/ }).click();
+  await screens.locator('.sync-row').first().click(); // File Butler's own way to its settings
+  await screens.getByRole('heading', { name: 'Watched folders' }).waitFor();
+  assert.equal(await screens.locator('.settings-nav').count(), 0, 'no menu inside the menu');
+  assert.equal(await screens.locator('.settings-fold:not([hidden])').count(), 4);
+  await screens.locator('summary', { hasText: 'Scans, alerts' }).click();
+  const off = screens.locator('.switch input:disabled').first();
+  if (await off.count()) assert.equal(await off.evaluate((x) => getComputedStyle(x).opacity), '0', 'no checkbox behind the switch');
+  await shot(page, 'cf-settings-files');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('File Butler not updated yet: the check and the status line say so, and the check goes on once it is', async () => {
   const { [`${DATA}/bridge.json`]: bridge, ...older } = READY;
   const { page, errors } = await open({ files: older });

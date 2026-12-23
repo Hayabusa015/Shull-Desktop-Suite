@@ -1,11 +1,15 @@
 /* The check when this window opens (ADR-0029): is Google Drive open on this computer, is anything still waiting to
  * be saved, has every new document reached Google, does every unit have its folders. It starts File Butler, which
  * answers. WorkWork is brought up to date behind it, and Fenix itself when a new version is out. When all is well it
- * closes by itself; what needs a hand stays, with the button that sorts it out. It can be skipped at any moment. Part of the page: main.mjs calls install(app). */
+ * closes by itself; what needs a hand stays, with the button that sorts it out. It can be skipped at any moment.
+ * The Sync screen shows the same lines at any other time, with a button to do it all again. Part of the page: main.mjs
+ * calls install(app). */
 
 /** Longest it waits for an answer, or for documents still on their way to Google. */
 export const LIMIT = 15_000;
 const AGAIN = 1500, SEEN = 1100, READ = 3500;
+/** What needs a hand comes first, then what is still busy; what is fine is last. */
+const ORDER = { bad: 0, todo: 0, wait: 1, note: 2, ok: 3 };
 
 const many = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 const names = (list) => list.slice(0, 4).map((p) => p.split('/').pop()).concat(list.length > 4 ? [`and ${list.length - 4} more`] : []);
@@ -33,7 +37,7 @@ function fileLines(files, home, { late = false, error = '', library = null }) {
     : { state: 'bad', text: 'Google Drive isn’t open on this PC', more: 'Open Google Drive. What you save until then is kept, and goes in by itself.' }];
   if (home.waiting.length) out.push({ state: home.open && !late ? 'wait' : 'bad', text: `${many(home.waiting.length, 'document')} waiting to be saved`, names: names(home.waiting) });
   if (!home.open) return out;
-  if (home.uploading.length) out.push({ state: 'wait', text: `${many(home.uploading.length, 'new document')} going up to Google`, names: names(home.uploading) });
+  if (home.uploading.length) out.push({ state: 'wait', up: true, text: `${many(home.uploading.length, 'new document')} going up to Google`, names: names(home.uploading) });
   else if (home.uploaded) out.push({ state: 'ok', text: 'Every new document has reached Google' });
   out.push(home.missingFolders.length
     ? { state: 'todo', text: `${many(home.missingFolders.length, 'unit or section folder')} not made yet`, names: names(home.missingFolders), act: ['check-folders', 'Make them'] }
@@ -43,24 +47,79 @@ function fileLines(files, home, { late = false, error = '', library = null }) {
 /** Nothing left for a person to do: documents still going up need no one, once the time is up. */
 export const settled = (list, late) => list.every((l) => l.state === 'ok' || l.state === 'note' || (late && l.state === 'wait'));
 
+/** The one sentence over the lines, and how it stands: look, busy or ok. */
+export function headline(list) {
+  const hands = list.filter((l) => l.state === 'bad' || l.state === 'todo').length;
+  if (hands) return { tone: 'look', text: hands === 1 ? 'One thing needs a look' : `${hands} things need a look` };
+  const busy = list.filter((l) => l.state === 'wait');
+  if (busy.length) return { tone: 'busy', text: busy.every((l) => l.up) ? 'New documents are on their way' : 'Checking that everything is in sync' };
+  return { tone: 'ok', text: list.some((l) => l.state === 'note') ? 'Your documents are in sync' : 'Everything is in sync' };
+}
+
 export function install(app) {
   const { $, esc, icon, state } = app;
   const box = $('#opencheck');
-  let error = '', begun = 0, drawn = '';
+  let error = '', begun = 0, drawn = '', at = 0, syncing = false;
   const late = () => Date.now() - begun >= LIMIT;
   const now = () => lines(app.filesEngine().status(), state.home, { late: late(), error, library: state.openLibrary, also: [app.filesEngine().status().state === 'ready' && state.updated, state.work] });
   const MARK = { note: () => icon('info', { size: 16 }), ok: () => icon('check', { size: 15 }), wait: () => '<i class="dotwait"></i>', bad: () => icon('warn', { size: 17 }), todo: () => icon('folder', { size: 17 }) };
 
+  const rows = (list) => `<ul class="synclist" aria-live="polite">${[...list].sort((a, b) => ORDER[a.state] - ORDER[b.state]).map((l) => `<li data-state="${l.state}"><span class="cmark">${MARK[l.state]()}</span><div><strong>${esc(l.text)}</strong>${l.more ? `<p>${esc(l.more)}</p>` : ''}${l.names ? `<p>${l.names.map(esc).join('<br>')}</p>` : ''}</div>
+        ${l.act ? `<button type="button" class="btn primary press" data-act="${l.act[0]}">${esc(l.act[1])}</button>` : ''}</li>`).join('')}</ul>`;
+  const top = (h, tag, under = '') => `<div class="synctop" data-tone="${h.tone}"><span class="syncmark">${h.tone === 'ok' ? icon('check', { size: 26 }) : h.tone === 'look' ? icon('warn', { size: 26 }) : icon('refresh', { size: 26 })}</span><div><${tag}>${h.text}</${tag}>${under}</div></div>`;
+
   function draw() {
+    if (state.tab === 'sync') app.renderSync();
     if (!box.open) return;
-    const list = now(), done = settled(list, false), noted = list.some((l) => l.state === 'note'), stuck = list.some((l) => l.state === 'bad' || l.state === 'todo');
-    const html = `<h2>${done ? (noted ? 'Your files are in place' : 'Everything is in place') : stuck ? 'This needs a look' : 'Checking your files'}</h2>
-      <ul aria-live="polite">${list.map((l) => `<li data-state="${l.state}"><span class="cmark">${MARK[l.state]()}</span><div><strong>${esc(l.text)}</strong>${l.more ? `<p>${esc(l.more)}</p>` : ''}${l.names ? `<p>${l.names.map(esc).join('<br>')}</p>` : ''}
-        ${l.act ? `<button type="button" class="btn primary press" data-act="${l.act[0]}">${esc(l.act[1])}</button>` : ''}</div></li>`).join('')}</ul>
-      <button type="button" class="btn press" data-act="check-close">${stuck || done ? 'Continue' : 'Skip'}</button>`;
+    const list = now(), h = headline(list);
+    const html = `${top(h, 'h2')}${rows(list)}
+      <button type="button" class="btn press" data-act="check-close">${h.tone === 'busy' ? 'Skip' : 'Continue'}</button>`;
     if (html === drawn) return;
     drawn = html;
     box.innerHTML = html;
+  }
+
+  /* ---------- the Sync screen ---------- */
+  const clock = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  function syncView() {
+    const list = now(), h = headline(list), home = state.home, busy = syncing || app.filesEngine().status().state === 'updating';
+    const facts = [home?.oneHome && home.open && `${home.documents.toLocaleString()} documents in SHULL Science`, at && !busy && `checked at ${clock(at)}`].filter(Boolean).join(' · ');
+    return `<h1 class="page-title">Sync</h1>
+      <section class="card syncpage" aria-label="Sync">
+        <div class="synchead">${top(h, 'h2', facts ? `<p>${esc(facts[0].toUpperCase() + facts.slice(1))}</p>` : '')}
+          <button type="button" class="btn press${busy ? ' busy' : ''}" data-act="sync-now" ${busy ? 'disabled' : ''}>${icon('refresh', { size: 16 })}Sync now</button></div>
+        ${rows(list)}
+      </section>
+      ${home?.oneHome ? `<p class="syncfoot">Every PC opens this one folder in Google Drive:<br><span class="mono">${esc(home.folder)}</span></p>` : ''}`;
+  }
+  /** Draw the screen again when it says something new: a button someone is on keeps its place. */
+  function renderSync() {
+    const m = $('#main'), html = syncView();
+    if (m.hidden || (m.dataset.sync === html && m.querySelector('.syncpage'))) return;
+    const on = m.contains(document.activeElement) ? document.activeElement.dataset?.act : null;
+    m.innerHTML = m.dataset.sync = html;
+    if (on) m.querySelector(`[data-act="${on}"]`)?.focus({ preventScroll: true });
+  }
+  /** Everything the opening check does, at the press of a button. `all`: WorkWork as well, which asks GitHub. */
+  async function syncNow({ all = true } = {}) {
+    if (syncing || !state.sys) return;
+    syncing = true; begun = Date.now(); error = ''; draw();
+    try {
+      const work = all && state.checks?.workwork?.canPull ? app.freshWorkWork() : null;
+      await app.filesEngine().open();
+      while (app.filesEngine().status().state === 'ready') {
+        error = await app.checkHome();
+        draw();
+        if (late() || state.tab !== 'sync' || !lines(app.filesEngine().status(), state.home, { error, library: state.openLibrary }).some((l) => l.state === 'wait')) break;
+        await pause(AGAIN);
+      }
+      await work;
+    } finally { syncing = false; draw(); }
+  }
+  /** The screen was opened: what isn't known yet is asked for. */
+  function openSync() {
+    renderSync();
+    if (!state.home && !box.open) syncNow({ all: false }).catch(app.fail);
   }
 
   const pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -74,7 +133,7 @@ export function install(app) {
     }
   }
 
-  /** When the window opens: start File Butler and check. Nothing shows on a computer without it; This computer says that. */
+  /** When the window opens: start File Butler and check. Nothing shows on a computer without it; Settings says that. */
   async function openCheck() {
     if (!state.sys || !state.desktop?.childProcess?.spawn) return;
     const files = app.filesEngine(), usable = await files.here();
@@ -96,6 +155,7 @@ export function install(app) {
 
   async function checkAct(act) {
     if (act === 'check-close') box.close();
+    else if (act === 'sync-now') await syncNow();
     else if (act === 'check-home') { box.close(); app.show('onehome'); }
     else if (act === 'check-setup') { box.close(); app.show('files'); }
     else if (act === 'check-teaching') {
@@ -109,5 +169,7 @@ export function install(app) {
     return true;
   }
   box.addEventListener('click', (e) => { if (e.target === box) box.close(); });
-  Object.assign(app, { openCheck, checkAct, drawCheck: draw });
+  /** Google Drive answered: from here, or from File Butler's screens while they are open. */
+  const checked = () => { at = Date.now(); };
+  Object.assign(app, { openCheck, checkAct, drawCheck: draw, openSync, renderSync, checked });
 }

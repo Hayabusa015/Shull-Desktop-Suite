@@ -45,6 +45,7 @@ export function install(app) {
       was = s.state;
       draw();
       app.renderStatus();
+      app.drawCheck();
     });
     return engine;
   }
@@ -64,7 +65,7 @@ export function install(app) {
       .then(async (how) => {
         if (!began) return;
         state.updated = how === 'updated' ? { state: 'ok', text: `${APP} was updated` }
-          : { state: 'note', text: `${APP} couldn’t update itself`, more: how === 'offline' ? 'The new version couldn’t be fetched. The last one works as before, and it tries again the next time you open it.' : 'The last version works as before. It tries again tomorrow, or press Update under Settings, This computer.' };
+          : { state: 'note', text: `${APP} couldn’t update itself`, more: how === 'offline' ? 'The new version couldn’t be fetched. The last one works as before, and it tries again the next time you open it.' : 'The last version works as before. It tries again tomorrow, or press Update in Settings, under Programs and folders.' };
         state.settings.fileButlerUpdate = how === 'failed' ? { version: wanted.version, at: Date.now() } : undefined;
         saveSettings(state.sys, state.settings).catch(() => {});
         await theEngine().open();
@@ -151,13 +152,15 @@ export function install(app) {
   /** How SHULL Science in Google Drive is (ADR-0029): from File Butler's screens while they are open, else asked for here.
    * `library`: why it can't be told, when that is no fault: 'none' on a PC without a library, 'personal' with that one open. */
   function homeIs(home, library = null) {
-    if (JSON.stringify([home, library]) === JSON.stringify([state.home, state.openLibrary ?? null])) return;
+    if (home) app.checked();
+    if (JSON.stringify([home, library]) === JSON.stringify([state.home, state.openLibrary ?? null])) { app.drawCheck(); return; }
     const moved = state.home?.oneHome !== home?.oneHome;
     state.home = home;
     state.openLibrary = library;
     // Backup is a screen of a library on this PC only.
     if (home?.oneHome && state.tab === 'backup') app.show('filesettings'); else if (moved) app.renderTabs();
     app.renderStatus();
+    app.drawCheck();
   }
   /** Ask now. Says why it couldn't be told, or nothing. */
   async function checkHome() {
@@ -186,6 +189,8 @@ export function install(app) {
   function follow(to) {
     const screen = screenFor(to);
     if (!screen) return;
+    // Bringing the documents together is done once; from then on Sync says how they are.
+    if (screen === 'onehome' && state.home?.oneHome && state.tab !== 'onehome') { app.show('sync'); return; }
     if (!DRAWN[screen]) { app.show(screen); return; }
     view = to;
     app.showing(screen);
@@ -278,11 +283,11 @@ export function install(app) {
     if (state.openLibrary === 'none') return { tone: 'warn', text: 'Files aren’t set up on this PC', screen: 'files' };
     const h = state.home, some = (n) => `${n} document${n === 1 ? '' : 's'}`;
     if (h && !h.oneHome) return { tone: 'warn', text: 'Your documents are in two places', screen: 'onehome' };
-    if (h && !h.open) return { tone: 'warn', text: h.waiting.length ? `Open Google Drive: ${some(h.waiting.length)} waiting to be saved` : "Google Drive isn't open", screen: 'onehome' };
-    if (h?.waiting.length) return { tone: 'warn', text: `${some(h.waiting.length)} waiting to be saved`, screen: 'onehome' };
+    if (h && !h.open) return { tone: 'warn', text: h.waiting.length ? `Open Google Drive: ${some(h.waiting.length)} waiting to be saved` : "Google Drive isn't open", screen: 'sync' };
+    if (h?.waiting.length) return { tone: 'warn', text: `${some(h.waiting.length)} waiting to be saved`, screen: 'sync' };
     if (say && !say.ok) return { tone: 'warn', text: say.text, screen: 'filesettings' };
     const text = h?.uploading.length ? `${some(h.uploading.length)} going up to Google` : h?.uploaded ? 'Everything is in Google Drive' : 'Everything is working';
-    return { tone: 'ok', text, version: s.version };
+    return { tone: 'ok', text, version: s.version, screen: 'sync' };
   }
   /** One request to File Butler, for the search. Rejects when it isn't connected. */
   const askFiles = (cmd, args) => (engine ? engine.ask(cmd, args) : Promise.reject(new Error('File Butler is not connected.')));

@@ -126,9 +126,9 @@ export async function checkLinkedLibrary(sys, dir, attempts = 60, { resource = n
     if (result.nonce !== nonce) continue;
     if (!result.issues) return;
     const list = Array.isArray(result.issueList) ? result.issueList.map(String) : null;
-    if (!list || !resource) throw new Error('Check Settings, Files and sync before revising. Some files need attention.');
+    if (!list || !resource) throw new Error('Check Settings, Files and folders before revising. Some files need attention.');
     const stop = blockingIssues(list, resource, resources);
-    if (stop.length) throw new Error(`Check Settings, Files and sync before revising this document: ${stop[0]}`);
+    if (stop.length) throw new Error(`Check Settings, Files and folders before revising this document: ${stop[0]}`);
     return;
   }
   throw new Error('Waiting for File Butler. Open Library, then try again.');

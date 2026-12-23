@@ -58,12 +58,29 @@ svg.i { flex: 0 0 auto; }
 .opencheck { width: min(460px, calc(100vw - 32px)); margin: auto; padding: 24px; border: 1px solid var(--hairline-strong); border-radius: var(--r-lg); background: var(--surface-2); color: var(--text); box-shadow: 0 24px 80px rgb(0 0 0 / .5); }
 .opencheck:focus { outline: none; }
 .opencheck::backdrop { background: rgb(0 0 0 / .55); }
-.opencheck h2 { margin: 0 0 14px; font-size: 19px; }
-.opencheck ul { list-style: none; display: grid; gap: 14px; margin: 0 0 20px; padding: 0; }
-.opencheck li { display: flex; gap: 12px; align-items: flex-start; }
-.opencheck li strong { font-weight: 600; }
-.opencheck li p { margin: 3px 0 0; font-size: 13.5px; color: var(--text-muted); overflow-wrap: anywhere; }
-.opencheck li .btn { margin-top: 10px; }
+.opencheck .synctop { margin-bottom: 18px; }
+/* The opening check and the Sync screen say the same things the same way (src/views/opencheck.mjs). */
+.synctop { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.synctop h2 { margin: 0; font-size: 20px; line-height: 1.25; text-wrap: balance; }
+.synctop p { margin: 3px 0 0; font-size: 13.5px; color: var(--text-muted); }
+.syncmark { flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; color: var(--text-muted); background: color-mix(in srgb, currentColor 14%, transparent); }
+[data-tone=ok] > .syncmark { color: var(--ok); }
+[data-tone=look] > .syncmark { color: var(--warn); }
+[data-tone=busy] > .syncmark svg { animation: spin 1.4s linear infinite; }
+.synchead { display: flex; align-items: center; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; }
+.synchead .synctop { flex: 1 1 300px; }
+.synclist { list-style: none; margin: 0; padding: 0; }
+.opencheck .synclist { margin-bottom: 20px; }
+.synclist li { display: flex; gap: 12px; align-items: flex-start; padding: 11px 0; border-top: 1px solid var(--hairline); }
+.synclist li > div { flex: 1; min-width: 0; padding-top: 1px; }
+.synclist li strong { font-weight: 600; }
+.synclist li:is([data-state=ok], [data-state=wait]) strong { font-weight: 500; color: var(--text-2, var(--text)); }
+.synclist li p { margin: 3px 0 0; font-size: 13.5px; color: var(--text-muted); overflow-wrap: anywhere; }
+.synclist li .btn { flex: none; }
+.syncpage { max-width: 760px; margin-top: 14px; }
+.syncpage .synchead { margin-bottom: 18px; }
+.syncpage .synclist li:last-child { padding-bottom: 2px; }
+.syncfoot { max-width: 760px; margin: 14px 2px 0; font-size: 13px; line-height: 1.6; color: var(--text-muted); overflow-wrap: anywhere; }
 .cmark { flex: none; display: grid; place-items: center; width: 22px; height: 22px; color: var(--text-muted); }
 .cmark .dotwait { margin: 0; }
 li[data-state=ok] .cmark { color: var(--ok); }
@@ -148,18 +165,33 @@ li[data-state=bad] .cmark { color: var(--warn); }
 .check .name { font-weight: 650; font-size: 15px; }
 .check .det { color: var(--text-muted); font-size: 13px; overflow-wrap: anywhere; }
 /* Connect File Butler (C10) */
-.connect { max-width: 920px; margin: 18px 0 0; padding: 14px 16px; border-radius: var(--r); border: 1px solid var(--hairline); background: var(--glass); }
+.connect { max-width: 760px; margin: 14px 0 0; padding: 16px 20px; border-radius: var(--r); border: 1px solid var(--hairline); background: var(--glass); }
 .connect h2 { margin: 0 0 4px; font-size: 16px; }
-.jobset { max-width: 920px; margin: 18px 0 0; padding: 14px 16px; border-radius: var(--r); border: 1px solid var(--hairline); background: var(--glass); }
-.jobset h2 { margin: 0 0 8px; font-size: 16px; }
-.jobset .jobrow { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.jobset { max-width: 760px; margin: 14px 0 0; padding: 16px 20px; border-radius: var(--r); border: 1px solid var(--hairline); background: var(--glass); }
+.jobset > h2 { margin: 0 0 4px; font-size: 17px; }
+.jobset .jobrow { display: flex; align-items: center; justify-content: space-between; gap: 10px 20px; flex-wrap: wrap; }
 .jobset .jobrow .seg { margin: 0; }
 .jobset > p.det { margin: 10px 0 0; }
 .jobset .jobrow { padding: 14px 0; }
-.jobset .jobrow + .jobrow { border-top: 1px solid var(--hairline); }
+.jobset .jobrow + :is(.jobrow, .fold), .thispc > .fold { border-top: 1px solid var(--hairline); }
+.jobset .jobrow > input[data-codex-model] { flex: 0 1 220px; min-width: 0; }
+.thispc .checks { margin-top: 16px; }
+.thispc > .fold { margin-top: 16px; }
+.fold > summary { display: flex; align-items: center; gap: 12px; padding: 13px 0; cursor: pointer; list-style: none; border-radius: var(--r); }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary .name { flex: 1; min-width: 0; }
+.jobset .fold > summary .det { margin: 0; }
+.fold > summary svg { flex: none; color: var(--text-muted); transition: transform var(--dur-hover) ease; }
+.fold[open] > summary svg { transform: rotate(90deg); }
+.fold > summary:hover svg { color: var(--text); }
+.jobset > .fold:last-child { margin-bottom: -9px; }
+.foldin { padding-bottom: 10px; }
+.foldin > .jobrow:first-child { padding-top: 4px; }
+.foldin > p.det { margin: 0; }
+.foldin > .checks { margin-top: 0; }
 .jobset .jobrow > div:first-child { flex: 1 1 320px; min-width: 0; }
 .jobset .name { font-weight: 650; }
-.jobset .det { margin-top: 2px; max-width: 62ch; color: var(--text-muted); font-size: 13.5px; }
+.jobset .det { margin-top: 2px; max-width: 52ch; color: var(--text-muted); font-size: 13.5px; }
 .connect.ok { border-color: var(--ok); }
 .csteps { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
 .cstep { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 10px; align-items: start; }
@@ -413,7 +445,7 @@ li[data-state=bad] .cmark { color: var(--warn); }
 .fprob { margin: 0; padding-left: 18px; color: var(--danger-text); font-size: 13.5px; }
 .fwhy { margin: 0; }
 .fact { display: flex; flex-wrap: wrap; gap: 8px; }
-@media (prefers-reduced-motion: reduce) { .filecard.just .fb, .dotwait { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .filecard.just .fb, .dotwait, [data-tone=busy] > .syncmark svg { animation: none; } }
 
 /* Library and Revision mode (playbook C7) */
 .liblist { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 8px; }

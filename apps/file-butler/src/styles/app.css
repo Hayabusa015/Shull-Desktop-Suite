@@ -257,6 +257,18 @@ h2.section { font-family: var(--font-display); text-transform: uppercase; letter
 .settings-nav button[aria-current] { background: var(--selected); color: var(--accent-text); box-shadow: inset 3px 0 var(--accent); }
 .settings-nav small { display: block; margin-top: 4px; color: var(--text-muted); font-size: 12px; font-weight: 400; }
 .settings-content { min-width: 0; overflow-wrap: anywhere; }
+/* In Fenix's window the settings are one screen: a card for each part, closed until it is needed. */
+.joined .settings-shell { max-width: 760px; margin: 0; }
+.joined .settings-grid { grid-template-columns: minmax(0, 1fr); }
+.settings-fold { border: 1px solid var(--hairline); border-radius: var(--r-lg); background: var(--surface); margin-bottom: 12px; }
+.settings-fold > summary { display: flex; align-items: center; gap: 14px; padding: 15px 20px; cursor: pointer; list-style: none; border-radius: inherit; }
+.settings-fold > summary::-webkit-details-marker { display: none; }
+.settings-fold > summary h2 { flex: 1; min-width: 0; margin: 0; font: 650 16px/1.45 var(--font-body); }
+.settings-fold > summary h2 small { display: block; font-size: 13px; font-weight: 400; color: var(--text-muted); }
+.settings-fold > summary > svg:last-child { color: var(--text-muted); transition: transform var(--dur-hover); }
+.settings-fold[open] > summary > svg:last-child { transform: rotate(90deg); }
+.settings-fold .card { margin: 0; padding: 2px 20px 18px; border: 0; background: none; }
+.settings-fold .card > h2.section.titled { display: none; }
 .settings-content .card { padding: 14px 16px; margin-bottom: 16px; }
 .settings-content h2.section { color: var(--text); text-transform: none; font-size: 18px; letter-spacing: normal; }
 .settings-content h2.section:first-child { margin: 0; font: 650 16px/1.45 var(--font-body); display: flex; align-items: center; gap: 10px; }
@@ -449,7 +461,8 @@ label.check { display: flex !important; flex-direction: row !important; align-it
 .wizard > .wiz-foot { flex: 0 0 auto; margin: 0; padding: 14px 24px 18px; }
 .wizard > .err { flex: 0 0 auto; margin: 0 24px; }
 .switch { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; font-size: 13.5px; user-select: none; }
-.switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.switch input[type="checkbox"], .switch input[type="checkbox"]:disabled { position: absolute; opacity: 0; width: 1px; height: 1px; min-width: 0; }
+.switch:has(input:disabled) { opacity: .55; cursor: default; }
 .switch .track { position: relative; width: 38px; height: 22px; border-radius: 999px; background: var(--hover); border: 1px solid var(--hairline-strong); flex: 0 0 auto; transition: background var(--dur-hover); }
 .switch .track::after { content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--text-muted); transition: transform var(--dur-selection) var(--spring), background var(--dur-hover); }
 .switch input:checked + .track { background: var(--ok-fill); border-color: var(--ok); }

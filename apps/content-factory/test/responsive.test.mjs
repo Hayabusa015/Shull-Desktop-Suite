@@ -99,7 +99,7 @@ async function fits(page, label) {
   assert.deepEqual(clipped, [], `${label}: clipped controls`);
 }
 
-const NAMES = { create: 'New', map: 'Unit map', curriculum: 'Curriculum', queue: 'Queue', review: 'Review', library: 'Revise', rules: 'Courses and names', settings: 'This computer' };
+const NAMES = { create: 'New', map: 'Unit map', curriculum: 'Curriculum', queue: 'Queue', review: 'Review', library: 'Revise', rules: 'Courses and names', settings: 'General' };
 test('desktop views reflow when resized, with readable controls and no page overflow', async () => {
   const { page, errors } = await open();
   try {

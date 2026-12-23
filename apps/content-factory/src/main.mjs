@@ -57,11 +57,13 @@ import { install as installToday } from './views/today.mjs';
     { id: 'plan', label: 'Plan', icon: 'calendar', screens: [['planner', 'Planner'], ['map', 'Unit map'], ['curriculum', 'Curriculum']] },
     { id: 'make', label: 'Make', icon: 'pulse', screens: [['create', 'New'], ['library', 'Revise'], ['queue', 'Queue']] },
     { id: 'review', label: 'Review', icon: 'review', screens: [['review', 'Review']] },
-    { id: 'files', label: 'Files', icon: 'folder', screens: [['files', 'Library'], ['inbox', 'Inbox'], ['onehome', 'SHULL Science'], ['filerules', 'Filing rules'], ['versions', 'Versions'], ['duplicates', 'Duplicates']] },
-    { id: 'settings', label: 'Settings', icon: 'settings', screens: [['settings', 'This computer'], ['making', 'Making documents'], ['filesettings', 'Files and Drive'], ['backup', 'Backup'], ['rules', 'Courses and names'], ['activity', 'Activity']] },
+    { id: 'files', label: 'Files', icon: 'folder', screens: [['files', 'Library'], ['inbox', 'Inbox'], ['sync', 'Sync'], ['onehome', 'Move to SHULL Science'], ['filerules', 'Filing rules'], ['versions', 'Versions'], ['duplicates', 'Duplicates']] },
+    { id: 'settings', label: 'Settings', icon: 'settings', screens: [['settings', 'General'], ['filesettings', 'Files and folders'], ['backup', 'Backup'], ['rules', 'Courses and names'], ['activity', 'Activity']] },
   ];
-  // SHULL Science in Google Drive needs no backup of its own (ADR-0029).
-  const HOME_PLACES = PLACES.map((p) => ({ ...p, screens: p.screens.filter(([id]) => id !== 'backup') }));
+  const without = (...ids) => PLACES.map((p) => ({ ...p, screens: p.screens.filter(([id]) => !ids.includes(id)) }));
+  // SHULL Science in Google Drive needs no backup of its own (ADR-0029), and is moved to once: until it is, the menu has
+  // the way there, and it stays while that screen is open.
+  const MOVING_PLACES = { true: without('backup'), false: PLACES }, HOME_PLACES = without('backup', 'onehome'), UNSURE_PLACES = without('onehome');
   // Away from the PC there are only these.
   const PHONE_PLACES = [
     { id: 'make', label: 'Create', icon: 'pulse', screens: [['create', 'Create']] },
@@ -69,14 +71,16 @@ import { install as installToday } from './views/today.mjs';
     { id: 'queue', label: 'Queue', icon: 'queue', screens: [['queue', 'Queue']] },
   ];
 
+  /** Screens that are part of another one now, for a window that was closed on them. */
+  const MOVED = { making: 'settings', onehome: 'sync' };
   const pref = (k, d) => { try { return JSON.parse(localStorage.getItem(`cf.${k}`)) ?? d; } catch { return d; } };
   const keep = (k, v) => { try { localStorage.setItem(`cf.${k}`, JSON.stringify(v)); } catch { /* fine */ } };
 
   const state = {
     mode: 'opening', // opening | browser | phone | gate | setup | ready
     desktop: null, sys: null, settings: {}, checks: null, pack: null, packError: null,
-    permission: null, tab: pref('hasPlan', false) ? 'today' : pref('tab', 'create'), sel: pref('sel', null),
-    busy: {}, editing: null, installState: null,
+    permission: null, tab: pref('hasPlan', false) ? 'today' : MOVED[pref('tab')] ?? pref('tab', 'create'), sel: pref('sel', null),
+    busy: {}, editing: null, folds: new Set(), installState: null,
     notes: pref('notes', {}), options: pref('options', {}), forms: {}, refs: {}, refError: null, promptEdit: null, device: 'this-computer',
     hiddenTypes: pref('hiddenTypes', []), revise: null, libFilter: { course: '', text: '' },
     library: null, codes: pref('codes', {}), split: pref('split', null),
@@ -183,7 +187,7 @@ import { install as installToday } from './views/today.mjs';
   $('#find-open').innerHTML = `${icon('search', { size: 16 })}<span>Search everything</span><span class="kbd">Ctrl K</span>`;
 
   /* ---------- tabs ---------- */
-  const places = () => (state.mode === 'phone' ? PHONE_PLACES : state.home?.oneHome ? HOME_PLACES : PLACES);
+  const places = () => (state.mode === 'phone' ? PHONE_PLACES : state.tab === 'onehome' || (state.home && !state.home.oneHome) ? MOVING_PLACES[!!state.home?.oneHome] : state.home ? HOME_PLACES : UNSURE_PLACES);
   const placeOf = (screen) => places().find((p) => p.screens.some(([id]) => id === screen)) ?? places()[0];
   /** What waits on a screen: a number, or "!" for a question that holds up a job. */
   const waits = (screen) => (screen === 'queue' ? (state.asking ? '!' : 0) : { review: state.reviewCount, inbox: state.inboxCount, duplicates: state.duplicateCount }[screen] ?? 0);
@@ -250,6 +254,7 @@ import { install as installToday } from './views/today.mjs';
     else {
       const bad = troubles(), files = filesNow(c);
       line = bad.length ? `<button type="button" class="statusline press" data-act="status" data-screen-id="${bad[0][1]}"><i class="dot warn"></i>${bad.map(([t]) => esc(t)).join(' · ')}</button>` : `<span><i class="dot ${files?.tone ?? 'ok'}"></i>${esc((state.connection?.connected && !app.filesStatus() ? null : files?.text) ?? 'Everything is working')}</span>`;
+      if (!bad.length && files?.screen) line = `<button type="button" class="statusline press" data-act="status" data-screen-id="${files.screen}">${line.slice(6, -7)}</button>`;
     }
     if (state.pack) facts.push(`<span title="${esc(state.pack.origin.dir)}">WorkWork ${esc(state.pack.commit.slice(0, 7))}${state.pack.origin.localChanges ? ' + local changes' : ''}</span>`);
     // The published version (stamped at publish; none in the repository or the tests).
@@ -280,8 +285,9 @@ import { install as installToday } from './views/today.mjs';
     if (state.mode === 'phone') { m.innerHTML = state.tab === 'queue' ? phoneQueueView() : phoneCreateView(); return; }
     if (state.mode === 'browser') { m.innerHTML = browserView(); return; }
     if (state.mode === 'gate') { m.innerHTML = gateView(); return; }
-    if (state.tab === 'settings' || state.mode === 'setup') { m.innerHTML = setupView(state.mode === 'setup'); return; }
-    if (state.tab === 'making') { m.innerHTML = `<h1 class="page-title">Making documents</h1>${jobsSettingsView()}`; return; }
+    if (state.tab === 'sync') { app.openSync(); return; }
+    if (state.mode === 'setup') { m.innerHTML = setupView(); return; }
+    if (state.tab === 'settings') { m.innerHTML = settingsView(); return; }
     if (state.tab === 'rules') { m.innerHTML = rulesView(); return; }
     if (state.tab === 'create') { m.innerHTML = createView(); return; }
     if (state.tab === 'queue') { m.innerHTML = queueView(); mountTerminal(); return; }
@@ -329,7 +335,7 @@ import { install as installToday } from './views/today.mjs';
     if (other) return `<section class="connect" aria-label="Connect File Butler"><h2>File Butler looks in another folder</h2>
       <p class="det">${[other.outbox && 'It collects finished documents from a different folder than the one this window puts them in.', other.rules && 'It reads the course rules from a different WorkWork folder.'].filter(Boolean).join(' ')}</p>
       <button type="button" class="btn primary press" data-act="same-folders">Use the same folders</button></section>`;
-    if (cn?.connected) return ''; // its row in the list says so
+    if (cn?.connected || app.filesEngine().status().state === 'ready') return ''; // its row in the list says so
     if (!cn) return `<section class="connect"><h2>Connect File Butler</h2><p class="det">Couldn't read File Butler's side just now. Choose Check again.</p></section>`;
     const items = cn.steps.map((s) => `<li class="cstep ${s.state}" data-step="${s.id}"><span class="st">${s.state === 'ok' ? icon('check', { size: 14 }) : s.state === 'bad' ? icon('warn', { size: 14 }) : icon('info', { size: 14 })}</span>
       <div><div class="name">${esc(s.label)}</div><div class="det">${esc(s.detail)}</div>${s.fix ? `<div class="fix">${esc(s.fix)}</div>` : ''}</div></li>`).join('');
@@ -338,32 +344,30 @@ import { install as installToday } from './views/today.mjs';
       <ol class="csteps">${items}</ol></section>`;
   }
 
-  /** How jobs end on this computer. On: a run closes itself once its last step writes .done.json. */
-  function jobsSettingsView() {
-    const on = state.settings.autoFinish !== false;
-    const outbox = state.checks?.outbox?.dir;
-    return `<section class="jobset" aria-label="Jobs">
-      <div class="jobrow"><div><div class="name">Finish jobs by themselves</div>
-        <div class="det">${on ? 'When the creator says the job is done, ' + APP + ' closes it and File Butler checks the files. You only press Finished if a job gets stuck.' : 'You press Finished when the creator says the job is done.'}</div></div>
-        <div class="seg" role="group" aria-label="Finish jobs by themselves">${[['on', 'On'], ['off', 'Off']].map(([v, l]) => `<button type="button" data-act="auto-finish" data-v="${v}" aria-pressed="${(v === 'on') === on}">${l}</button>`).join('')}</div></div>
-      <div class="jobrow"><div><div class="name">Windows alerts</div>
-        <div class="det">When ${APP} isn't in front: a job is ready to review, a job needs you, or the creator stopped to ask a question.</div></div>
-        <div class="seg" role="group" aria-label="Windows alerts">${[['on', 'On'], ['off', 'Off']].map(([v, l]) => `<button type="button" data-act="alerts" data-v="${v}" aria-pressed="${(v === 'on') === (state.settings.alerts !== false)}">${l}</button>`).join('')}</div></div>
-      <div class="jobrow" data-row="phone"><div><div class="name">Jobs from your phone</div>
-        <div class="det">${state.remote.store ? 'On. Open ' + APP + ' in the Claude app on your phone, and what you send there is made on this computer.' : esc(state.remote.error ?? 'Off on this computer: the shared storage could not be reached.')}</div></div></div>
-      <div class="jobrow"><div><div class="name">Document creator</div>
-        <div class="det">Changing the creator beside Generate also saves it here. Queued jobs keep their selection. What is left of each plan's limits shows at the foot of the menu. Account credits or extra usage may apply.</div></div>
-        ${providerTabs(state.settings.provider)}</div>
-      <div class="jobrow"><div><div class="name">Codex model for new jobs</div>
-        <div class="det">Leave blank for the model configured in Codex. To choose another, enter its exact ID from /model.</div></div>
-        <input data-codex-model aria-label="Codex model" placeholder="Codex default" value="${esc(cleanModel(state.settings.codexModel))}"></div>
-      <div class="jobrow"><div><div class="name">Claude model for new jobs</div>
-        <div class="det">Every Generate button has this picker beside it, and the last model you pick stays picked. A job keeps the model it was made with; change a waiting one on the Queue. With Claude Code's setting, no model is named and Claude Code starts in whatever it is set to.</div></div>
-        ${modelSelect(cleanModel(state.settings.model), { label: 'Claude model for new jobs' })}</div>
-      ${helperModelsView()}
-      ${picturesSettingsView()}
-      <p class="det">Claude Code asks you to trust each new job folder unless you trust the outbox once. In a terminal, run <span class="mono">claude</span> in ${outbox ? `<span class="mono">${esc(outbox)}</span>` : 'the outbox folder'}, answer Yes when it asks whether you trust the folder, then type <span class="mono">/exit</span>. Every job folder inside it is covered from then on.</p>
-    </section>`;
+  const onOff = (act, name, on) => `<div class="seg" role="group" aria-label="${name}">${[['on', 'On'], ['off', 'Off']].map(([v, l]) => `<button type="button" data-act="${act}" data-v="${v}" aria-pressed="${(v === 'on') === on}">${l}</button>`).join('')}</div>`;
+  const setRow = (name, det, control = '', more = '') => `<div class="jobrow"${more}><div><div class="name">${name}</div><div class="det">${det}</div></div>${control}</div>`;
+  /** A part that is seldom needed: closed until it is opened, and it stays open while the screen is drawn again. */
+  const fold = (id, title, hint, inside) => `<details class="fold" data-fold="${id}" ${state.folds.has(id) ? 'open' : ''}><summary><span class="name">${title}</span><span class="det">${hint}</span>${icon('caret', { size: 16 })}</summary><div class="foldin">${inside}</div></details>`;
+
+  /** Settings, on one screen: how this computer is, how documents are made, and what happens while you work. */
+  function settingsView() {
+    const on = state.settings.autoFinish !== false, outbox = state.checks?.outbox?.dir;
+    return `<h1 class="page-title">Settings</h1>
+      ${computerView()}
+      ${connectView()}
+      <section class="jobset" aria-labelledby="set-make"><h2 id="set-make">Making documents</h2>
+        ${setRow('Document creator', 'Makes every new document. Jobs already in the queue keep theirs.', providerTabs(state.settings.provider))}
+        ${setRow('Claude model for new jobs', 'The same picker as beside Generate: the last one you pick stays picked.', modelSelect(cleanModel(state.settings.model), { label: 'Claude model for new jobs' }))}
+        ${setRow('Codex model for new jobs', 'Leave it blank for the one Codex is set to. To name another, use its exact ID from /model.', `<input data-codex-model aria-label="Codex model" placeholder="Codex default" value="${esc(cleanModel(state.settings.codexModel))}">`)}
+        ${picturesSettingsView()}
+        ${helperModelsView()}
+      </section>
+      <section class="jobset" aria-labelledby="set-work"><h2 id="set-work">While you work</h2>
+        ${setRow('Finish jobs by themselves', on ? 'A finished job closes by itself and its files are checked. Press Finished only if one gets stuck.' : 'You press Finished when the creator says the job is done.', onOff('auto-finish', 'Finish jobs by themselves', on))}
+        ${setRow('Windows alerts', 'When a job is ready to review, needs you, or stopped to ask a question.', onOff('alerts', 'Windows alerts', state.settings.alerts !== false))}
+        ${setRow('Jobs from your phone', state.remote.store ? 'On. Open ' + APP + ' in the Claude app on your phone, and what you send there is made on this computer.' : esc(state.remote.error ?? 'Off on this computer: the shared storage could not be reached.'), '', ' data-row="phone"')}
+        ${fold('trust', 'Claude Code asks about every job folder', 'How to stop it', `<p class="det">Trust the outbox once and every job folder inside it is covered. In a terminal, run <span class="mono">claude</span> in ${outbox ? `<span class="mono">${esc(outbox)}</span>` : 'the outbox folder'}, answer Yes when it asks whether you trust the folder, then type <span class="mono">/exit</span>.</p>`)}
+      </section>`;
   }
 
   /** Pictures by Codex (SHULL-CHG-0188, 0190): the most pictures one job may ask Codex for. Shown once WorkWork allows it. */
@@ -373,7 +377,7 @@ import { install as installToday } from './views/today.mjs';
     const use = usageEstimate(cap);
     const opts = Array.from({ length: PICTURE_CAP.max - PICTURE_CAP.min + 1 }, (_, i) => i + PICTURE_CAP.min).map((n) => `<option value="${n}"${n === cap ? ' selected' : ''}>${n}</option>`).join('');
     return `<div class="jobrow"><div><div class="name">Pictures by Codex, at most per document</div>
-        <div class="det">When you pick "Codex makes them" for a deck or another document, Codex makes at most this many pictures on your ChatGPT plan, once each, with no retries. ${cap} is about ${use.fiveHour}% of your 5-hour limit and ${use.weekly}% of your weekly limit (estimated from the December 14 test). Windows only.</div></div>
+        <div class="det">When you pick "Codex makes them". ${cap} is about ${use.fiveHour}% of your 5-hour limit and ${use.weekly}% of your weekly one, estimated from the December 14 test. Windows only.</div></div>
         <label class="opt"><span class="sr-only">Pictures per document</span><select data-picture-cap aria-label="Pictures by Codex, at most per document">${opts}</select></label></div>`;
   }
 
@@ -392,15 +396,14 @@ import { install as installToday } from './views/today.mjs';
       return `<div class="jobrow"><div><div class="name">${esc(st.label)}</div><div class="det">${esc(st.does)}. Recommended: ${esc(label(st.recommended))}.</div></div>
         <label class="modelpick"><span>Model</span><select data-step-model="${esc(st.role)}" aria-label="${esc(`Claude model for the ${st.label}`)}">${opts}</select></label></div>`;
     }).join('');
-    return `<div class="jobrow"><div><div class="name">Claude model for each helper</div>
-        <div class="det">The model above runs the job. These are the models it passes to the helpers it starts. Each is named by kind (Opus, Sonnet, Haiku), so a newer version is used as soon as Claude Code has it, with nothing to change here. A job keeps the helper models it was made with.</div></div>
-        <button type="button" class="btn press" data-act="step-models-reset" ${changed ? '' : 'disabled'}>Use recommended</button></div>
-      ${rows}`;
+    return fold('helpers', 'Claude model for each helper', changed ? 'Changed by you' : 'As recommended', `${setRow('The helpers a job starts', 'The model above runs the job, and these do its parts. A newer Opus, Sonnet or Haiku is used as soon as Claude Code has it.', `<button type="button" class="btn press" data-act="step-models-reset" ${changed ? '' : 'disabled'}>Use recommended</button>`)}
+      ${rows}`);
   }
 
-  function setupView(first) {
+  /** What this computer has, a row each: all of it, or the ones `want` picks. */
+  function checkRows(want = () => true) {
     const c = state.checks;
-    const rows = ROWS.map(([k, name, why]) => {
+    return ROWS.filter(([k]) => want(k)).map(([k, name, why]) => {
       const r = c?.[k];
       const cls = !r ? 'wait' : r.ok ? 'ok' : NEEDED.has(k) ? 'bad' : 'soft';
       const joined = k === 'fileButler' && r?.ok && (app.filesEngine().status().state === 'ready' || state.connection?.connected);
@@ -427,14 +430,34 @@ import { install as installToday } from './views/today.mjs';
         ${editing ? `<form data-form="${k}"><input id="path-${k}" value="${esc(value)}" placeholder="${k === 'claude' ? 'C:\\Users\\…\\.local\\bin\\claude.exe' : 'C:\\Users\\…\\Documents\\Shull\\WorkWork'}" aria-label="${esc(name)} location" autocomplete="off" spellcheck="false"><button class="btn primary press" type="submit">Use it</button><button class="btn press" type="button" data-act="cancel-edit">Cancel</button></form>` : ''}
       </li>`;
     }).join('');
-    const done = ready(c);
-    return `<h1 class="page-title">${first ? 'Set up ' + APP : 'This computer'}</h1>
-      <p class="lede">${first ? 'A one-time check of this computer. Each item says what it is for, and what to do if it is missing.' : 'What this computer has, and where ' + APP + ' looks for it.'}</p>
-      <ul class="checks">${rows}</ul>
+  }
+
+  /** Does anything here need a hand? Only then is it on the screen; the rest is a line that opens. */
+  function computerView() {
+    const c = state.checks;
+    const optional = state.settings.provider === 'codex' ? 'claude' : 'codex';
+    const wrong = (k) => !!c && !c[k]?.ok && k !== optional;
+    const n = ROWS.filter(([k]) => wrong(k)).length, fine = ROWS.length - n;
+    const again = `<button type="button" class="btn press${state.busy.check ? ' busy' : ''}" data-act="check" ${state.busy.check ? 'disabled' : ''}>${icon('refresh', { size: 16 })}Check again</button>`;
+    const tone = !c ? 'busy' : n ? 'look' : 'ok';
+    return `<section class="jobset thispc" aria-label="This computer">
+      <div class="synchead"><div class="synctop" data-tone="${tone}"><span class="syncmark">${icon(tone === 'ok' ? 'check' : tone === 'look' ? 'warn' : 'refresh', { size: 26 })}</span><div><h2>${!c ? 'Checking this computer' : n ? `${n === 1 ? 'One thing' : `${n} things`} on this computer need${n === 1 ? 's' : ''} a look` : 'This computer is ready'}</h2>
+        <p>${!c ? 'A moment.' : n ? 'The rest is in place.' : APP + ' found everything it needs.'}</p></div></div>${again}</div>
+      ${n ? `<ul class="checks">${checkRows(wrong)}</ul>` : ''}
+      ${c && fine ? fold('pc', 'Programs and folders', c[optional]?.ok ? `${fine} in place` : `${fine - 1} in place, ${optional === 'codex' ? 'Codex' : 'Claude Code'} not set up`, `<ul class="checks">${checkRows((k) => !wrong(k))}</ul>`) : ''}
+    </section>`;
+  }
+
+  /** The first start on a computer: every check, and the way on once the needed ones are there. */
+  function setupView() {
+    const c = state.checks, done = ready(c);
+    return `<h1 class="page-title">Set up ${APP}</h1>
+      <p class="lede">A one-time check of this computer. Each item says what it is for, and what to do if it is missing.</p>
+      <ul class="checks">${checkRows()}</ul>
       ${connectView()}
       <div class="setup-foot"><button type="button" class="btn press${state.busy.check ? ' busy' : ''}" data-act="check" ${state.busy.check ? 'disabled' : ''}>${icon('refresh', { size: 16 })}Check again</button>
-        ${first && done ? `<button type="button" class="btn primary press" data-act="finish">Open ${APP}</button>` : ''}
-        ${first && !done && c ? '<span class="det">Claude Code, WorkWork and the outbox are needed to continue.</span>' : ''}</div>`;
+        ${done ? `<button type="button" class="btn primary press" data-act="finish">Open ${APP}</button>` : ''}
+        ${!done && c ? '<span class="det">Claude Code, WorkWork and the outbox are needed to continue.</span>' : ''}</div>`;
   }
 
   function currentUnit() {
@@ -522,7 +545,7 @@ import { install as installToday } from './views/today.mjs';
     try { return await fn(); } finally { state.busy[key] = false; draw(); }
   };
   const fail = (e) => toast(String(e?.message ?? e).replace(/^E[A-Z]+:\s*/, ''), { tone: 'bad', action: state.genError ? { label: 'Try again', act: state.genError.act } : null });
-  Object.assign(app, { fail, refreshLibrary, pullWork, workStill });
+  Object.assign(app, { fail, refreshLibrary, pullWork, workStill, freshWorkWork });
 
   /* ---------- WorkWork, kept up to date ---------- */
   let pulling = Promise.resolve();
@@ -542,15 +565,16 @@ import { install as installToday } from './views/today.mjs';
   /** When the window opens: what GitHub has comes in behind the copy on this computer, which can be used meanwhile. */
   async function freshWorkWork() {
     if (!state.checks.workwork.canPull) { sayWork(null); return; }
+    sayWork({ state: 'wait', text: 'Checking WorkWork…' });
     const had = state.pack?.commit;
     const r = await pullWork();
-    if (r.busy) { sayWork(null); return; }
+    if (r.busy) { sayWork({ state: 'note', text: 'WorkWork waits until your job ends', more: 'Press Sync now on the Sync screen once it has.' }); return; }
     if (r.ok && r.commit !== had) await readWorkWork();
     if (r.ok) sayWork({ state: 'ok', text: r.commit === had ? 'WorkWork is up to date' : 'WorkWork was brought up to date' });
     else {
       sayWork(r.offline ? { state: 'note', text: 'GitHub didn’t answer, so WorkWork wasn’t checked', more: 'The copy on this PC is used.' }
         : { state: 'bad', text: 'WorkWork couldn’t be brought up to date', more: `${r.why} The copy on this PC is used.` });
-      if (!$('#opencheck').open) toast(r.problem);
+      if (!$('#opencheck').open && state.tab !== 'sync') toast(r.problem);
     }
   }
 
@@ -693,6 +717,12 @@ import { install as installToday } from './views/today.mjs';
     const role = s.dataset.stepModel;
     save({ stepModels: { ...(state.settings.stepModels ?? {}), [role]: cleanAlias(s.value) } }).then(() => renderMain()).catch(fail);
   });
+
+  // A part that is folded away stays the way it was left.
+  document.addEventListener('toggle', (e) => {
+    const id = e.target.dataset?.fold;
+    if (id && e.target.isConnected) state.folds[e.target.open ? 'add' : 'delete'](id);
+  }, true);
 
   const sending = new Set();
   document.addEventListener('click', async (e) => {

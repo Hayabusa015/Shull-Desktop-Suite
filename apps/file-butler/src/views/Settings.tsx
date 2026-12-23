@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { backupSummary } from '../lib/backup';
 import { whenIso } from '../lib/format';
-import { HardDrive, FolderInput, BookOpen, User, Settings as Gear, Cloud, Moon, ShieldCheck, Sun, TriangleAlert } from '../lib/icons';
+import { ChevronRight, HardDrive, FolderInput, BookOpen, User, Settings as Gear, Cloud, Moon, ShieldCheck, Sun, TriangleAlert, type Icon } from '../lib/icons';
 import type { BackupStatus, AppInfo, IntegrityReport, OAuthInfo, Preferences, ProfileSummary } from '@shull/shared-types';
 import { LinkedLibrary } from './LinkedLibrary';
 import { SetupCheck } from '../components/SetupCheck';
@@ -23,8 +23,20 @@ const pages = [
 ] as const;
 export type SettingsPage = typeof pages[number][0] | 'google' | 'profiles';
 
-// In Content Factory's window: its own settings have the WorkWork folder and the look.
-const shownPages = where === 'joined' ? pages.filter(([key]) => key !== 'rules') : pages;
+/** In Fenix's window: one screen without a menu of its own. The window's settings have the WorkWork folder and the
+ * look, and its Sync screen says how SHULL Science is. */
+const joined = where === 'joined';
+
+/** A part of the settings: a card that opens in Fenix's window, a page of its own elsewhere. */
+function Part({ icon: Ico, title, hint, on, open, at, children }: { icon: Icon; title: string; hint: string; on: boolean; open?: boolean; at?: Ref<HTMLDetailsElement>; children: ReactNode }) {
+  if (!joined) return <div hidden={!on}>{children}</div>;
+  return (
+    <details className="settings-fold" hidden={!on} open={open} ref={at}>
+      <summary><Ico size={20} aria-hidden /><h2>{title}<small>{hint}</small></h2><ChevronRight size={16} aria-hidden /></summary>
+      {children}
+    </details>
+  );
+}
 
 export function Settings({ profiles, onProfiles, theme, setTheme, onChecked, notify, page, select, onView, sync, onSync }: {
   sync: SyncInfo | null; onSync: (info: SyncInfo) => void;
@@ -33,6 +45,12 @@ export function Settings({ profiles, onProfiles, theme, setTheme, onChecked, not
   profiles: ProfileSummary[]; onProfiles: () => Promise<unknown> | void; theme: 'dark' | 'light'; setTheme: (t: 'dark' | 'light') => void; onChecked: (r: IntegrityReport) => void; notify: (m: string, undo?: () => void) => void;
 }) {
   const active = profiles.find((p) => p.active);
+  const on = (key: SettingsPage) => (joined ? (page === 'google') === (key === 'google') && key !== 'rules' : page === key);
+  const libraries = useRef<HTMLDetailsElement>(null);
+  const showLibraries = () => {
+    if (!joined) { select('profiles'); return; }
+    if (libraries.current) { libraries.current.open = true; libraries.current.scrollIntoView({ block: 'start' }); }
+  };
   useEffect(() => {
     document.querySelector('.settings-shell')?.closest('.page')?.scrollTo(0, 0);
   }, [page]);
@@ -40,7 +58,7 @@ export function Settings({ profiles, onProfiles, theme, setTheme, onChecked, not
   const [backupError, setBackupError] = useState('');
   const [removing, setRemoving] = useState<ProfileSummary | null>(null);
   useEffect(() => {
-    if (page !== 'storage' || active?.inDrive) return;
+    if (!on('storage') || active?.inDrive) return;
     let live = true;
     let timer: number;
     setBackup(null);
@@ -90,24 +108,24 @@ export function Settings({ profiles, onProfiles, theme, setTheme, onChecked, not
   return (
     <div className="settings-shell">
       <div className="settings-heading">
-        <h1 className="page-title">{where === 'joined' ? 'Files and sync' : 'Settings'}</h1>
-        <button className="btn" aria-label="Libraries" aria-pressed={page === 'profiles'} onClick={() => select('profiles')}><User size={16} />Manage libraries · {active?.name}</button>
+        <h1 className="page-title">{joined ? 'Files and folders' : 'Settings'}</h1>
+        {!joined && <button className="btn" aria-label="Libraries" aria-pressed={page === 'profiles'} onClick={() => select('profiles')}><User size={16} />Manage libraries · {active?.name}</button>}
       </div>
       <div className="settings-grid">
-        <nav className="settings-nav" aria-label="Settings categories">
-          {shownPages.map(([key, Icon, label, hint]) => (
+        {!joined && <nav className="settings-nav" aria-label="Settings categories">
+          {pages.map(([key, Icon, label, hint]) => (
             <button key={key} aria-current={(page === 'google' ? 'storage' : page) === key ? 'page' : undefined} aria-label={label}
               onClick={() => select(key)}>
               <Icon size={20} weight={page === key ? 'duotone' : 'regular'} aria-hidden />
-              <span>{label}<small>{key === 'storage' && active?.kind !== 'teaching' ? 'Library and backup' : where === 'joined' ? hint.replace('Fenix, ', '').replace('Theme, scans', 'Scans') : hint}</small></span>
+              <span>{label}<small>{key === 'storage' && active?.kind !== 'teaching' ? 'Library and backup' : hint}</small></span>
             </button>
           ))}
-        </nav>
+        </nav>}
         <div className="settings-content">
-        {page === 'storage' && active && <>
-          <SetupCheck stamp={profiles.map((p) => p.id + p.rootPath + p.active).join()} onHome={() => onView('onehome')} onLibraries={() => select('profiles')} />
+        {on('storage') && active && <>
+          <SetupCheck stamp={profiles.map((p) => p.id + p.rootPath + p.active).join()} onHome={() => onView('onehome')} onLibraries={showLibraries} />
           {!active.inDrive && <LinkedLibrary active={active} sync={sync} onSync={onSync} notify={notify}/>}
-          {active.kind === 'teaching' ?
+          {joined && active.inDrive ? null : active.kind === 'teaching' ?
             <ContentFactorySettings key={active.id} profile={active} onView={onView} /> :
             <section className="card"><h2 className="section">Personal library</h2>
               <div className="mono">{active.rootPath}</div>
@@ -128,12 +146,12 @@ export function Settings({ profiles, onProfiles, theme, setTheme, onChecked, not
             <button className="linkish" onClick={() => select('google')}>Advanced Google sign-in settings</button>
           </section>}
         </>}
-        <div hidden={page !== 'folders'}>
+        <Part icon={FolderInput} title="Watched folders" hint="Where new files are picked up, and when they are filed" on={on('folders')} open>
           {active && <IntakeSettings key={active.id} profile={active} notify={notify} />}
-        </div>
-        <div hidden={page !== 'profiles'}>
+        </Part>
+        <Part icon={User} title="Libraries" hint={active ? `${active.name} is open` : 'None is open'} on={on('profiles')} at={libraries}>
         <section className="card" aria-labelledby="s-profiles">
-          <h2 className="section" id="s-profiles" style={{ marginTop: 0 }}>Libraries</h2>
+          <h2 className="section titled" id="s-profiles" style={{ marginTop: 0 }}>Libraries</h2>
           <p className="route-note">All libraries appear in Files. Teaching uses WorkWork rules. Personal is optional and stays outside Fenix.</p>
           {profiles.map((p) => (
             <div key={p.id} className="profile-row">
@@ -152,17 +170,17 @@ export function Settings({ profiles, onProfiles, theme, setTheme, onChecked, not
           <ProfileForm defaultKind={profiles.some((p) => p.kind === 'personal') ? 'teaching' : 'personal'}
             defaultName={profiles.some((p) => p.kind === 'personal') ? 'Teaching 2' : 'Personal'} onCreated={(m) => { notify(m); onProfiles(); }} />
         </section>
-
-        </div>
-        <section hidden={page !== 'general'} className="card" aria-labelledby="s-look">
-          {where !== 'joined' && <>
+        </Part>
+        <Part icon={Gear} title="Scans, alerts and versions" hint="Reading scans, Windows notifications, document IDs" on={on('general')}>
+        <section className="card" aria-labelledby="s-look">
+          {!joined && <>
             <h2 className="section" style={{ marginTop: 0 }}>Appearance</h2>
             <div className="radio-row">
               <label><input type="radio" name="theme" checked={theme === 'dark'} onChange={() => setTheme('dark')} /> <Moon size={16} aria-hidden /> Dark</label>
               <label><input type="radio" name="theme" checked={theme === 'light'} onChange={() => setTheme('light')} /> <Sun size={16} aria-hidden /> Light</label>
             </div>
           </>}
-          <h2 className="section" id="s-look">Preferences</h2>
+          <h2 className="section titled" id="s-look">Preferences</h2>
           {prefs && (
             <div className="pref-list">
               <label className="switch"><input type="checkbox" checked={prefs.launchAtStartup} onChange={(e) => setPref('launchAtStartup', e.target.checked)} /><span className="track" aria-hidden /> Start File Butler when I sign in to Windows</label>
@@ -172,7 +190,7 @@ export function Settings({ profiles, onProfiles, theme, setTheme, onChecked, not
               <p className="route-note">Show a Windows notification, while File Butler isn't in front, when:</p>
               <label className="switch"><input type="checkbox" checked={prefs.notifyReview} onChange={(e) => setPref('notifyReview', e.target.checked)} /><span className="track" aria-hidden /> a file needs a decision</label>
               <label className="switch"><input type="checkbox" checked={prefs.notifyFiled} onChange={(e) => setPref('notifyFiled', e.target.checked)} /><span className="track" aria-hidden /> a file was filed, or a new version kept</label>
-              <label className="switch"><input type="checkbox" checked={prefs.notifyBackup} onChange={(e) => setPref('notifyBackup', e.target.checked)} /><span className="track" aria-hidden /> backup has a problem</label>
+              {!active?.inDrive && <label className="switch"><input type="checkbox" checked={prefs.notifyBackup} onChange={(e) => setPref('notifyBackup', e.target.checked)} /><span className="track" aria-hidden /> backup has a problem</label>}
             </div>
           )}
 
@@ -184,9 +202,9 @@ export function Settings({ profiles, onProfiles, theme, setTheme, onChecked, not
           <p className="route-note" style={{ marginTop: 6 }}>
             The ID lives in the file's custom properties (File → Info → Properties → Advanced). It lets File Butler recognise a document as the same one after it's renamed, emailed or edited on another computer. PDFs and other files are never changed.
           </p>
-
         </section>
-        <section hidden={page !== 'rules'} className="card">
+        </Part>
+        <section hidden={!on('rules')} className="card">
           <h2 className="section">Rules from WorkWork</h2>
           {info ? (
             <>
@@ -227,7 +245,7 @@ export function Settings({ profiles, onProfiles, theme, setTheme, onChecked, not
           ) : <p>Loading…</p>}
 
         </section>
-        <section hidden={page !== 'google'} className="card">
+        <section hidden={!on('google')} className="card">
           <button className="linkish" onClick={() => select('storage')}>← Storage &amp; sync</button>
           <h2 className="section">Google sign-in</h2>
           {oauth?.builtIn ? (
@@ -247,7 +265,8 @@ export function Settings({ profiles, onProfiles, theme, setTheme, onChecked, not
           )}
 
         </section>
-        <section hidden={page !== 'support'} className="card">
+        <Part icon={ShieldCheck} title="Updates and help" hint="Version, checks and a report to send" on={on('support')}>
+        <section className="card">
           <UpdatesCard notify={notify} />
           <h2 className="section">Database</h2>
           <AsyncButton disabled={checking} onRun={async () => { setChecking(true); try { await check(); } finally { setChecking(false); } }}>
@@ -283,6 +302,7 @@ export function Settings({ profiles, onProfiles, theme, setTheme, onChecked, not
             </dl>
           )}
         </section>
+        </Part>
         </div>
       </div>
       {removing && (

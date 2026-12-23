@@ -2,7 +2,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,7 +24,8 @@ before(async () => {
   git(hub, 'branch', '-f', 'main', 'HEAD'); git(hub, 'symbolic-ref', 'HEAD', 'refs/heads/main');
   git(base, 'clone', '-q', hub, other);
 });
-after(async () => { await browser?.close(); site?.close(); });
+// The WorkWork copy in there is over a gigabyte: left behind, a few runs fill the disk.
+after(async () => { await browser?.close(); site?.close(); if (base) rmSync(base, { recursive: true, force: true, maxRetries: 3 }); });
 const pushed = (what) => { writeFileSync(join(other, 'note.txt'), what); git(other, 'add', '-A'); git(other, 'commit', '-qm', what); git(other, 'push', '-q'); return git(other, 'rev-parse', 'HEAD'); };
 
 /** A PC that has been set up, with its own copy of WorkWork and a File Butler that answers. */

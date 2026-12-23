@@ -36,7 +36,7 @@ export function nodeSys({ home, platform = 'linux', fake = {} } = {}) {
 export const dataUrl = (code) => `data:text/javascript;charset=utf-8,${encodeURIComponent(code)}`;
 
 /** Which place of the side menu a screen is in (src/main.mjs PLACES). On a phone every screen is a place of its own. */
-const PLACE = { planner: 'plan', map: 'plan', curriculum: 'plan', create: 'make', library: 'make', queue: 'make', inbox: 'files', filerules: 'files', versions: 'files', duplicates: 'files', onehome: 'files', making: 'settings', filesettings: 'settings', backup: 'settings', rules: 'settings', activity: 'settings' };
+const PLACE = { planner: 'plan', map: 'plan', curriculum: 'plan', create: 'make', library: 'make', queue: 'make', inbox: 'files', filerules: 'files', versions: 'files', duplicates: 'files', onehome: 'files', sync: 'files', filesettings: 'settings', backup: 'settings', rules: 'settings', activity: 'settings' };
 const place = (screen) => PLACE[screen] ?? screen;
 /** The menu button of a screen: its own under an open place, else its place's (a browser and a phone show places only). */
 export const menu = (screen) => `:is(.screen[data-screen="${screen}"], .tab[data-place="${place(screen)}"]:not(:has(+ .screens)))`;

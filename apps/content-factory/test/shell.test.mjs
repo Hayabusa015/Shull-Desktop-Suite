@@ -225,12 +225,11 @@ test('Connect File Butler: each step reads from File Butler\'s own files, and th
   assert.match(await page.locator('.check[data-row=fileButler]').textContent(), /connected/);
   await shot(page, 'cf-connect-ok');
   // Jobs finish by themselves unless turned off; the choice is saved in this computer's settings.
-  await go(page, 'making');
-  const jobset = page.locator('.jobset');
+  const jobset = page.locator('.jobset', { has: page.locator('[data-act=auto-finish]') });
   assert.equal(await jobset.locator('[data-act=auto-finish][data-v=on]').getAttribute('aria-pressed'), 'true');
   assert.match(await jobset.textContent(), /Content Factory Outbox/);
   await jobset.locator('[data-act=auto-finish][data-v=off]').click();
-  await page.locator('.jobset [data-act=auto-finish][data-v=off][aria-pressed=true]').waitFor();
+  await jobset.locator('[data-act=auto-finish][data-v=off][aria-pressed=true]').waitFor();
   assert.equal(JSON.parse(await fs.readFile(join(settingsDir, 'settings.json'), 'utf8')).autoFinish, false);
   await shot(page, 'cf-settings-jobs');
   assert.deepEqual(errors, []);
@@ -1919,7 +1918,7 @@ test('The PC builds a job sent from the phone, holds one whose section is gone, 
   assert.ok(cat.courses.find((c) => c.slug === 'physics').units.some((u) => u.sections.some((s) => s.code === '1.2')));
   assert.ok(cat.templates.some((t) => t.id === 'worksheet'));
   await page.waitForFunction((root) => window.__db.docs.get(`${root}/status/pc`)?.jobs?.length === 1, PHONE_ROOT, { timeout: 10000 });
-  await go(page, 'making');
+  await go(page, 'settings');
   assert.match(await page.locator('.jobrow[data-row=phone]').textContent(), /On\. Open Fenix/);
   // Hand the running job over so its terminal ends with the test.
   await go(page, 'queue');

@@ -1,7 +1,7 @@
 /* What the check says when the window opens (src/views/opencheck.mjs). The dialog itself is in filestab.test.mjs. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { lines, settled } from '../src/views/opencheck.mjs';
+import { headline, lines, settled } from '../src/views/opencheck.mjs';
 
 const ready = { state: 'ready' };
 const home = (x = {}) => ({ oneHome: true, open: true, folder: 'G:/SHULL Science', documents: 424, uploading: [], uploaded: 3, waiting: [], missingFolders: [], ...x });
@@ -76,4 +76,14 @@ test('while Fenix updates itself the check waits, however long it takes', () => 
   const l = lines({ state: 'updating', title: 'Fenix is updating…', text: 'Nothing to press.' }, null, { late: true });
   assert.equal(states(l), 'wait');
   assert.equal(l[0].act, undefined);
+});
+
+test('one sentence over the lines: what needs a hand first, then what is busy', () => {
+  const say = (files, h, how) => headline(lines(files, h, how));
+  assert.deepEqual(say(ready, home()), { tone: 'ok', text: 'Everything is in sync' });
+  assert.deepEqual(say(ready, home(), { also: [{ state: 'note', text: 'GitHub didn’t answer' }] }), { tone: 'ok', text: 'Your documents are in sync' });
+  assert.deepEqual(say(ready, home({ uploading: ['a.docx'] })), { tone: 'busy', text: 'New documents are on their way' });
+  assert.equal(say(ready, null).tone, 'busy');
+  assert.deepEqual(say(ready, home({ open: false }), { also: [{ state: 'wait', text: 'Checking WorkWork…' }] }), { tone: 'look', text: 'One thing needs a look' });
+  assert.equal(say(ready, home({ open: false, waiting: ['a.docx'] })).text, '2 things need a look');
 });
