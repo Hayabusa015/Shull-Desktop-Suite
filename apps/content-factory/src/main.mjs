@@ -196,8 +196,8 @@ import { install as installToday } from './views/today.mjs';
     nav.innerHTML = places().map((p) => {
       // Duplicates can wait: they count on their own screen, not on the place. An open place's screens carry the counts.
       const on = p === here, n = on && inside ? 0 : p.screens.filter(([id]) => id !== 'duplicates').map(([id]) => waits(id)).find(Boolean);
-      const button = `<button type="button" class="tab press" data-place="${p.id}" ${on ? `aria-current="${inside ? 'true' : 'page'}"` : ''}>${icon(p.icon, { size: 18 })}<span>${p.label}</span>${count(n)}</button>`;
-      return on && inside ? `${button}<div class="screens" role="group" aria-label="${p.label}">${p.screens.map(([id, label]) => `<button type="button" class="screen press" data-screen="${id}" ${id === state.tab ? 'aria-current="page"' : ''}><span>${label}</span>${count(waits(id))}</button>`).join('')}</div>` : button;
+      const button = `<button type="button" class="tab press fx-lit" data-place="${p.id}" ${on ? `aria-current="${inside ? 'true' : 'page'}"` : ''}><img class="place-icon" alt="" width="26" height="26" src="fenix/${p.id}.webp"><span>${p.label}</span>${count(n)}</button>`;
+      return on && inside ? `${button}<div class="screens" role="group" aria-label="${p.label}">${p.screens.map(([id, label]) => `<button type="button" class="screen press fx-lit" data-screen="${id}" ${id === state.tab ? 'aria-current="page"' : ''}>${id === 'queue' ? '<img class="place-icon" width="20" height="20" src="fenix/queue.webp" alt="">' : ''}<span>${label}</span>${count(waits(id))}</button>`).join('')}</div>` : button;
     }).join('');
     $('#find-open').hidden = state.mode !== 'ready';
     if (had) $(had.place ? `.tab[data-place="${had.place}"]` : `.screen[data-screen="${had.screen}"]`)?.focus({ preventScroll: true });

@@ -340,3 +340,45 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
   .copy-stop[data-step=active] .copy-track::after, .output-meter .pseg .writing::before { display:none; }
   .copy-track i { transition:none; }
 }
+
+/* FENIX uses the two flames for progress and selection. Course, provider and error
+   colours still carry their own meaning. Both Files hosts load these same assets. */
+:root {
+  --fx-fire: var(--sds-flame);
+  --fx-ice: var(--sds-ice);
+  --fx-flow: linear-gradient(100deg, var(--accent), color-mix(in srgb, var(--fx-fire) 65%, white) 35%, color-mix(in srgb, var(--fx-ice) 65%, white) 69%, var(--sds-sky));
+}
+@media (forced-colors: none) {
+  :root:not([data-theme="light"]) :is(.hero, .qjtop, .td-class)[data-course="chemistry"] { --subject-art: url("./fenix/chemistry.webp"); }
+  :root:not([data-theme="light"]) :is(.hero, .qjtop, .td-class)[data-course="physics"] { --subject-art: url("./fenix/physics.webp"); }
+  :root:not([data-theme="light"]) :is(.hero, .qjtop, .td-class)[data-course="geology"] { --subject-art: url("./fenix/geology.webp"); }
+  :is(.hero, .qjtop, .td-class)[data-course] {
+    background-color: var(--surface);
+    background-image: linear-gradient(90deg, var(--surface) 26%, transparent 88%), var(--subject-art, none);
+    background-size: 100% 100%, auto 100%;
+    background-blend-mode: normal, screen;
+    background-position: right center;
+    background-repeat: no-repeat;
+    border-radius: var(--r-lg);
+  }
+  .tab[aria-current], .tree-row[aria-current="true"], .qitem[aria-current=true], .trow[aria-selected=true] {
+    background: linear-gradient(100deg, color-mix(in srgb, var(--fx-fire) 11%, var(--surface)), var(--surface));
+    box-shadow: inset 2px 0 var(--fx-fire), inset 0 0 0 1px color-mix(in srgb, var(--fx-fire) 17%, transparent);
+    color: var(--text);
+  }
+  .side-link:hover, .topnav .tab:hover, .tree-row:hover {
+    background: linear-gradient(100deg, color-mix(in srgb, var(--fx-fire) 10%, transparent), color-mix(in srgb, var(--fx-ice) 8%, transparent));
+    box-shadow: inset 1px 0 color-mix(in srgb, var(--fx-fire) 36%, transparent), inset -1px 0 color-mix(in srgb, var(--fx-ice) 36%, transparent);
+  }
+  .meter, .pbar { height: 6px; background: var(--surface-hover); }
+  .meter > span, .pbar > i, .output-meter .pseg i.on {
+    background: var(--fx-flow);
+    box-shadow: 0 0 7px color-mix(in srgb, var(--fx-ice) 50%, transparent);
+  }
+  .dial .val { stroke: url(#fenix-ring) var(--accent); }
+  .pipe li.done > b { border-color: var(--fx-fire); background: var(--surface); }
+  .pipe li.done > b::after { content: ''; display: block; width: 6px; height: 3px; margin: 3px auto; transform: rotate(-45deg); border: solid var(--fx-fire); border-width: 0 0 1.5px 1.5px; }
+  .pipe li.done::before { background: var(--fx-fire); }
+  .pipe li.now::before { background: var(--fx-flow); }
+  .pipe li.now > b { border-color: var(--fx-ice); background: color-mix(in srgb, var(--sds-sky) 25%, var(--surface)); box-shadow: 0 0 0 4px color-mix(in srgb, var(--fx-ice) 14%, transparent), 0 0 14px color-mix(in srgb, var(--sds-sky) 50%, transparent); }
+}

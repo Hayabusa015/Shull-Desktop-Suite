@@ -272,17 +272,24 @@ export function Files({ profile, cwd, go, notify, onView, filterText, onImport }
 
   return (
     <div className="workspace-wrap" style={{ display: 'contents' }}>
-      <nav className="crumbs" aria-label="Breadcrumb">
-        <button type="button" className="press" aria-label="Library home" data-drop="" onClick={() => go('')} aria-current={!cwd ? 'page' : undefined}><Home size={18} /></button>
-        <span className="sep"><ChevronRight size={16} /></span>
-        <button type="button" className="press" data-drop="" onClick={() => go('')} aria-current={!cwd ? 'page' : undefined}>{profile.name}</button>
-        {crumbs.map((c, i) => (
-          <span key={c.path} style={{ display: 'contents' }}>
-            <span className="sep"><ChevronRight size={16} /></span>
-            <button type="button" className="press" data-drop={c.path} onPointerEnter={() => prefetch(c.path)} onClick={() => go(c.path)} aria-current={i === crumbs.length - 1 ? 'page' : undefined}>{c.name}</button>
-          </span>
-        ))}
-      </nav>
+      <div className="folder-bar">
+        <nav className="crumbs" aria-label="Breadcrumb">
+          <button type="button" className="press" aria-label="Library home" data-drop="" onClick={() => go('')} aria-current={!cwd ? 'page' : undefined}><Home size={18} /></button>
+          <span className="sep"><ChevronRight size={16} /></span>
+          <button type="button" className="press" data-drop="" onClick={() => go('')} aria-current={!cwd ? 'page' : undefined}>{profile.name}</button>
+          {crumbs.map((c, i) => (
+            <span key={c.path} style={{ display: 'contents' }}>
+              <span className="sep"><ChevronRight size={16} /></span>
+              <button type="button" className="press" data-drop={c.path} onPointerEnter={() => prefetch(c.path)} onClick={() => go(c.path)} aria-current={i === crumbs.length - 1 ? 'page' : undefined}>{c.name}</button>
+            </span>
+          ))}
+        </nav>
+        <div className="hero-actions">
+          <button className="btn primary press" onClick={addFiles} disabled={!isLive} title={isLive ? 'Copy files into this folder (or drag them in from Explorer)' : 'Available in the desktop app'}><Plus size={17} /> Add</button>
+          <button className="btn press" onClick={() => setDialog({ type: 'newFolder' })}><FolderPlus size={16} /> New folder</button>
+          <button className="btn icon press" aria-label="Folder actions" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); folderMenu(r.right - 220, r.bottom + 6); }}><MoreHorizontal size={18} /></button>
+        </div>
+      </div>
 
       <section className="hero" {...courseAttr(heroCourse)} aria-label="Folder summary">
         <div className="hero-main">
@@ -297,13 +304,8 @@ export function Files({ profile, cwd, go, notify, onView, filterText, onImport }
               {!cwd && intake && `  ·  ${intake.inbox} waiting in the Inbox`}
             </span>
           </div>
-          {pct != null && <div className="meter" role="progressbar" aria-valuenow={Math.round(pct * 100)} aria-valuemin={0} aria-valuemax={100} aria-label="Sections with files"><span style={{ width: `${Math.max(3, Math.round(pct * 100))}%` }} /></div>}
+          {pct != null && <div className="meter" role="progressbar" aria-valuenow={Math.round(pct * 100)} aria-valuemin={0} aria-valuemax={100} aria-label="Sections with files"><span style={{ width: `${Math.round(pct * 100)}%` }} /></div>}
           {!cwd && intake && intake.watched === 0 && <div className="route-note">Not watching any folders yet. <button className="linkish" onClick={() => onView('settings')}>Watch Downloads</button> and new files will be organized as they arrive.</div>}
-        </div>
-        <div className="hero-actions">
-          <button className="btn primary press" onClick={addFiles} disabled={!isLive} title={isLive ? 'Copy files into this folder (or drag them in from Explorer)' : 'Available in the desktop app'}><Plus size={17} /> Add</button>
-          <button className="btn press" onClick={() => setDialog({ type: 'newFolder' })}><FolderPlus size={16} /> New folder</button>
-          <button className="btn icon press" aria-label="Folder actions" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); folderMenu(r.right - 220, r.bottom + 6); }}><MoreHorizontal size={18} /></button>
         </div>
       </section>
 
@@ -410,7 +412,7 @@ export function Files({ profile, cwd, go, notify, onView, filterText, onImport }
                           onPointerDown={(ev) => pointerDown(ev, e)} onClick={(ev) => click(ev, e)} onDoubleClick={() => open(e)} onContextMenu={(ev) => itemMenu(e, ev)} title={e.name}
                           onPointerEnter={e.kind === 'folder' ? () => prefetch(e.path) : undefined}>
                           <Thumb entry={e} root={profile.rootPath} />
-                          <div className="tname">{e.name}</div>
+                          <div className="tname" title={e.name}>{e.name}</div>
                           <div className="tmeta"><span>{e.kind === 'folder' ? 'Folder' : bytes(e.size)}</span><span>{when(e.modified).split(',')[0]}</span></div>
                         </div>
                       ))}
@@ -422,7 +424,7 @@ export function Files({ profile, cwd, go, notify, onView, filterText, onImport }
         </div>
 
         {displayDetails && (
-          <DetailsPanel entry={one} count={selected.size} profile={profile} summary={summary} onOpen={open} onReveal={reveal}
+          <DetailsPanel onClose={() => setShowDetails(false)} entry={one} count={selected.size} profile={profile} summary={summary} onOpen={open} onReveal={reveal}
             onRename={(e) => setDialog({ type: 'rename', entry: e })} menuFor={(e, x, y) => setMenu({ x, y, items: itemMenuItems(e) })} onView={onView} notify={notify} go={go} />
         )}
       </div>

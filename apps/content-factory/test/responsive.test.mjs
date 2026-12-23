@@ -20,7 +20,7 @@ before(async () => {
     const path = new URL(req.url, 'http://local').pathname.slice(1) || 'index.html';
     const file = map.find((f) => f.as === path);
     if (!file) return res.writeHead(404).end();
-    res.setHeader('content-type', ({ css: 'text/css', mjs: 'text/javascript', html: 'text/html', svg: 'image/svg+xml' })[path.split('.').pop()] || 'text/plain');
+    res.setHeader('content-type', ({ js: 'text/javascript', webp: 'image/webp', png: 'image/png', mp3: 'audio/mpeg', css: 'text/css', mjs: 'text/javascript', html: 'text/html', svg: 'image/svg+xml' })[path.split('.').pop()] || 'text/plain');
     res.end(readFileSync(join(root, file.path)));
   });
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
@@ -103,8 +103,8 @@ const NAMES = { create: 'New', map: 'Unit map', curriculum: 'Curriculum', queue:
 test('desktop views reflow when resized, with readable controls and no page overflow', async () => {
   const { page, errors } = await open();
   try {
-    for (const width of [1360, 1024, 800, 560, 390, 320, 1360]) {
-      await page.setViewportSize({width, height: 800});
+    for (const [width, height] of [[1360, 860], [1320, 860], [1040, 830], [1024, 800], [800, 700], [560, 800], [390, 800], [320, 800], [1360, 860]]) {
+      await page.setViewportSize({ width, height });
       for (const tab of ['create', 'map', 'curriculum', 'queue', 'review', 'library', 'rules', 'settings']) {
         await go(page, tab);
         await capture(page, `${process.env.SHOT_PREFIX || "after"}-${tab}-${width}`);
@@ -169,6 +169,7 @@ test('Queue paths wrap with fallback fonts in a narrow window', async () => {
     await page.addStyleTag({ content: ':root { --font-body: Arial, sans-serif; --font-display: Arial, sans-serif; }' });
     await page.setViewportSize({ width: 320, height: 600 });
     await go(page, 'queue');
+    await page.locator('#run-details').evaluate(el => { el.open = true; });
     await page.locator('#qfoot').waitFor();
     await fits(page, 'fallback Queue');
     const foot = await page.locator('#qfoot').evaluate(el => ({width:el.clientWidth, scroll:el.scrollWidth}));

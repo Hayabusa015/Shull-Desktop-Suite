@@ -1,7 +1,7 @@
 {
   "$comment": "Shull Desktop Suite identity palette: Night Shift. The ONLY place a suite hex value is written. Course colours are NOT here: they come from Hayabusa015/WorkWork brand/tokens.json (see ADR-0010, ADR-0028). Screen only.",
-  "version": 4,
-  "source": "Matthew Shull, 2026-12-22: a picture of a near-black dashboard with one orange accent (\"I like this darker background. The colors etc.\"). ADR-0028 (supersedes the Laboratory Graphite palette of ADR-0026).",
+  "version": 5,
+  "source": "Matthew Shull, 2026-12-22. FENIX dual flame on the Night Shift dark workspace (ADR-0028).",
   "colors": {
     "graphite": {
       "hex": "#0F0F10",
@@ -72,6 +72,41 @@
       "hex": "#F0B64B",
       "name": "Status: caution",
       "role": "warnings that need attention. Always with an icon and words, never colour alone."
+    },
+    "flame": {
+      "hex": "#FF8A3B",
+      "name": "Ember",
+      "role": "Warm edge of the FENIX mark and progress fills"
+    },
+    "ice": {
+      "hex": "#57C9FF",
+      "name": "Ice",
+      "role": "Cool edge and current stage"
+    },
+    "sky": {
+      "hex": "#269CFF",
+      "name": "Blue flame",
+      "role": "End of the progress fill"
+    },
+    "doc": {
+      "hex": "#1858C8",
+      "name": "Document blue",
+      "role": "File type badge"
+    },
+    "deck": {
+      "hex": "#C04722",
+      "name": "Slide orange",
+      "role": "File type badge"
+    },
+    "pdf": {
+      "hex": "#C0233A",
+      "name": "PDF red",
+      "role": "File type badge"
+    },
+    "sheet": {
+      "hex": "#00774D",
+      "name": "Spreadsheet green",
+      "role": "File type badge"
     }
   },
   "contrast": {
@@ -100,7 +135,7 @@
   },
   "rules": [
     "Dark is the design: near-black window, one step lighter for each layer, thin borders.",
-    "Orange is rationed. It marks the main button, a switch that is on, work in progress and counts that wait. Chemistry's course colour is nearly the same orange, so selection is grey, never orange.",
+    "Keep orange for primary actions, selection edges and live work. Pair it with blue for FENIX progress and hover effects.",
     "Primary button: orange fill, black text, in both themes. Other buttons: a dark surface with a thin border.",
     "Light theme (kept so the app still has one): orange is a fill or a border ONLY; text on and beside it is black.",
     "Small labels (column heads, groups, states) are set in the mono face, capitals, letter-spaced.",

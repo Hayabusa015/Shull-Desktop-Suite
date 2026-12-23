@@ -65,7 +65,7 @@ export function install(app) {
   function dayHtml(d, courses) {
     const make = toMake([d]), at = made.push(make) - 1;
     const name = d.isToday ? 'Today' : d.isTomorrow ? 'Tomorrow' : 'Next teaching day';
-    return `<section><div class="gal-head"><h2 class="sub">${name}<span class="muted"> · ${esc(longDay(d.date))}</span></h2>
+    return `<section class="fenix-day"><div class="gal-head"><h2 class="sub">${name}<span class="muted"> · ${esc(longDay(d.date))}</span></h2>
         ${make.length ? `<button type="button" class="btn primary press" data-act="td-make-all" data-at="${at}" ${state.generating || !state.ctl ? 'disabled' : ''}>${icon('pulse', { size: 16 })}${make.length === 1 ? `Make the missing ${esc(make[0].label.toLowerCase())}` : `Make the ${make.length} missing documents`}</button>` : ''}</div>
       <div class="td-day">${d.rows.map((r) => `<div class="card td-class" data-course="${esc(r.cls.course)}"><h3><i class="cdot"></i>${esc(r.cls.name)}</h3>
         ${r.lessons.length ? r.lessons.map((l) => lessonHtml(l, courses)).join('') : `<p class="muted">Nothing planned.</p><button type="button" class="btn press" data-act="td-plan" data-class="${esc(r.cls.id)}" data-date="${esc(d.date)}">Plan it</button>`}</div>`).join('')}</div></section>`;
@@ -95,7 +95,7 @@ export function install(app) {
     const secTitle = (x) => courses.find((c) => c.slug === x.course)?.units.find((u) => u.number === x.unit)?.sections.find((s) => s.code === x.code)?.title ?? '';
     const soon = t.soon.length ? `<section><h2 class="sub">Still to make in the next two weeks</h2><ul class="td-list">${t.soon.map((x, i) => `<li data-course="${esc(x.course)}"><i class="cdot"></i><span><b>${esc(x.label)} for ${esc(x.code)}</b><span class="muted">${esc(secTitle(x))} · needed ${esc(shortDay(x.date))}</span></span>
       <button type="button" class="btn press" data-act="td-make" data-at="${soonAt}" data-i="${i}">Make it</button></li>`).join('')}</ul></section>` : '';
-    return `<div class="today"><h1 class="page-title">Today</h1><p class="lede">${esc(P.ready ? headline(t) : longDay(t.iso))}</p>${waitingHtml(t.waiting)}${plan}${soon}</div>`;
+    return `<div class="today"><h1 class="page-title">Today</h1><p class="lede">${esc(P.ready ? headline(t) : longDay(t.iso))}</p>${waitingHtml(t.waiting)}<div class="fenix-days">${plan}</div>${soon}</div>`;
   }
 
   /** Put these documents in the queue, one job each, named and built exactly as Create does it. */

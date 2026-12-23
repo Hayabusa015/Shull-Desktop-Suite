@@ -16,7 +16,7 @@ import { writeSession } from './fixtures/crewlog.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../..');
 const map = JSON.parse(readFileSync(join(here, '../publish.json'), 'utf8')).files;
-const TYPES = { woff2: 'font/woff2', svg: 'image/svg+xml', html: 'text/html', css: 'text/css', mjs: 'text/javascript' };
+const TYPES = { js: 'text/javascript', webp: 'image/webp', png: 'image/png', mp3: 'audio/mpeg', woff2: 'font/woff2', svg: 'image/svg+xml', html: 'text/html', css: 'text/css', mjs: 'text/javascript' };
 const ww = workworkDir();
 const SHOT = process.env.SHOT_DIR;
 let server, browser, url;
@@ -38,8 +38,8 @@ before(async () => {
 after(async () => { for (const c of shells) c.kill('SIGKILL'); await browser?.close(); server?.closeAllConnections?.(); server?.close(); });
 
 /** A page with the stand-in desktop API. `fake` answers commands by pattern (Claude Code isn't on CI). */
-async function open({ home, permission = 'granted', fake = {}, theme = 'dark', installed = true, planner = false, seed = {}, viewport = { width: 1360, height: 860 } } = {}) {
-  const page = await browser.newPage({ viewport, colorScheme: theme, deviceScaleFactor: SHOT ? 2 : 1 });
+async function open({ home, reducedMotion = 'reduce', permission = 'granted', fake = {}, theme = 'dark', installed = true, planner = false, seed = {}, viewport = { width: 1360, height: 860 } } = {}) {
+  const page = await browser.newPage({ viewport, reducedMotion, colorScheme: theme, deviceScaleFactor: SHOT ? 2 : 1 });
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   if (process.env.DEBUG_CF) page.on('console', (m) => console.log('[console]', m.type(), m.text().slice(0, 300)));
@@ -451,6 +451,76 @@ test('notes, options and forms feed a preview of the names, the prompt and the t
   await page.close();
 });
 
+test('Generate sound and motion are independent, and a failed submission stops both', { skip: ww ? false : 'no WorkWork checkout' }, async () => {
+  const home = freshHome();
+  const settings = join(home, '.config', 'shull-content-factory');
+  mkdirSync(settings, { recursive: true });
+  mkdirSync(join(home, 'Documents', 'Shull', 'Content Factory Outbox'), { recursive: true });
+  await fs.writeFile(join(settings, 'settings.json'), JSON.stringify({ workwork: ww, setupDone: true, claude: join(here, 'fixtures', 'fake-claude.mjs') }));
+  const { page, errors } = await open({ home, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, 'git (fetch|merge --ff-only)': { stdout: 'Already up to date.' } } });
+  await page.locator('.cchip', { hasText: 'Physics' }).click();
+  await page.locator('.ucard', { hasText: 'U1' }).first().click();
+  await page.locator('.sec', { has: page.locator('.code:text-is("1.2")') }).click();
+  await page.locator('.tcard', { hasText: 'Worksheet / practice set' }).getByRole('button', { name: 'Choose' }).click();
+  const sound = page.getByLabel('Generate sound');
+  const button = page.locator('.pickbar .fx-ignite');
+  await button.waitFor();
+  await page.evaluate(() => {
+    window.voices = [];
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      const entry = { loop: this.loop, duration: this.buffer.duration, ended: false };
+      window.voices.push(entry);
+      this.addEventListener('ended', () => { entry.ended = true; });
+      return start.apply(this, args);
+    };
+  });
+  await button.hover();
+  await page.waitForFunction(() => window.voices.some(v => v.loop));
+  assert.equal(await page.locator('.fx-plume').count(), 0);
+  await page.mouse.move(1, 1);
+  await page.waitForFunction(() => window.voices.every(v => v.ended));
+  await sound.selectOption('off');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await button.hover();
+  await page.locator('.fx-plume').waitFor({ state: 'attached' });
+  await page.waitForTimeout(180);
+  assert.equal(await page.evaluate(() => window.voices.length), 1);
+  await sound.selectOption('click');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await button.hover();
+  await page.waitForTimeout(150);
+  assert.equal(await page.evaluate(() => window.voices.length), 1);
+  // Hold a real submit at the filesystem boundary and then fail it.
+  await page.evaluate(() => {
+    const node = window.__node;
+    window.attempts = 0;
+    window.__node = async (op, path, ...args) => {
+      if (['mkdir', 'write'].includes(op) && path.includes('Content Factory Outbox/')) {
+        window.attempts++;
+        await new Promise(resolve => { window.unblock = resolve; });
+        throw Error('Test outbox unavailable');
+      }
+      return node(op, path, ...args);
+    };
+  });
+  await button.click();
+  await page.locator('.fx-busy-title', { hasText: 'Generating' }).waitFor();
+  await page.locator('.submit[aria-busy=true]').click({ force: true });
+  await page.waitForFunction(() => window.unblock && window.voices.some(v => !v.loop));
+  assert.equal(await page.locator('.fx-plume').count(), 0);
+  const voices = await page.evaluate(() => window.voices);
+  assert.equal(voices.length, 2);
+  assert.ok(Math.abs(voices[1].duration - 5.8) < .08);
+  assert.equal(await page.evaluate(() => window.attempts), 1);
+  await page.evaluate(() => window.unblock());
+  await page.locator('.submit-reason', { hasText: 'Test outbox unavailable' }).waitFor();
+  await page.waitForFunction(() => window.voices.every(v => v.ended));
+  assert.equal(await page.locator('.fx-plume, .fx-busy-title, .fx-ignite').count(), 0);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('Generate: the ticket is written, Claude Code runs in the terminal, Finished hands it to File Butler', { skip: ww ? false : 'no WorkWork checkout' }, async () => {
   const home = freshHome();
   const settingsDir = join(home, '.config', 'shull-content-factory');
@@ -478,8 +548,10 @@ test('Generate: the ticket is written, Claude Code runs in the terminal, Finishe
   await creator.filter({ hasText: 'Claude' }).click();
   assert.equal(await page.locator('html').getAttribute('data-creator'), 'claude');
   await page.locator('.pickbar [data-model-pick]').waitFor();
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   await shot(page, 'cf-generate-bar');
   await page.locator('[data-act=generate]').click();
+  assert.equal(await page.locator('.fx-plume').count(), 1, 'one wing burst');
   // The Queue tab: the job is running in the terminal.
   await page.locator('.qitem[aria-current=true]').waitFor();
   await page.waitForFunction(() => document.querySelector('#term')?.textContent.includes('Saved 2 files'), null, { timeout: 15000 });
@@ -489,7 +561,11 @@ test('Generate: the ticket is written, Claude Code runs in the terminal, Finishe
   await page.locator('#find-q').waitFor();
   await page.keyboard.press('Escape');
   await page.locator('#find-q').waitFor({ state: 'hidden' });
-  const [jobId] = (await fs.readdir(outbox)).filter((n) => /^[0-9A-Z]{26}$/.test(n));
+  const ids = (await fs.readdir(outbox)).filter((n) => /^[0-9A-Z]{26}$/.test(n));
+  assert.equal(ids.length, 1);
+  const [jobId] = ids;
+  assert.equal(await page.locator('#run-details').evaluate(el => el.open), true);
+  assert.equal(await page.locator('.qoutputs li').count(), 2);
   const dir = join(outbox, jobId);
   const ticket = JSON.parse(readFileSync(join(dir, 'job.json'), 'utf8'));
   assert.equal(ticket.jobId, jobId);
@@ -552,6 +628,8 @@ test('Generate: the ticket is written, Claude Code runs in the terminal, Finishe
   await page.evaluate(() => { window.__told = []; });
   await page.getByRole('button', { name: /Finished – hand to File Butler/ }).click();
   await page.locator('.qdetail .st.big', { hasText: 'waiting for File Butler' }).waitFor();
+  assert.equal(await page.locator('.qasking').count(), 0, 'handoff clears the pending question immediately');
+  assert.equal(await page.locator('#run-details').evaluate(el => el.open), false);
   const fin = JSON.parse(readFileSync(join(dir, 'finished.json'), 'utf8'));
   assert.deepEqual([fin.outcome, fin.claudeExitCode, fin.attempt], ['completed', 0, 1]);
   // File Butler writes its receipt: the job shows as ready to save.
@@ -571,6 +649,11 @@ test('Generate: the ticket is written, Claude Code runs in the terminal, Finishe
   await page.getByRole('button', { name: 'Open folder' }).click();
   assert.equal(await page.evaluate(() => window.__opened), dir);
   await shot(page, 'cf-queue-ready');
+  assert.equal(await page.locator('#run-details').evaluate(el => el.open), false);
+  await page.locator('#run-details summary').click();
+  await page.locator('#term').waitFor();
+  await page.getByRole('button', { name: 'Review files' }).click();
+  await at(page, 'review');
   assert.deepEqual(errors, []);
   await page.close();
 });
