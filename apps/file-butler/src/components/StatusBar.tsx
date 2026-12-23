@@ -1,10 +1,10 @@
-import { AlertTriangle, Check, Cloud, CloudOff, UpdateIcon } from '../lib/icons';
+import { AlertTriangle, Check, Cloud, CloudOff } from '../lib/icons';
 import type { BackupStatus, DriveStatus, RulePackInfo } from '@shull/shared-types';
 import { rulesLabel, rulesProblem } from '../lib/rules';
 import { backupSummary } from '../lib/backup';
 import { homeSummary } from '../lib/home';
 
-export function StatusBar({ ok, message, profile, files, inbox, backup, home, rules, onRules, update, onUpdate }: { ok: boolean; message: string; profile: string; files: number | null; inbox: number; backup: BackupStatus | null; /** Set when the library is SHULL Science itself. */ home?: DriveStatus | null; rules?: RulePackInfo | null; onRules?: () => void; update?: string | null; onUpdate?: () => void }) {
+export function StatusBar({ ok, message, profile, files, inbox, backup, home, rules, onRules }: { ok: boolean; message: string; profile: string; files: number | null; inbox: number; backup: BackupStatus | null; /** Set when the library is SHULL Science itself. */ home?: DriveStatus | null; rules?: RulePackInfo | null; onRules?: () => void }) {
   const b = backupSummary(backup);
   const h = home === undefined ? null : homeSummary(home);
   return (
@@ -14,7 +14,6 @@ export function StatusBar({ ok, message, profile, files, inbox, backup, home, ru
         <span>{message}</span>
       </div>
       <div className="right">
-        {update && <span><button type="button" className="update-chip press" onClick={onUpdate}><UpdateIcon size={15} weight="duotone" aria-hidden /> Update {update} available</button></span>}
         {rules && <span className={rulesProblem(rules) ? 'warn' : undefined}><button type="button" className="status-link" onClick={onRules} title={rulesProblem(rules) ?? rules.origin.clonePath ?? 'Rules built into File Butler'}>{rulesLabel(rules)}</button></span>}
         <span>{profile} library</span>
         <span>{files == null ? '…' : `${files.toLocaleString()} Files`}</span>

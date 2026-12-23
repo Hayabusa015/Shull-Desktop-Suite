@@ -1,13 +1,12 @@
-//! Updates (ADR-0020). File Butler asks one public address, the latest.json of the
+//! Updates (ADR-0020). Fenix's window keeps File Butler up to date by itself when it opens
+//! (apps/content-factory/src/files/update.mjs), so File Butler doesn't look for updates on its own.
+//! This is the way by hand, in Settings: it asks one public address, the latest.json of the
 //! shull-file-butler-releases repository, whether a newer version exists. It never sends file names
-//! or anything from the library. A found update is downloaded only when the user clicks
-//! "Update now"; the installer it gets is refused unless its signature matches the public key built
+//! or anything from the library. A found update is downloaded only on "Update now"; the installer it gets is refused unless its signature matches the public key built
 //! into this app and was made for exactly the version announced (`requireSignedVersion`).
 
-use crate::prefs::Prefs;
 use serde::Serialize;
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
 use ts_rs::TS;
@@ -47,8 +46,6 @@ pub struct UpdateProgress {
 pub struct Updates {
     pending: Mutex<Option<Update>>,
     status: Mutex<UpdateStatus>,
-    notified: Mutex<Option<String>>,
-    last_check: Mutex<Option<Instant>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -61,7 +58,7 @@ pub fn explain(e: &tauri_plugin_updater::Error) -> String {
     match e {
         E::ReleaseNotFound => "No update has been published yet.".into(),
         E::Reqwest(_) | E::Network(_) => {
-            "Couldn't reach the update server. Check the internet connection; File Butler will try again later.".into()
+            "Couldn't reach the update server. Check the internet connection, then try again.".into()
         }
         E::Minisign(_) | E::MissingSignedVersion | E::SignedVersionMismatch { .. } => {
             "The downloaded update failed its signature check, so it was not installed.".into()
@@ -77,7 +74,6 @@ async fn check(app: &AppHandle) -> UpdateStatus {
         Ok(up) => up.check().await,
         Err(e) => Err(e),
     };
-    *lock(&u.last_check) = Some(Instant::now());
     let mut st = UpdateStatus {
         current,
         checked_at: Some(file_registry::time::now_rfc3339()),
@@ -134,47 +130,6 @@ pub async fn update_install(app: AppHandle) -> Result<(), String> {
         .map_err(|e| explain(&e))?;
     crate::trace("update installed; restarting");
     app.restart();
-}
-
-/// Checks a minute and a half after start, then about once a day, while "check for updates" is on.
-/// A new version is announced once (notification + "update-available" event); it is never
-/// downloaded without the user.
-pub fn start_background(app: AppHandle) {
-    std::thread::Builder::new()
-        .name("update-check".into())
-        .spawn(move || {
-            std::thread::sleep(Duration::from_secs(90));
-            loop {
-                let wanted = app
-                    .try_state::<Prefs>()
-                    .map(|p| p.0.read().map(|g| g.check_updates).unwrap_or(true))
-                    .unwrap_or(true);
-                let due = lock(&app.state::<Updates>().last_check)
-                    .map(|t| t.elapsed() >= Duration::from_secs(24 * 3600))
-                    .unwrap_or(true);
-                if wanted && due {
-                    let st = tauri::async_runtime::block_on(check(&app));
-                    if let Some(a) = st.available {
-                        let u = app.state::<Updates>();
-                        let mut seen = lock(&u.notified);
-                        if seen.as_deref() != Some(a.version.as_str()) {
-                            *seen = Some(a.version.clone());
-                            crate::prefs::notify_event(
-                                &app,
-                                "update",
-                                &format!(
-                                    "File Butler {} is ready to install. Open Settings › Updates.",
-                                    a.version
-                                ),
-                            );
-                            let _ = app.emit("update-available", a);
-                        }
-                    }
-                }
-                std::thread::sleep(Duration::from_secs(3600));
-            }
-        })
-        .ok();
 }
 
 #[cfg(test)]

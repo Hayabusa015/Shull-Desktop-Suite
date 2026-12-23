@@ -118,7 +118,6 @@ pub fn run() {
             rules_cmds::watch(app.handle().clone());
             tray::install(app.handle())?;
             app.manage(updates::Updates::default());
-            updates::start_background(app.handle().clone());
             trace("setup done");
             // The window is built last, so filing and backups are already running while WebView2
             // starts (that can take many seconds on a cold machine). When Windows starts File Butler

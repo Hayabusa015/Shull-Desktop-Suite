@@ -829,8 +829,6 @@ button.sync-row.as-link:hover { background: var(--hover); }
 .update-progress { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--text-muted); }
 .update-progress .bar { height: 6px; border-radius: 999px; background: var(--hairline-strong); overflow: hidden; }
 .update-progress .bar > span { display: block; height: 100%; background: var(--accent); transition: width var(--dur-selection) ease; }
-.update-chip { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; color: var(--accent-text); font-weight: 650; }
-.update-chip:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 4px; }
 .status-link { all: unset; cursor: pointer; }
 .status-link:hover { text-decoration: underline; }
 .status-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 4px; }

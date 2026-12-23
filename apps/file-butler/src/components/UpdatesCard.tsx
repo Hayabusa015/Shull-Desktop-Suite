@@ -1,16 +1,14 @@
-/* Settings › Updates. File Butler checks one public address for a newer version; nothing is
-   downloaded until "Update now", and the installer must carry File Butler's signature (ADR-0020). */
+/* Settings › Updates. Fenix keeps File Butler up to date by itself when its window opens; this is the way by hand.
+   It asks one public address for a newer version; nothing is downloaded until "Update now", and the installer must carry File Butler's signature (ADR-0020). */
 import { useEffect, useState } from 'react';
-import type { Preferences, UpdateProgress, UpdateStatus } from '@shull/shared-types';
+import type { UpdateProgress, UpdateStatus } from '@shull/shared-types';
 import { api, onUpdateProgress, subscribe } from '../api';
 import { AsyncButton } from './AsyncButton';
 import { RefreshCw, UpdateIcon } from '../lib/icons';
 
 const mb = (n: number) => `${(n / 1048576).toFixed(1)} MB`;
 
-export function UpdatesCard({ prefs, setPref, notify }: {
-  prefs: Preferences | null;
-  setPref: (k: keyof Preferences, v: boolean) => void;
+export function UpdatesCard({ notify }: {
   notify: (m: string) => void;
 }) {
   const [st, setSt] = useState<UpdateStatus | null>(null);
@@ -25,11 +23,8 @@ export function UpdatesCard({ prefs, setPref, notify }: {
     <>
       <h2 className="section">Updates</h2>
       <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>
-        This is version <b>{st?.current ?? '…'}</b>. Updates are checked against File Butler’s public release page; only the version number is asked for, never anything about your files. An update installs only when you choose, and only if it carries File Butler’s signature.
+        This is version <b>{st?.current ?? '…'}</b>. Fenix updates by itself when you open it, so there is nothing to do here. If that ever doesn’t work, you can update here instead.
       </p>
-      {prefs && (
-        <label className="switch"><input type="checkbox" checked={prefs.checkUpdates} onChange={(e) => setPref('checkUpdates', e.target.checked)} /><span className="track" aria-hidden /> Check for updates once a day, and tell me when there is one</label>
-      )}
       {a ? (
         <div className="update-card" role="region" aria-label="Update available">
           <div className="update-head"><UpdateIcon size={22} weight="duotone" aria-hidden /> <strong>File Butler {a.version} is available</strong></div>

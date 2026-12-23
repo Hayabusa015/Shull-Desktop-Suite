@@ -231,6 +231,10 @@ jobs:
           $un = Get-ChildItem $exe.DirectoryName -Filter "uninstall*.exe" | Select-Object -First 1
           if ($un) { & $un.FullName /S | Out-Null; "Uninstalled" }
 
+      # The window brings every released File Butler that is still about to this one by itself (ADR-0020).
+      - name: Fenix updates File Butler by itself
+        run: node scripts/update-smoke.mjs "${{ steps.inst.outputs.path }}" ${{ steps.plan.outputs.version }} 0.9.0 0.8.9
+
       - uses: actions/upload-artifact@v7
         with:
           name: file-butler-windows-installer

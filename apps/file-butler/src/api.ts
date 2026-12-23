@@ -10,7 +10,7 @@ import type {
   FileHistory, RecentRevision, Duplicates,
   BackupView, BackupStatus, NewerInBackup, RebuildStats, OAuthInfo, RuleMatch, Sample, SampleResult,
   RenameMode, RenameRow, RenameItem, RenameResult, RenumberPlan, RenumberItem, RenumberResult, Preview, Preferences, RuleSuggestion,
-  UpdateStatus, AvailableUpdate, UpdateProgress, GroupBy, InboxGroup, ManyTarget, ManyResult, ManyProgress,
+  UpdateStatus, UpdateProgress, GroupBy, InboxGroup, ManyTarget, ManyResult, ManyProgress,
   CleanupPlan, CleanupResult, KeepChoice,
   DriveStatus, HomeMoved, MovePick, MovePlan, SetupHealth,
 } from '@shull/shared-types';
@@ -193,7 +193,6 @@ export const onIngest = (cb: (e: EngineEvent) => void) => when('ingest', cb, (m)
 export const onRules = (cb: (r: RulePackInfo) => void) => when('rules', cb);
 export const onProfileChanged = (cb: () => void) => when('profile-changed', cb);
 /** A newer version was found by the daily check (announced once per version). */
-export const onUpdateAvailable = (cb: (u: AvailableUpdate) => void) => when('update-available', cb);
 /** Download progress while "Update now" runs. */
 export const onUpdateProgress = (cb: (p: UpdateProgress) => void) => when('update-progress', cb, (m) => m.onMockUpdateProgress);
 /** Progress while many Inbox files are filed at once, and while duplicates are cleaned up. */

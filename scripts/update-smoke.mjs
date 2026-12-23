@@ -109,7 +109,7 @@ async function isNew(r, what) {
   need(registered() === version && b.length === 1 && /--engine/.test(b[0].line), `${what}: one File Butler, started for the window`);
   const w = see(b[0].id);
   say(w.join('\n      '));
-  need(!w.some((l) => /^SHOWN/.test(l) && !/ 0x0 at/.test(l)), `${what}: near the clock, without a window`);
+  need(w.some((l) => /^hidden Tauri Window/.test(l)) && !w.some((l) => /^SHOWN Tauri Window/.test(l)), `${what}: near the clock, without a window`);
   need(!existsSync(join(tmpdir(), `Fenix-File-Butler-${version}-setup.exe`)), `${what}: the installer is cleared away`);
 }
 

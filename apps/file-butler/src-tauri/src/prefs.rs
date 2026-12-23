@@ -22,9 +22,6 @@ pub struct Preferences {
     pub notify_backup: bool,
     /// The first-run setup assistant has been completed (or skipped).
     pub setup_done: bool,
-    /// Check for a new version once a day (and say so when there is one). Installing always waits
-    /// for "Update now".
-    pub check_updates: bool,
     /// Read scanned PDFs and photos with Windows text recognition (on this computer), to file them
     /// by their printed heading and find them by search. Student work is read for filing only.
     pub read_scans: bool,
@@ -39,7 +36,6 @@ impl Default for Preferences {
             notify_filed: false,
             notify_backup: true,
             setup_done: false,
-            check_updates: true,
             read_scans: true,
         }
     }
@@ -69,7 +65,6 @@ pub fn notify_event(app: &AppHandle, kind: &str, summary: &str) {
         "review" => p.notify_review,
         "filed" | "revised" => p.notify_filed,
         "backup-stopped" => p.notify_backup,
-        "update" => p.check_updates,
         _ => false,
     };
     if !wanted {
@@ -86,7 +81,6 @@ pub fn notify_event(app: &AppHandle, kind: &str, summary: &str) {
         "review" => "A file needs a decision",
         "filed" => "Filed",
         "revised" => "New version kept",
-        "update" => "Update available",
         _ => "Backup",
     };
     let _ = app

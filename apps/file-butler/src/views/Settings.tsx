@@ -248,7 +248,7 @@ export function Settings({ profiles, onProfiles, theme, setTheme, onChecked, not
 
         </section>
         <section hidden={page !== 'support'} className="card">
-          <UpdatesCard prefs={prefs} setPref={setPref} notify={notify} />
+          <UpdatesCard notify={notify} />
           <h2 className="section">Database</h2>
           <AsyncButton disabled={checking} onRun={async () => { setChecking(true); try { await check(); } finally { setChecking(false); } }}>
             <ShieldCheck size={16} /> Run integrity check

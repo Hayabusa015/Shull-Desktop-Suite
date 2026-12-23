@@ -49,7 +49,6 @@ const OWN_WINDOW: &[&str] = &["backup_google_connect", "oauth_client_set"];
 /// What happens in the engine that a window wants to hear about.
 const EVENTS: &[&str] = &[
     "ingest", "rules", "profile-changed", "inbox-many", "dup-cleanup", "import-progress", "update-progress",
-    "update-available",
 ];
 
 /// How long a cold start may take before the window is told that File Butler didn't come up.

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Undo2 } from './lib/icons';
 import type { BackupStatus, DriveStatus, IntakeStatus, IntegrityReport, Preferences, ProfileSummary, RulePackInfo } from '@shull/shared-types';
 import { backupSummary } from './lib/backup';
-import { api, type SyncInfo, isLive, where, onExternalDrop, onIngest, onProfileChanged, onRules, onUpdateAvailable, onlySearchIndex, subscribe } from './api';
+import { api, type SyncInfo, isLive, where, onExternalDrop, onIngest, onProfileChanged, onRules, onlySearchIndex, subscribe } from './api';
 import { hear, tell } from './link';
 import { MotionConfig, AnimatePresence, motion } from 'motion/react';
 import { DndProvider, useDnd, type DragPayload } from './lib/dnd';
@@ -177,12 +177,6 @@ export function App() {
     api.appInfo().then((i) => setRules(i.rulePack)).catch(() => {});
     return subscribe(onRules((r) => { setRules(r); invalidate(); refreshStatus(); notify(r.origin.live ? `Rules reloaded from WorkWork${r.commit ? ` @ ${r.commit.slice(0, 7)}` : ''}.` : `Using File Butler's built-in rules: ${r.origin.fallbackReason ?? 'no WorkWork clone.'}`); }));
   }, [notify, refreshStatus]);
-  // A newer version found by the daily check (or an earlier check this session).
-  const [updateVersion, setUpdateVersion] = useState<string | null>(null);
-  useEffect(() => {
-    api.updateStatus().then((s) => setUpdateVersion(s.available?.version ?? null)).catch(() => {});
-    return subscribe(onUpdateAvailable((u) => { setUpdateVersion(u.version); notify(`File Butler ${u.version} is ready to install (Settings › Updates & help).`); }));
-  }, [notify]);
   useEffect(() => {
     const h = (e: Event) => notify((e as CustomEvent<string>).detail);
     window.addEventListener('app-error', h);
@@ -199,7 +193,7 @@ export function App() {
   }, []);
 
   // Joined, the window around this page has the one status line, and the counts are in its menu.
-  useEffect(() => tell('status', { ok: health.ok, text: health.msg, inbox, dupes, update: updateVersion, home }), [health, inbox, dupes, updateVersion, home]);
+  useEffect(() => tell('status', { ok: health.ok, text: health.msg, inbox, dupes, home }), [health, inbox, dupes, home]);
   const jump = useRef<(id: string | null, path: string, file: boolean) => void>(() => {});
   useEffect(() => (where === 'joined' ? hear<{ view: View; path?: string; file?: boolean; library?: string | null }>('window:open', (to) => {
     if (to.path) jump.current(to.library ?? null, to.path, !!to.file); else showView(to.view);
@@ -290,7 +284,7 @@ export function App() {
             {view !== 'files' && <ExternalDropLayer enabled={false} cwd={cwd} cwdName={cwdName} notify={notify} />}
           </main>
         </div>
-        {where !== 'joined' && <StatusBar ok={health.ok} message={health.msg} profile={active.name} files={files} inbox={inbox} backup={backup} home={active.inDrive ? home : undefined} rules={rules} onRules={() => openSettings('rules')} update={updateVersion} onUpdate={() => openSettings('support')} />}
+        {where !== 'joined' && <StatusBar ok={health.ok} message={health.msg} profile={active.name} files={files} inbox={inbox} backup={backup} home={active.inDrive ? home : undefined} rules={rules} onRules={() => openSettings('rules')} />}
       </div>
       {/* Moving to SHULL Science comes first; what is left of the set-up follows on the next screen. */}
       {prefs && !prefs.setupDone && !importing && view !== 'onehome' && <SetupAssistant active={active} onProfilesChanged={reload} onDone={finishSetup} />}
