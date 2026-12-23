@@ -115,6 +115,16 @@ export function modelSelect(current, { attrs = 'data-model-pick', label = 'Claud
   return `<label class="modelpick" title="${esc(modelEntry(cur).note)}"><span>${esc(words)}</span><select ${attrs} aria-label="${esc(label)}">${opts}</select></label>`;
 }
 
+/**
+ * Draw `el` again without the keyboard losing its place: the button that had it, known by its data, has it again.
+ * @param {() => Element|void} draw returns the element that stands there now, when it is another one
+ */
+export function keepFocus(el, draw) {
+  const had = document.activeElement, sign = (x) => x.tagName + JSON.stringify(x.dataset), sig = had !== el && el.contains(had) ? sign(had) : null;
+  const now = draw() ?? el;
+  if (sig) [...now.querySelectorAll(had.tagName)].find((x) => sign(x) === sig)?.focus({ preventScroll: true });
+}
+
 /** Put text on the clipboard. A page inside another window can be refused that; the older way needs only the press. */
 export async function copyText(text) {
   try { return await navigator.clipboard.writeText(text); } catch { /* refused */ }

@@ -99,11 +99,8 @@ export function install(app) {
     if (r.screen) return app.show(r.screen);
     if (r.file) return app.openInFiles(r.file);
     if (r.revise) { state.revise = { resourceId: r.revise, objectives: [], notes: '', fromJob: null }; return app.show('library'); }
-    if (r.job) {
-      const k = r.job.review ? 'reviewJob' : 'viewJob';
-      state[k] = r.job.id; app.keep(k, r.job.id);
-      return app.show(r.job.review ? 'review' : 'queue');
-    }
+    if (r.job && !r.job.review) return app.openJob(r.job.id);
+    if (r.job) { state.reviewJob = r.job.id; app.keep('reviewJob', r.job.id); return app.show('review'); }
     const [course, unit, code] = r.unit ?? r.section;
     state.sel = { course, unit }; app.keep('sel', state.sel);
     if (code) { state.codes = { ...state.codes, [`${course}:${unit}`]: [code] }; app.keep('codes', state.codes); }

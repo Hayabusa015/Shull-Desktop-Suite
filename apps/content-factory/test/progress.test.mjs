@@ -20,7 +20,7 @@ test('the estimate rises with time but never reaches 100%, and says it is an est
 test('written files are real progress and override the clock', () => {
   const one = estimate({ elapsed: 120, files: 2, done: 1, perFile: 200 });
   assert.ok(one.percent >= 50, `one of two files is at least half way (${one.percent})`);
-  assert.equal(one.stage, '1 of 2 files written');
+  assert.equal(one.stage, 'Building', 'a first file means it is past planning; the line below the bar has the count');
   assert.ok(one.left >= 30 && one.left <= 130, 'what is left follows how long the first file took');
   const both = estimate({ elapsed: 400, files: 2, done: 2, perFile: 200 });
   assert.equal(both.percent, 95, 'the last 5% waits for the run to really end');

@@ -23,8 +23,8 @@ export function install(app) {
   function today() {
     const data = app.mapData(), P = state.planner, st = P.ready && !P.unavailable ? P.session?.state : null;
     const jobs = (state.ctl?.jobs ?? []).filter((j) => !app.jobHidden(j)).map((j) => {
-      const t = app.jobTitle(j.ticket), d = state.reviews?.[j.ticket.jobId];
-      return { id: j.ticket.jobId, name: `${t.title} · ${t.where}`, key: d?.sentBackAs ? 'sent-back' : state.ctl.statusOf(j).key, decided: !!d };
+      const t = app.jobTitle(j.ticket);
+      return { id: j.ticket.jobId, name: `${t.title} · ${t.where}`, key: app.listKey(j), decided: !!state.reviews?.[j.ticket.jobId] };
     });
     const iso = app.todayIso(), plan = st?.year ? { year: st.year, lessons: st.lessons, today: iso, data } : null;
     const days = plan ? nextDays(plan) : [];
@@ -133,7 +133,7 @@ export function install(app) {
     if (act === 'td-job') {
       if (b.dataset.kind === 'inbox') { go('inbox'); return; }
       if (b.dataset.kind === 'review') { state.reviewJob = b.dataset.id; keep('reviewJob', b.dataset.id); go('review'); }
-      else { state.viewJob = b.dataset.id; keep('viewJob', b.dataset.id); go('queue'); }
+      else app.openJob(b.dataset.id);
     } else if (act === 'td-plan') {
       state.planner.view = 'day'; state.planner.date = b.dataset.date;
       go('planner'); await app.plannerAct('pl-add', b);

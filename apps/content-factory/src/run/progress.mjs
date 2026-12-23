@@ -42,7 +42,7 @@ export function estimate({ elapsed, files, done, perFile }) {
   if (done && done < files) left = Math.max(30, (t * (files - done)) / done);
   else if (!done) left = Math.max(0, total - t);
   const late = !done && t > total * 1.5;
-  const stage = done >= files && files ? 'Checking and finishing' : done ? `${done} of ${files} files written` : t < 90 ? 'Planning' : 'Building';
+  const stage = done >= files && files ? 'Checking and finishing' : done || t >= 90 ? 'Building' : 'Planning';
   const note = late ? 'Taking longer than usual' : left == null ? '' : `about ${minutes(left)} left (estimate)`;
   return { percent, left: late ? null : left, note, stage, basis };
 }

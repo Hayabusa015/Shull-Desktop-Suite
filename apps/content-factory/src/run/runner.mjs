@@ -136,13 +136,16 @@ export async function readJobFolder(sys, dir) {
   return { dir, ticket, ticketSha256, finished: fin, receipt, fileRequest, docCheck };
 }
 
-/** Job folders in the outbox, newest first (ULIDs sort by time). */
-export async function listJobs(sys, outboxDir) {
-  let names = [];
-  try { names = await sys.readdir(outboxDir); } catch { return []; }
+/**
+ * Job folders in the outbox, newest first (ULIDs sort by time). Null when the outbox is there but can't be read just now.
+ * @param {(dir: string) => object|undefined} [known] a job whose folder can't change any more, as it was read before
+ */
+export async function listJobs(sys, outboxDir, known = () => undefined) {
+  let names;
+  try { names = await sys.readdir(outboxDir); } catch { return (await sys.exists(outboxDir)) ? null : []; }
   const jobs = [];
   for (const n of names.filter((x) => ULID.test(x)).sort().reverse()) {
-    const j = await readJobFolder(sys, sys.join(outboxDir, n));
+    const dir = sys.join(outboxDir, n), j = known(dir) ?? await readJobFolder(sys, dir);
     if (j) jobs.push(j);
   }
   return jobs;

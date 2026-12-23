@@ -26,6 +26,7 @@ import { loadLibrary, toggleCode, allCodes, typeLabel } from './create/pick.mjs'
 import { install as installCreate } from './views/create.mjs';
 import { install as installWholeUnit } from './views/wholeunit.mjs';
 import { install as installQueue } from './views/queue.mjs';
+import { install as installQueuePage } from './views/queuepage.mjs';
 import { install as installReview } from './views/review.mjs';
 import { install as installUnitmap } from './views/unitmap.mjs';
 import { install as installLibrary } from './views/library.mjs';
@@ -78,6 +79,7 @@ import { install as installToday } from './views/today.mjs';
 
   const state = {
     mode: 'opening', // opening | browser | phone | gate | setup | ready
+    opened: false, // the start-up is over: whatever can open has opened
     desktop: null, sys: null, settings: {}, checks: null, pack: null, packError: null,
     permission: null, tab: pref('hasPlan', false) ? 'today' : MOVED[pref('tab')] ?? pref('tab', 'create'), sel: pref('sel', null),
     busy: {}, editing: null, folds: new Set(), installState: null,
@@ -85,7 +87,7 @@ import { install as installToday } from './views/today.mjs';
     hiddenTypes: pref('hiddenTypes', []), revise: null, libFilter: { course: '', text: '' },
     library: null, codes: pref('codes', {}), split: pref('split', null),
     exam: pref('exam', 'unit'), examPicks: pref('examPicks', {}), examOpts: pref('examOpts', {}), examNotes: pref('examNotes', {}),
-    ctl: null, viewJob: pref('viewJob', null), generating: false,
+    ctl: null, viewJob: null, queueFilter: 'all', watchRuns: pref('watchRuns', false), generating: false,
     reviewCount: 0, fileKeys: new Map(), reviews: {}, reviewJob: pref('reviewJob', null), pdf: new Map(), reviewNote: {}, justFiled: new Set(),
     planner: { session: null, ready: false, unavailable: null, scan: null, view: pref('plView', 'week'), date: null, editing: null, imp: null, stab: 'classes', settingsOpen: false, pop: null, drop: null, dragId: null, density: pref('plDensity', 'semi'), undo: null, busy: false, conflict: null, mine: null, notice: null, yearError: null, editError: null, draft: {} },
     zoom: null, pageSize: pref('pageSize', 'side'),
@@ -112,10 +114,8 @@ import { install as installToday } from './views/today.mjs';
   const libraryView = (...a) => app.libraryView(...a);
   const loadPhone = (...a) => app.loadPhone(...a);
   const loadPreviews = (...a) => app.loadPreviews(...a);
-  const loadReviewPdfs = (...a) => app.loadReviewPdfs(...a);
   const mapCell = (...a) => app.mapCell(...a);
   const mapView = (...a) => app.mapView(...a);
-  const mountTerminal = (...a) => app.mountTerminal(...a);
   const notesFor = (...a) => app.notesFor(...a);
   const notesKey = (...a) => app.notesKey(...a);
   const openRemote = (...a) => app.openRemote(...a);
@@ -138,7 +138,6 @@ import { install as installToday } from './views/today.mjs';
   const renderReviewParts = (...a) => app.renderReviewParts(...a);
   const rerenderReview = (...a) => app.rerenderReview(...a);
   const pushStatus = (...a) => app.pushStatus(...a);
-  const reviewView = (...a) => app.reviewView(...a);
   const reviseFromJob = (...a) => app.reviseFromJob(...a);
   const ring = (...a) => app.ring(...a);
   const rulesView = (...a) => app.rulesView(...a);
@@ -207,7 +206,7 @@ import { install as installToday } from './views/today.mjs';
     if (had) $(had.place ? `.tab[data-place="${had.place}"]` : `.screen[data-screen="${had.screen}"]`)?.focus({ preventScroll: true });
   }
   /** The screens that show what is saved already. */
-  const USES_LIBRARY = new Set(['create', 'library', 'map', 'planner']);
+  const USES_LIBRARY = new Set(['create', 'library', 'map', 'planner', 'queue']);
   /** The menu for a screen that is there already. Its place opens there again next time. */
   function showing(screen) {
     state.tab = screen;
@@ -290,8 +289,8 @@ import { install as installToday } from './views/today.mjs';
     if (state.tab === 'settings') { m.innerHTML = settingsView(); return; }
     if (state.tab === 'rules') { m.innerHTML = rulesView(); return; }
     if (state.tab === 'create') { m.innerHTML = createView(); return; }
-    if (state.tab === 'queue') { m.innerHTML = queueView(); mountTerminal(); return; }
-    if (state.tab === 'review') { m.innerHTML = reviewView(); loadReviewPdfs(); return; }
+    if (state.tab === 'queue') { m.innerHTML = queueView(); renderQueueParts(); return; }
+    if (state.tab === 'review') { app.drawReview(); return; }
     if (state.tab === 'library') { m.innerHTML = libraryView(); return; }
     if (state.tab === 'today') { m.innerHTML = app.todayView(); return; }
     if (state.tab === 'map') { m.innerHTML = mapView(); return; }
@@ -520,6 +519,7 @@ import { install as installToday } from './views/today.mjs';
     }
   });
   installQueue(app);
+  installQueuePage(app);
 
   installReview(app);
 
@@ -597,6 +597,8 @@ import { install as installToday } from './views/today.mjs';
   let begun = () => {};
   const started = new Promise((r) => { begun = r; });
   app.whenStarted = () => started;
+  // Until then, Queue and Review say they are reading; after it, why there is nothing to show.
+  started.then(() => { state.opened = true; if (!state.ctl && ['queue', 'review'].includes(state.tab)) renderMain(); });
 
   async function readCourses({ opening = false } = {}) {
     await readWorkWork();
@@ -738,7 +740,7 @@ import { install as installToday } from './views/today.mjs';
       b.setAttribute('aria-busy', 'true');
     }
     try {
-      if (await app.todayAct(act, b)) return;
+      if (await app.todayAct(act, b) || await app.queueAct(act, b)) return;
       if (act === 'status') { show(b.dataset.screenId); return; }
       if (app.filesAct(act) || await app.checkAct(act)) return;
       if (await plannerAct(act, b)) return;
@@ -805,7 +807,7 @@ import { install as installToday } from './views/today.mjs';
       } else if (act === 'copy-prompt') {
         await copyText($('#prompt').value).then(() => toast('Prompt copied.'), () => toast("Couldn't copy. Select the text and copy it."));
       } else if (act === 'view-review') {
-        state.reviewJob = b.dataset.id; keep('reviewJob', state.reviewJob); renderMain();
+        app.pickReview(b.dataset.id);
       } else if (act === 'decide' || act === 'approve-save') {
         const job = state.ctl.jobs.find((j) => j.ticket.jobId === b.dataset.id);
         const a = canDecide(job, b.dataset.d, state.reviews);
@@ -889,9 +891,6 @@ import { install as installToday } from './views/today.mjs';
         if (b.disabled) return;
         b.disabled = true;
         try { await app.sendBack(b.dataset.id); } finally { b.disabled = false; }
-      } else if (act === 'open-queue-job') {
-        state.viewJob = b.dataset.id; keep('viewJob', state.viewJob);
-        app.show('queue');
       } else if (act === 'standing-add') {
         const job = state.ctl.jobs.find((j) => j.ticket.jobId === b.dataset.id);
         const had = standingNotes(state.settings).length;
@@ -901,24 +900,26 @@ import { install as installToday } from './views/today.mjs';
       } else if (act === 'standing-remove' || act === 'standing-all') {
         await savePatch(act === 'standing-remove' ? removeStanding(state.settings, b.dataset.id) : scopeStanding(state.settings, b.dataset.id));
         renderMain();
-      } else if (act === 'hide-job' || act === 'hide-filed') {
-        const gone = act === 'hide-job' ? [b.dataset.id]
-          : state.ctl.jobs.filter((j) => canHide(state.ctl.statusOf(j).key) && !app.jobHidden(j)).map((j) => j.ticket.jobId);
+      } else if (act === 'hide-job' || act === 'hide-filed' || act === 'hide-aside') {
+        // One job, every saved one, or every one that was cancelled or sent back.
+        const keyOf = (j) => app.listKey(j), mine = act === 'hide-job' ? (j) => j.ticket.jobId === b.dataset.id : (j) => (keyOf(j) === 'filed') === (act === 'hide-filed');
+        const jobs = state.ctl.jobs.filter((j) => canHide(keyOf(j)) && !app.jobHidden(j) && mine(j)), gone = jobs.map((j) => j.ticket.jobId);
+        if (!gone.length) return;
         await savePatch(hide(state.settings, gone));
         state.showHidden = false; // so what was just removed really leaves the list
         // The page moves on to the next job on the list.
-        for (const k of ['viewJob', 'reviewJob']) if (gone.includes(state[k])) { state[k] = null; keep(k, null); }
+        if (gone.includes(state.viewJob)) state.viewJob = null;
+        if (gone.includes(state.reviewJob)) { state.reviewJob = null; keep('reviewJob', null); }
         renderQueueParts(); rerenderReview(true); pushStatus();
-        toast(`${gone.length === 1 ? 'Removed' : `${gone.length} jobs removed`} from the list. Your saved ${gone.length === 1 ? 'document is' : 'documents are'} safe in Files.`, { tone: 'ok' });
+        const saved = jobs.filter((j) => keyOf(j) === 'filed').length;
+        toast(`${gone.length === 1 ? 'Removed' : `${gone.length} jobs removed`} from the list.${saved ? ` Your saved ${saved === 1 ? 'document is' : 'documents are'} safe in Files.` : ' No file was touched.'}`, { tone: 'ok' });
       } else if (act === 'unhide-job') {
         await savePatch(unhide(state.settings, [b.dataset.id]));
         if (!state.settings.hiddenJobs.length) state.showHidden = false;
         renderQueueParts(); rerenderReview(true); pushStatus();
       } else if (act === 'toggle-hidden') {
         state.showHidden = !state.showHidden;
-        renderQueueParts(); rerenderReview(true);
-      } else if (act === 'view-job') {
-        state.viewJob = b.dataset.id; keep('viewJob', state.viewJob); renderQueueParts();
+        rerenderReview(true);
       } else if (act === 'finish-job') {
         await state.ctl.finish();
       } else if (act === 'finish-pictures') {

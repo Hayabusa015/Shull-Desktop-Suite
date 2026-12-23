@@ -58,7 +58,7 @@ export function setAsideMessage(what, e) {
  */
 export function createControl({ sys, pty, where, saveQueue, queue, onChange = () => {}, onData = () => {}, size = () => ({ cols: 120, rows: 32 }), now = () => new Date(), autoFinish = () => true, standing = () => [], still = async () => {}, quietMs = 8000, pollMs = 3000, waitPollMs = 60000 }) {
   let q = queue;
-  let jobs = [];
+  let jobs = [], loaded = false;
   let run = null; // {jobId, proc, attempt, ticketSha256, dir, how: null|'cancel'}
   const out = new Map(); // jobId -> terminal text this window has seen (capped)
 
@@ -81,9 +81,19 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
 
   const statusOf = (job) => jobStatus(job, { running: run?.jobId === job.ticket.jobId, queued: q.order.includes(job.ticket.jobId), started: !!q.runs[job.ticket.jobId]?.startedAt, waiting: q.runs[job.ticket.jobId]?.pictures?.stage === 'waiting' && !job.finished ? (resetWords(q.runs[job.ticket.jobId].pictures.resetAt ?? '', now()) || true) : false });
 
+  /**
+   * Every job in the outbox. A saved one stays as it was read: File Butler is done with its folder, and the list only
+   * grows. An outbox that can't be read just now leaves the jobs as they are.
+   */
+  async function readJobs() {
+    const saved = new Map(jobs.filter((j) => statusOf(j).final).map((j) => [j.dir, j]));
+    const now = await listJobs(sys, where().outbox, (dir) => saved.get(dir));
+    loaded ||= !!now;
+    return now ?? jobs;
+  }
+
   async function refresh() {
-    const { outbox } = where();
-    jobs = await listJobs(sys, outbox);
+    jobs = await readJobs();
     changed('refresh');
     return jobs;
   }
@@ -501,7 +511,7 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
       if (next?.wait) {
         q.runs[jobId] = { ...q.runs[jobId], endedAt: now().toISOString() };
         await persist();
-        jobs = await listJobs(sys, where().outbox);
+        jobs = await readJobs();
         run = null;
         changed('waiting');
         await kick();
@@ -528,7 +538,7 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
       q.runs[jobId] = { ...q.runs[jobId], ...(r.codex ? { codexExitCode: exitCode } : {}), outcome, endedAt: now().toISOString(), files: made ? made.ticket.resources.flatMap((x) => x.outputs).length : undefined };
       await persist();
       // Read the folder before letting go of the run, so the job never shows as Interrupted between.
-      jobs = await listJobs(sys, where().outbox);
+      jobs = await readJobs();
       run = null;
       changed('ended');
       await kick();
@@ -728,6 +738,8 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     resize: (cols, rows) => run?.proc.resize(cols, rows),
     get queue() { return q; },
     get jobs() { return jobs; },
+    /** The outbox has been read: until then `jobs` is empty because nobody looked yet. */
+    get loaded() { return loaded; },
     get running() { return run?.jobId ?? null; },
     /** A job is running or being started: WorkWork must stay as it is. */
     get busy() { return !!run || going; },

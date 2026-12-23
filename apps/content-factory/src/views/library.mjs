@@ -5,7 +5,7 @@ import { courseList } from '../core/workwork.mjs';
 import { CF_VERSION } from '../create/job.mjs';
 import { checkTicket } from '../check.mjs';
 import { OBJECTIVES, examOf, listResources, planRevision, buildRevisionTicket, buildRevisionPrompt } from '../create/revise.mjs';
-import { typeLabel, loadLibrary, checkLinkedLibrary } from '../create/pick.mjs';
+import { typeLabel, loadLibrary, checkLinkedLibrary, plainName } from '../create/pick.mjs';
 
 export function install(app) {
   const { $, COURSE_ICON, esc, icon, renderMain, state, noPack } = app;

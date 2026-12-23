@@ -8,6 +8,7 @@ import { formsFor, tickForm, templateFor } from '../content/templates.mjs';
 import { buildTicket, buildPrompt } from '../create/job.mjs';
 import { unitTemplates, unitChoices, madeSections, planUnit, templateLabel, jobLine, unitPromptLines } from '../create/wholeunit.mjs';
 import { runProgress } from '../run/runner.mjs';
+import { canHide } from '../run/hidden.mjs';
 import { segments } from '../core/ui.mjs';
 
 export function install(app) {
@@ -140,10 +141,10 @@ export function install(app) {
     const runs = Object.entries(c?.queue.units ?? {});
     if (!runs.length) return '';
     const keyOf = (id) => { const j = c.jobs.find((x) => x.ticket.jobId === id); return j ? c.statusOf(j).key : null; };
-    const shown = runs.map(([id, r]) => ({ id, r, p: runProgress(r, keyOf) }))
-      // Every document filed and removed from the list: the run's card goes too.
-      .filter((x) => x.p.gone < x.p.total && (state.showHidden || !x.r.jobs.every((id) => { const j = c.jobs.find((y) => y.ticket.jobId === id); return !j || app.jobHidden(j); })))
-      .sort((a, b) => String(b.r.createdAt).localeCompare(String(a.r.createdAt))).slice(0, 4);
+    // Once every document is saved, cancelled or sent back, the run's card goes: the list has each of them.
+    const toDo = (id) => { const j = c.jobs.find((x) => x.ticket.jobId === id); return j && !canHide(app.listKey(j)); };
+    const shown = runs.filter(([, r]) => r.jobs.some(toDo)).map(([id, r]) => ({ id, r, p: runProgress(r, keyOf) }))
+      .sort((a, b) => String(b.r.createdAt).localeCompare(String(a.r.createdAt)));
     if (!shown.length) return '';
     return shown.map(({ id, r, p }) => {
       const at = c.queue.checkpoint && r.jobs.includes(c.queue.checkpoint) && c.queue.paused;

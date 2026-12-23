@@ -262,6 +262,7 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
   :root, [data-theme] { --dur-press: 1ms; --dur-hover: 1ms; --dur-selection: 1ms; --dur-navigation: 1ms; --dur-expansion: 1ms; --dur-progress: 1ms; --dur-completion: 1ms; }
   .pind::before, .submit .submit-ind::before { animation: none; left: 0; width: 100%; opacity: .55; }
   .skel, .lg-loader img { animation: none; }
+  .submit-check path, .async-check path, .toast .t-ico path { stroke-dashoffset: 0; } /* drawn in by an animation: without one they are there from the start */
   .tcard:hover, .ucard:hover, .sec:hover, .dcard:hover, .mcell:hover, .lcard:hover { transform: none; }
 }
 
@@ -360,6 +361,9 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
     background-position: right center;
     background-repeat: no-repeat;
     border-radius: var(--r-lg);
+  }
+  @media (max-width: 620px) { /* the words reach over the picture here */
+    .qjtop[data-course] { background-image: linear-gradient(90deg, var(--surface) 62%, transparent 135%), var(--subject-art, none); }
   }
   .tab[aria-current], .tree-row[aria-current="true"], .qitem[aria-current=true], .trow[aria-selected=true] {
     background: linear-gradient(100deg, color-mix(in srgb, var(--fx-fire) 11%, var(--surface)), var(--surface));

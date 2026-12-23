@@ -95,12 +95,8 @@ export function install(app) {
     const { course, unit } = currentUnit();
     const { code, type, job, res, key } = b.dataset;
     const familyId = familyOf(type)?.id;
-    if (job && ['generating'].includes(key)) { state.viewJob = job; keep('viewJob', job); app.show('queue'); return; }
-    if (job && ['attention'].includes(key)) { state.viewJob = job; keep('viewJob', job); app.show('queue'); return; }
-    if (job && ['generated', 'needs-review', 'needs-revision', 'approved', 'ready-for-class', 'filed'].includes(key)) {
-      if (key === 'generated') { state.viewJob = job; keep('viewJob', job); app.show('queue'); return; }
-      state.reviewJob = job; keep('reviewJob', job); app.show('review'); return;
-    }
+    if (job && ['generating', 'attention', 'generated'].includes(key)) { app.openJob(job); return; }
+    if (job && ['needs-review', 'needs-revision', 'approved', 'ready-for-class', 'filed'].includes(key)) { state.reviewJob = job; keep('reviewJob', job); app.show('review'); return; }
     if (res) { state.revise = { resourceId: res, objectives: [], notes: '', fromJob: null }; app.show('library'); return; }
     // Nothing yet: Create, with this section and template already chosen.
     state.sel = { course: course.slug, unit: unit.number }; keep('sel', state.sel);

@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { at, go, menu } from './helpers.mjs';
+import { at, go, menu, workworkDir } from './helpers.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../..');
@@ -131,6 +131,45 @@ test("File Butler's screens open in the window, in its look, with its one title 
   await go(page, 'files');
   assert.equal(await page.locator('iframe[data-same="yes"]').isVisible(), true);
   assert.deepEqual(await pc(page, () => window.__pc.runs), ['--bridge'], 'one line to File Butler, there from the start');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+const ww = workworkDir();
+test('Revise on a file in Files opens that document, ready to say what to change', { skip: ww ? false : 'no WorkWork checkout' }, async () => {
+  // Set up, with WorkWork's course files, and File Butler's index of what is saved: the unit's reading, not the slides.
+  const unit = 'Unit 07 - The Mole & Chemical Quantities', reading = 'Unit 7 Reading - The Mole.pdf', WW = '/home/t/WorkWork';
+  const course = Object.fromEntries(['app/curriculum.mjs', 'templates/shull_name.cjs', 'standards/NAMING.md', ...['chemistry', 'physics', 'geology'].map((c) => `courses/${c}/DECISIONS.md`)].map((f) => [`${WW}/${f}`, readFileSync(join(ww, f), 'utf8')]));
+  const id = '01JF0000000000000000000001';
+  const { page, errors, screens } = await open({ files: { ...SET_UP, ...course,
+    '/home/t/.config/shull-content-factory/settings.json': JSON.stringify({ workwork: WW, setupDone: true, claude: 'claude' }),
+    '/home/t/Documents/Shull/Content Factory Outbox/library-index.json': JSON.stringify({ schema: 'shull.generation/1', kind: 'library-index', writtenAt: '2026-12-04T12:11:00Z', libraryRoot: '/home/t/Library', resources: [
+      { resourceId: id, title: 'Unit 7 Reading - The Mole', course: 'chemistry', scope: 'unit', unit: 7, sections: [], type: 'Reading', files: [{ role: 'student', version: '', topic: 'the mole', format: 'pdf', path: `Chemistry\\${unit}\\${reading}`, revisionId: id, sha256: null }] }] }) } });
+  await page.locator('#status', { hasText: 'WorkWork abc1234' }).waitFor();
+  await page.keyboard.press('Escape'); // the opening check
+  await go(page, 'files');
+  const pick = async (name) => {
+    if (!(await screens.locator('.trow', { hasText: name }).count())) {
+      await screens.getByRole('button', { name: /Expand sidebar/ }).click();
+      await screens.locator('.tree-row', { hasText: 'Chemistry' }).first().click();
+      await screens.locator('.tree-row', { hasText: 'Unit 07' }).first().click();
+      await screens.getByRole('button', { name: /Collapse sidebar/ }).click();
+    }
+    await screens.locator('.trow', { hasText: name }).click();
+    await screens.locator('.details .d-name', { hasText: name }).waitFor();
+    await screens.locator('.details').getByRole('button', { name: 'Revise' }).click();
+  };
+  await pick(reading);
+  await page.locator('#main h1', { hasText: 'Revise: Unit 7 Reading - The Mole' }).waitFor();
+  await at(page, 'library');
+  assert.equal(await page.locator('#main').isVisible(), true);
+  assert.ok(await page.locator('[data-revnote]').isVisible(), 'the notes box');
+  await shot(page, 'cf-files-revise');
+  // A file the index doesn't have says so, and the page stays where it is.
+  await go(page, 'files');
+  await pick('chem_u07_s7.1_avogadro.png');
+  await page.locator('.toast', { hasText: "isn't one of your saved documents" }).waitFor();
+  await at(page, 'files');
   assert.deepEqual(errors, []);
   await page.close();
 });

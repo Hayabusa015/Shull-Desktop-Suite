@@ -3,10 +3,12 @@
  * before. `app` holds the page's shared state and helpers, and the functions every part of the page offers. */
 import { documents, pdfPairs, runChecks as autoChecks, fileState, filedBadge, replaceable, canDecide, needsReview, reviewable, reviewStatus, DECISIONS } from '../review/review.mjs';
 import { renderPdf } from '../review/pdfview.mjs';
+import { keepFocus } from '../core/ui.mjs';
 import { sendBackState, sentBackFrom, recordSentBack, redoJob } from '../review/sendback.mjs';
 import { saveReviews } from '../core/settings.mjs';
 import { standingFor } from '../create/standing.mjs';
 import { typeLabel } from '../create/pick.mjs';
+import { queueGroups, rowTime, topicOf } from '../run/queuelist.mjs';
 import { CF_VERSION } from '../content/ticket.mjs';
 
 export function install(app) {
@@ -28,21 +30,27 @@ export function install(app) {
   })();
 
   const reviewJobs = () => (state.ctl ? reviewable(state.ctl.jobs) : []);
-  const currentReview = () => { const l = reviewJobs(); return l.find((j) => j.ticket.jobId === state.reviewJob) ?? app.shownJobs(l)[0] ?? null; };
-  const pdfKey = (job, name) => `${job.dir}|${name}`;
+  /** Under the Queue's own headings: what waits on Matt first, what is saved below it. */
+  const reviewGroups = () => queueGroups(app.shownJobs(reviewJobs()).map((job) => ({ job, key: app.listKey(job) })));
+  const currentReview = () => reviewJobs().find((j) => j.ticket.jobId === state.reviewJob) ?? reviewGroups()[0]?.rows[0].job ?? null;
+  /** A page's picture is of the file File Butler looked at: made again under the same name, it is another one. */
+  const pdfKey = (job, o) => `${pdfName(job, o)}${o.receipt?.sha256 ?? ''}`, pdfName = (job, o) => `${job.dir}|${o.expectedName}|`;
   const fileOf = (job, o) => o.receipt?.file ?? o.expectedName;
-  const pdfStatus = (job) => Object.fromEntries(documents(job).flatMap((d) => d.outputs).filter((o) => o.format === 'pdf').map((o) => [o.expectedName, state.pdf.get(pdfKey(job, o.expectedName)) ?? null]).filter(([, v]) => v).map(([k, v]) => [k, v.error ? { error: v.error } : { pages: v.pages }]));
+  const pdfStatus = (job) => Object.fromEntries(documents(job).flatMap((d) => d.outputs).filter((o) => o.format === 'pdf').map((o) => [o.expectedName, state.pdf.get(pdfKey(job, o)) ?? null]).filter(([, v]) => v).map(([k, v]) => [k, v.error ? { error: v.error } : { pages: v.pages }]));
 
   async function loadReviewPdfs() {
     const job = currentReview();
     if (!job || !state.sys) return;
-    const todo = documents(job).flatMap((d) => d.outputs).filter((o) => o.format === 'pdf' && o.receipt && o.receipt.status !== 'missing' && !state.pdf.has(pdfKey(job, o.expectedName)));
+    const todo = documents(job).flatMap((d) => d.outputs).filter((o) => o.format === 'pdf' && o.receipt && o.receipt.status !== 'missing' && !state.pdf.has(pdfKey(job, o)));
     if (!todo.length) return;
-    for (const o of todo) state.pdf.set(pdfKey(job, o.expectedName), { loading: true });
-    let lib;
-    try { lib = await pdfLib(); } catch (e) { for (const o of todo) state.pdf.set(pdfKey(job, o.expectedName), { error: `The PDF viewer couldn't load (${String(e?.message ?? e)}).` }); rerenderReview(); return; }
     for (const o of todo) {
-      const k = pdfKey(job, o.expectedName);
+      for (const k of [...state.pdf.keys()]) if (k.startsWith(pdfName(job, o))) state.pdf.delete(k); // the one it replaces
+      state.pdf.set(pdfKey(job, o), { loading: true });
+    }
+    let lib;
+    try { lib = await pdfLib(); } catch (e) { for (const o of todo) state.pdf.set(pdfKey(job, o), { error: `The PDF viewer couldn't load (${String(e?.message ?? e)}).` }); rerenderReview(); return; }
+    for (const o of todo) {
+      const k = pdfKey(job, o);
       try {
         const b64 = await state.sys.readBase64(state.sys.join(job.dir, fileOf(job, o)));
         state.pdf.set(k, await renderPdf(lib, b64, { scale: 2.4, standardFontDataUrl: PDFJS.fonts }));
@@ -51,7 +59,7 @@ export function install(app) {
     }
   }
 
-  const reviewSig = () => JSON.stringify([state.reviewJob, reviewJobs().map((j) => [j.ticket.jobId, j.receipt?.state, j.receipt?.sequence, j.receipt?.stale, j.fileRequest?.requestId, j.receipt?.fileRequestId, !!j.finished]), state.reviews, state.settings.hiddenJobs, state.showHidden, state.justFiled.size, state.pdf.size, [...state.pdf.values()].filter((v) => !v.loading).length]);
+  const reviewSig = () => JSON.stringify([state.ctl?.loaded, state.reviewJob, reviewJobs().map((j) => [j.ticket.jobId, j.receipt?.state, j.receipt?.sequence, j.receipt?.stale, j.fileRequest?.requestId, j.receipt?.fileRequestId, !!j.finished]), state.reviews, state.settings.hiddenJobs, state.showHidden, state.justFiled.size, [...state.pdf].filter(([, v]) => !v.loading).map(([k]) => k)]);
   let lastReviewSig = '';
   function rerenderReview(force = false) {
     if (state.tab !== 'review' || state.mode !== 'ready' || !$('#rv')) return;
@@ -59,9 +67,29 @@ export function install(app) {
     if (!force && sig === lastReviewSig) return;
     if (document.activeElement?.closest?.('#rv textarea')) return; // never redraw under someone typing
     lastReviewSig = sig;
-    const y = $('#main').scrollTop;
-    $('#rv').outerHTML = reviewBody();
+    const y = $('#main').scrollTop, at = $('#rv .qlist')?.scrollTop ?? 0;
+    keepFocus($('#rv'), () => { $('#rv').outerHTML = reviewBody(); return $('#rv'); });
     $('#main').scrollTop = y;
+    if ($('#rv .qlist')) $('#rv .qlist').scrollTop = at;
+    loadReviewPdfs(); // another job may have come to the page, or its files
+  }
+  /** Review on the page. The list is as long as what was made: the chosen job's row is in sight in it. */
+  function drawReview() {
+    $('#main').innerHTML = reviewView();
+    const list = $('#rv .qlist'), row = list?.querySelector('[aria-current=true]');
+    if (row) {
+      const a = list.getBoundingClientRect(), b = row.getBoundingClientRect();
+      if (b.top < a.top || b.bottom > a.bottom) list.scrollTop += b.top - a.top - (a.height - b.height) / 2;
+    }
+    loadReviewPdfs();
+  }
+  /** Another job from the list: the list and the keyboard stay where they are, and the job shows from its top. */
+  function pickReview(id) {
+    state.reviewJob = id; app.keep('reviewJob', id);
+    $('#rv textarea:focus')?.blur(); // or it would stay on the job he is writing about
+    rerenderReview(true);
+    const top = $('#rv .rvdetail').getBoundingClientRect().top, view = $('#main').getBoundingClientRect();
+    if (top < view.top || top > view.top + view.height / 2) $('#main').scrollTop += top - view.top - 16;
   }
   function renderReviewParts() {
     const n = state.ctl ? needsReview(state.ctl.jobs, state.reviews).length : 0;
@@ -89,25 +117,25 @@ export function install(app) {
   }
 
   function reviewView() {
-    if (!state.ctl) return `<h1 class="page-title">Review</h1><div class="card placeholder"><p class="lede" style="margin:0">Review opens once Claude Code, WorkWork and the outbox are set up and a job has finished.</p></div>`;
+    if (!state.ctl) return `<h1 class="page-title">Review</h1><div class="card placeholder"><p class="lede" role="status" style="margin:0">${state.opened ? 'Review opens once Claude Code, WorkWork and the outbox are set up and a job has finished.' : 'Reading your jobs…'}</p></div>`;
     lastReviewSig = reviewSig();
     return `<h1 class="page-title">Review</h1>${reviewBody()}`;
   }
 
   function reviewBody() {
     // A removed job opened from the Unit map still shows, though the list doesn't have it.
-    const all = reviewJobs(), jobs = app.shownJobs(all);
-    if (!all.length) return `<div id="rv"><div class="card placeholder"><p class="lede" style="margin:0">Nothing to review yet. Generated documents show up here once a job has finished and File Butler has checked it.</p></div></div>`;
+    if (!state.ctl.loaded) return '<div id="rv"><div class="card placeholder"><p class="lede" role="status" style="margin:0">Reading your jobs…</p></div></div>';
+    if (!reviewJobs().length) return `<div id="rv"><div class="card placeholder"><p class="lede" style="margin:0">Nothing to review yet. Generated documents show up here once a job has finished and File Butler has checked it.</p></div></div>`;
     const job = currentReview();
     const tidy = app.tidyRow();
-    if (!job) return `<div id="rv">${tidy}<div class="card placeholder"><p class="lede" style="margin:0">Nothing left to review. The jobs you removed are saved: find them in Files.</p></div></div>`;
+    if (!job) return `<div id="rv">${tidy}<div class="card placeholder"><p class="lede" style="margin:0">Nothing left to review. What you saved is in Files.</p></div></div>`;
     state.reviewJob = job.ticket.jobId;
-    const list = jobs.map((j) => {
-      const st = reviewStatus(state.ctl.statusOf(j), state.reviews[j.ticket.jobId]), t = jobTitle(j.ticket);
+    const list = reviewGroups().map((g) => `<li class="qday">${esc(g.label)} <span class="muted">${g.rows.length}</span></li>${g.rows.map(({ job: j, at }) => {
+      const st = app.jobLook(j), t = jobTitle(j.ticket), topic = topicOf(j.ticket);
       return `<li><button class="qitem press" data-act="view-review" data-id="${j.ticket.jobId}" aria-current="${j.ticket.jobId === job.ticket.jobId}">
-        <span class="qt">${esc(t.title)}</span><span class="qw">${esc(t.where)}</span>
-        <span class="qs"><span class="st ${st.tone}"><i></i>${esc(st.short)}</span><span class="muted">${esc(when(j.ticket.createdAt))}</span></span></button></li>`;
-    }).join('');
+        ${app.jobIcon(j.ticket.template)}<span class="qname"><span class="qt">${esc(t.title)}</span>${topic ? ` <span class="qtopic">${esc(topic)}</span>` : ''}</span><span class="qw">${esc(t.where)}</span>
+        <span class="qs"><span class="st ${st.tone}"><i></i>${esc(st.says)}</span><span class="muted">${esc(rowTime(at))}</span></span></button></li>`;
+    }).join('')}`).join('');
     return `<div id="rv" class="qgrid"><div class="qside">${tidy}<ul class="qlist" aria-label="Jobs to review">${list}</ul></div><section class="rvdetail">${reviewDetail(job)}</section></div>`;
   }
 
@@ -169,11 +197,12 @@ export function install(app) {
 
   function pageColumn(job, o, label, other = null) {
     if (!o) return `<div class="pcol none"><h4>${label}</h4><p class="muted">No ${label.toLowerCase()} PDF for this one.</p></div>`;
-    const v = state.pdf.get(pdfKey(job, o.expectedName));
-    const body = !o.receipt || o.receipt.status === 'missing' ? '<p class="muted">Not in the job folder.</p>'
+    const v = state.pdf.get(pdfKey(job, o));
+    const body = !job.receipt || job.receipt.stale ? '<p class="muted">Waiting for File Butler to check it.</p>'
+      : !o.receipt || o.receipt.status === 'missing' ? '<p class="muted">Not in the job folder.</p>'
       : !v || v.loading ? '<p class="muted">Opening…</p>'
       : v.error ? `<div class="notice">${icon('warn')}<span>Couldn't open this PDF. ${esc(v.error)}</span></div>`
-      : `<div class="pages">${v.images.map((src, i) => `<button type="button" class="pgbtn" data-act="zoom-page" data-course="${esc(job.ticket?.course ?? job.course ?? '')}" data-k="${esc(pdfKey(job, o.expectedName))}" data-o="${other ? esc(pdfKey(job, other.expectedName)) : ''}" data-label="${esc(label)}" data-i="${i}" title="Open page ${i + 1} large"><img src="${src}" alt="${esc(label)} page ${i + 1} of ${v.pages}" /><span class="pgzoom" aria-hidden="true">${GLASS('plus')}</span></button>`).join('')}</div>${v.truncated ? `<p class="muted">First ${v.images.length} of ${v.pages} pages.</p>` : ''}`;
+      : `<div class="pages">${v.images.map((src, i) => `<button type="button" class="pgbtn" data-act="zoom-page" data-course="${esc(job.ticket?.course ?? job.course ?? '')}" data-k="${esc(pdfKey(job, o))}" data-o="${other ? esc(pdfKey(job, other)) : ''}" data-label="${esc(label)}" data-i="${i}" title="Open page ${i + 1} large"><img src="${src}" alt="${esc(label)} page ${i + 1} of ${v.pages}" /><span class="pgzoom" aria-hidden="true">${GLASS('plus')}</span></button>`).join('')}</div>${v.truncated ? `<p class="muted">First ${v.images.length} of ${v.pages} pages.</p>` : ''}`;
     return `<div class="pcol"><h4>${label}<span class="muted"> · ${esc(o.expectedName)}${v?.pages ? ` · ${v.pages} page${v.pages === 1 ? '' : 's'}` : ''}</span></h4>${body}</div>`;
   }
 
@@ -224,7 +253,7 @@ export function install(app) {
     // One press reviews and saves. The separate buttons are there only when that one can't be.
     const quick = fs.key === 'ready' && fs.can && canDecide(job, 'approved', state.reviews).can && (!dec || dec.state === 'needs-revision');
     const going = fs.key === 'filing' || fs.key === 'requested';
-    return `<div class="qjtop"><div><h2 class="sub" style="margin:0">${esc(t.title)}</h2><p class="muted" style="margin:2px 0 0">${esc(t.where)} · ${docs.flatMap((d) => d.outputs).length} files</p></div>
+    return `<div class="qjtop" data-course="${esc(job.ticket.course)}"><div><h2 class="sub" style="margin:0">${esc(t.title)}</h2><p class="muted" style="margin:2px 0 0">${esc(t.where)} · ${docs.flatMap((d) => d.outputs).length} files</p></div>
         <span class="st big ${st.tone}"><i></i>${esc(st.label)}</span></div>
       <div class="card checkscard"><div class="chkhead"><strong>Automatic checks</strong><span class="muted">They show the files are the ones asked for. They don't judge the science or the teaching: that's your review.</span></div>
         <ul class="autochecks">${checks.map((k) => `<li class="ac ${k.state}"><span class="acs">${sym[k.state]}</span><div><div class="acl">${esc(k.label)}</div><div class="acd">${esc(k.detail)}</div></div></li>`).join('')}</ul></div>
@@ -280,12 +309,12 @@ export function install(app) {
         () => rerenderReview(true), 'send-back');
       if (!ok) return false;
     }
-    state.reviews = recordSentBack(state.reviews, jobId, state.viewJob, notes);
+    state.reviews = recordSentBack(state.reviews, jobId, ok, notes);
     await saveReviews(state.sys, state.reviews);
     renderReviewParts();
     app.refreshMap?.();
     return true;
   }
 
-  Object.assign(app, { sendBack, loadReviewPdfs, pdfLib, renderReviewParts, rerenderReview, reviewView, zoomAct });
+  Object.assign(app, { drawReview, pdfLib, pickReview, renderReviewParts, rerenderReview, sendBack, zoomAct });
 }

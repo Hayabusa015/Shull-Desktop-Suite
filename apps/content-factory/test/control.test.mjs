@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createControl } from '../src/run/control.mjs';
-import { emptyQueue } from '../src/run/runner.mjs';
+import { createJobFolder, emptyQueue, writeFinished } from '../src/run/runner.mjs';
 import { newJobId } from '../src/create/job.mjs';
 import { nodeSys } from './helpers.mjs';
 
@@ -95,6 +95,52 @@ test('a job runs end to end: ticket first, files made, /exit, finished.json, the
   await until(() => existsSync(join(outbox, b.jobId, 'finished.json')));
   assert.equal(json(join(outbox, b.jobId, 'finished.json')).outcome, 'cancelled');
   await until(() => ctl.running === null);
+});
+
+test('an outbox that cannot be read just now leaves the jobs as they were; one that is not there has none', async () => {
+  const none = setup();
+  await none.ctl.refresh();
+  assert.deepEqual([none.ctl.loaded, none.ctl.jobs.length], [true, 0], 'no outbox yet: no jobs');
+  const { outbox, sys, ctl } = setup(), real = sys.readdir, busy = async () => { throw new Error('EBUSY: resource busy or locked'); };
+  await createJobFolder(sys, outbox, ticket(Date.UTC(2026, 11, 4, 8)), 'p');
+  const look = async (readdir) => { sys.readdir = readdir; await ctl.refresh(); return [ctl.loaded, ctl.jobs.length]; };
+  assert.equal(ctl.loaded, false, 'nobody looked yet');
+  assert.deepEqual(await look(busy), [false, 0], 'still to be read, not empty');
+  assert.deepEqual(await look(real), [true, 1]);
+  assert.deepEqual(await look(busy), [true, 1], 'one bad look never empties the list');
+});
+
+test('a saved job is not read again with every look at the outbox; the others are, and a new folder shows', async () => {
+  const reads = [];
+  const { outbox, workwork, sys, ctl } = setup();
+  await sys.mkdir(workwork);
+  const real = sys.readText;
+  sys.readText = (p) => { reads.push(p); return real(p); };
+  const made = [];
+  for (const h of [8, 9, 10]) {
+    const t = ticket(Date.UTC(2026, 11, 4, h)), { dir, ticketSha256 } = await createJobFolder(sys, outbox, t, 'p');
+    made.push({ id: t.jobId, dir, ticketSha256 });
+  }
+  const [saved, open] = made;
+  const receipt = (j, state) => writeFileSync(join(j.dir, 'receipt.json'), JSON.stringify({ jobId: j.id, ticketSha256: j.ticketSha256, writtenAt: '2026-12-05T10:00:00Z', state }));
+  for (const j of [saved, open]) await writeFinished(sys, j.dir, { jobId: j.id, ticketSha256: j.ticketSha256, outcome: 'completed', attempt: 1, now: new Date('2026-12-05T09:00:00Z') });
+  receipt(saved, 'filed'); receipt(open, 'ready');
+  const keys = () => ctl.jobs.map((j) => ctl.statusOf(j).key);
+  await ctl.refresh();
+  assert.deepEqual(keys(), ['not-started', 'needs-review', 'filed']);
+  assert.ok(reads.some((p) => p.startsWith(saved.dir)), 'read once');
+  reads.length = 0;
+  receipt(open, 'filing');
+  const late = ticket(Date.UTC(2026, 11, 4, 11));
+  await createJobFolder(sys, outbox, late, 'p');
+  await ctl.refresh();
+  assert.deepEqual(keys(), ['not-started', 'not-started', 'filing', 'filed'], 'what changed is seen, and the new folder');
+  assert.equal(reads.filter((p) => p.startsWith(saved.dir)).length, 0, 'the saved one is not read again');
+  receipt(open, 'filed');
+  await ctl.refresh();
+  reads.length = 0;
+  await ctl.refresh();
+  assert.equal(reads.filter((p) => p.startsWith(open.dir)).length, 0, 'nor the other once it is saved');
 });
 
 test('the outbox trust question: asked once, in the outbox, before the first job; never again after', async () => {

@@ -169,8 +169,10 @@ test('Queue paths wrap with fallback fonts in a narrow window', async () => {
     await page.addStyleTag({ content: ':root { --font-body: Arial, sans-serif; --font-display: Arial, sans-serif; }' });
     await page.setViewportSize({ width: 320, height: 600 });
     await go(page, 'queue');
-    await page.locator('#run-details').evaluate(el => { el.open = true; });
-    await page.locator('#qfoot').waitFor();
+    // The job's row opens, and Run details in it says where its folder is.
+    if (!await page.locator('.qrow.open').count()) await page.locator('.qitem').first().click();
+    await page.locator('.qrow.open [data-act=watch-job]').click();
+    await page.locator('.qrow.open #qfoot').waitFor();
     await fits(page, 'fallback Queue');
     const foot = await page.locator('#qfoot').evaluate(el => ({width:el.clientWidth, scroll:el.scrollWidth}));
     assert.ok(foot.scroll <= foot.width + 1, 'the job folder path wraps inside its panel');

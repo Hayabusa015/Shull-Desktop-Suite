@@ -12,6 +12,7 @@ import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { at, go, menu, pasted, workworkDir } from './helpers.mjs';
 import { writeSession } from './fixtures/crewlog.mjs';
+import { answer, leave, seedJobs } from './fixtures/jobs.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../../..');
@@ -134,6 +135,15 @@ async function open({ home, reducedMotion = 'reduce', permission = 'granted', fa
 const freshHome = () => mkdtempSync(join(tmpdir(), 'cf-shell-'));
 const shot = (page, name) => SHOT && page.screenshot({ path: join(SHOT, `${name}.png`) });
 const CLAUDE = { 'claude --version': { stdout: '2.1.4 (Claude Code)' } };
+/** The job being made has the card at the top of the Queue. Open its terminal ("Watch it work") and wait for these words in it. */
+async function watchNow(page, words) {
+  await page.locator('#qnow:not([hidden]) .qjtop').waitFor();
+  const watch = page.locator('#qnow [data-act=watch-job]');
+  if (await watch.getAttribute('aria-expanded') !== 'true') await watch.click();
+  await page.waitForFunction((t) => document.querySelector('#term')?.textContent.includes(t), words, { timeout: 15000 });
+}
+/** The row of a job on the Queue, by its id. */
+const rowOf = (page, id) => page.locator(`#qlist .qrow[data-id="${id}"]`);
 
 test('in a browser it offers to install, and nothing else', async () => {
   const { page, errors } = await open({ home: freshHome(), installed: false });
@@ -551,9 +561,13 @@ test('Generate: the ticket is written, Claude Code runs in the terminal, Finishe
   await shot(page, 'cf-generate-bar');
   await page.locator('[data-act=generate]').click();
   assert.equal(await page.locator('.fx-plume').count(), 1, 'one wing burst');
-  // The Queue tab: the job is running in the terminal.
-  await page.locator('.qitem[aria-current=true]').waitFor();
-  await page.waitForFunction(() => document.querySelector('#term')?.textContent.includes('Saved 2 files'), null, { timeout: 15000 });
+  // The Queue: the job has the card at the top, and its terminal opens when it is asked for, with all it has said so far.
+  await page.locator('#qnow:not([hidden]) .qjtop[data-course=physics]').waitFor();
+  assert.equal(await page.locator('#term').count(), 0, 'no terminal until he looks');
+  assert.equal(await page.locator('#qlist .qrow').count(), 0, 'the job being made is not listed twice');
+  assert.match(await page.locator('#qlist').textContent(), /Nothing else in the queue\./);
+  assert.equal(await page.locator('#qnow h2').textContent(), 'Practice Set Acceleration');
+  await watchNow(page, 'Saved 2 files');
   // Ctrl+K searches from everywhere, also while the terminal has the keyboard.
   await page.locator('#term textarea').focus();
   await page.keyboard.press('Control+k');
@@ -563,8 +577,8 @@ test('Generate: the ticket is written, Claude Code runs in the terminal, Finishe
   const ids = (await fs.readdir(outbox)).filter((n) => /^[0-9A-Z]{26}$/.test(n));
   assert.equal(ids.length, 1);
   const [jobId] = ids;
-  assert.equal(await page.locator('#run-details').evaluate(el => el.open), true);
-  assert.equal(await page.locator('.qoutputs li').count(), 2);
+  assert.equal(await page.locator('#qnow [data-act=watch-job]').getAttribute('aria-expanded'), 'true');
+  assert.equal(await page.locator('#qnow .qoutputs li').count(), 2, 'what it has to make');
   const dir = join(outbox, jobId);
   const ticket = JSON.parse(readFileSync(join(dir, 'job.json'), 'utf8'));
   assert.equal(ticket.jobId, jobId);
@@ -577,7 +591,7 @@ test('Generate: the ticket is written, Claude Code runs in the terminal, Finishe
   assert.equal(await page.evaluate(() => window.__ptyLast.cwd), ww, 'Claude Code runs in the WorkWork clone');
   assert.ok(existsSync(join(dir, 'P1.2 Practice Set - Acceleration.docx')));
   assert.equal(existsSync(join(dir, 'finished.json')), false);
-  assert.match(await page.locator('.qdetail .st.big').textContent(), /Generating/);
+  assert.match(await page.locator('#qnow .st.big').textContent(), /Generating/);
   // The tray icon says what is being made, so the window can be hidden while the job runs.
   assert.match(await page.evaluate(() => window.__tray.toolTip), /^Making Practice Set \(Physics · Unit 1 · Section 1\.2\)/);
   await page.getByRole('button', { name: 'Hide and keep working' }).click();
@@ -592,10 +606,10 @@ test('Generate: the ticket is written, Claude Code runs in the terminal, Finishe
   assert.match(await page.locator('#qprog').textContent(), /2 of 2 files written/);
   assert.equal(await page.locator('#qprog .pseg i.on').count(), 2);
   assert.equal(await page.locator('#qprog .pind').count(), 0, 'nothing left to count: no busy bar');
-  // The overview under the job list counts the real statuses.
-  await page.waitForFunction(() => /2 of 2 files written/.test(document.querySelector('#qsum .qsum-now')?.textContent ?? ''), null, { timeout: 5000 });
-  assert.match(await page.locator('#qsum').textContent(), /0 of 1 saved/);
-  assert.match(await page.locator('#qsum .qsum-legend').textContent(), /In progress1/);
+  // The strip under the card counts the real statuses, and says nothing is saved yet by not claiming it.
+  assert.equal(await page.locator('#qsum b').textContent(), '1 job');
+  assert.equal(await page.locator('#qsum .qshare').getAttribute('aria-label'), 'Jobs: 1 being made');
+  assert.deepEqual(await page.locator('#qsum [data-act=queue-filter]').allTextContents(), ['All'], 'no heading to pick yet');
   await shot(page, 'queue-progress');
   // Who's working: read from Claude Code's own logs for this run's session, a lane and a card per agent.
   const sid = JSON.parse(readFileSync(join(dir, '.fake-claude-args.log'), 'utf8').trim().split('\n')[0])[1];
@@ -609,6 +623,8 @@ test('Generate: the ticket is written, Claude Code runs in the terminal, Finishe
   assert.match(await page.locator('#qcrew .crewcard.r-researcher .cstate').textContent(), /Done/);
   assert.match(await page.locator('#qcrew .crewcard.r-auditor .cstate').textContent(), /Waiting/);
   assert.match(await page.locator('#qcrew .crewhead').textContent(), /4 agents/);
+  // The card itself says in one line who is busy, whether or not he watches.
+  assert.match(await page.locator('#qteam').textContent(), /Designer\s*Writing P1\.2 Practice Set - Acceleration\.docx/);
   await page.locator('#qcrew').scrollIntoViewIfNeeded();
   await shot(page, 'cf-queue-crew');
   assert.equal(await page.evaluate(() => window.__badge), '1');
@@ -623,12 +639,19 @@ test('Generate: the ticket is written, Claude Code runs in the terminal, Finishe
   assert.equal(await page.locator(`${menu('queue')} .tabcount.ask`).count(), 1);
   assert.deepEqual(await page.evaluate(() => window.__told), ['Practice Set (Physics · Unit 1 · Section 1.2) is waiting for your answer: Do you want to proceed?']);
   assert.match(await page.evaluate(() => window.__tray.toolTip), /^Waiting for your answer/);
+  // The answer is given in the terminal, so that is what stands under the question.
+  const [say, tty] = [await page.locator('.qasking').boundingBox(), await page.locator('#term').boundingBox()];
+  assert.ok(tty.y - (say.y + say.height) < 120, `the terminal starts ${Math.round(tty.y - say.y - say.height)}px under the question`);
   await shot(page, 'cf-queue-asking');
   await page.evaluate(() => { window.__told = []; });
   await page.getByRole('button', { name: /Finished – hand to File Butler/ }).click();
-  await page.locator('.qdetail .st.big', { hasText: 'waiting for File Butler' }).waitFor();
+  // The card is gone, and the job stands in the list, open, with what happens to it next.
+  await page.locator('.qrow.open .qdetail .st.big', { hasText: 'waiting for File Butler' }).waitFor();
+  assert.equal(await rowOf(page, jobId).locator('.qdetail').count(), 1);
+  assert.equal(await page.locator('#qnow').isHidden(), true);
   assert.equal(await page.locator('.qasking').count(), 0, 'handoff clears the pending question immediately');
-  assert.equal(await page.locator('#run-details').evaluate(el => el.open), false);
+  assert.equal(await page.locator('#qlist .qgroup').getAttribute('data-group'), 'checking');
+  assert.equal(await page.locator('#term').count(), 0, 'the terminal closes with the run');
   const fin = JSON.parse(readFileSync(join(dir, 'finished.json'), 'utf8'));
   assert.deepEqual([fin.outcome, fin.claudeExitCode, fin.attempt], ['completed', 0, 1]);
   // File Butler writes its receipt: the job shows as ready to save.
@@ -636,9 +659,15 @@ test('Generate: the ticket is written, Claude Code runs in the terminal, Finishe
   await fs.writeFile(join(dir, 'receipt.json'), JSON.stringify({ schema: 'shull.generation/1', kind: 'receipt', jobId, ticketSha256: sha, writtenAt: new Date(Date.now() + 2000).toISOString(), state: 'ready', problems: [], outputs: [], unexpected: [] }));
   await page.locator('.qdetail .st.big', { hasText: 'ready to save' }).waitFor({ timeout: 10000 });
   assert.deepEqual(await page.evaluate(() => window.__told), ['Practice Set (Physics · Unit 1 · Section 1.2) is ready to review. Nothing else is waiting in the queue.'], 'told once, while the window was not in front');
-  assert.match(await page.locator('#qsum .qsum-legend').textContent(), /Ready for review1/);
-  assert.equal(await page.locator('#qsum .qsum-now').count(), 0, 'nothing running: no Now block');
+  assert.deepEqual(await page.locator('#qsum [data-act=queue-filter]').allTextContents(), ['All', 'Waiting on you 1']);
+  assert.equal(await page.locator('#qlist .qghead h2').textContent(), 'Waiting on you 1');
+  assert.equal(await rowOf(page, jobId).getAttribute('data-status'), 'needs-review');
   assert.equal(await page.evaluate(() => window.__badge), '');
+  // Run details: who did what, the terminal's text, and the job's folder.
+  const details = page.locator('.qrow.open [data-act=watch-job]', { hasText: 'Run details' });
+  assert.equal(await details.getAttribute('aria-expanded'), 'false');
+  await details.click();
+  await page.waitForFunction(() => document.querySelector('.qrow.open #term')?.textContent.includes('Saved 2 files'));
   // The run has ended: no card keeps working (Dec 14, the Overseer stuck on "Writing its report" on a filed job).
   await page.locator('#qcrew .crewcard.r-overseer.done').waitFor({ timeout: 8000 });
   assert.match(await page.locator('#qcrew .crewcard.r-overseer .cstate').textContent(), /Done/);
@@ -648,9 +677,8 @@ test('Generate: the ticket is written, Claude Code runs in the terminal, Finishe
   await page.getByRole('button', { name: 'Open folder' }).click();
   assert.equal(await page.evaluate(() => window.__opened), dir);
   await shot(page, 'cf-queue-ready');
-  assert.equal(await page.locator('#run-details').evaluate(el => el.open), false);
-  await page.locator('#run-details summary').click();
-  await page.locator('#term').waitFor();
+  await details.click();
+  assert.equal(await page.locator('#term, #qfoot').count(), 0, 'and closed again');
   await page.getByRole('button', { name: 'Review files' }).click();
   await at(page, 'review');
   assert.deepEqual(errors, []);
@@ -761,8 +789,9 @@ test('Exam mode: from the Unit map, pick units, tick a multiple-choice and a wri
   await page.locator('.pickbar [data-act=generate-exam]').waitFor();
   await shot(page, 'cf-exam-mode');
   await page.locator('[data-act=generate-exam]').click();
-  await page.locator('.qitem[aria-current=true]').waitFor();
-  await page.waitForFunction(() => document.querySelectorAll('.qitem').length >= 2);
+  // One is being made and has the card; the other waits under Up next.
+  await page.locator('#qnow:not([hidden]) h2', { hasText: 'Midterm Test' }).waitFor();
+  await page.locator('.qgroup[data-group=next] .qrow[data-status=queued]', { hasText: 'Next' }).waitFor();
   const ids = (await fs.readdir(outbox)).filter((n) => /^[0-9A-Z]{26}$/.test(n));
   assert.equal(ids.length, 2, 'one job per thing ticked');
   const tickets = ids.map((id) => JSON.parse(readFileSync(join(outbox, id, 'job.json'), 'utf8'))).sort((a, b) => a.exam.test.format.localeCompare(b.exam.test.format));
@@ -825,7 +854,11 @@ test('Whole unit: every document a unit needs, in build order, queued as one job
   assert.match(await page.locator('.pickbar').textContent(), pauses === 1 ? /pauses once/ : new RegExp(`pauses ${pauses} times`));
   await shot(page, 'cf-whole-unit');
   await page.locator('.pickbar [data-act=wu-generate]').click();
-  await page.waitForFunction((n) => document.querySelectorAll('.qitem').length >= n, expected, { timeout: 30000 });
+  // Every job shows: the one being made on its card, all the others in line, however many there are.
+  await page.waitForFunction((n) => document.querySelectorAll('#qlist .qrow').length + (document.querySelector('#qnow')?.hidden === false ? 1 : 0) === n, expected, { timeout: 30000 });
+  const line = (await page.locator('.qgroup[data-group=next] .qs').allTextContents()).map((x) => x.trim());
+  assert.deepEqual(line.slice(0, 2), ['Next', '2nd in line']);
+  assert.match(line.at(-1), new RegExp(`^${line.length}(st|nd|rd|th) in line$`), 'the last one says how many are before it');
   // The run in the saved queue keeps the order the jobs were made in (two made in the same millisecond can sort either way by id).
   const q = JSON.parse(readFileSync(join(settingsDir, 'jobs.json'), 'utf8'));
   const run = Object.values(q.units ?? {});
@@ -870,8 +903,7 @@ test('Review: pages side by side, the checks, your decision, then File asks File
   await page.locator('.tcard', { hasText: 'Worksheet / practice set' }).getByRole('button', { name: 'Choose' }).click();
   await page.locator('[data-form=key]').check();
   await page.locator('[data-act=generate]').click();
-  await page.locator('.qitem[aria-current=true]').waitFor();
-  await page.waitForFunction(() => document.querySelector('#term')?.textContent.includes('Saved 4 files'), null, { timeout: 15000 });
+  await watchNow(page, 'Saved 4 files');
   await page.getByRole('button', { name: /Finished – hand to File Butler/ }).click();
   await page.locator('.qdetail .st.big', { hasText: 'waiting for File Butler' }).waitFor();
   const [jobId] = (await fs.readdir(outbox)).filter((n) => /^[0-9A-Z]{26}$/.test(n));
@@ -975,10 +1007,13 @@ test('Review: pages side by side, the checks, your decision, then File asks File
   assert.equal(await page.locator('[data-revnote]').inputValue(), 'Question 2 is a little long.');
   assert.match(await page.locator('.okline').first().textContent(), /Started from the review of job/);
   await go(page, 'queue');
-  await page.locator('.qdetail .st.big', { hasText: 'Saved' }).waitFor();
+  await rowOf(page, jobId).waitFor();
+  assert.equal(await rowOf(page, jobId).getAttribute('data-status'), 'filed');
+  assert.equal(await page.locator('#qsum b').textContent(), '1 of 1 saved');
+  assert.equal(await page.locator('#qlist .qghead h2').textContent(), 'Saved 1');
   // Remove a filed job: it leaves Queue and Review, its folder is untouched, and it can be put back.
   const folder = (await fs.readdir(dir)).sort();
-  await page.locator('.qacts [data-act=hide-job]').click();
+  await rowOf(page, jobId).getByRole('button', { name: 'Remove from list' }).click();
   await page.locator('#qlist .qempty', { hasText: 'Nothing here now' }).waitFor();
   assert.equal(await page.locator('#qlist .qitem').count(), 0);
   assert.deepEqual(JSON.parse(readFileSync(join(settingsDir, 'settings.json'), 'utf8')).hiddenJobs, [jobId]);
@@ -991,10 +1026,19 @@ test('Review: pages side by side, the checks, your decision, then File asks File
   await page.locator('#rv [data-act=unhide-job]').click();
   await page.locator('#rv [data-act=hide-job]').waitFor();
   await shot(page, 'cf-review-remove');
-  assert.deepEqual(JSON.parse(readFileSync(join(settingsDir, 'settings.json'), 'utf8')).hiddenJobs, []);
+  const hidden = () => JSON.parse(readFileSync(join(settingsDir, 'settings.json'), 'utf8')).hiddenJobs;
+  assert.deepEqual(hidden(), []);
   await go(page, 'queue');
   await page.locator('[data-act=hide-filed]', { hasText: 'Remove all saved (1)' }).click();
   await page.locator('#qlist .qempty').waitFor();
+  // The Queue itself can show what was removed, and put it back; then every job shows again.
+  assert.equal(await page.locator('#qsum b').count(), 0, 'no count of a list that has nothing in it');
+  await page.locator('#qsum [data-v=removed]', { hasText: 'Removed 1' }).click();
+  assert.equal(await rowOf(page, jobId).getByRole('button', { name: 'Remove from list' }).count(), 0);
+  await rowOf(page, jobId).getByRole('button', { name: 'Put back' }).click();
+  await page.locator('#qsum [data-v=all][aria-pressed=true]').waitFor();
+  assert.equal(await rowOf(page, jobId).count(), 1);
+  assert.deepEqual(hidden(), []);
   assert.deepEqual(errors, []);
   await page.close();
 });
@@ -1014,8 +1058,7 @@ test('Send back for revision: from Review, with notes, a new attempt starts from
   await page.locator('.tcard', { hasText: 'Worksheet / practice set' }).getByRole('button', { name: 'Choose' }).click();
   await page.locator('[data-form=key]').check();
   await page.locator('[data-act=generate]').click();
-  await page.locator('.qitem[aria-current=true]').waitFor();
-  await page.waitForFunction(() => document.querySelector('#term')?.textContent.includes('Saved 4 files'), null, { timeout: 15000 });
+  await watchNow(page, 'Saved 4 files');
   await page.getByRole('button', { name: /Finished – hand to File Butler/ }).click();
   await page.locator('.qdetail .st.big', { hasText: 'waiting for File Butler' }).waitFor();
   const [jobId] = (await fs.readdir(outbox)).filter((n) => /^[0-9A-Z]{26}$/.test(n));
@@ -1067,7 +1110,215 @@ test('Send back for revision: from Review, with notes, a new attempt starts from
   await page.locator('.sendback.sent', { hasText: newId.slice(-6) }).waitFor();
   assert.match(await page.locator(`.qitem[data-id="${jobId}"] .st`).textContent(), /Sent back/);
   await page.locator('[data-act=open-queue-job]').click();
-  await page.locator(`.qitem[data-id="${newId}"][aria-current=true]`).waitFor();
+  await at(page, 'queue');
+  await page.locator(`#qnow .qjtop[data-job="${newId}"], .qrow.open[data-id="${newId}"]`).waitFor();
+  // The old one waits on nobody any more: it stands at the bottom, says where it went, and can be taken off the list.
+  assert.equal(await page.locator('.qgroup', { has: page.locator(`[data-id="${jobId}"]`) }).getAttribute('data-group'), 'aside');
+  assert.equal(await page.locator('.qgroup[data-group=aside] h2').textContent(), 'Sent back 1');
+  assert.match(await rowOf(page, jobId).locator('.qs').textContent(), /Sent back/);
+  await rowOf(page, jobId).locator('.qitem').click();
+  assert.match(await rowOf(page, jobId).locator('.qdetail .st.big').textContent(), /Sent back/);
+  assert.equal(await rowOf(page, jobId).locator('.qdetail [data-act=open-queue-job]').getAttribute('data-id'), newId);
+  await rowOf(page, jobId).getByRole('button', { name: 'Remove from list' }).click();
+  await rowOf(page, jobId).waitFor({ state: 'detached' });
+  assert.deepEqual(JSON.parse(readFileSync(join(settingsDir, 'settings.json'), 'utf8')).hiddenJobs, [jobId]);
+  assert.deepEqual((await fs.readdir(dir)).sort(), before, 'and its folder is still as it was');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+/** The window with a Queue that has these jobs in it (fixtures/jobs.mjs). The queue is paused: nothing starts. */
+async function openQueue(jobs, { settings = {}, viewport, ...more } = {}) {
+  const home = freshHome(), settingsDir = join(home, '.config', 'shull-content-factory'), outbox = join(home, 'Documents', 'Shull', 'Content Factory Outbox'), library = join(home, 'Library');
+  mkdirSync(library);
+  const ids = seedJobs({ outbox, settingsDir, library, jobs, ...more });
+  await fs.writeFile(join(settingsDir, 'settings.json'), JSON.stringify({ workwork: ww, setupDone: true, claude: join(here, 'fixtures', 'fake-claude.mjs'), ...settings }));
+  const { page, errors } = await open({ home, viewport, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' } } });
+  await page.locator('.cchip').first().waitFor();
+  await go(page, 'queue');
+  await page.locator('#qlist .qrow').first().waitFor();
+  return { page, errors, ids, outbox, library, saved: () => JSON.parse(readFileSync(join(settingsDir, 'settings.json'), 'utf8')) };
+}
+const DAY = 24 * 60;
+const headings = (page) => page.locator('#qlist .qghead h2').allTextContents();
+
+test('The Queue shows every job, however many: under its heading, down the page, with nothing cut off', { skip: ww ? false : 'no WorkWork checkout' }, async () => {
+  const filed = Array.from({ length: 30 }, (_, i) => ({ state: 'filed', ago: 60 + i * 700, sec: `1.${1 + (i % 4)}`, topic: `Topic ${i + 1}` }));
+  const { page, errors, ids, outbox, saved } = await openQueue([...filed, { state: 'ready', ago: 30 }, { state: 'mismatch', ago: 31 }, { state: 'failed', ago: 32 }, { state: 'interrupted', ago: 33 }, { state: 'generated', ago: 34 },
+    { state: 'queued', ago: 6 }, { state: 'queued', ago: 5 }, { state: 'cancelled', ago: 35 }]);
+  assert.deepEqual(await headings(page), ['Waiting on you 4', 'Checking and saving 1', 'Up next 2', 'Saved 30', 'Cancelled 1']);
+  assert.equal(await page.locator('#qlist .qrow').count(), 38);
+  assert.equal(await page.locator('#qsum b').textContent(), '30 of 37 saved', 'a cancelled job never will be');
+  assert.deepEqual(await page.locator('#qsum [data-act=queue-filter]').allTextContents(), ['All', 'Waiting on you 4', 'Checking and saving 1', 'Up next 2', 'Saved 30', 'Cancelled 1']);
+  // The page itself is as long as the list: no box inside it scrolls or cuts anything off, and the last job can be reached.
+  const boxes = await page.locator('#qlist').evaluate((list) => [...list.querySelectorAll('*'), list, list.parentElement].filter((x) => x.scrollHeight > x.clientHeight + 2 && getComputedStyle(x).overflowY !== 'visible').map((x) => x.className || x.id));
+  assert.deepEqual(boxes, []);
+  await page.locator('#main').evaluate((m) => { m.scrollTop = m.scrollHeight; });
+  const last = page.locator('#qlist .qrow').last();
+  assert.ok(await last.evaluate((r) => { const a = r.getBoundingClientRect(), b = document.querySelector('#main').getBoundingClientRect(); return a.bottom <= b.bottom && a.top >= b.top; }), 'the last job is on the screen');
+  // Saved jobs read by the day they were saved, newest first.
+  assert.deepEqual(await page.locator('.qgroup[data-group=saved] .qrow').evaluateAll((l) => l.map((r) => r.dataset.id)), ids.slice(0, 30));
+  assert.ok(await page.locator('.qgroup[data-group=saved] .qday').count() >= 5);
+  await shot(page, 'queue-long');
+  // A heading alone, and all of them again. One that empties shows everything again.
+  const only = async (key) => { await page.locator(`#qsum [data-v=${key}]`).click(); return headings(page); };
+  assert.deepEqual(await only('needs'), ['Waiting on you 4']);
+  assert.equal(await page.locator('#qsum [data-v=needs]').getAttribute('aria-pressed'), 'true');
+  assert.deepEqual(await only('aside'), ['Cancelled 1']);
+  await page.locator('#qlist').getByRole('button', { name: 'Remove from list' }).click();
+  await page.locator('#qsum [data-v=all][aria-pressed=true]').waitFor();
+  assert.deepEqual(await headings(page), ['Waiting on you 4', 'Checking and saving 1', 'Up next 2', 'Saved 30']);
+  // Clear the saved ones: the rest stays, and no folder is touched.
+  const before = (await fs.readdir(outbox)).sort();
+  await page.getByRole('button', { name: 'Remove all saved (30)' }).click();
+  await page.locator('.qgroup[data-group=saved]').waitFor({ state: 'detached' });
+  assert.match(await page.locator('.toast').last().textContent(), /30 jobs removed from the list\. Your saved documents are safe in Files\./);
+  assert.equal(await page.locator('#qlist .qrow').count(), 7);
+  assert.equal(await page.locator('#qsum b').textContent(), '7 jobs', 'never "0 of 7 saved": his saved work is only off the list');
+  assert.equal(saved().hiddenJobs.length, 31);
+  assert.deepEqual((await fs.readdir(outbox)).sort(), before);
+  await page.locator('#qsum [data-v=removed]', { hasText: 'Removed 31' }).click();
+  assert.equal(await page.locator('#qlist .qrow').count(), 31);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('A job on the Queue opens where it stands, says what is wrong, and keeps its place while the page follows the jobs', { skip: ww ? false : 'no WorkWork checkout' }, async () => {
+  const filed = Array.from({ length: 24 }, (_, i) => ({ state: 'filed', ago: 60 + i * DAY, topic: `Topic ${i + 1}` }));
+  const { page, errors, ids, library, outbox } = await openQueue([{ state: 'mismatch', ago: 30 }, { state: 'interrupted', ago: 40 }, { state: 'queued', ago: 5 }, { state: 'queued', ago: 4 }, ...filed]);
+  const [wrong, stopped, next, later, first] = ids, row = (id) => rowOf(page, id), press = (id) => row(id).locator('.qitem').click();
+  assert.equal(await page.locator('.qrow.open').count(), 0, 'nothing opens by itself');
+  // What a row offers without opening it.
+  for (const [id, does] of [[wrong, 'See why'], [stopped, 'Resume'], [next, 'Cancel'], [first, 'Open']]) assert.equal((await row(id).locator('.qquick .btn').first().textContent()).trim(), does);
+  await press(wrong);
+  assert.equal(await row(wrong).locator('.qitem').getAttribute('aria-expanded'), 'true');
+  assert.match(await row(wrong).locator('.qsay .notice').textContent(), /P1\.2 Practice Set - Acceleration\.pdf is missing\./);
+  // One is open at a time.
+  await press(stopped);
+  assert.deepEqual(await page.locator('.qrow.open').evaluateAll((l) => l.map((r) => r.dataset.id)), [stopped]);
+  assert.match(await row(stopped).locator('.qsay').textContent(), /This run stopped when the window closed\..*Resume.*Start again.*Stop/s);
+  await press(stopped);
+  assert.equal(await page.locator('.qrow.open').count(), 0, 'pressed again, it closes');
+  // The row that is pressed stays under the mouse, though the open one above it closes.
+  const [above, below] = [ids[8], ids[10]], top = (id) => row(id).locator('.qitem').evaluate((x) => Math.round(x.getBoundingClientRect().top));
+  await press(above);
+  await page.locator('#main').evaluate((m, y) => { m.scrollTop += y - 330; }, await top(below));
+  const at = await top(below);
+  assert.ok(at > 300 && at < 360, `there is room to scroll: ${at}`);
+  await press(below);
+  assert.deepEqual(await page.locator('.qrow.open').evaluateAll((l) => l.map((r) => r.dataset.id)), [below]);
+  assert.ok(Math.abs(await top(below) - at) <= 1, `it moved from ${at} to ${await top(below)}`);
+  await press(below);
+  // The page follows the jobs every few seconds. The rows stay the same ones, so the keyboard keeps its place.
+  await row(later).getByRole('button', { name: 'Cancel' }).focus();
+  await page.evaluate(() => { window.__rows = [...document.querySelectorAll('.qrow')]; window.__on = document.activeElement; });
+  const dir = join(outbox, wrong), receipt = JSON.parse(readFileSync(join(dir, 'receipt.json'), 'utf8')), scroll = (y) => page.locator('#main').evaluate((m, to) => { m.scrollTop = to; }, y);
+  const butlerSays = async (sequence, state, key) => {
+    await fs.writeFile(join(dir, 'receipt.json'), JSON.stringify({ ...receipt, sequence, state, problems: [] }));
+    await page.locator(`.qrow[data-id="${wrong}"][data-status=${key}]`).waitFor({ timeout: 10000 });
+  };
+  await scroll(0);
+  await butlerSays(2, 'ready', 'needs-review');
+  assert.equal(await page.evaluate(() => [...document.querySelectorAll('.qrow')].every((r) => window.__rows.includes(r)) && document.activeElement === window.__on && window.__on.isConnected), true);
+  // He sees it happen at the top of the page. Further down the list, a message says it, with its sign (animations are off here).
+  assert.equal(await page.locator('.toast').isVisible(), false);
+  await butlerSays(3, 'mismatch', 'mismatch');
+  await scroll(900);
+  await butlerSays(4, 'ready', 'needs-review');
+  await page.locator('.toast', { hasText: /Practice Set.*is ready to review\./ }).waitFor();
+  assert.equal(await page.locator('.toast .t-ico path').evaluate((x) => parseFloat(getComputedStyle(x).strokeDashoffset)), 0);
+  // Cancel the last one in line: it goes to the bottom, and the one before it is next.
+  await row(later).getByRole('button', { name: 'Cancel' }).click();
+  await page.locator('.qgroup[data-group=aside]').waitFor();
+  assert.equal((await row(next).locator('.qs').textContent()).trim(), 'Next');
+  // Open on a saved job opens what the class gets, from where it was saved.
+  const pdf = 'P1.2 Practice Set - Topic 1.pdf';
+  await row(first).getByRole('button', { name: 'Open' }).click();
+  await page.locator('.toast', { hasText: `${pdf} isn't where it was saved. Look for it under Files.` }).waitFor();
+  assert.equal(await page.evaluate(() => window.__opened), undefined);
+  await fs.writeFile(join(library, pdf), 'x');
+  await row(first).getByRole('button', { name: 'Open' }).click();
+  await page.waitForFunction((p) => window.__opened === p, join(library, pdf));
+  // It was moved in Files since: File Butler's index says where to.
+  const moved = `Physics\\Unit 01\\${pdf}`, now = join(library, 'Physics', 'Unit 01', pdf);
+  mkdirSync(dirname(now), { recursive: true });
+  await fs.rename(join(library, pdf), now);
+  await fs.writeFile(join(outbox, 'library-index.json'), JSON.stringify({ schema: 'shull.generation/1', kind: 'library-index', writtenAt: '2026-12-04T12:11:00Z', libraryRoot: library, resources: [
+    { resourceId: first, title: 'x', course: 'physics', scope: 'section', unit: 1, sections: ['1.2'], type: 'Practice_Set', files: [{ role: 'student', version: '', topic: 'topic 1', format: 'pdf', path: moved, revisionId: first, sha256: null }] }] }));
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await press(first);
+  assert.deepEqual(await row(first).locator('.qoutputs .qfile').allTextContents(), ['DOCXP1.2 Practice Set - Topic 1.docx', `PDF${pdf}`]);
+  await row(first).locator('.qfile', { hasText: pdf }).click();
+  await page.waitForFunction((p) => window.__opened === p, now);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('Review: the list keeps its place when another job is picked, and the job shows from its top', { skip: ww ? false : 'no WorkWork checkout' }, async () => {
+  const { page, errors, ids } = await openQueue(Array.from({ length: 24 }, (_, i) => ({ state: i < 6 ? 'ready' : 'filed', ago: 30 + i * 300, topic: `Topic ${i + 1}` })));
+  await go(page, 'review');
+  const list = page.locator('#rv .qlist'), item = (id) => list.locator(`.qitem[data-id="${id}"]`);
+  assert.deepEqual((await list.locator('.qday').allTextContents()), ['Waiting on you 6', 'Saved 18']);
+  // Looked at in one go: the page draws itself again while the pages' pictures load.
+  const see = () => page.evaluate(() => ({ list: document.querySelector('#rv .qlist').scrollTop, on: document.activeElement.dataset.id, top: document.querySelector('.rvdetail').getBoundingClientRect().top - document.querySelector('#main').getBoundingClientRect().top }));
+  await item(ids[20]).scrollIntoViewIfNeeded();
+  await page.locator('#main').evaluate((m) => { m.scrollTop = 300; });
+  const was = (await see()).list;
+  assert.ok(was > 100, `a list longer than the window: ${was}`);
+  await item(ids[20]).click();
+  await list.locator(`.qitem[data-id="${ids[20]}"][aria-current=true]`).waitFor();
+  const now = await see();
+  assert.equal(now.list, was);
+  assert.ok(now.top >= -1, `from its top: ${now.top}`);
+  // The pages load meanwhile, and the page draws itself again: the list and the keyboard stay put.
+  await page.locator('.docs .pages, .docs .notice, .rvdetail .doc').first().waitFor();
+  await page.waitForTimeout(1500);
+  assert.deepEqual([(await see()).list, (await see()).on], [was, ids[20]]);
+  // Come back to Review later: the chosen job is in sight in the list.
+  await go(page, 'queue');
+  await go(page, 'review');
+  await item(ids[20]).waitFor();
+  assert.ok(await page.evaluate(() => { const l = document.querySelector('#rv .qlist'), a = l.querySelector('[aria-current=true]').getBoundingClientRect(), b = l.getBoundingClientRect(); return a.top >= b.top - 1 && a.bottom <= b.bottom + 1; }));
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('Review shows a job\'s pages by itself: when File Butler answers, when the job was made again, and after one is removed', { skip: ww ? false : 'no WorkWork checkout' }, async () => {
+  const { page, errors, ids: [made, wrong, old, older], outbox } = await openQueue([{ state: 'generated', ago: 5, topic: 'Newest', pages: 2 }, { state: 'mismatch', ago: 60, topic: 'Wrong', pages: 1 }, { state: 'filed', ago: DAY, topic: 'Old', pages: 3 }, { state: 'filed', ago: 2 * DAY, topic: 'Older', pages: 4 }]);
+  await go(page, 'review');
+  const item = (id) => page.locator(`#rv .qlist .qitem[data-id="${id}"]`), pages = (n) => page.waitForFunction((k) => document.querySelectorAll('.rvdetail .pgbtn').length === k, n, { timeout: 12000 });
+  // It ended, and File Butler hasn't looked yet: that is what the page says, and the pages come in once it has.
+  await item(made).click();
+  await page.locator('.rvdetail .pcol', { hasText: 'Waiting for File Butler to check it.' }).first().waitFor();
+  answer(join(outbox, made), 'ready');
+  await pages(2);
+  // Made again in the same folder: these are the new pages, never the ones looked at before.
+  await item(wrong).click();
+  await pages(1);
+  leave(join(outbox, wrong), { pages: 5, attempt: 2 });
+  answer(join(outbox, wrong), 'ready', { sequence: 2, at: Date.now() + 1000 });
+  await pages(5);
+  // The job that takes the place of a removed one has its pages too, though nobody pressed it.
+  await item(older).click();
+  await pages(4);
+  await page.locator('.rvdetail [data-act=hide-job]').click();
+  await page.waitForFunction((id) => document.querySelector('#rv .qitem[aria-current=true]')?.dataset.id !== id, older);
+  await page.locator('#rv [data-act=hide-filed]').click();
+  await item(old).waitFor({ state: 'detached' });
+  await pages(await item(made).getAttribute('aria-current') === 'true' ? 2 : 5);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('Fenix opened again on the Queue, or on Review, shows the jobs by itself', { skip: ww ? false : 'no WorkWork checkout' }, async () => {
+  const { page, errors } = await openQueue([{ state: 'ready', ago: 30, pages: 2 }, { state: 'filed', ago: DAY }]);
+  await page.reload();
+  await page.locator('#qlist .qrow').nth(1).waitFor();
+  assert.deepEqual(await headings(page), ['Waiting on you 1', 'Saved 1']);
+  await go(page, 'review');
+  await page.reload();
+  await page.locator('#rv .qlist .qitem').nth(1).waitFor();
+  await page.waitForFunction(() => document.querySelectorAll('.rvdetail .pgbtn').length === 2);
   assert.deepEqual(errors, []);
   await page.close();
 });
@@ -1118,8 +1369,7 @@ test('Library and Revision mode: pick a filed document, say what to change, and 
   assert.equal(await page.locator('#revpreview .opt-tag', { hasText: 'new' }).count(), 1);
   await shot(page, 'cf-revise');
   await page.locator('[data-act=generate-revision]').click();
-  await page.locator('.qitem[aria-current=true]').waitFor();
-  await page.waitForFunction(() => document.querySelector('#term')?.textContent.includes('Saved 2 files'), null, { timeout: 15000 });
+  await watchNow(page, 'Saved 2 files');
   const [jobId] = (await fs.readdir(outbox)).filter((n) => /^[0-9A-Z]{26}$/.test(n));
   const dir = join(outbox, jobId);
   const t = JSON.parse(readFileSync(join(dir, 'job.json'), 'utf8'));
@@ -1560,7 +1810,7 @@ test('Today: what the next two teaching days need, one press makes what is missi
   // One press: the practice set goes to the queue, with what the lesson says.
   await page.getByRole('button', { name: 'Make the missing practice set' }).click();
   await at(page, 'queue', { timeout: 20000 });
-  await page.locator('.qdetail .st.big', { hasText: 'Generating' }).waitFor({ timeout: 20000 });
+  await page.locator('#qnow .st.big', { hasText: 'Generating' }).waitFor({ timeout: 20000 });
   const job = (await fs.readdir(outbox)).find((x) => /^[0-9A-Z]{26}$/.test(x));
   const ticket = JSON.parse(await fs.readFile(join(outbox, job, 'job.json'), 'utf8'));
   assert.deepEqual([ticket.course, ticket.unit, ticket.type, ticket.resources[0].sections[0]], ['chemistry', 6, 'Practice_Set', '6.4']);
@@ -1587,7 +1837,7 @@ test('Today: what the next two teaching days need, one press makes what is missi
   await said.waitFor({ timeout: 20000 });
   assert.match(await said.textContent(), /Practice set 6\.99 couldn't be made: 6\.99 isn't in WorkWork's chemistry units any more\..*in the queue\./);
   await go(again.page, 'queue');
-  await again.page.locator('.qitem', { hasText: 'Section 6.4' }).first().waitFor();
+  await again.page.locator('#qnow:not([hidden]), .qitem', { hasText: 'Section 6.4' }).first().waitFor();
   assert.ok((await fs.readdir(outbox)).filter((x) => /^[0-9A-Z]{26}$/.test(x)).length >= 1);
   assert.deepEqual(again.errors, []);
   await again.page.close();
@@ -1638,7 +1888,7 @@ test('small windows: every tab fits, with nothing overlapping or poking out', { 
     for (const tab of ['create', 'planner', 'map', 'curriculum', 'queue', 'review', 'library', 'rules', 'settings']) {
       await go(page, tab);
       await page.waitForTimeout(250);
-      if (tab === 'queue') await page.locator('.qitem').first().click().catch(() => {});
+      if (tab === 'queue' && !await page.locator('.qrow.open').count()) { await page.locator('.qitem').first().click(); await page.locator('.qrow.open .qoutputs').waitFor(); }
       await shot(page, `narrow-${w}-${tab}`);
       for (const s of await spill()) problems.push(`${w}px ${tab}: ${s}`);
     }

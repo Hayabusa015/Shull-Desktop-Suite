@@ -144,6 +144,10 @@
       "path": "apps/content-factory/src/views/queue.mjs"
     },
     {
+      "as": "src/views/queuepage.mjs",
+      "path": "apps/content-factory/src/views/queuepage.mjs"
+    },
+    {
       "as": "src/views/review.mjs",
       "path": "apps/content-factory/src/views/review.mjs"
     },
@@ -258,6 +262,10 @@
     {
       "as": "src/run/hidden.mjs",
       "path": "apps/content-factory/src/run/hidden.mjs"
+    },
+    {
+      "as": "src/run/queuelist.mjs",
+      "path": "apps/content-factory/src/run/queuelist.mjs"
     },
     {
       "as": "src/create/refs.mjs",
