@@ -7,7 +7,6 @@
 //! the database, so results show names only.
 
 use crate::index;
-use file_registry::library::sha256_file;
 use file_registry::{Library, ProfileDb};
 use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
@@ -21,6 +20,11 @@ use ts_rs::TS;
 const MAX_CHARS: usize = 2_000_000;
 /// Files larger than this are indexed by name only.
 const MAX_FILE: u64 = 60 * 1024 * 1024;
+/// What was read goes into the index in one commit once it's this many files, this much text or this old.
+/// One for each file would keep the database taken (`index::AT_ONCE`).
+const FILES_AT_ONCE: usize = 50;
+const TEXT_AT_ONCE: usize = 1_000_000;
+const WRITTEN_WITHIN: Duration = Duration::from_secs(2);
 
 fn table(private: bool) -> &'static str {
     if private {
@@ -83,7 +87,7 @@ pub fn read(path: &Path, pages: u32) -> Result<(String, Source), String> {
             Ok(t) if !t.trim().is_empty() => Ok((t, Source::Scan)),
             Ok(_) => Err("a picture with no readable text".into()),
             Err(_) if !ocr::enabled() => Err("no text to read".into()),
-            Err(why) => Err(format!("a picture File Butler couldn't read ({why})")),
+            Err(why) => Err(format!("a picture Nest couldn't read ({why})")),
         };
     }
     match extract_lines(path) {
@@ -96,7 +100,7 @@ pub fn read(path: &Path, pages: u32) -> Result<(String, Source), String> {
                 Ok(_) => Err("a scan with no readable text".into()),
                 // Recognition not installed or blocked: say what it was, as before.
                 Err(_) if !ocr::available() => Err(why),
-                Err(e) => Err(format!("a scan File Butler couldn't read ({e})")),
+                Err(e) => Err(format!("a scan Nest couldn't read ({e})")),
             }
         }
         other => other.map(|t| (t, Source::Text)),
@@ -423,43 +427,41 @@ pub fn update(
     let start = Instant::now();
     let mut st = IndexStats::default();
     // Forget files that are gone.
-    let gone: Vec<(i64, String)> = {
+    let gone: Vec<String> = {
         let mut q = db.conn.prepare(
-            "SELECT id, path FROM fts_state WHERE path NOT IN (SELECT path FROM library_files)",
+            "SELECT path FROM fts_state WHERE path NOT IN (SELECT path FROM library_files)",
+        )?;
+        let v = q
+            .query_map([], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
+        v
+    };
+    for some in gone.chunks(index::AT_ONCE) {
+        let tx = db.conn.unchecked_transaction()?;
+        for path in some {
+            forget(db, t, path)?;
+        }
+        tx.commit()?;
+        st.removed += some.len() as u32;
+        std::thread::sleep(index::TURN);
+    }
+    // New or changed files.
+    let todo: Vec<(String, String)> = {
+        let mut q = db.conn.prepare(
+            "SELECT l.path, l.sha256 FROM library_files l LEFT JOIN fts_state s ON s.path=l.path WHERE s.id IS NULL OR s.sha256 != l.sha256 ORDER BY l.mtime_ms DESC",
         )?;
         let v = q
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<Result<_, _>>()?;
         v
     };
-    for (id, _) in gone {
-        db.conn
-            .execute(&format!("DELETE FROM {t} WHERE rowid=?1"), [id])?;
-        db.conn.execute("DELETE FROM fts_state WHERE id=?1", [id])?;
-        st.removed += 1;
-    }
-    // New or changed files.
-    let todo: Vec<(String, String, Option<i64>)> = {
-        let mut q = db.conn.prepare(
-            "SELECT l.path, l.sha256, s.id FROM library_files l LEFT JOIN fts_state s ON s.path=l.path WHERE s.id IS NULL OR s.sha256 != l.sha256 ORDER BY l.mtime_ms DESC",
-        )?;
-        let v = q
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
-            .collect::<Result<_, _>>()?;
-        v
-    };
-    for (i, (path, sha, old)) in todo.iter().enumerate() {
+    let (mut texts, mut size, mut since) = (vec![], 0, Instant::now());
+    for (i, (path, sha)) in todo.iter().enumerate() {
         if start.elapsed() > budget {
             st.pending = (todo.len() - i) as u32;
             break;
         }
         let abs = lib.root().join(path);
-        let name = path.rsplit('/').next().unwrap_or(path).to_string();
-        let stem = name
-            .rsplit_once('.')
-            .map(|(a, _)| a)
-            .unwrap_or(&name)
-            .to_string();
         let (body, note) = match read(&abs, OCR_PAGES) {
             Ok((b, Source::Scan)) if looks_like_student_work(path, &b) => (
                 String::new(),
@@ -468,33 +470,72 @@ pub fn update(
             Ok((b, _)) => (squeeze(b), None),
             Err(why) => (String::new(), Some(why)),
         };
-        let tx = db.conn.unchecked_transaction()?;
-        if let Some(id) = old {
-            db.conn
-                .execute(&format!("DELETE FROM {t} WHERE rowid=?1"), [id])?;
-            db.conn.execute("DELETE FROM fts_state WHERE id=?1", [id])?;
+        size += body.len();
+        texts.push(Text { path, sha, body, note });
+        if texts.len() >= FILES_AT_ONCE || size >= TEXT_AT_ONCE || since.elapsed() >= WRITTEN_WITHIN {
+            st.indexed += keep(db, t, &std::mem::take(&mut texts))?;
+            std::thread::sleep(index::TURN);
+            (size, since) = (0, Instant::now());
         }
+    }
+    st.indexed += keep(db, t, &texts)?;
+    Ok(st)
+}
+
+/// A file as it was read for search.
+struct Text<'a> {
+    path: &'a str,
+    sha: &'a str,
+    body: String,
+    note: Option<String>,
+}
+
+/// Put what was read into the index, in one commit; gives how many files.
+fn keep(db: &ProfileDb, t: &str, texts: &[Text]) -> rusqlite::Result<u32> {
+    if texts.is_empty() {
+        return Ok(0);
+    }
+    let tx = db.conn.unchecked_transaction()?;
+    for x in texts {
+        forget(db, t, x.path)?;
         db.conn.execute(
             "INSERT INTO fts_state (path, sha256, chars, note, indexed_at) VALUES (?1,?2,?3,?4,?5)",
             params![
-                path,
-                sha,
-                body.chars().count() as i64,
-                note,
+                x.path,
+                x.sha,
+                x.body.chars().count() as i64,
+                x.note,
                 file_registry::time::now_rfc3339()
             ],
         )?;
         let id = db.conn.last_insert_rowid();
         // The name is indexed with separators turned into spaces, so "Motion_Graphs" finds "graphs".
+        let name = x.path.rsplit('/').next().unwrap_or(x.path);
+        let stem = name.rsplit_once('.').map(|(a, _)| a).unwrap_or(name);
         let name_words = stem.replace(['_', '-', '.', '(', ')'], " ");
         db.conn.execute(
             &format!("INSERT INTO {t} (rowid, name, body) VALUES (?1, ?2, ?3)"),
-            params![id, name_words, body],
+            params![id, name_words, x.body],
         )?;
-        tx.commit()?;
-        st.indexed += 1;
     }
-    Ok(st)
+    tx.commit()?;
+    Ok(texts.len() as u32)
+}
+
+/// Take a file out of the index, if it's in it.
+fn forget(db: &ProfileDb, t: &str, path: &str) -> rusqlite::Result<()> {
+    let id: Option<i64> = db
+        .conn
+        .query_row("SELECT id FROM fts_state WHERE path=?1", [path], |r| {
+            r.get(0)
+        })
+        .optional()?;
+    if let Some(id) = id {
+        db.conn
+            .execute(&format!("DELETE FROM {t} WHERE rowid=?1"), [id])?;
+        db.conn.execute("DELETE FROM fts_state WHERE id=?1", [id])?;
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -612,14 +653,6 @@ pub fn repair_if_damaged(db: &ProfileDb) -> bool {
     }
 }
 
-/// Rebuild one file's entry now (after a rename or a new version), if it's in the content index.
-pub fn refresh_path(db: &ProfileDb, lib: &Library, private: bool, rel: &str) {
-    if index::add(db, lib, rel).is_ok() {
-        let _ = sha256_file(&lib.root().join(rel));
-        let _ = update(db, lib, private, Duration::from_secs(5));
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -636,6 +669,29 @@ mod tests {
             write!(z, "<p:sld><a:p><a:r><a:t>{s}</a:t></a:r></a:p></p:sld>").unwrap();
         }
         z.finish().unwrap();
+    }
+
+    #[test]
+    fn many_files_go_into_the_index_in_a_few_commits() {
+        let d = tempfile::tempdir().unwrap();
+        let mut db = open_profile_db(&d.path().join("p.db")).unwrap();
+        let lib = Library::new(d.path().join("Lib")).unwrap();
+        std::fs::create_dir_all(lib.root().join("Physics/.butler")).unwrap();
+        for n in 0..120 {
+            std::fs::write(lib.root().join(format!("Physics/1.{n} Notes.txt")), format!("impulse{n}")).unwrap();
+        }
+        index::refresh(&db, &lib).unwrap();
+        let commits = index::tests::commits(&mut db);
+        let st = update(&db, &lib, false, Duration::from_secs(600)).unwrap();
+        assert_eq!((st.indexed, st.pending, unread(&db).unwrap()), (120, 0, 0));
+        // Three, and one more for every two seconds it takes on a slow computer.
+        let n = commits.load(std::sync::atomic::Ordering::SeqCst);
+        assert!((3..40).contains(&n), "{n} commits");
+        // A budget that runs out keeps what was read until then.
+        std::fs::write(lib.root().join("Physics/2.1 Notes.txt"), "momentum").unwrap();
+        index::refresh(&db, &lib).unwrap();
+        let st = update(&db, &lib, false, Duration::ZERO).unwrap();
+        assert_eq!((st.indexed, st.pending), (0, 1));
     }
 
     #[test]

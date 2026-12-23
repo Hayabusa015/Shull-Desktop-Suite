@@ -30,4 +30,5 @@ jsonschema = { version = "=0.64.1", default-features = false }
 
 [dev-dependencies]
 ocr = { workspace = true, features = ["testing"] }
+rusqlite = { workspace = true, features = ["hooks"] }
 tempfile.workspace = true

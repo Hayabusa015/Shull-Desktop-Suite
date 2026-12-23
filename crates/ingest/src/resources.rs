@@ -28,10 +28,9 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use ts_rs::TS;
 
-/// How long the library check keeps everything else that writes waiting at a time, and the pause in which
-/// that gets its turn.
+/// How long the library check keeps everything else that writes waiting at a time, before the pause in
+/// which that gets its turn (`index::TURN`).
 const LOCKED_AT_MOST: Duration = Duration::from_secs(1);
-const TURN: Duration = Duration::from_millis(20);
 
 /// Previous revisions kept per resource file, besides the current one and any pinned ones.
 pub const KEEP_PREVIOUS: usize = 5;
@@ -1648,7 +1647,7 @@ pub fn sweep(r: &Revs) -> Result<SweepStats, String> {
         }
         left = &left[n..];
         if alone && !left.is_empty() {
-            std::thread::sleep(TURN);
+            std::thread::sleep(index::TURN);
         }
     }
     // A document that's back in the library (put back, or copied in again) is one of its documents

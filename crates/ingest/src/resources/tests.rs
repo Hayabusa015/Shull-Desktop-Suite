@@ -701,13 +701,21 @@ fn documents_are_recorded_while_other_parts_of_file_butler_write() {
 
 #[test]
 fn the_library_check_lets_other_parts_of_file_butler_write() {
-    let x = t();
+    let mut x = t();
     for n in 1..=700 {
         x.put(&format!("Physics/1.{n} Lab - Motion Graphs.pdf"), n.to_string().as_bytes());
     }
-    let (st, _, longest) = meanwhile(&x, || sweep(&x.r()).unwrap());
+    let commits = index::tests::commits(&mut x.db);
+    let at = std::time::Instant::now();
+    let (st, lines, longest) = meanwhile(&x, || sweep(&x.r()).unwrap());
+    let whole = at.elapsed();
     assert_eq!(st.adopted, 700);
-    assert!(longest < std::time::Duration::from_secs(3), "{longest:?}");
+    assert!(lines > 2, "{lines}");
+    // A commit for every file keeps the database taken from one to the next on a slow disk, and one commit
+    // for all of them keeps it taken for the whole check. How long a wait is depends on the computer.
+    let commits = commits.load(std::sync::atomic::Ordering::SeqCst);
+    assert!((10..100).contains(&commits), "{commits} commits");
+    assert!(longest < std::time::Duration::from_secs(3) || longest < whole / 2, "{longest:?} of {whole:?}");
 }
 
 /// The engine and the backup each look through the library when File Butler starts: what one has just
