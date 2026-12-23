@@ -28,7 +28,7 @@ test('Revise lists what is saved while File Butler is connected, and something s
   writeFileSync(join(pc.data, 'bridge.json'), JSON.stringify({ protocol: 1, version: '0.9.0', program: fileURLToPath(new URL('fixtures/fake-butler.mjs', import.meta.url)), startedAt: 'one' }));
   list([doc('9', 'P1.2 Practice Set - Acceleration')]);
   try {
-    const { page, errors } = await pc.openWindow();
+    const { page, errors } = await pc.openWindow({ exec: (l) => (/^git .*(fetch origin|merge --ff-only|rebase)/.test(l) ? { stdout: 'Already up to date.' } : null) }); // this computer's own WorkWork is left as it is
     // File Butler has said where the library is: that must not take the place of what is in it.
     await page.locator('#status', { hasText: 'Everything is in Google Drive' }).waitFor();
     await go(page, 'library');
