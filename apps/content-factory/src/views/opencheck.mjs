@@ -1,21 +1,26 @@
 /* The check when this window opens (ADR-0029): is Google Drive open on this computer, is anything still waiting to
  * be saved, has every new document reached Google, does every unit have its folders. It starts File Butler, which
- * answers. When all is well it closes by itself; what needs a hand stays, with the button that sorts it out. It can
- * be skipped at any moment. Part of the page: main.mjs calls install(app). */
+ * answers. WorkWork is brought up to date behind it, and Fenix itself when a new version is out. When all is well it
+ * closes by itself; what needs a hand stays, with the button that sorts it out. It can be skipped at any moment. Part of the page: main.mjs calls install(app). */
 
 /** Longest it waits for an answer, or for documents still on their way to Google. */
 export const LIMIT = 15_000;
-const AGAIN = 1500, SEEN = 1100;
+const AGAIN = 1500, SEEN = 1100, READ = 3500;
 
 const many = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 const names = (list) => list.slice(0, 4).map((p) => p.split('/').pop()).concat(list.length > 4 ? [`and ${list.length - 4} more`] : []);
 
-/** What the check says, a line each. `state`: ok, wait (still busy), bad, or todo (with `act`, the button for it).
+/** What the check says, a line each. `state`: ok, note (worth knowing, needs no one), wait (still busy), bad, or todo
+ * (with `act`, the button for it). `also`: lines about WorkWork and Fenix itself, or nothing.
  * `late`: the time is up, so whatever hasn't answered by now is said to be so. `library`: 'none' when this PC has no
  * library yet, 'personal' when that one is open. */
-export function lines(files, home, { late = false, error = '', library = null } = {}) {
+export function lines(files, home, { also = [], ...how } = {}) {
+  return [...fileLines(files, home, how), ...also.filter(Boolean)];
+}
+function fileLines(files, home, { late = false, error = '', library = null }) {
+  if (files.state === 'updating') return [{ state: 'wait', text: files.title, more: files.text }];
   if (files.state !== 'ready') {
-    const busy = ['off', 'starting', 'updating'].includes(files.state) && !late;
+    const busy = ['off', 'starting'].includes(files.state) && !late;
     return [busy ? { state: 'wait', text: 'Starting File Butler…' } : { state: 'bad', text: files.state === 'starting' ? 'File Butler hasn’t answered yet' : files.title, more: files.text, act: ['files-open', ['off', 'closed'].includes(files.state) ? 'Start File Butler' : 'Try again'] }];
   }
   if (library === 'none') return [{ state: 'todo', text: 'Files aren’t set up on this PC yet', more: 'Choose SHULL Science in Google Drive once, and every document you have is on this PC too.', act: ['check-setup', 'Set it up'] }];
@@ -36,20 +41,20 @@ export function lines(files, home, { late = false, error = '', library = null } 
   return out;
 }
 /** Nothing left for a person to do: documents still going up need no one, once the time is up. */
-export const settled = (list, late) => list.every((l) => l.state === 'ok' || (late && l.state === 'wait'));
+export const settled = (list, late) => list.every((l) => l.state === 'ok' || l.state === 'note' || (late && l.state === 'wait'));
 
 export function install(app) {
   const { $, esc, icon, state } = app;
   const box = $('#opencheck');
   let error = '', begun = 0, drawn = '';
   const late = () => Date.now() - begun >= LIMIT;
-  const now = () => lines(app.filesEngine().status(), state.home, { late: late(), error, library: state.openLibrary });
-  const MARK = { ok: () => icon('check', { size: 15 }), wait: () => '<i class="dotwait"></i>', bad: () => icon('warn', { size: 17 }), todo: () => icon('folder', { size: 17 }) };
+  const now = () => lines(app.filesEngine().status(), state.home, { late: late(), error, library: state.openLibrary, also: [app.filesEngine().status().state === 'ready' && state.updated, state.work] });
+  const MARK = { note: () => icon('info', { size: 16 }), ok: () => icon('check', { size: 15 }), wait: () => '<i class="dotwait"></i>', bad: () => icon('warn', { size: 17 }), todo: () => icon('folder', { size: 17 }) };
 
   function draw() {
     if (!box.open) return;
-    const list = now(), done = list.every((l) => l.state === 'ok'), stuck = list.some((l) => l.state === 'bad' || l.state === 'todo');
-    const html = `<h2>${done ? 'Everything is in place' : stuck ? 'This needs a look' : 'Checking your files'}</h2>
+    const list = now(), done = settled(list, false), noted = list.some((l) => l.state === 'note'), stuck = list.some((l) => l.state === 'bad' || l.state === 'todo');
+    const html = `<h2>${done ? (noted ? 'Your files are in place' : 'Everything is in place') : stuck ? 'This needs a look' : 'Checking your files'}</h2>
       <ul aria-live="polite">${list.map((l) => `<li data-state="${l.state}"><span class="cmark">${MARK[l.state]()}</span><div><strong>${esc(l.text)}</strong>${l.more ? `<p>${esc(l.more)}</p>` : ''}${l.names ? `<p>${l.names.map(esc).join('<br>')}</p>` : ''}
         ${l.act ? `<button type="button" class="btn primary press" data-act="${l.act[0]}">${esc(l.act[1])}</button>` : ''}</div></li>`).join('')}</ul>
       <button type="button" class="btn press" data-act="check-close">${stuck || done ? 'Continue' : 'Skip'}</button>`;
@@ -64,7 +69,7 @@ export function install(app) {
     while (box.open) {
       if (app.filesEngine().status().state === 'ready') error = await app.checkHome();
       draw();
-      if (settled(now(), late())) { await pause(SEEN); box.close(); return; }
+      if (settled(now(), late())) { await pause(now().some((l) => l.state === 'note') ? READ : SEEN); box.close(); return; }
       await pause(late() ? AGAIN * 2 : AGAIN);
     }
   }
@@ -100,5 +105,5 @@ export function install(app) {
     return true;
   }
   box.addEventListener('click', (e) => { if (e.target === box) box.close(); });
-  Object.assign(app, { openCheck, checkAct });
+  Object.assign(app, { openCheck, checkAct, drawCheck: draw });
 }

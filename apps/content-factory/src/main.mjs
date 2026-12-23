@@ -248,8 +248,6 @@ import { install as installToday } from './views/today.mjs';
     } else if (!c) line = '<span><i class="dot"></i>Checking this computer…</span>';
     else {
       const bad = troubles(), files = filesNow(c);
-      const update = app.filesStatus()?.update;
-      if (update && !bad.length) facts.push(`<button type="button" class="linkish" data-act="status" data-screen-id="filesettings">File Butler ${esc(update)} is ready to install</button>`);
       line = bad.length ? `<button type="button" class="statusline press" data-act="status" data-screen-id="${bad[0][1]}"><i class="dot warn"></i>${bad.map(([t]) => esc(t)).join(' · ')}</button>` : `<span><i class="dot ${files?.tone ?? 'ok'}"></i>${esc((state.connection?.connected && !app.filesStatus() ? null : files?.text) ?? 'Everything is working')}</span>`;
     }
     if (state.pack) facts.push(`<span title="${esc(state.pack.origin.dir)}">WorkWork ${esc(state.pack.commit.slice(0, 7))}${state.pack.origin.localChanges ? ' + local changes' : ''}</span>`);
@@ -414,6 +412,8 @@ import { install as installToday } from './views/today.mjs';
         acts.push(`<button type="button" class="btn press" data-edit="workwork">Use another folder…</button>`);
       }
       if (k === 'outbox' && r && !r.ok) acts.push(`<button type="button" class="btn primary press" data-act="outbox">Make the outbox</button>`);
+      const put = k === 'fileButler' && r && app.updateButton();
+      if (put) { const on = app.filesEngine().status().state === 'updating'; acts.push(`<button type="button" class="btn primary press${on ? ' busy' : ''}" data-act="files-update" ${on ? 'disabled' : ''}>${put}</button>`); }
       const editing = state.editing === k;
       const value = k === 'workwork' ? (state.settings.workwork ?? r?.dir ?? '') : (state.settings.claude ?? '');
       return `<li class="check ${cls}" data-row="${k}">
@@ -515,9 +515,39 @@ import { install as installToday } from './views/today.mjs';
     try { return await fn(); } finally { state.busy[key] = false; draw(); }
   };
   const fail = (e) => toast(String(e?.message ?? e).replace(/^E[A-Z]+:\s*/, ''), { tone: 'bad', action: state.genError ? { label: 'Try again', act: state.genError.act } : null });
-  Object.assign(app, { fail, refreshLibrary });
+  Object.assign(app, { fail, refreshLibrary, pullWork, workStill });
 
-  async function runChecks() {
+  /* ---------- WorkWork, kept up to date ---------- */
+  let pulling = Promise.resolve();
+  /** Bring the WorkWork folder up to date with GitHub: one after the other, for git can't do two things in one folder
+   * at once, and never under a job that runs on it. */
+  function pullWork() {
+    const next = () => (state.ctl?.busy ? { ok: false, busy: true, problem: 'A job is running on WorkWork now. Bring it up to date once the job ends.' }
+      : pullWorkWork(state.sys, state.checks.workwork.dir));
+    return (pulling = pulling.then(next).catch((e) => ({ ok: false, why: `${String(e?.message ?? e)}.`, problem: `WorkWork couldn't be brought up to date: ${String(e?.message ?? e)}` })));
+  }
+  /** Nothing is being changed in that folder any more. A job starts only then. */
+  async function workStill() { for (let p; p !== pulling;) { p = pulling; await p; } }
+
+  /** What the check at the start says about WorkWork (views/opencheck.mjs), or nothing. */
+  function sayWork(line) { state.work = line; app.drawCheck(); }
+
+  /** When the window opens: what GitHub has comes in behind the copy on this computer, which can be used meanwhile. */
+  async function freshWorkWork() {
+    if (!state.checks.workwork.canPull) { sayWork(null); return; }
+    const had = state.pack?.commit;
+    const r = await pullWork();
+    if (r.busy) { sayWork(null); return; }
+    if (r.ok && r.commit !== had) await readWorkWork();
+    if (r.ok) sayWork({ state: 'ok', text: r.commit === had ? 'WorkWork is up to date' : 'WorkWork was brought up to date' });
+    else {
+      sayWork(r.offline ? { state: 'note', text: 'GitHub didn’t answer, so WorkWork wasn’t checked', more: 'The copy on this PC is used.' }
+        : { state: 'bad', text: 'WorkWork couldn’t be brought up to date', more: `${r.why} The copy on this PC is used.` });
+      if (!$('#opencheck').open) toast(r.problem);
+    }
+  }
+
+  async function runChecks({ opening = false } = {}) {
     await busy('check', async () => {
       state.checks = await checkAll(state.sys, state.settings);
       // File Butler's side: read from the files it writes; can't throw or hang the checks.
@@ -528,10 +558,27 @@ import { install as installToday } from './views/today.mjs';
     });
     renderStatus();
     app.lookForFiles();
-    if (ready(state.checks)) await readCourses();
+    if (ready(state.checks)) await readCourses({ opening });
   }
 
-  async function readCourses() {
+  /** The first start of the queue, or the end of a start-up that found no use for one: Generate waits for it. */
+  let begun = () => {};
+  const started = new Promise((r) => { begun = r; });
+  app.whenStarted = () => started;
+
+  async function readCourses({ opening = false } = {}) {
+    await readWorkWork();
+    const fresh = opening ? freshWorkWork() : null;
+    await startControl();
+    begun();
+    await refreshLibrary();
+    await fresh;
+    publishCatalog();
+    pickupRequests();
+  }
+
+  /** Read the courses, the templates and their previews from the WorkWork folder, and show them. */
+  async function readWorkWork() {
     const dir = state.checks.workwork.dir;
     const u = urlMaker();
     const limited = (p) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('reading the course files took longer than 45 seconds. Choose Check again in Settings.')), 45000))]);
@@ -561,10 +608,6 @@ import { install as installToday } from './views/today.mjs';
     state.gallery = await loadGallery(state.sys, dir).catch((e) => ({ problem: `The template previews couldn't be read: ${String(e?.message ?? e)}`, families: [], unpreviewed: [] }));
     refreshMain();
     loadPreviews();
-    await startControl();
-    await refreshLibrary();
-    publishCatalog();
-    pickupRequests();
   }
 
   /** File Butler's list of what is saved, read again: on opening a screen that shows it, when File Butler says it
@@ -591,14 +634,19 @@ import { install as installToday } from './views/today.mjs';
     state.sys = makeSys(desktop, { platform, home });
     state.settings = await loadSettings(state.sys);
     state.mode = state.settings.setupDone ? 'ready' : 'setup';
+    state.work = { state: 'wait', text: 'Checking WorkWork…' };
+    app.updateFiles();
     renderMain();
     if (state.mode === 'ready') app.openCheck().catch(fail);
     try {
-      await runChecks();
+      await runChecks({ opening: true });
     } catch (e) {
       state.packError = `Startup stopped: ${String(e?.message ?? e)}`;
       renderMain(); renderStatus();
       return;
+    } finally {
+      begun();
+      if (state.work?.state === 'wait') sayWork(null);
     }
     if (state.settings.setupDone && !ready(state.checks)) { state.mode = 'setup'; renderMain(); }
   }
@@ -686,11 +734,9 @@ import { install as installToday } from './views/today.mjs';
         toast('WorkWork is on this computer.');
         await runChecks();
       } else if (act === 'pull') {
-        // Never change WorkWork's rules under a job Claude Code is running on them.
-        if (state.ctl?.running) { toast('A job is running on WorkWork now. Bring it up to date once the job ends.'); return; }
-        const r = await busy('pull', () => pullWorkWork(state.sys, state.checks.workwork.dir));
+        const r = await busy('pull', pullWork);
         toast(r.ok ? `WorkWork is up to date. ${r.detail}` : r.problem);
-        await readCourses();
+        if (!r.busy) await readCourses();
       } else if (act === 'outbox') {
         state.checks.outbox = await findOutbox(state.sys, state.settings.outbox, { create: true });
         state.connection = await checkConnection(state.sys, state.checks);

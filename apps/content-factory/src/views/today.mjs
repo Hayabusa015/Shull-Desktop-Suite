@@ -148,6 +148,7 @@ export function install(app) {
       if (x) app.createFor(x, x.lesson);
     } else if (act === 'td-make-all') {
       const list = made[b.dataset.at] ?? [];
+      if (!state.ctl) await app.whenStarted();
       if (!state.ctl) throw new Error(APP + " isn't set up on this computer yet.");
       await makeAll(list);
     }

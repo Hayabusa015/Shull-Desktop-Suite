@@ -284,6 +284,10 @@
       "path": "apps/content-factory/src/files/engine.mjs"
     },
     {
+      "as": "src/files/update.mjs",
+      "path": "apps/content-factory/src/files/update.mjs"
+    },
+    {
       "as": "src/curriculum/board.mjs",
       "path": "apps/content-factory/src/curriculum/board.mjs"
     },

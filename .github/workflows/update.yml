@@ -1,0 +1,34 @@
+name: update
+
+# Fenix updating File Butler by itself, on a real Windows machine, between released versions: no build, so it takes
+# minutes. windows.yml does the same with the installer it has just built.
+on:
+  push:
+    paths:
+      - apps/content-factory/src/files/update.mjs
+      - apps/content-factory/src/files/engine.mjs
+      - scripts/update-smoke.mjs
+      - .github/workflows/update.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  update:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: From 0.8.9 to 0.9.0
+        run: node scripts/update-smoke.mjs https://github.com/Hayabusa015/shull-file-butler-releases/releases/download/file-butler-v0.9.0/Shull-File-Butler_0.9.0_x64-setup.exe 0.9.0 0.8.9
+      - name: How far File Butler got starting
+        if: failure()
+        shell: pwsh
+        run: Get-Content (Join-Path $env:TEMP "shull-file-butler-startup.log") -ErrorAction SilentlyContinue

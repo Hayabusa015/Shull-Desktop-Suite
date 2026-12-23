@@ -54,8 +54,9 @@ export function setAsideMessage(what, e) {
  * @param {object} o.queue          the saved queue
  * @param {(why: string) => void} o.onChange   redraw
  * @param {(jobId: string, data: string) => void} o.onData   terminal output
+ * @param {() => Promise<void>} [o.still]  resolves once WorkWork isn't being brought up to date: no job starts before
  */
-export function createControl({ sys, pty, where, saveQueue, queue, onChange = () => {}, onData = () => {}, size = () => ({ cols: 120, rows: 32 }), now = () => new Date(), autoFinish = () => true, standing = () => [], quietMs = 8000, pollMs = 3000, waitPollMs = 60000 }) {
+export function createControl({ sys, pty, where, saveQueue, queue, onChange = () => {}, onData = () => {}, size = () => ({ cols: 120, rows: 32 }), now = () => new Date(), autoFinish = () => true, standing = () => [], still = async () => {}, quietMs = 8000, pollMs = 3000, waitPollMs = 60000 }) {
   let q = queue;
   let jobs = [];
   let run = null; // {jobId, proc, attempt, ticketSha256, dir, how: null|'cancel'}
@@ -116,18 +117,24 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
   }
 
   // One job at a time: a start in progress (still writing the queue, before the run exists) counts.
-  let starting = null;
+  let starting = null, going = false;
   async function kick() {
     if (starting) return starting;
-    const id = nextJob(q, run?.jobId);
-    if (!id) return;
-    // A checkpoint: pause here, so Matt checks what came before. Resume starts this job.
-    if (isHeld(q, id)) { q = stopAtCheckpoint(q, id); await persist(); changed('checkpoint'); return; }
-    starting = start(id);
+    if (!nextJob(q, run?.jobId)) return;
+    starting = startNext();
     let outcome;
     try { outcome = await starting; } finally { starting = null; }
     // A job that couldn't be set up left the line with its reason: the next one goes now.
     if (outcome === 'skipped') return kick();
+  }
+  async function startNext() {
+    await still();
+    const id = nextJob(q, run?.jobId); // the line may have changed meanwhile
+    if (!id) return;
+    // A checkpoint: pause here, so Matt checks what came before. Resume starts this job.
+    if (isHeld(q, id)) { q = stopAtCheckpoint(q, id); await persist(); changed('checkpoint'); return; }
+    going = true;
+    try { return await start(id); } finally { going = false; }
   }
 
   async function start(jobId) {
@@ -722,6 +729,8 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     get queue() { return q; },
     get jobs() { return jobs; },
     get running() { return run?.jobId ?? null; },
+    /** A job is running or being started: WorkWork must stay as it is. */
+    get busy() { return !!run || going; },
     /** The stage the running job is at: 'build', 'pictures' or 'place' (decks with Codex pictures), else null. */
     get stage() { return run?.stage ?? null; },
     /** What the picture step did for a job, from its run record. */

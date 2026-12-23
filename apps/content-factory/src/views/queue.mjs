@@ -2,7 +2,7 @@
  * Part of the page: main.mjs calls install(app) where this code used to stand, so it runs in the same order as
  * before. `app` holds the page's shared state and helpers, and the functions every part of the page offers. */
 import { APP } from '../core/name.mjs';
-import { ready, pullWorkWork } from '../core/setup.mjs';
+import { ready } from '../core/setup.mjs';
 import { courseList } from '../core/workwork.mjs';
 import { loadQueue, saveQueue, loadReviews, saveSettings } from '../core/settings.mjs';
 import { createControl } from '../run/control.mjs';
@@ -59,9 +59,10 @@ export function install(app) {
       standing: (ticket) => standingFor(state.settings, ticket),
       onChange: () => { alerts(); renderQueueParts(); badge(); renderReviewParts(); refreshMap(); pushStatus(); },
       onData: (id, d) => { if (state.viewJob === id) term.write(d); },
+      still: () => app.workStill(),
     });
     await state.ctl.refresh().catch(fail);
-    await state.ctl.kick().catch(fail);
+    state.ctl.kick().catch(fail); // it waits until WorkWork is up to date
     if (state.tab === 'today') renderMain(); // its button waits for this
   }
 
@@ -193,6 +194,7 @@ export function install(app) {
    * @param {string} act which button asked, so a failure shows on that button
    */
   async function runGenerate(make, redraw, act = 'generate') {
+    if (!state.ctl) await app.whenStarted(); // pressed while the window is still opening
     const ctl = state.ctl;
     if (!ctl) throw new Error(APP + ' isn\'t set up on this computer yet.');
     if (state.generating) return false;
@@ -209,9 +211,9 @@ export function install(app) {
       if (!ctl.running && state.checks?.workwork?.canPull) {
         step('Checking WorkWork');
         const before = state.pack.commit;
-        const r = await pullWorkWork(state.sys, state.checks.workwork.dir);
+        const r = await app.pullWork();
         pulled = r.ok;
-        if (!r.ok) toast(r.problem);
+        if (!r.ok && !r.busy) toast(r.problem);
         await readCourses();
         if (!state.pack) throw new Error(state.packError ?? "WorkWork couldn't be read.");
         if (state.pack.commit !== before) {

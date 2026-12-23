@@ -11,14 +11,14 @@ export const FIRST_VERSION = '0.9.0';
 
 const WORDS = {
   off: ['Not open yet', ''],
-  missing: ["File Butler isn't on this computer", 'Install File Butler and open it once. Then come back here.'],
-  old: ['File Butler needs an update', `Your files show here from File Butler ${FIRST_VERSION}. Open File Butler near the clock, choose Settings, then Updates & help, then Update now.`],
+  missing: ["File Butler isn't on this computer", 'It saves what you make into SHULL Science. One press installs it.'],
+  old: ['File Butler needs an update', APP + " does that by itself when it opens, and it didn't work this time. Check the internet connection, then try again."],
   newer: [APP + ' needs an update', "This File Butler is newer than this window. Close this window and open it again: it updates itself."],
   starting: ['Starting File Butler…', ''],
   ready: ['Connected', ''],
-  updating: ['File Butler is updating…', 'It closes for a moment and comes back by itself.'],
+  updating: [APP + ' is updating…', 'Nothing to press: your files are back in a moment.'],
   closed: ['File Butler is closed', "Nothing is saved while it is closed."],
-  failed: ["File Butler didn't answer", 'Try again. If it keeps happening, restart the computer, or open File Butler from the Start menu.'],
+  failed: ["File Butler didn't answer", 'Try again. If it keeps happening, restart the computer.'],
 };
 
 /**
@@ -29,7 +29,7 @@ const WORDS = {
  * @param {(ms: number) => Promise<void>} [o.wait]
  */
 export function makeEngine({ sys, spawn, dataDir, wait = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
-  let state = 'off', detail = '', version = null, line = null, opening = null, peek = null, last = 0, updating = false, looking = false, tried;
+  let state = 'off', detail = '', version = null, line = null, opening = null, peek = null, last = 0, updating = false, looking = false, tried, held = null, decided = null;
   const waiting = new Map(), hearing = new Set(), watching = new Set();
 
   const set = (s, why = '') => {
@@ -97,7 +97,7 @@ export function makeEngine({ sys, spawn, dataDir, wait = (ms) => new Promise((r)
   function lost() {
     line = null;
     const update = updating;
-    for (const w of waiting.values()) w.no(update ? 'File Butler is updating.' : 'File Butler closed before it answered.');
+    for (const w of waiting.values()) w.no(update ? APP + ' is updating.' : 'File Butler closed before it answered.');
     waiting.clear();
     opening = (update ? afterUpdate() : comesBack()).finally(() => { opening = null; });
   }
@@ -155,14 +155,35 @@ export function makeEngine({ sys, spawn, dataDir, wait = (ms) => new Promise((r)
 
   const api = {
     status,
+    about,
+    /** Before File Butler is asked anything: `work` brings it up to date when it has to (update.mjs), and calls the
+     *  function it is given once it really starts on that. Until it is done, everything else here waits. */
+    prepare(work) {
+      if (held) return held;
+      let decide;
+      decided = new Promise((r) => { decide = r; });
+      const begin = () => {
+        const old = line;
+        line = null; // its end is no surprise
+        for (const w of waiting.values()) w.no(APP + ' is updating.');
+        waiting.clear();
+        old?.stop();
+        set('updating');
+        decide(true);
+      };
+      return (held = (async () => {
+        try { return await work(begin); } finally { held = null; decide(false); if (state === 'updating') set('off'); }
+      })());
+    },
     /** A File Butler this window can work with is on this computer. Runs nothing. */
     async here() {
-      if (line) return true;
+      if (line || (held && await decided)) return true;
       const a = await about().catch(() => null);
       return !!a?.program && a.protocol === PROTOCOL && sys.exists(a.program);
     },
     /** Connect, and start File Butler if it isn't running. Safe to call again and again. */
     open() {
+      if (held) return held.then(() => api.open(), () => api.open());
       if (line) return Promise.resolve(true);
       if (peek) return peek.then((ok) => ok || api.open()); // a look starts nothing
       return (opening ??= (async () => {
@@ -175,6 +196,7 @@ export function makeEngine({ sys, spawn, dataDir, wait = (ms) => new Promise((r)
     },
     /** Connect only if File Butler is running already, without a word when it isn't. */
     look() {
+      if (held) return held.then(() => api.look(), () => api.look());
       if (line || opening || peek || state !== 'off') return Promise.resolve(!!line);
       return (peek = connect([]).then((ok) => { if (!ok) set('off'); return ok; }).finally(() => { peek = null; }));
     },

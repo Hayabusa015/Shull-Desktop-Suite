@@ -2,8 +2,12 @@
  * (files/, built from apps/file-butler) in a frame that stays put while the rest of this page is redrawn, and
  * everything they ask goes through src/files/engine.mjs to the File Butler running on this computer. The menu is
  * this window's: it says which of them is open. Part of the page: main.mjs calls install(app). */
+import { APP } from '../core/name.mjs';
 import { makeEngine } from '../files/engine.mjs';
+import { makeUpdate, known } from '../files/update.mjs';
 import { findFileButler } from '../core/setup.mjs';
+import { saveSettings } from '../core/settings.mjs';
+import { BUILD } from '../core/build-info.mjs';
 
 const PAGE = 'files/index.html';
 /** This window's screens that File Butler draws, and its own name for each. */
@@ -16,7 +20,7 @@ const samePath = (a, b) => { const n = (p) => String(p ?? '').replace(/[\\/]+/g,
 
 export function install(app) {
   const { $, esc, icon, state } = app;
-  let engine = null, frame = null, line = null, was = 'off', view = 'files', target = null;
+  let updater = null, engine = null, frame = null, line = null, was = 'off', view = 'files', target = null;
   /** Temp folders this window made for dropped files. Nothing else is ever cleared away. */
   const kept = new Set();
 
@@ -43,6 +47,38 @@ export function install(app) {
       app.renderStatus();
     });
     return engine;
+  }
+
+  /** This window and File Butler are one program: bring File Butler to the version this window was published with
+   * (files/update.mjs). At every start, and `asked` when a button was pressed, which also installs it where it isn't. */
+  function updateFiles({ asked = false } = {}) {
+    const wanted = BUILD?.engine;
+    if (state.sys.platform !== 'win32' || !known(wanted) || !state.desktop?.childProcess?.spawn) return;
+    updater ??= makeUpdate({ sys: state.sys, wanted, about: theEngine().about });
+    // An installer that this computer refuses isn't run again at every start.
+    const tried = state.settings.fileButlerUpdate;
+    if (!asked && tried?.version === wanted.version && Date.now() - tried.at < 20 * 3_600_000) return;
+    let began = false;
+    theEngine().prepare((begin) => updater.bring({ install: asked, begin: () => { began = true; state.updated = null; begin(); app.renderStatus(); } }))
+      .catch((e) => { console.error('Update:', e); return began ? 'failed' : 'current'; })
+      .then(async (how) => {
+        if (!began) return;
+        state.updated = how === 'updated' ? { state: 'ok', text: `${APP} was updated` }
+          : { state: 'note', text: `${APP} couldn’t update itself`, more: how === 'offline' ? 'The new version couldn’t be fetched. The last one works as before, and it tries again the next time you open it.' : 'The last version works as before. It tries again tomorrow, or press Update under Settings, This computer.' };
+        state.settings.fileButlerUpdate = how === 'failed' ? { version: wanted.version, at: Date.now() } : undefined;
+        saveSettings(state.sys, state.settings).catch(() => {});
+        await theEngine().open();
+        app.drawCheck();
+        if (!$('#opencheck').open) app.toast(state.updated.text, { tone: how === 'updated' ? 'ok' : 'info' });
+        state.checks = state.checks && { ...state.checks, fileButler: await findFileButler(state.sys) };
+        app.renderMain();
+      }).catch(app.fail);
+  }
+  /** The button that installs or updates File Butler, or null when there is nothing to press. */
+  function updateButton() {
+    if (state.sys?.platform !== 'win32' || !known(BUILD?.engine)) return null;
+    const s = theEngine().status();
+    return s.state === 'missing' || (state.checks && !state.checks.fileButler?.ok) ? 'Install it' : s.state === 'old' || state.settings.fileButlerUpdate ? 'Update' : null;
   }
 
   /** Files dropped on the screens: the browser gives their contents, never where they are, and File Butler imports from a folder. */
@@ -100,9 +136,9 @@ export function install(app) {
   new MutationObserver(() => line?.postMessage({ event: 'window:theme', payload: theme() })).observe(document.documentElement, { attributeFilter: ['data-theme'] });
 
   /** What the screens say about themselves: the files that wait for a decision, for the menu, and what needs a hand. */
-  function filesTold({ ok = true, text = '', inbox = 0, dupes = 0, update = null, home = null }) {
+  function filesTold({ ok = true, text = '', inbox = 0, dupes = 0, home = null }) {
     if (home) homeIs(home); else checkHome();
-    const now = { ok, text, inbox, dupes, update };
+    const now = { ok, text, inbox, dupes };
     if (JSON.stringify(now) === JSON.stringify(state.filesSay)) return;
     state.filesSay = now;
     state.inboxCount = inbox;
@@ -201,7 +237,7 @@ export function install(app) {
     const busy = s.state === 'starting' || s.state === 'updating' || s.state === 'off';
     note.innerHTML = `<div class="card gate">${busy ? '' : `<span class="files-ico">${icon('folder', { size: 28, duo: true })}</span>`}<h2>${esc(s.title)}</h2>
       ${s.text ? `<p>${esc(s.text)}</p>` : ''}${s.state === 'failed' && s.detail ? `<p class="det mono">${esc(s.detail)}</p>` : ''}
-      ${busy ? '' : `<button type="button" class="btn primary press" data-act="files-open">${icon('refresh')}${s.state === 'closed' ? 'Start File Butler' : 'Try again'}</button>`}</div>`;
+      ${busy ? '' : `<button type="button" class="btn primary press" data-act="files-open">${icon('refresh')}${s.state === 'closed' ? 'Start File Butler' : (['old', 'missing'].includes(s.state) && updateButton()) || 'Try again'}</button>`}</div>`;
   }
 
   /** Show the screen if File Butler draws it, and say so. It isn't drawn into #main, so the frame keeps its place in the library. */
@@ -225,7 +261,8 @@ export function install(app) {
 
   /** A click that belongs to these screens. */
   function filesAct(act) {
-    if (act === 'files-open') theEngine().open();
+    if (act === 'files-open') { if (['old', 'missing'].includes(theEngine().status().state) && updateButton()) updateFiles({ asked: true }); else theEngine().open(); }
+    else if (act === 'files-update') updateFiles({ asked: true });
     else if (act === 'same-folders') useSameFolders();
     else return false;
     return true;
@@ -245,10 +282,10 @@ export function install(app) {
     if (h?.waiting.length) return { tone: 'warn', text: `${some(h.waiting.length)} waiting to be saved`, screen: 'onehome' };
     if (say && !say.ok) return { tone: 'warn', text: say.text, screen: 'filesettings' };
     const text = h?.uploading.length ? `${some(h.uploading.length)} going up to Google` : h?.uploaded ? 'Everything is in Google Drive' : 'Everything is working';
-    return { tone: 'ok', text, version: s.version, update: say?.update ?? null };
+    return { tone: 'ok', text, version: s.version };
   }
   /** One request to File Butler, for the search. Rejects when it isn't connected. */
   const askFiles = (cmd, args) => (engine ? engine.ask(cmd, args) : Promise.reject(new Error('File Butler is not connected.')));
 
-  Object.assign(app, { showFiles, filesAct, filesStatus, foldersDiffer, lookForFiles, openInFiles, askFiles, checkHome, openTeaching, filesEngine: theEngine });
+  Object.assign(app, { updateFiles, updateButton, showFiles, filesAct, filesStatus, foldersDiffer, lookForFiles, openInFiles, askFiles, checkHome, openTeaching, filesEngine: theEngine });
 }

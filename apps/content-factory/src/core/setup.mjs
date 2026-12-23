@@ -113,10 +113,12 @@ const gitMessage = (s) => firstLine(String(s).split(/\r?\n/).filter((l) => !/^\s
  * moved on too, those local commits are replayed on top of GitHub's (`git rebase --autostash`), the
  * way `git pull --rebase` would; loose files are set aside and put back. Nothing is discarded or
  * pushed: if the replay can't finish it is undone (`git rebase --abort`) and the clone stays as it was.
+ * `commit` is where the clone stands afterwards. `offline`: GitHub didn't answer, which needs nobody's hand.
  */
 export async function pullWorkWork(sys, dir) {
   const git = (args, timeout) => run(sys, `git ${args}`, { cwd: dir, ...(timeout ? { timeout } : {}) });
-  const stale = (why) => ({ ok: false, problem: `WorkWork couldn't be brought up to date: ${why} The last copy is used.` });
+  const stale = (why, more) => ({ ok: false, why, problem: `WorkWork couldn't be brought up to date: ${why} The last copy is used.`, ...more });
+  const done = async (detail) => { const r = await git('rev-parse HEAD'); return { ok: true, detail, commit: r.code === 0 ? r.out.trim() : null }; };
   const busyGit = async () => {
     for (const d of ['rebase-merge', 'rebase-apply', 'MERGE_HEAD']) {
       const r = await git(`rev-parse --git-path ${d}`);
@@ -125,10 +127,11 @@ export async function pullWorkWork(sys, dir) {
     return false;
   };
   if (await busyGit()) return stale('a git merge or rebase was left unfinished in the WorkWork folder. Finish it or run "git rebase --abort" there.');
-  const fetched = await git('fetch origin', 120000);
-  if (fetched.code !== 0) return stale(`GitHub couldn't be reached (${gitMessage(fetched.out) || 'no message'}).`);
+  // A connection that says nothing for 20 seconds is given up; a slow one that goes on isn't.
+  const fetched = await git('-c http.lowSpeedLimit=1000 -c http.lowSpeedTime=20 fetch origin', 120000);
+  if (fetched.code !== 0) return stale(`GitHub couldn't be reached (${gitMessage(fetched.out) || 'no message'}).`, { offline: true });
   const ff = await git('merge --ff-only "@{u}"', 120000);
-  if (ff.code === 0) return { ok: true, detail: gitMessage(ff.out) };
+  if (ff.code === 0) return done(gitMessage(ff.out));
   const counts = await git('rev-list --left-right --count "HEAD...@{u}"');
   const [ahead, behind] = counts.code === 0 ? counts.out.trim().split(/\s+/).map(Number) : [NaN, NaN];
   if (!(ahead > 0 && behind > 0)) return stale(`${gitMessage(ff.out) || 'git gave no reason'}.`);
@@ -137,7 +140,7 @@ export async function pullWorkWork(sys, dir) {
   }
   const rebased = await git('rebase --autostash "@{u}"', 120000);
   if (rebased.code === 0) {
-    return { ok: true, detail: `Your ${ahead} local commit${ahead === 1 ? ' was' : 's were'} kept and put on top of GitHub's ${behind} new one${behind === 1 ? '' : 's'}.` };
+    return done(`Your ${ahead} local commit${ahead === 1 ? ' was' : 's were'} kept and put on top of GitHub's ${behind} new one${behind === 1 ? '' : 's'}.`);
   }
   await git('rebase --abort');
   return stale(`this computer's ${ahead} commit${ahead === 1 ? '' : 's'} and GitHub's ${behind} new one${behind === 1 ? '' : 's'} change the same lines, so they weren't combined. Nothing was changed.`);
@@ -169,7 +172,7 @@ export async function findFileButler(sys) {
       ? [sys.join(sys.home, 'Library', 'Application Support', 'org.shull.filebutler')]
       : [sys.join(sys.home, '.local', 'share', 'org.shull.filebutler'), sys.join(sys.home, '.config', 'org.shull.filebutler')];
   for (const d of dirs) if (await sys.exists(d)) return { ok: true, dir: d, detail: 'File Butler', problem: null };
-  return { ok: false, detail: null, problem: "File Butler hasn't run on this computer yet.", fix: 'Install File Butler and open it once with your Teaching profile.' };
+  return { ok: false, detail: null, problem: "File Butler hasn't run on this computer yet.", fix: 'It is one part of this app, installed once on each computer.' };
 }
 
 /** Run every check. `settings` holds the folders the person chose. */

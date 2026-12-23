@@ -2,7 +2,6 @@
  * Part of the page: main.mjs calls install(app) where this code used to stand, so it runs in the same order as
  * before. `app` holds the page's shared state and helpers, and the functions every part of the page offers. */
 import { APP } from '../core/name.mjs';
-import { pullWorkWork } from '../core/setup.mjs';
 import { templateFor, tickForm } from '../content/templates.mjs';
 import { checkTicket } from '../check.mjs';
 import { planJob, buildTicket, buildPrompt, formsFor, optionsFor, newJobId } from '../create/job.mjs';
@@ -229,7 +228,7 @@ export function install(app) {
       if (!waiting.length) return;
       let pulled = false;
       if (!state.ctl.running && state.checks?.workwork?.canPull) {
-        const r = await pullWorkWork(state.sys, state.checks.workwork.dir);
+        const r = await app.pullWork();
         pulled = r.ok;
         if (r.ok) { picking = 'reading'; await readCourses(); }
         if (!state.pack) return;

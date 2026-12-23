@@ -7,7 +7,6 @@
 import { APP } from '../core/name.mjs';
 import { copyText } from '../core/ui.mjs';
 import { courseList, cloneState } from '../core/workwork.mjs';
-import { pullWorkWork } from '../core/setup.mjs';
 import { readRoadmap, startBoard, edit, replay, proposedText, readsBack, lineDiff } from '../curriculum/board.mjs';
 import { knockOn } from '../curriculum/knockon.mjs';
 import { changeRecord, createChange, listChanges, writeDecision, setAsideRecord, recordStatus, canRun, changesDir, CHANGE_FILES, STAGE_LABEL } from '../curriculum/apply.mjs';
@@ -270,8 +269,8 @@ export function install(app) {
   async function freshen() {
     const ck = state.checks;
     if (ck?.workwork?.canPull) {
-      const r = await pullWorkWork(state.sys, ck.workwork.dir);
-      if (!r.ok) toast(r.problem);
+      const r = await app.pullWork();
+      if (!r.ok && !r.busy) toast(r.problem);
     }
     await readCourses();
     B.localChanges = (await cloneState(state.sys, ck.workwork.dir)).localChanges;

@@ -20,8 +20,10 @@
  * and files ({ as, path }). */
 import { readFileSync, existsSync, mkdirSync, writeFileSync, lstatSync, copyFileSync, rmSync, readdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { dirname, join, resolve, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { verifyUpdate, appPublicKey } from '../../../scripts/updater-key.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const ROOT = resolve(here, '../../..');
@@ -85,6 +87,18 @@ export function releaseFiles(map, stampedPath, root = ROOT, stage = null) {
   });
 }
 
+/** The File Butler that belongs to this window (src/files/update.mjs brings it onto each PC), from what is released:
+ *  `latest` is latest.json, `data` the installer it names. Throws unless it is this checkout's version and signed. */
+export function engineInfo({ version, latest, data, publicKey }) {
+  if (latest.version !== version) throw new Error(`File Butler ${version} isn't released yet (the released one is ${latest.version}). Publish once its release is out`);
+  const { url, signature } = latest.platforms['windows-x86_64'];
+  const r = verifyUpdate({ publicKey, data, signature, version });
+  if (r === false || r?.ok === false) throw new Error(`the released File Butler ${version} isn't signed with the key installed copies trust`);
+  return { version, url, sha256: createHash('sha256').update(data).digest('hex'), size: data.length };
+}
+const LATEST = 'https://github.com/Hayabusa015/shull-file-butler-releases/releases/latest/download/latest.json';
+const download = (url) => execFileSync('curl', ['-fsSL', '--retry', '3', '--max-time', '300', url], { maxBuffer: 1 << 28 });
+
 function git(args, root) { return execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim(); }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
@@ -105,7 +119,13 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
   if (why) fail(why);
 
   const version = JSON.parse(readFileSync(join(ROOT, 'apps/content-factory/package.json'), 'utf8')).version;
-  const info = { version, commit: state.head, committedAt: git(['log', '-1', '--format=%cI'], ROOT), publishedAt: new Date().toISOString() };
+  let engine;
+  try {
+    const latest = JSON.parse(download(LATEST));
+    const own = JSON.parse(readFileSync(join(ROOT, 'apps/file-butler/src-tauri/tauri.conf.json'), 'utf8')).version;
+    engine = engineInfo({ version: own, latest, data: latest.version === own ? download(latest.platforms['windows-x86_64'].url) : Buffer.alloc(0), publicKey: appPublicKey() });
+  } catch (e) { fail(e.message); }
+  const info = { version, commit: state.head, committedAt: git(['log', '-1', '--format=%cI'], ROOT), publishedAt: new Date().toISOString(), engine };
   const dir = join(ROOT, 'target/fenix-release');
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });

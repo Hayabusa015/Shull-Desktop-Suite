@@ -53,12 +53,12 @@ export async function checkConnection(sys, checks) {
 
   // 1. Installed.
   if (fb?.ok) add('installed', 'File Butler is on this computer', 'ok', 'Its data folder is here.');
-  else add('installed', 'File Butler is on this computer', 'bad', fb?.problem ?? "File Butler hasn't been found.", fb?.fix ?? 'Install File Butler and open it once with your Teaching profile.');
+  else add('installed', 'File Butler is on this computer', 'bad', fb?.problem ?? "File Butler hasn't been found.", fb?.fix);
 
   // 2. New enough. Its version comes from the index, so without one it can't be told yet.
   const cmp = index.state === 'ok' ? compareVersions(index.version, MIN_FILE_BUTLER) : null;
   if (cmp !== null && cmp >= 0) add('version', `File Butler is ${MIN_FILE_BUTLER} or newer`, 'ok', `Version ${index.version}.`);
-  else if (cmp !== null) add('version', `File Butler is ${MIN_FILE_BUTLER} or newer`, 'bad', `This File Butler is ${index.version}. Saving needs ${MIN_FILE_BUTLER}.`, 'Open File Butler and let it update (Settings → Updates), then open it once more.');
+  else if (cmp !== null) add('version', `File Butler is ${MIN_FILE_BUTLER} or newer`, 'bad', `This File Butler is ${index.version}. Saving needs ${MIN_FILE_BUTLER}.`, 'Close this window and open it again: it updates File Butler too.');
   else if (index.state === 'ok') add('version', `File Butler is ${MIN_FILE_BUTLER} or newer`, 'wait', "File Butler's index doesn't say which version wrote it.", 'Open File Butler once, so it writes the index again.');
   else add('version', `File Butler is ${MIN_FILE_BUTLER} or newer`, 'wait', "Not known yet: File Butler tells us its version in the index it writes into the outbox.");
 
