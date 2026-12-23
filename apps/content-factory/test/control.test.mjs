@@ -239,6 +239,26 @@ test('two Generates at once still run one job at a time (C9)', async () => {
   assert.equal(pty.spawned.length, 1);
 });
 
+test('no job starts while WorkWork is being brought up to date', async () => {
+  let up; const still = () => new Promise((r) => { up = r; });
+  const { workwork, sys, ctl, pty } = setup(undefined, { still });
+  await sys.mkdir(workwork);
+  const a = ticket();
+  const sent = ctl.submit(a, 'p');
+  await until(() => !!up);
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(pty.spawned.length, 0, 'it waits');
+  assert.ok(!ctl.busy, 'a job that waits is not in the way of the update it waits for');
+  up();
+  await sent;
+  await until(() => ctl.running === a.jobId);
+  assert.ok(ctl.busy, 'and from here on WorkWork is left alone');
+  assert.equal(pty.spawned.length, 1);
+  await ctl.cancel(a.jobId);
+  await until(() => ctl.running === null);
+  assert.ok(!ctl.busy);
+});
+
 test('the copy-prompt fallback: a job run by hand is handed over as completed', async () => {
   const { outbox, sys, ctl } = setup();
   await ctl.setPaused(true);

@@ -14,7 +14,7 @@ import { REF_ACCEPT, REF_LIMITS, checkRef, refKind, sizeWords } from '../create/
 import { wantsPictures, cleanCap, usageEstimate } from '../run/pictures.mjs';
 
 export function install(app) {
-  const { $, COURSE_ICON, currentUnit, esc, icon, keep, renderMain, state, whyNoPack } = app;
+  const { $, COURSE_ICON, currentUnit, esc, icon, keep, renderMain, state, noPack } = app;
   // From other parts of the page, looked up when called.
   const galleryView = (...a) => app.galleryView(...a);
   const genButton = (...a) => app.genButton(...a);
@@ -22,7 +22,7 @@ export function install(app) {
 
   function createView() {
     if (!state.pack) {
-      return `<h1 class="page-title">New document</h1><div class="notice">${icon('warn')}<span><strong>The course tree couldn't be read.</strong> ${esc(whyNoPack())}</span></div>`;
+      return `<h1 class="page-title">New document</h1>${noPack()}`;
     }
     const { course, unit } = currentUnit();
     if (!unit) return '<h1 class="page-title">New document</h1><p class="lede">No units were found in WorkWork.</p>';

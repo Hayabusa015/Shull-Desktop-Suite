@@ -45,3 +45,15 @@ Updates were built in 0.6.0 but never switched on: the key, the token and the re
 - **Merging a version bump releases it.** A push to main whose app version is newer than the published `latest.json`, with release notes, releases without a tag. A tag or a manual run with `release` ticked still works; a manual run publishes only from main.
 - **Re-runs replace instead of stopping.** A re-run replaces the installer in a draft release that is still a draft, and the files of an existing release in the releases repository.
 - **Content Factory** is an artifact, so publishing a new artifact version is its update. `apps/content-factory/scripts/release.mjs` makes every publish the same: main only, the map complete, a stamped build shown in the status bar (`docs/setup/CONTENT_FACTORY_UPDATES.md`).
+
+## Amendment, 2026-12-23: Fenix updates as one, by itself
+Matt: "I just want to entire application to update automatically as one. Also check work work on startup." This replaces "Nothing installs on its own" above. From File Butler 0.9.1:
+
+- **The window brings File Butler along.** The Claude app already keeps the window up to date. Every published window now names the released File Butler that belongs to it (`BUILD.engine`: version, address, SHA-256, size). At every start `apps/content-factory/src/files/update.mjs` compares, and when the one on the computer is older it fetches the installer, runs it silently and waits until the new File Butler answers.
+- **Trust.** `release.mjs` stamps an installer only when it is the published one of the version in `tauri.conf.json` and its signature matches the app's key. On the computer the installer runs only if its SHA-256 is the stamped one, so what runs is what was signed. HTTPS only; nothing older is ever installed; nothing is installed on a computer without File Butler unless asked.
+- **When it goes wrong.** Offline, or the wrong bytes: nothing is run, the old one goes on, and the next start tries again. An installer that gives up: the old one is started again, the opening check says so, and it isn't tried again by itself for 20 hours. Closing the window in the middle doesn't stop the installer, because Windows started it, not the page. A file operation that was interrupted is finished from its journal, as after any shutdown.
+- **It works from 0.8.9 too,** because the new window does the work, so no PC needs a last update by hand.
+- **File Butler no longer looks for updates or announces them.** The daily check, its setting, the notification and the status-bar chip are gone. *Check for updates* and *Update now* stay in Settings as the way by hand.
+- **WorkWork** is pulled at every start, behind the copy that's there. A waiting job starts only once that is done.
+- **Proof.** `scripts/update-smoke.mjs` does it for real on Windows, from each older version: `windows.yml` with every new build, `update.yml` with the released installers.
+- **Order.** Release File Butler first, then publish the window. `release.mjs` refuses the other way round.

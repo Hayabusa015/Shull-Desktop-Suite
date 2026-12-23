@@ -445,6 +445,11 @@ import { install as installToday } from './views/today.mjs';
   }
 
   /** Why there's no course tree yet, in plain words. Never blank. */
+  /** In place of the courses: what is still going on, or why they can't be read. */
+  function noPack() {
+    const reading = !state.packError && (state.checks ? ready(state.checks) : state.busy.check);
+    return `<div class="notice">${icon(reading ? 'info' : 'warn')}<span>${reading ? '' : "<strong>The course tree couldn't be read.</strong> "}${esc(whyNoPack())}</span></div>`;
+  }
   function whyNoPack() {
     if (state.packError) return state.packError;
     const c = state.checks;
@@ -457,7 +462,7 @@ import { install as installToday } from './views/today.mjs';
   }
 
   /* ---------- the page's parts (src/views): each installs its functions on `app` ---------- */
-  Object.assign(app, { $, COURSE_ICON, PDFJS, XTERM, appIcon, currentUnit, esc, icon, keep, readCourses, renderMain, renderStatus, renderTabs, show, showing, places, state, toast, whyNoPack });
+  Object.assign(app, { $, COURSE_ICON, PDFJS, XTERM, appIcon, currentUnit, esc, icon, keep, readCourses, renderMain, renderStatus, renderTabs, show, showing, places, state, toast, noPack });
   installCreate(app);
   installWholeUnit(app);
 

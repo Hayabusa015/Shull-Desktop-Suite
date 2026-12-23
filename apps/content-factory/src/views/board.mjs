@@ -15,7 +15,7 @@ import { claudeCommandLine, newSessionId, shellQuote } from '../run/runner.mjs';
 const EDITS_KEY = 'cf.boardEdits';
 
 export function install(app) {
-  const { $, COURSE_ICON, XTERM, esc, icon, renderMain, state, toast, whyNoPack, readCourses } = app;
+  const { $, COURSE_ICON, XTERM, esc, icon, renderMain, state, toast, noPack, readCourses } = app;
   const fail = (e) => app.fail(e);
   const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
   const B = state.board = {
@@ -57,7 +57,7 @@ export function install(app) {
   /* ---------- drawing ---------- */
   function boardView() {
     const title = '<h1 class="page-title">Curriculum</h1>';
-    if (!state.pack) return `${title}<div class="notice">${icon('warn')}<span><strong>The course tree couldn't be read.</strong> ${esc(whyNoPack())}</span></div>`;
+    if (!state.pack) return `${title}${noPack()}`;
     const m = model();
     if (m.problem) return `${title}<div class="notice">${icon('warn')}<span>${esc(m.problem)}</span></div>`;
     const courses = courseList(state.pack);

@@ -1,8 +1,8 @@
 # Turning on automatic updates (one time, about 15 minutes)
 
-This is a one-time setup, done by you on your PC and on github.com. Nothing here is ever pasted into a chat with Claude. Afterwards, every File Butler version that's merged reaches File Butler on your PC by itself: you see "Update available", click **Update now**, and that's it. Background: ADR-0020.
+This is a one-time setup, done by you on your PC and on github.com. Nothing here is ever pasted into a chat with Claude. Afterwards, every File Butler version that's merged and released reaches your PC by itself: Fenix installs it the next time you open it. Background: ADR-0020.
 
-Content Factory needs none of this. It's an artifact, so it updates when Claude republishes it (`docs/setup/CONTENT_FACTORY_UPDATES.md`).
+The Fenix window (Content Factory) needs none of this. It's an artifact, so it updates when Claude republishes it (`docs/setup/CONTENT_FACTORY_UPDATES.md`).
 
 ## 1. Make the update key on your PC
 The key signs every update, and File Butler installs only updates signed with it. You make it yourself, so it never leaves your PC except as a GitHub secret.
@@ -55,12 +55,11 @@ Say "updates are set up". You don't send Claude any key or token. Claude then:
 2. puts it into File Butler and bumps the version
 3. merges once you say yes. Merging a version bump releases it: the Windows build signs it, checks the signature against the key inside the app, publishes it, then downloads it again and checks what your PC will get.
 
-**One last manual install.** The copies on your PCs were built before this key existed, so they can't check its signature. Install that first new version by hand, once, on each PC. Every version after it arrives through **Update now**.
+**One last manual install.** The copies on your PCs were built before this key existed, so they can't check its signature. Install that first new version by hand, once, on each PC. Every version after it arrives by itself.
 
 From then on:
-- File Butler checks once a day (Settings › Updates; you can turn it off).
-- When there's a new version, you get a notification and an **Update available** chip in the status bar.
-- **Update now** downloads it and checks the signature. It installs in a small progress window, with no administrator prompt, and File Butler opens again.
+- Open Fenix. When a new File Butler belongs to it, it installs that by itself, with no window and no administrator prompt (`CONTENT_FACTORY_UPDATES.md`).
+- By hand, if that ever doesn't work: Settings › Updates & help › **Check for updates**, then **Update now**.
 
 ## If something's wrong
 - **"Couldn't reach the update server"**: no internet, or school filtering blocks github.com. Updating by hand still works: download the installer from the releases repository and run it.

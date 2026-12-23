@@ -164,7 +164,10 @@ export class PC {
   }
 
   /* ---------- the window ---------- */
-  async openWindow({ viewport = { width: 1360, height: 860 }, scale = 1, theme = 'dark', claude = {} } = {}) {
+  /** `exec(line)`: answers a command in place of this computer (null: it runs). `windows`: the page is told that it is
+   * on Windows, with C:\\Users\\T standing for this PC's home folder. */
+  async openWindow({ viewport = { width: 1360, height: 860 }, scale = 1, theme = 'dark', claude = {}, exec = null, windows = false } = {}) {
+    const real = windows ? (p) => (typeof p === 'string' ? p.replace(/C:\\Users\\T([^"'\r\n]*)/g, (_, rest) => this.home + rest.replace(/\\/g, '/')) : p) : (p) => p;
     const page = await this.browser.newPage({ viewport, colorScheme: theme, deviceScaleFactor: scale });
     const pc = this, procs = new Map(), errors = [];
     this.pages.push(page);
@@ -182,6 +185,11 @@ export class PC {
       c.on('close', (code, signal) => { procs.delete(id); say('close', [code, signal]); });
     };
     await page.exposeFunction('__node', async (op, a, b) => {
+      if (op === 'exec') { const said = await exec?.(a); if (said) return { stdout: '', stderr: '', code: 0, signal: null, truncated: false, ...said }; }
+      a = real(a);
+      if (op === 'rename' || op === 'copy') b = real(b);
+      if (b?.cwd) b = { ...b, cwd: real(b.cwd) };
+      if (b?.program) b = { ...b, program: real(b.program) };
       switch (op) {
         case 'exists': return existsSync(a);
         case 'read': return fs.readFile(a, b === 'base64' ? 'base64' : 'utf8');
@@ -259,7 +267,7 @@ export class PC {
         },
       };
       window.claude = { use: async (what) => (what === 'desktop' ? desktop : null) };
-    }, { home: this.home, temp: this.temp, platform: process.platform, name: this.name });
+    }, { home: windows ? 'C:\\Users\\T' : this.home, temp: windows ? 'C:\\Users\\T\\tmp' : this.temp, platform: windows ? 'win32' : process.platform, name: this.name });
     // What the page loads from jsdelivr in the app comes from the same pinned versions in node_modules here.
     for (const [pattern, folder] of [[/cdn\.jsdelivr\.net\/npm\/pdfjs-dist@[^/]+\//, 'pdfjs-dist'], [/cdn\.jsdelivr\.net\/npm\/@xterm\//, '@xterm']]) {
       await page.route(pattern, (r) => {

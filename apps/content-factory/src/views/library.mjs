@@ -8,7 +8,7 @@ import { OBJECTIVES, examOf, listResources, planRevision, buildRevisionTicket, b
 import { typeLabel, loadLibrary, checkLinkedLibrary } from '../create/pick.mjs';
 
 export function install(app) {
-  const { $, COURSE_ICON, esc, icon, renderMain, state, whyNoPack } = app;
+  const { $, COURSE_ICON, esc, icon, renderMain, state, noPack } = app;
   // From other parts of the page, looked up when called.
   const courseName = (...a) => app.courseName(...a);
   const genButton = (...a) => app.genButton(...a);
@@ -50,7 +50,7 @@ export function install(app) {
   const whereLabel = (r) => { const x = examOf(r); return x ? `${x.scope === 'final' ? 'Final' : 'Midterm'} ${x.schoolYear} · Units ${x.units.join(', ')}` : r.unit == null ? 'Course' : `Unit ${r.unit}`; };
 
   function libraryView() {
-    if (!state.pack) return `<h1 class="page-title">Revise</h1><div class="notice">${icon('warn')}<span><strong>The course tree couldn't be read.</strong> ${esc(whyNoPack())}</span></div>`;
+    if (!state.pack) return `<h1 class="page-title">Revise</h1>${noPack()}`;
     if (state.revise) return reviseView();
     const lib = state.library;
     if (!lib?.ok) return `<h1 class="page-title">Revise</h1><div class="card placeholder"><p class="lede" style="margin:0">${esc(lib?.problem ?? 'Looking for File Butler\'s library index…')}</p></div>`;

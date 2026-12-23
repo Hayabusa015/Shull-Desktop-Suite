@@ -72,12 +72,7 @@ To start, I'll paste: **`Run playbook step A1.`**
   - 10,000-file soak test
   - **in-app updates** (signed, `requireSignedVersion`)
   - **reading scanned PDFs and photos** with Windows' built-in text recognition (`crates/ocr`)
-- **Updates aren't live yet. My to-do:** follow `docs/setup/UPDATES_SETUP.md`:
-  - make a new update key on my PC (the November key is replaced; ADR-0020 amendment, 2026-12-11)
-  - create the public repo `shull-file-butler-releases` if it isn't there
-  - add secrets `TAURI_SIGNING_PRIVATE_KEY` (the new key file) and `RELEASES_TOKEN`
-
-  Until then the release build warns "not published", which is fine. Once they're in, the next Windows build shows the new key's public half as a notice; commit it to `tauri.conf.json` with a version bump, and merging releases it. Content Factory updates by republishing: `docs/setup/CONTENT_FACTORY_UPDATES.md`.
+- **Updates are live and install by themselves** when Fenix opens (ADR-0020, amendment 2026-12-23; `docs/setup/CONTENT_FACTORY_UPDATES.md`). Release File Butler first, then publish the window.
 - **Waiting on me:**
   - approval of a WorkWork Chemistry U1/U3/U6/U7 fix, proposed earlier (don't touch until I approve)
   - code signing, deferred

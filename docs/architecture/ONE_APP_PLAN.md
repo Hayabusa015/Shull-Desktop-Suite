@@ -163,7 +163,7 @@ Days 2 to 4 depend on the Windows test on day 2. If it fails, stage 1 uses the f
 - WorkWork decides curriculum, names and folders. Design-Armoury decides the look. Neither is edited without Matt's approval.
 - Nothing is overwritten or permanently deleted. Moves can be undone.
 - Claude Code runs on Matt's subscription only.
-- Updates and releases go out only on Matt's yes.
+- Updates and releases go out only on Matt's yes. Once out, they install by themselves when Fenix opens (Matt, 2026-12-23; ADR-0020).
 
 ## 12. Decisions for Matt
 1. Go ahead with one app, as described in sections 1 and 6?
