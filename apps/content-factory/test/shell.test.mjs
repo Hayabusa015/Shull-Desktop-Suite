@@ -538,6 +538,9 @@ test('Generate: the ticket is written, Claude Code runs in the terminal, Finishe
   mkdirSync(outbox, { recursive: true });
   const fakeClaude = join(here, 'fixtures', 'fake-claude.mjs');
   await fs.writeFile(join(settingsDir, 'settings.json'), JSON.stringify({ workwork: ww, setupDone: true, claude: fakeClaude }));
+  // Claude Code saved an exact version here, and a newer one has come out since.
+  mkdirSync(join(home, '.claude'));
+  await fs.writeFile(join(home, '.claude', 'settings.json'), '{"model": "claude-sonnet-9-1"}');
   const { page, errors } = await open({ home, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, '^git .*(fetch origin|merge --ff-only)': { stdout: 'Already up to date.' } } });
   await page.locator('.cchip').first().waitFor();
   await page.locator('.cchip', { hasText: 'Physics' }).click();
@@ -556,7 +559,7 @@ test('Generate: the ticket is written, Claude Code runs in the terminal, Finishe
   assert.equal(await page.locator('[data-note=overall]').inputValue(), 'Keep it to one page.');
   await creator.filter({ hasText: 'Claude' }).click();
   assert.equal(await page.locator('html').getAttribute('data-creator'), 'claude');
-  await page.locator('.pickbar [data-model-pick]').waitFor();
+  assert.equal(await page.locator('.pickbar [data-model-pick] option:checked').textContent(), 'Newest Sonnet', 'of the kind Claude Code is set to');
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await shot(page, 'cf-generate-bar');
   await page.locator('[data-act=generate]').click();
@@ -618,8 +621,10 @@ test('Generate: the ticket is written, Claude Code runs in the terminal, Finishe
   assert.deepEqual(await page.locator('#qsum [data-act=queue-filter]').allTextContents(), ['All'], 'no heading to pick yet');
   await shot(page, 'queue-progress');
   // Who's working: read from Claude Code's own logs for this run's session, a lane and a card per agent.
-  const sid = JSON.parse(readFileSync(join(dir, '.fake-claude-args.log'), 'utf8').trim().split('\n')[0])[1];
-  writeSession(home, sid, { start: Date.now() - 12 * 60000, agents: [
+  const args = JSON.parse(readFileSync(join(dir, '.fake-claude-args.log'), 'utf8').trim().split('\n')[0]), sid = args[1];
+  assert.deepEqual(args.slice(2, 4), ['--model', 'sonnet'], 'asked for by kind, never by the saved version');
+  assert.match(await page.locator('#qnow .qjob').textContent(), /2 files · Claude · Sonnet(?! \d)/);
+  writeSession(home, sid, { start: Date.now() - 12 * 60000, model: 'claude-sonnet-9-2', last: 12 * 60000, agents: [
     { id: 'r1', type: 'researcher', description: 'Check the acceleration physics', after: 30000, last: 3 * 60000, finished: true },
     { id: 'd1', type: 'designer', description: 'Build the P1.2 practice set', after: 4 * 60000, last: 8 * 60000 - 5000, doing: 'Render the PDF' },
     { id: 'a1', type: 'auditor', description: 'QA gate on the practice set', after: 9 * 60000, last: 30000, tool: 'Read' } ] });
@@ -629,6 +634,9 @@ test('Generate: the ticket is written, Claude Code runs in the terminal, Finishe
   assert.match(await page.locator('#qcrew .crewcard.r-researcher .cstate').textContent(), /Done/);
   assert.match(await page.locator('#qcrew .crewcard.r-auditor .cstate').textContent(), /Waiting/);
   assert.match(await page.locator('#qcrew .crewhead').textContent(), /4 agents/);
+  // The version each of them really runs on is in its log.
+  assert.match(await page.locator('#qnow .qjob').textContent(), /2 files · Claude · Sonnet 9\.2/);
+  assert.deepEqual(await page.locator('#qcrew .cnums span:first-child').allTextContents(), ['Sonnet 9.2', 'Sonnet 9.2', 'Sonnet 9.2', 'Sonnet 9.2']);
   // The card itself says in one line who is busy, whether or not he watches.
   assert.match(await page.locator('#qteam').textContent(), /Designer\s*Writing P1\.2 Practice Set - Acceleration\.docx/);
   await underPicture('#qteam .qmate');
@@ -670,6 +678,7 @@ test('Generate: the ticket is written, Claude Code runs in the terminal, Finishe
   assert.deepEqual(await page.locator('#qsum [data-act=queue-filter]').allTextContents(), ['All', 'Waiting on you 1']);
   assert.equal(await page.locator('#qlist .qghead h2').textContent(), 'Waiting on you 1');
   assert.equal(await rowOf(page, jobId).getAttribute('data-status'), 'needs-review');
+  assert.match(await page.locator('.qrow.open .qjob').textContent(), /Claude · Sonnet 9\.2/, 'kept with the job');
   assert.equal(await page.evaluate(() => window.__badge), '');
   // Run details: who did what, the terminal's text, and the job's folder.
   const details = page.locator('.qrow.open [data-act=watch-job]', { hasText: 'Run details' });

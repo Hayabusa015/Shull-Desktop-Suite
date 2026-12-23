@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { checkAll, ready, findOutbox, cloneWorkWork, findClaude, findPython, defaults, quote } from '../src/core/setup.mjs';
+import { checkAll, ready, findOutbox, cloneWorkWork, findClaude, updateClaude, findPython, defaults, quote } from '../src/core/setup.mjs';
 import { loadSettings, saveSettings, settingsPath } from '../src/core/settings.mjs';
 import { nodeSys, workworkDir } from './helpers.mjs';
 
@@ -27,6 +27,26 @@ test('Claude Code and Python are read from their version lines', async () => {
   const sys = nodeSys({ home: home(), fake: { 'claude --version': { stdout: '2.1.4 (Claude Code)\n' }, 'python3 --version': { stdout: 'Python 3.12.7\n' } } });
   assert.deepEqual((await findClaude(sys)).version, '2.1.4');
   assert.equal((await findPython(sys)).version, '3.12.7');
+});
+
+test('Claude Code is brought up to date where its own installer put it, and left alone anywhere else', async () => {
+  const h = home(), ran = [], had = { ok: true, path: 'claude', version: '2.1.4' };
+  let version = '2.1.4', answer = { stdout: 'Claude Code is up to date (2.1.4)' };
+  const sys = { ...nodeSys({ home: h }), exec: async (cmd) => { ran.push(cmd); return { stdout: '', stderr: '', code: 0, ...(/--version/.test(cmd) ? { stdout: `${version} (Claude Code)` } : answer) }; } };
+  for (const config of [null, '{"installMethod": "global"}', '{"numStartups": 3}', '{"installMe']) {
+    if (config) writeFileSync(join(h, '.claude.json'), config);
+    assert.equal(await updateClaude(sys, had), null, String(config));
+  }
+  assert.deepEqual(ran, []);
+  writeFileSync(join(h, '.claude.json'), '\uFEFF{"installMethod": "native", "projects": {}}');
+  assert.equal((await updateClaude(sys, had)).how, 'current');
+  assert.equal(ran[0], 'claude update');
+  version = '2.1.9'; answer = { stdout: 'New version available: 2.1.9\nSuccessfully updated from 2.1.4 to version 2.1.9' };
+  const now = await updateClaude(sys, had);
+  assert.deepEqual([now.how, now.claude.version], ['updated', '2.1.9']);
+  // Not reached, or an answer nobody knows: never called up to date.
+  version = '2.1.4';
+  for (answer of [{ code: 1, stderr: 'Error: Failed to fetch' }, { stdout: 'Something else' }, { code: 1, stdout: 'Claude Code is up to date (2.1.4)' }]) assert.equal((await updateClaude(sys, had)).how, 'failed');
 });
 
 test('making the outbox is the only write; File Butler watching shows as library-index.json', async () => {

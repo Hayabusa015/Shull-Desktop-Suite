@@ -5,11 +5,11 @@
 import { APP, PARTS } from './core/name.mjs';
 import { ICONS } from './core/icons.generated.mjs';
 import { makeSys, urlMaker } from './core/host.mjs';
-import { checkAll, ready, cloneWorkWork, findOutbox, findClaude, findWorkWork, pullWorkWork } from './core/setup.mjs';
+import { checkAll, ready, cloneWorkWork, findOutbox, findClaude, updateClaude, findWorkWork, pullWorkWork } from './core/setup.mjs';
 import { loadCourses, courseList } from './core/workwork.mjs';
 import { checkConnection, statusLine } from './core/connect.mjs';
 import { loadSettings, saveSettings, saveReviews } from './core/settings.mjs';
-import { codexCommandLine, claudeCommandLine, shellQuote, cleanModel, FILES } from './run/runner.mjs';
+import { codexCommandLine, claudeCommandLine, shellQuote, cleanModel, usualModel, FILES } from './run/runner.mjs';
 import { hide, unhide, canHide } from './run/hidden.mjs';
 import { standingNotes, addStanding, removeStanding, scopeStanding } from './create/standing.mjs';
 import { fileState, writeFileRequest, replaceable, decide, canDecide, DECISIONS } from './review/review.mjs';
@@ -87,7 +87,7 @@ import { install as installToday } from './views/today.mjs';
     hiddenTypes: pref('hiddenTypes', []), revise: null, libFilter: { course: '', text: '' },
     library: null, codes: pref('codes', {}), split: pref('split', null),
     exam: pref('exam', 'unit'), examPicks: pref('examPicks', {}), examOpts: pref('examOpts', {}), examNotes: pref('examNotes', {}),
-    ctl: null, viewJob: null, queueFilter: 'all', watchRuns: pref('watchRuns', false), generating: false,
+    ctl: null, usualModel: 'opus', viewJob: null, queueFilter: 'all', watchRuns: pref('watchRuns', false), generating: false,
     reviewCount: 0, fileKeys: new Map(), reviews: {}, reviewJob: pref('reviewJob', null), pdf: new Map(), reviewNote: {}, justFiled: new Set(),
     planner: { session: null, ready: false, unavailable: null, scan: null, view: pref('plView', 'week'), date: null, editing: null, imp: null, stab: 'classes', settingsOpen: false, pop: null, drop: null, dragId: null, density: pref('plDensity', 'semi'), undo: null, busy: false, conflict: null, mine: null, notice: null, yearError: null, editError: null, draft: {} },
     zoom: null, pageSize: pref('pageSize', 'side'),
@@ -354,7 +354,7 @@ import { install as installToday } from './views/today.mjs';
       ${connectView()}
       <section class="jobset" aria-labelledby="set-make"><h2 id="set-make">Making documents</h2>
         ${setRow('Document creator', 'Makes every new document. Jobs already in the queue keep theirs.', providerTabs(state.settings.provider))}
-        ${setRow('Claude model for new jobs', 'The same picker as beside Generate: the last one you pick stays picked.', modelSelect(cleanModel(state.settings.model), { label: 'Claude model for new jobs' }))}
+        ${setRow('Claude model for new jobs', 'A new version is used as soon as Claude Code has it. The last one you pick, here or beside Generate, stays picked.', modelSelect(app.pickedModel('claude'), { label: 'Claude model for new jobs' }))}
         ${setRow('Codex model for new jobs', 'Leave it blank for the one Codex is set to. To name another, use its exact ID from /model.', `<input data-codex-model aria-label="Codex model" placeholder="Codex default" value="${esc(cleanModel(state.settings.codexModel))}">`)}
         ${picturesSettingsView()}
         ${helperModelsView()}
@@ -555,8 +555,24 @@ import { install as installToday } from './views/today.mjs';
       : pullWorkWork(state.sys, state.checks.workwork.dir));
     return (pulling = pulling.then(next).catch((e) => ({ ok: false, why: `${String(e?.message ?? e)}.`, problem: `Ember couldn't be brought up to date: ${String(e?.message ?? e)}` })));
   }
-  /** Nothing is being changed in that folder any more. A job starts only then. */
-  async function workStill() { for (let p; p !== pulling;) { p = pulling; await p; } }
+  /** Nothing is being changed in that folder any more, and Claude Code has had two minutes for its own update. A job starts only then. */
+  async function workStill() {
+    await Promise.race([updating, new Promise((r) => setTimeout(r, 120000))]);
+    for (let p; p !== pulling;) { p = pulling; await p; }
+  }
+
+  let updating = Promise.resolve();
+  /** When the window opens: Claude Code itself, so that the newest model it has is the newest there is. */
+  async function freshClaude() {
+    const say = (line) => { state.claudeCode = line; app.drawCheck(); };
+    const had = state.checks.claude, r = await updateClaude(state.sys, had, () => say({ state: 'wait', text: 'Checking Claude Code…' })).catch(() => null);
+    if (r) { state.checks.claude = r.claude; renderStatus(); if (state.tab === 'settings') refreshMain(); }
+    say(!r ? null
+      : !r.claude.ok ? { state: 'bad', text: 'Claude Code doesn’t answer after its update', more: r.claude.fix }
+        : r.how === 'updated' ? { state: 'ok', text: `Claude Code was updated to ${r.claude.version}` }
+          : r.how === 'current' ? { state: 'ok', text: 'Claude Code is up to date' }
+            : { state: 'note', text: 'Claude Code couldn’t look for a new version', more: `Version ${had.version} on this PC is used.` });
+  }
 
   /** What the check at the start says about WorkWork (views/opencheck.mjs), or nothing. */
   function sayWork(line) { state.work = line; app.drawCheck(); }
@@ -588,6 +604,7 @@ import { install as installToday } from './views/today.mjs';
     });
     renderStatus();
     app.lookForFiles();
+    if (opening && state.checks.claude.ok) updating = freshClaude();
     if (ready(state.checks)) await readCourses({ opening });
     app.lookAtLimits();
   }
@@ -666,6 +683,7 @@ import { install as installToday } from './views/today.mjs';
     state.device = String(await desktop.os.hostname().catch(() => 'this-computer')).replace(/[^\w .-]/g, '').slice(0, 63) || 'this-computer';
     state.sys = makeSys(desktop, { platform, home });
     state.settings = await loadSettings(state.sys);
+    state.usualModel = await usualModel(state.sys);
     state.mode = state.settings.setupDone ? 'ready' : 'setup';
     state.work = { state: 'wait', text: 'Checking Ember…' };
     app.updateFiles();
@@ -937,7 +955,7 @@ import { install as installToday } from './views/today.mjs';
           ? await state.sys.readText(state.sys.join(dir, FILES.prompt))
           : state.ctl?.queue.runs[b.dataset.id]?.provider === 'codex'
           ? codexCommandLine({ platform: state.sys.platform, workwork: state.checks.workwork.dir, jobDir: dir, model: state.ctl.modelOf(b.dataset.id), copy: true })
-          : `cd ${shellQuote(state.sys.platform, state.checks.workwork.dir)}\n${claudeCommandLine({ platform: state.sys.platform, claude: state.checks.claude.path, jobDir: dir, promptPath: state.sys.join(dir, FILES.prompt), sessionId: crypto.randomUUID(), model: state.ctl?.modelOf(b.dataset.id) ?? '' }).replace(/; exit \$\S+$/, '')}`;
+          : `cd ${shellQuote(state.sys.platform, state.checks.workwork.dir)}\n${claudeCommandLine({ platform: state.sys.platform, claude: state.checks.claude.path, jobDir: dir, promptPath: state.sys.join(dir, FILES.prompt), sessionId: crypto.randomUUID(), model: state.ctl?.modelOf(b.dataset.id) }).replace(/; exit \$\S+$/, '')}`;
         await copyText(text).then(
           () => toast(act === 'copy-job-prompt' ? 'Prompt copied.' : 'Command copied. Run it in a terminal; when the creator is done, press “I ran it myself” here.'),
           () => toast("Couldn't copy."));

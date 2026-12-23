@@ -225,7 +225,7 @@ export function install(app) {
     const sys = state.sys, ck = state.checks;
     const promptPath = sys.join(c.dir, step === 'record' ? CHANGE_FILES.prompt : CHANGE_FILES.decide);
     const result = sys.join(c.dir, step === 'record' ? CHANGE_FILES.record : CHANGE_FILES.decision);
-    const line = claudeCommandLine({ platform: sys.platform, claude: ck.claude.path, jobDir: c.dir, promptPath, sessionId: newSessionId() });
+    const line = claudeCommandLine({ platform: sys.platform, claude: ck.claude.path, jobDir: c.dir, promptPath, sessionId: newSessionId(), model: state.usualModel });
     const { cols, rows } = term.size();
     const proc = state.desktop.pty.spawn(undefined, [], { cols, rows, cwd: ck.workwork.dir });
     const run = B.run = { id: c.change.id, course: c.change.course, step, proc, out: '', heard: Date.now(), close: closer(proc) };
@@ -375,7 +375,7 @@ export function install(app) {
         const c = B.changes.find((x) => x.change.id === b.dataset.id);
         const step = c.stage === 'pending' || c.stage === 'decision-failed' ? null : 'record';
         if (!step) throw new Error('Type your decision and press Approve or Reject in the app that can open a terminal.');
-        const text = `cd ${shellQuote(state.sys.platform, state.checks.workwork.dir)}\n${claudeCommandLine({ platform: state.sys.platform, claude: state.checks.claude.path, jobDir: c.dir, promptPath: state.sys.join(c.dir, CHANGE_FILES.prompt), sessionId: newSessionId() }).replace(/; exit \$\S+$/, '')}`;
+        const text = `cd ${shellQuote(state.sys.platform, state.checks.workwork.dir)}\n${claudeCommandLine({ platform: state.sys.platform, claude: state.checks.claude.path, jobDir: c.dir, promptPath: state.sys.join(c.dir, CHANGE_FILES.prompt), sessionId: newSessionId(), model: state.usualModel }).replace(/; exit \$\S+$/, '')}`;
         await copyText(text).then(() => toast('Command copied. Run it in a terminal.'), () => toast("Couldn't copy."));
       }
       renderMain();

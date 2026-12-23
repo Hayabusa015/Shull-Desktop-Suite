@@ -1,13 +1,13 @@
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync, readdirSync, chmodSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, readdirSync, chmodSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createJobFolder, writeFinished, setAsideFinished, readJobFolder, listJobs, jobStatus, jobActions, claudeCommandLine, cleanModel, shellQuote, trustCovers, trustKey, enqueue, dequeue, nextJob, started, emptyQueue, sha256Hex, ticketText } from '../src/run/runner.mjs';
+import { createJobFolder, writeFinished, setAsideFinished, readJobFolder, listJobs, jobStatus, jobActions, claudeCommandLine, cleanModel, usualModel, shellQuote, trustCovers, trustKey, enqueue, dequeue, nextJob, started, emptyQueue, sha256Hex, ticketText } from '../src/run/runner.mjs';
 import { loadQueue, saveQueue } from '../src/core/settings.mjs';
 import { newJobId } from '../src/create/job.mjs';
 import { nodeSys } from './helpers.mjs';
@@ -104,7 +104,7 @@ test('statuses follow the folder and the receipt; actions follow the status', ()
 
 test('the Claude Code line: quoted for PowerShell and POSIX, session id for resume, exit code passed on', () => {
   const w = claudeCommandLine({ platform: 'win32', claude: "C:\\Users\\O'Neil\\claude.exe", jobDir: 'C:\\Out\\J1', promptPath: 'C:\\Out\\J1\\prompt.md', sessionId: 'S' });
-  assert.equal(w, "& 'C:\\Users\\O''Neil\\claude.exe' --session-id S --no-chrome --add-dir 'C:\\Out\\J1' -- 'Read the job prompt at C:\\Out\\J1\\prompt.md and do what it says.'; exit $LASTEXITCODE");
+  assert.equal(w, "$env:PYTHONUTF8='1'; & 'C:\\Users\\O''Neil\\claude.exe' --session-id S --model 'opus' --no-chrome --add-dir 'C:\\Out\\J1' -- 'Read the job prompt at C:\\Out\\J1\\prompt.md and do what it says.'; exit $LASTEXITCODE");
   const r = claudeCommandLine({ platform: 'win32', claude: 'claude', jobDir: 'C:\\J', promptPath: 'C:\\J\\prompt.md', sessionId: 'S', resume: true });
   assert.match(r, /--resume S/);
   assert.doesNotMatch(r, /--session-id/);
@@ -121,19 +121,19 @@ test('the POSIX line really runs: the arguments arrive whole and the exit code c
   let out = '', code = 0;
   try { out = execFileSync('sh', ['-c', line], { encoding: 'utf8' }); } catch (e) { out = e.stdout; code = e.status; }
   assert.equal(code, 3);
-  assert.deepEqual(out.trim().split('\n'), ['[--session-id]', '[abc]', '[--no-chrome]', '[--add-dir]', `[${join(d, "job's folder")}]`, '[--]', `[Read the job prompt at ${join(d, "job's folder", 'prompt.md')} and do what it says.]`]);
+  assert.deepEqual(out.trim().split('\n'), ['[--session-id]', '[abc]', '[--model]', '[opus]', '[--no-chrome]', '[--add-dir]', `[${join(d, "job's folder")}]`, '[--]', `[Read the job prompt at ${join(d, "job's folder", 'prompt.md')} and do what it says.]`]);
 });
 
 test('the outbox trust step: Claude Code asks about the outbox once, then the job runs as before', () => {
   const w = claudeCommandLine({ platform: 'win32', claude: 'C:\\c\\claude.exe', jobDir: 'C:\\Out\\J1', promptPath: 'C:\\Out\\J1\\prompt.md', sessionId: 'S', trustDir: 'C:\\Out' });
-  assert.equal(w, "Push-Location -LiteralPath 'C:\\Out'; & 'C:\\c\\claude.exe' --no-chrome '/exit'; Pop-Location; & 'C:\\c\\claude.exe' --session-id S --no-chrome --add-dir 'C:\\Out\\J1' -- 'Read the job prompt at C:\\Out\\J1\\prompt.md and do what it says.'; exit $LASTEXITCODE");
+  assert.equal(w, "$env:PYTHONUTF8='1'; Push-Location -LiteralPath 'C:\\Out'; & 'C:\\c\\claude.exe' --model 'opus' --no-chrome '/exit'; Pop-Location; & 'C:\\c\\claude.exe' --session-id S --model 'opus' --no-chrome --add-dir 'C:\\Out\\J1' -- 'Read the job prompt at C:\\Out\\J1\\prompt.md and do what it says.'; exit $LASTEXITCODE");
   const plain = claudeCommandLine({ platform: 'win32', claude: 'claude', jobDir: 'C:\\Out\\J1', promptPath: 'C:\\Out\\J1\\prompt.md', sessionId: 'S' });
   assert.doesNotMatch(plain, /Push-Location|\/exit/, 'no step once the outbox is trusted');
   for (const l of [w, plain]) assert.doesNotMatch(l, /dangerously|skip-permissions|permission-mode/, 'the trust question is never skipped by a flag');
   // POSIX, really run: the step runs in the outbox and its exit code is ignored; the job's code comes back.
   const d = outbox();
   const fake = join(d, 'fake claude');
-  writeFileSync(fake, '#!/bin/sh\nprintf "%s|" "$(pwd)"; for a in "$@"; do printf "[%s]" "$a"; done; echo\n[ "$2" = "/exit" ] && exit 9\nexit 3\n');
+  writeFileSync(fake, '#!/bin/sh\nprintf "%s|" "$(pwd)"; for a in "$@"; do printf "[%s]" "$a"; done; echo\n[ "$4" = "/exit" ] && exit 9\nexit 3\n');
   chmodSync(fake, 0o755);
   const ob = join(d, "the outbox's folder");
   execFileSync('mkdir', ['-p', join(ob, 'J1')]);
@@ -142,7 +142,7 @@ test('the outbox trust step: Claude Code asks about the outbox once, then the jo
   try { out = execFileSync('sh', ['-c', line], { encoding: 'utf8', cwd: d }); } catch (e) { out = e.stdout; code = e.status; }
   assert.equal(code, 3, "the job's exit code, not the trust step's");
   const [first, second] = out.trim().split('\n');
-  assert.equal(first, `${ob}|[--no-chrome][/exit]`, 'the step starts in the outbox with just /exit');
+  assert.equal(first, `${ob}|[--model][opus][--no-chrome][/exit]`, 'the step starts in the outbox with just /exit');
   assert.ok(second.startsWith(`${d}|[--session-id][abc]`), 'the job still starts where the line started (the WorkWork clone)');
 });
 
@@ -186,18 +186,29 @@ test('ticket text is the fingerprinted form', async () => {
   assert.equal(await sha256Hex(ticketText({ a: 1 })), createHash('sha256').update('{\n  "a": 1\n}\n').digest('hex'));
 });
 
-test('the model: passed as --model when a job has one, quoted, and never when it has none', () => {
+test('the model: always named and quoted, so a version saved in Claude Code never holds a job on an old one', () => {
   const none = claudeCommandLine({ platform: 'win32', claude: 'claude', jobDir: 'C:\\J', promptPath: 'C:\\J\\prompt.md', sessionId: 'S' });
-  assert.doesNotMatch(none, /--model/, "no model named: Claude Code's own setting");
+  assert.match(none, /--session-id S --model 'opus' --no-chrome/);
   const w = claudeCommandLine({ platform: 'win32', claude: 'claude', jobDir: 'C:\\J', promptPath: 'C:\\J\\prompt.md', sessionId: 'S', model: 'opus' });
-  assert.equal(w, "& 'claude' --session-id S --model 'opus' --no-chrome --add-dir 'C:\\J' -- 'Read the job prompt at C:\\J\\prompt.md and do what it says.'; exit $LASTEXITCODE");
+  assert.equal(w, "$env:PYTHONUTF8='1'; & 'claude' --session-id S --model 'opus' --no-chrome --add-dir 'C:\\J' -- 'Read the job prompt at C:\\J\\prompt.md and do what it says.'; exit $LASTEXITCODE");
   const r = claudeCommandLine({ platform: 'linux', claude: 'claude', jobDir: '/j', promptPath: '/j/prompt.md', sessionId: 'S', resume: true, model: 'sonnet[1m]' });
   assert.match(r, /--resume S --model 'sonnet\[1m\]' --no-chrome/, 'a resume goes on in the chosen model');
   const bad = claudeCommandLine({ platform: 'linux', claude: 'claude', jobDir: '/j', promptPath: '/j/prompt.md', sessionId: 'S', model: '--dangerously-skip-permissions' });
-  assert.doesNotMatch(bad, /--model|dangerously/, 'a model id that is not one is dropped, never passed as a flag');
+  assert.match(bad, /--model 'opus'/);
+  assert.doesNotMatch(bad, /dangerously/, 'a model id that is not one is dropped, never passed as a flag');
   assert.equal(cleanModel(' haiku '), 'haiku');
   assert.equal(cleanModel('claude-opus-5-5[1m]'), 'claude-opus-5-5[1m]');
   for (const x of ['', null, undefined, 'a b', 'opus; rm -rf /', '-x', 7]) assert.equal(cleanModel(x), '');
+});
+
+test('the usual model: the kind Claude Code is set to here, never the exact version it saved', async () => {
+  const home = outbox(), sys = nodeSys({ home });
+  assert.equal(await usualModel(sys), 'opus', 'nothing saved');
+  mkdirSync(join(home, '.claude'));
+  for (const [saved, usual] of Object.entries({ '{"model": "claude-opus-9-1"}': 'opus', '{"model": "claude-sonnet-9-1[1m]", "theme": "dark"}': 'sonnet', '\uFEFF{"model": "haiku"}': 'haiku', '{"model": 7}': 'opus', '{"model": "--bad flag"}': 'opus', '{"theme": "dark"}': 'opus', '{"model": "son': 'opus' })) {
+    writeFileSync(join(home, '.claude', 'settings.json'), saved);
+    assert.equal(await usualModel(sys), usual, saved);
+  }
 });
 
 test('the POSIX line with a model really runs: --model and the model arrive as two whole arguments', () => {

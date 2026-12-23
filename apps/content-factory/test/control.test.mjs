@@ -12,6 +12,7 @@ import { createControl } from '../src/run/control.mjs';
 import { createJobFolder, emptyQueue, writeFinished } from '../src/run/runner.mjs';
 import { newJobId } from '../src/create/job.mjs';
 import { nodeSys } from './helpers.mjs';
+import { writeSession } from './fixtures/crewlog.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const example = JSON.parse(readFileSync(resolve(here, '../../../packages/generation-schema/examples/ticket-new.json'), 'utf8'));
@@ -75,9 +76,9 @@ test('a job runs end to end: ticket first, files made, /exit, finished.json, the
   const args = JSON.parse(readFileSync(join(da, '.fake-claude-args.log'), 'utf8'));
   assert.equal(args[0], '--session-id');
   assert.equal(args[1], ctl.queue.runs[a.jobId].sessionId);
-  assert.deepEqual(args.slice(2, 5), ['--no-chrome', '--add-dir', da]);
-  assert.equal(args[5], '--', 'the instruction follows --, or --add-dir would swallow it');
-  assert.match(args[6], /prompt\.md/);
+  assert.deepEqual(args.slice(2, 7), ['--model', 'opus', '--no-chrome', '--add-dir', da]);
+  assert.equal(args[7], '--', 'the instruction follows --, or --add-dir would swallow it');
+  assert.match(args[8], /prompt\.md/);
   await ctl.finish();
   await until(() => existsSync(join(da, 'finished.json')));
   const f = json(join(da, 'finished.json'));
@@ -152,16 +153,16 @@ test('the outbox trust question: asked once, in the outbox, before the first job
   const log = join(outbox, '.fake-claude-trust.log');
   await until(() => existsSync(log));
   const steps = readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-  assert.deepEqual(steps, [{ cwd: outbox, args: ['--no-chrome', '/exit'] }], 'Claude Code started once in the outbox, with only /exit');
+  assert.deepEqual(steps, [{ cwd: outbox, args: ['--model', 'opus', '--no-chrome', '/exit'] }], 'Claude Code started once in the outbox, with only /exit');
   assert.match(ctl.output(a.jobId), /One time only: Claude Code will ask whether you trust the Content Factory outbox folder/);
   assert.equal(saved.at(-1).trustAsked, undefined, 'not remembered until the run goes on past the question');
   // The job itself still ran as before, with its folder added.
   await until(() => ctl.output(a.jobId).includes('Saved'));
-  assert.deepEqual(JSON.parse(readFileSync(join(outbox, a.jobId, '.fake-claude-args.log'), 'utf8')).slice(2, 5), ['--no-chrome', '--add-dir', join(outbox, a.jobId)]);
+  assert.deepEqual(JSON.parse(readFileSync(join(outbox, a.jobId, '.fake-claude-args.log'), 'utf8')).slice(4, 7), ['--no-chrome', '--add-dir', join(outbox, a.jobId)]);
   await ctl.finish();
   await until(() => existsSync(join(outbox, a.jobId, 'finished.json')));
   assert.equal(json(join(outbox, a.jobId, 'finished.json')).outcome, 'completed');
-  assert.ok(Object.keys(saved.at(-1).trustAsked ?? {}).includes(outbox), 'the queue remembers it asked');
+  await until(() => Object.keys(saved.at(-1).trustAsked ?? {}).includes(outbox)); // the queue remembers it asked; it is saved right behind the marker
   await until(() => ctl.running === b.jobId && ctl.output(b.jobId).includes('Saved'));
   await ctl.finish();
   await until(() => existsSync(join(outbox, b.jobId, 'finished.json')));
@@ -429,18 +430,21 @@ test('a whole unit: the queue pauses at the checkpoint, Resume starts the held j
 });
 
 test('the model: kept with each job, passed to Claude Code when it starts, changeable while it waits, kept for a retry', async () => {
-  const { outbox, workwork, sys, ctl, saved } = setup({ FAKE_CLAUDE_EXIT: '2' });
+  let usual = 'opus';
+  const { outbox, workwork, sys, ctl, saved } = setup({ FAKE_CLAUDE_EXIT: '2' }, { usual: () => usual });
   await sys.mkdir(workwork);
   await ctl.setPaused(true);
   const a = ticket(Date.UTC(2026, 11, 12, 9)), b = ticket(Date.UTC(2026, 11, 12, 10));
   await ctl.submit(a, 'p', { model: 'opus' });
   await ctl.submit(b, 'p');
   assert.equal(ctl.modelOf(a.jobId), 'opus');
-  assert.equal(ctl.modelOf(b.jobId), '', "no model picked: Claude Code's own setting");
+  assert.equal(ctl.modelOf(b.jobId), 'opus', 'no model picked: the usual one');
+  usual = 'sonnet';
+  assert.equal(ctl.modelOf(b.jobId), 'sonnet', 'and that may still change until it starts');
   assert.equal(saved.at(-1).runs[a.jobId].model, 'opus', 'saved with the queue, so it survives the window closing');
   assert.equal(await ctl.setModel(b.jobId, 'haiku'), true, 'a waiting job can change model');
   assert.equal(await ctl.setModel(b.jobId, '--bad flag'), true);
-  assert.equal(ctl.modelOf(b.jobId), '', 'not a model: back to none, never a flag');
+  assert.equal(ctl.modelOf(b.jobId), 'sonnet', 'not a model: back to the usual one, never a flag');
   await ctl.setModel(b.jobId, 'haiku');
   const args = (id) => readFileSync(join(outbox, id, '.fake-claude-args.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   await ctl.setPaused(false);
@@ -457,8 +461,30 @@ test('the model: kept with each job, passed to Claude Code when it starts, chang
   await ctl.setModel(a.jobId, '');
   await ctl.retry(a.jobId);
   await until(() => args(a.jobId).length === 3);
-  assert.equal(args(a.jobId)[2].includes('--model'), false, "back to Claude Code's own setting");
+  assert.deepEqual(args(a.jobId)[2].slice(2, 4), ['--model', 'sonnet'], 'back to the usual one');
+  assert.equal(ctl.queue.runs[a.jobId].model, 'sonnet', 'and what it ran with is kept');
   await until(() => ctl.running === null);
+});
+
+test('the exact version a job ran on is kept with it, from Claude Code\'s own log, and a new run asks again', async () => {
+  const { root, outbox, workwork, sys, ctl } = setup();
+  await sys.mkdir(workwork);
+  const a = ticket();
+  await ctl.submit(a, 'p');
+  await until(() => ctl.output(a.jobId).includes('Saved'));
+  writeSession(root, ctl.queue.runs[a.jobId].sessionId, { start: Date.now() });
+  await ctl.finish();
+  await until(() => ctl.running === null);
+  assert.deepEqual([ctl.queue.runs[a.jobId].model, ctl.queue.runs[a.jobId].ranOn], ['opus', 'claude-opus-9-2']);
+  await ctl.retry(a.jobId);
+  await until(() => ctl.output(a.jobId).includes('Saved'));
+  assert.equal(ctl.queue.runs[a.jobId].ranOn, undefined, 'nothing is said about the new run before its own log does');
+  // As after a Resume: the log holds what was said before this run started, and nothing since.
+  writeSession(root, ctl.queue.runs[a.jobId].sessionId, { model: 'claude-opus-9-1' });
+  await ctl.finish();
+  await until(() => ctl.running === null);
+  assert.equal(ctl.queue.runs[a.jobId].ranOn, undefined, 'an earlier answer is not this run\'s');
+  assert.equal(json(join(outbox, a.jobId, 'finished.json')).attempt, 2);
 });
 
 test('the model of a running job does not change under it', async () => {

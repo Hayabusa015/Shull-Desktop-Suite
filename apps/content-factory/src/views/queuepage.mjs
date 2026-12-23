@@ -6,7 +6,8 @@ import { APP } from '../core/name.mjs';
 import { jobStages, keepFocus, pipeline, segments, dial, providerTabs, modelSelect } from '../core/ui.mjs';
 import { documents } from '../review/review.mjs';
 import { estimate, secondsPerFile, clock } from '../run/progress.mjs';
-import { endedState, findSessionDir, readCrew, settleCrew, shortCount, shortTime } from '../run/crew.mjs';
+import { endedState, findSessionDir, modelSince, readCrew, settleCrew, shortCount, shortTime } from '../run/crew.mjs';
+import { versionName } from '../content/catalog.mjs';
 import { canHide } from '../run/hidden.mjs';
 import { pictureStatus } from '../run/pictures.mjs';
 import { GROUPS, dayLabel, groupOf, queueGroups, queueShares, rowAction, rowTime, savedAt, topicOf } from '../run/queuelist.mjs';
@@ -96,25 +97,30 @@ export function install(app) {
   const named = (r) => { const t = app.jobTitle(r.job.ticket), topic = topicOf(r.job.ticket); return { ...t, topic, both: `<span class="qt">${esc(t.title)}</span>${topic ? ` <span class="qtopic">${esc(topic)}</span>` : ''}` }; };
   const btn = (r, act, label, cls = '', more = '') => `<button type="button" class="btn press${cls ? ` ${cls}` : ''}" data-act="${act}" data-id="${esc(r.id)}"${more}>${label}</button>`;
   const watchButton = (r, label) => btn(r, 'watch-job', `${icon('terminal', { size: 16 })}${label}${icon('caret', { size: 14 })}`, 'qwatch', ` aria-expanded="${watching === r.id}"`);
-  const creatorOf = (r) => { const c = state.ctl, run = c.queue.runs[r.id]; return app.creatorName(run?.provider, c.modelOf(r.id)); };
+  /** Who makes a job, and on which model. One that ran says the exact version its log names; an old one may not know it. */
+  function creatorOf(r) {
+    const c = state.ctl, run = c.queue.runs[r.id];
+    const ran = c.running === r.id ? modelSince(crewOf(r.id)?.[0], run?.startedAt) : r.key === 'queued' ? '' : run?.ranOn;
+    return app.creatorName(run?.provider, ran || (run?.outcome && !run.model ? '' : c.modelOf(r.id)));
+  }
   const notice = (html, { icon: i = 'warn', cls = '', role = '' } = {}) => `<div class="notice${cls ? ` ${cls}` : ''}"${role ? ` role="${role}"` : ''}>${icon(i)}<span>${html}</span></div>`;
   function picturesLine(r) {
     const p = pictureStatus(state.ctl.picturesOf?.(r.id));
     return p ? `<p class="muted qpics">${esc(p.replaceAll('Claude Code', state.ctl.queue.runs[r.id]?.provider === 'codex' ? 'Codex' : 'Claude Code'))}</p>` : '';
   }
 
+  let making = null; // the job on the card
   function drawNow(run) {
     const el = $('#qnow'), c = state.ctl;
+    making = run;
     el.hidden = !run;
     el.dataset.id = run?.id ?? '';
     if (!run) { patch(el, ''); return; }
-    const { job } = run, attempt = c.queue.runs[run.id]?.attempt ?? 1, n = named(run);
     // Only the title and the buttons lie on the course picture. What moves goes under it: how far it is, who is on it, and a question.
-    patch(el, `<div class="qjtop" data-course="${esc(job.ticket.course)}" data-job="${esc(run.id)}"><div class="qjob"></div><div class="qsay"></div></div>
+    patch(el, `<div class="qjtop" data-course="${esc(run.job.ticket.course)}" data-job="${esc(run.id)}"><div class="qjob"></div><div class="qsay"></div></div>
       <div id="qprog"></div><div id="qteam" class="qteam"></div><div class="qask"></div>
       <div class="qouts"></div><div class="qhost" data-id="${esc(run.id)}"></div>`);
-    patch(el.querySelector('.qjob'), `${jobIcon(job.ticket.template, 48)}<div><span class="st big ${run.tone}"><i></i>${esc(run.label)}</span>
-      <h2>${n.both}</h2><p class="muted">${esc(n.where)} · ${count(outputsOf(job).length, 'file')} · ${esc(creatorOf(run))}${attempt > 1 ? ` · attempt ${attempt}` : ''}</p>${picturesLine(run)}</div>`);
+    drawTitle();
     const asked = state.asking?.id === run.id;
     el.classList.toggle('asking', asked);
     patch(el.querySelector('.qask'), asked ? notice(`<strong>${c.queue.runs[run.id]?.provider === 'codex' ? 'Codex' : 'Claude'} is waiting for your answer.</strong> ${esc(state.asking.q)} Click in the terminal below and choose one.`, { cls: 'qasking', role: 'status' }) : '');
@@ -122,6 +128,14 @@ export function install(app) {
         ${btn(run, 'cancel', `${icon('x', { size: 16 })}Cancel`)}${watchButton(run, 'Watch it work')}</div>`);
     // While he watches, the files it has to make stand above the crew and the terminal. A question needs the terminal in sight.
     patch(el.querySelector('.qouts'), watching === run.id && !asked ? filesHtml(run) : '');
+  }
+
+  /** The card's title. It is drawn again when Claude Code's log names the exact version the job runs on. */
+  function drawTitle() {
+    if (!making) return;
+    const { id, job, tone, label } = making, attempt = state.ctl.queue.runs[id]?.attempt ?? 1, n = named(making);
+    patch($('#qnow .qjob'), `${jobIcon(job.ticket.template, 48)}<div><span class="st big ${tone}"><i></i>${esc(label)}</span>
+      <h2>${n.both}</h2><p class="muted">${esc(n.where)} · ${count(outputsOf(job).length, 'file')} · ${esc(creatorOf(making))}${attempt > 1 ? ` · attempt ${attempt}` : ''}</p>${picturesLine(making)}</div>`);
   }
 
   /* The progress bar on the running job (run/progress.mjs): written files are real progress, the clock is an estimate. */
@@ -458,7 +472,7 @@ export function install(app) {
         <div class="cbody"><div class="ctop"><b>${esc(a.role)}</b><span class="cstate">${STATE[a.state]}</span></div>
           <div class="ctask">${esc(a.task)}</div>
           ${a.state === 'working' || a.state === 'waiting' ? `<div class="cdoing">${esc(a.action || 'Thinking it through')}</div>` : ''}
-          <div class="cnums"><span>${took}</span><span title="How much it is holding in mind right now">${shortCount(a.context)} context</span><span title="Tokens it has written">${shortCount(a.written)} written</span></div></div></article>`;
+          <div class="cnums">${a.model ? `<span title="The model it runs on">${esc(versionName(a.model))}</span>` : ''}<span>${took}</span><span title="How much it is holding in mind right now">${shortCount(a.context)} context</span><span title="Tokens it has written">${shortCount(a.written)} written</span></div></div></article>`;
     }).join('');
     const active = list.filter((a) => a.state === 'working').length;
     const written = list.reduce((n, a) => n + a.written, 0);
@@ -485,6 +499,7 @@ export function install(app) {
     const c = state.ctl;
     if (!c || !$('#qnow')) return;
     const now = c.running && crewOf(c.running), seen = watching && crewOf(watching);
+    drawTitle();
     patch($('#qteam'), now ? teamHtml(now) : '');
     patch(live.querySelector('#qcrew'), seen ? crewHtml(seen, c.running === watching) : '');
   }

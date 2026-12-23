@@ -28,6 +28,7 @@ import { SCRIPT as DOC_SCRIPT, CHECK_SCRIPT, CHECK_RESULT, checkCommand, readChe
 import { withHelperModels, withNames } from '../content/prompt.mjs';
 import { withStanding } from '../create/standing.mjs';
 import { closer } from './closing.mjs';
+import { findSessionDir, modelSince, readTranscript } from './crew.mjs';
 import { DIR as PIC_DIR, FILES as PIC, checkRequest, planFile, pictureScript, pictureCommandLine, checkMade, placePrompt, cleanCap, cleanPromptText, limitReset, resetWords, RESET_MARGIN_MS, MAX_AUTO_WAITS, triedAndNotMade } from './pictures.mjs';
 
 /** WorkWork's template check, from the WorkWork folder. */
@@ -56,9 +57,10 @@ export function setAsideMessage(what, e) {
  * @param {object} o.queue          the saved queue
  * @param {(why: string) => void} o.onChange   redraw
  * @param {(jobId: string, data: string) => void} o.onData   terminal output
- * @param {() => Promise<void>} [o.still]  resolves once WorkWork isn't being brought up to date: no job starts before
+ * @param {() => Promise<void>} [o.still]  resolves once nothing a job runs on is being brought up to date: none starts before
+ * @param {() => string} [o.usual]  the kind of Claude model a job runs with when none was picked for it (runner usualModel)
  */
-export function createControl({ sys, pty, where, saveQueue, queue, onChange = () => {}, onData = () => {}, size = () => ({ cols: 120, rows: 32 }), now = () => new Date(), autoFinish = () => true, standing = () => [], still = async () => {}, quietMs = 8000, pollMs = 3000, waitPollMs = 60000 }) {
+export function createControl({ sys, pty, where, saveQueue, queue, onChange = () => {}, onData = () => {}, size = () => ({ cols: 120, rows: 32 }), now = () => new Date(), autoFinish = () => true, standing = () => [], still = async () => {}, usual = () => 'opus', quietMs = 8000, pollMs = 3000, waitPollMs = 60000 }) {
   let q = queue;
   let jobs = [], loaded = false;
   let run = null; // {jobId, proc, attempt, ticketSha256, dir, how: null|'cancel'}
@@ -218,6 +220,8 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     clearStartError(jobId);
     if (q.runs[jobId].checkFailed) { const { checkFailed: _old, ...rest } = q.runs[jobId]; q.runs[jobId] = rest; }
     if (!resume && q.runs[jobId].docReturned) { const { docReturned: _old, ...rest } = q.runs[jobId]; q.runs[jobId] = rest; }
+    const model = modelOf(jobId);
+    { const { ranOn: _old, ...rest } = q.runs[jobId]; q.runs[jobId] = model ? { ...rest, model } : rest; }
     await writeDocScript(dir).catch(() => {}); // written again before the check; without it the run is only not told about it
     // Which stage this run starts at: a resumed picture or place stage carries on there, a job that waited for the
     // ChatGPT limit makes the rest of its pictures, anything else builds.
@@ -225,7 +229,6 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     q.runs[jobId] = { ...q.runs[jobId], resume: false, ...(prev.pictures ? { pictures: stage === 'build' ? { ...pictureKind(prev.pictures), cap: prev.pictures.cap, stage } : { ...prev.pictures, stage } } : {}) };
     await persist();
     const attempt = q.runs[jobId].attempt;
-    const model = cleanModel(q.runs[jobId].model);
     // Claude Code asks about every new folder a run adds, and each job has a new one. Once the outbox itself is
     // trusted, the folders inside it are covered, so the first run asks Claude Code's own trust question about
     // the outbox, once. Once that run ends by itself or with Finished, the queue remembers it was asked, so a "No"
@@ -538,10 +541,11 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
         const list = (v) => (Array.isArray(v) ? v : []);
         await setPictures(jobId, { stage: 'done', placed: review ? list(review.placed).length : null, rejected: review ? list(review.rejected).map((x) => ({ file: String(x?.file ?? ''), reason: String(x?.reason ?? '').slice(0, 300) })) : null });
       }
+      const ranOn = r.codex ? '' : await versionOf(r); // before the marker: the queue is saved right behind it
       await writeFinished(sys, r.dir, { jobId, ticketSha256: r.ticketSha256, outcome, exitCode: !r.codex && Number.isInteger(exitCode) ? exitCode : null, attempt: r.attempt, now: now() });
       // How long a finished run took, so the progress estimate learns from this computer's own history.
       const made = jobs.find((x) => x.ticket.jobId === jobId);
-      q.runs[jobId] = { ...q.runs[jobId], ...(r.codex ? { codexExitCode: exitCode } : {}), outcome, endedAt: now().toISOString(), files: made ? made.ticket.resources.flatMap((x) => x.outputs).length : undefined };
+      q.runs[jobId] = { ...q.runs[jobId], ...(r.codex ? { codexExitCode: exitCode } : ranOn ? { ranOn } : {}), outcome, endedAt: now().toISOString(), files: made ? made.ticket.resources.flatMap((x) => x.outputs).length : undefined };
       await persist();
       // Read the folder before letting go of the run, so the job never shows as Interrupted between.
       jobs = await readJobs();
@@ -550,6 +554,14 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
       await kick();
     })();
     try { await ending; } finally { ending = null; }
+  }
+
+  /** The exact model a run ended on, from Claude Code's own log of it: what was asked for says only the kind. */
+  async function versionOf(r) {
+    try {
+      const dir = await findSessionDir(sys, r.sessionId);
+      return dir ? modelSince(readTranscript(await sys.readText(sys.join(dir, `${r.sessionId}.jsonl`))), q.runs[r.jobId].startedAt) : '';
+    } catch { return ''; }
   }
 
   /** Ask Claude Code to end the way it ends by hand, so the finished marker is written. */
@@ -693,8 +705,8 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
   }
 
   /**
-   * Change the model a job runs with next: any job not running now (waiting, interrupted, stopped). A resume
-   * keeps its conversation and goes on in the new model. '' goes back to Claude Code's own setting.
+   * Change who makes a job, or the model it runs with next: any job not running now (waiting, interrupted, stopped).
+   * A resume keeps its conversation and goes on in the new model. '' goes back to this computer's usual one.
    */
   async function setProvider(jobId, value, model = '') {
     const prev = q.runs[jobId];
@@ -717,8 +729,8 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     changed('model');
     return true;
   }
-  /** The model a job runs with, '' for Claude Code's own setting. */
-  const modelOf = (jobId) => cleanModel(q.runs[jobId]?.model);
+  /** The model a job runs with: the one picked for it, else this computer's usual one ('' for Codex's own setting). */
+  const modelOf = (jobId) => cleanModel(q.runs[jobId]?.model) || (providerOf(q.runs[jobId]?.provider) === 'codex' ? '' : usual());
 
   /** Cancel the jobs of a whole unit still waiting in line. The one running, if any, carries on. */
   async function cancelRun(runId) {

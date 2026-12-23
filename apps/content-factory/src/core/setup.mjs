@@ -3,6 +3,7 @@
  * returns { ok, detail, problem, fix } in plain words. Nothing here deletes or overwrites anything. */
 import { readIndex } from './connect.mjs';
 import { checkWorkWork, WORKWORK_URL } from './workwork.mjs';
+import { claudeConfigPath } from '../run/runner.mjs';
 
 const run = async (sys, cmd, opts = {}) => {
   try {
@@ -44,6 +45,23 @@ export async function findClaude(sys, path) {
     problem: "Claude Code wasn't found.",
     fix: 'Install it from claude.com/claude-code, or choose where claude is.',
   };
+}
+
+/**
+ * Bring Claude Code up to date: a new model comes with a new version of it. Only where its own installer put it, for
+ * that one keeps a new version beside the last and isn't harmed when the window closes halfway. One from npm updates
+ * itself while a job runs; one from a package manager is left to that.
+ * @param {() => void} [begin]  called when there is something to do here
+ * @returns {Promise<{how: 'updated'|'current'|'failed', claude: object}|null>} null when it isn't Fenix's to do
+ */
+export async function updateClaude(sys, had, begin = () => {}) {
+  let method = null;
+  try { method = JSON.parse((await sys.readText(claudeConfigPath(sys))).replace(/^\uFEFF/, '')).installMethod; } catch { /* unknown */ }
+  if (method !== 'native') return null;
+  begin();
+  const r = await run(sys, `${quote(had.path)} update`, { timeout: 600000 });
+  const claude = await findClaude(sys, had.path);
+  return { claude, how: claude.version !== had.version ? 'updated' : r.code === 0 && /up to date/i.test(r.out) ? 'current' : 'failed' };
 }
 
 /** Python 3, for WorkWork's builders and previews. The Windows Store stub doesn't count. */

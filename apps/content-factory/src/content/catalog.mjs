@@ -169,20 +169,33 @@ export const UNIT_CHECKPOINTS = ['quiz'];
 /**
  * The Claude models a job can run with, in the order the picker shows them. `id` is what Content Factory passes
  * to Claude Code as `--model`: an alias from Claude Code's model docs (code.claude.com/docs/en/model-config,
- * "Model aliases"), so each always means the latest model of that kind and nothing here goes out of date when a
- * new version ships. An empty id names no model, so Claude Code starts in its own setting (what /model or
- * settings.json say, else the default for the account). To offer another model, add a line: any alias or full
- * model name that `claude --model` takes works, such as 'fable' or 'opus[1m]'.
+ * "Model aliases"), so each always means the newest model of that kind and nothing here goes out of date when a
+ * new version ships. Every start names one. Left to its own setting, Claude Code starts in what /model saved on that
+ * computer, which can be an exact version that never moves on (2026-12-23: Matt's jobs still ran on the last version
+ * after a new one was out). To offer another model, add a line: any alias that `claude --model` takes works, such as 'fable'.
  */
 export const MODELS = [
-  { id: '', label: "Claude Code's setting", note: 'No model named: Claude Code starts in whatever it is set to.' },
-  { id: 'opus', label: 'Opus', note: 'The latest Opus, for the hardest builds.' },
-  { id: 'sonnet', label: 'Sonnet', note: 'The latest Sonnet, for everyday builds.' },
-  { id: 'haiku', label: 'Haiku', note: 'The latest Haiku: fast and light, for small jobs.' },
+  { id: 'opus', label: 'Opus', note: 'Always the newest Opus, for the hardest builds.' },
+  { id: 'sonnet', label: 'Sonnet', note: 'Always the newest Sonnet, for everyday builds.' },
+  { id: 'haiku', label: 'Haiku', note: 'Always the newest Haiku: fast and light, for small jobs.' },
 ];
 
-/** The picker's entry for a model id. A model no longer listed still shows, by its own name, so a queued job keeps it. */
-export const modelEntry = (id) => MODELS.find((m) => m.id === (id ?? '')) ?? { id, label: String(id), note: 'Not in the list; passed to Claude Code as it is.' };
+/** A model's exact version in words: claude-opus-9-2 would be Opus 9.2. Anything else stays as it is. */
+export function versionName(id) {
+  const m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(?:\[\w+\])?$/.exec(String(id ?? ''));
+  return m ? `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? `.${m[3]}` : ''}` : String(id ?? '');
+}
+
+/** Claude Code's names for its default and its mixture, as the kind a job would run on; nothing saved is its default. */
+const RUNS_ON = { '': 'opus', default: 'opus', best: 'opus', opusplan: 'sonnet' };
+/** The kind a model is of, as the alias that always means the newest of it: claude-opus-9-1 is opus. */
+export function modelKind(m) {
+  const id = String(m ?? '').trim().replace(/\[\w+\]$/, '');
+  return RUNS_ON[id] ?? /\bclaude-[\d-]*(opus|sonnet|haiku|fable)\b/.exec(id)?.[1] ?? id;
+}
+
+/** The picker's entry for a model id. A model that isn't listed still shows, by its own name, so a queued job keeps it. */
+export const modelEntry = (id) => MODELS.find((m) => m.id === id) ?? { id, label: versionName(id), note: 'Not in the list; passed to Claude Code as it is.' };
 
 /* ---------- the model each helper runs with ---------- */
 
@@ -208,7 +221,7 @@ export const HELPER_STEPS = [
 /** The models a helper can be given: WorkWork's own choice, or an alias. */
 export const HELPER_MODELS = [
   { id: '', label: "Ember's choice", note: "No model passed: the helper runs on the model its Ember file names." },
-  ...MODELS.filter((m) => m.id),
+  ...MODELS,
 ];
 
 /** An alias a helper's model can be: letters only (Claude Code's Agent tool takes an alias, not a full name). */

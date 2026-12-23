@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, appendFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readTranscript, findSessionDir, readCrew, settleCrew, endedState, actionLine, roleName, shortCount, shortTime, QUIET_MS } from '../src/run/crew.mjs';
+import { readTranscript, findSessionDir, modelSince, readCrew, settleCrew, endedState, actionLine, roleName, shortCount, shortTime, QUIET_MS } from '../src/run/crew.mjs';
 import { writeSession } from './fixtures/crewlog.mjs';
 import { nodeSys } from './helpers.mjs';
 
@@ -20,6 +20,9 @@ test('a transcript: each API reply counted once, the last tool call in plain wor
     assert.equal(t.written, 1300);
     assert.equal(t.context, 31005);
     assert.equal(t.action, 'Handing work to the Designer');
+    assert.equal(t.model, 'claude-opus-9-2', "the model that answered, not Claude Code's own note");
+    const at = (ms) => new Date(t.last + ms).toISOString();
+    assert.deepEqual([modelSince(t, at(-90000)), modelSince(t, at(1)), modelSince(null, at(0)), modelSince(t, undefined)], ['claude-opus-9-2', '', '', ''], 'only what was said since the run started');
     assert.equal(t.start, Date.UTC(2026, 11, 8, 10));
     assert.equal(t.last, Date.UTC(2026, 11, 8, 10) + 60000);
   });
@@ -49,6 +52,7 @@ test('the crew: found by session id, helpers with role, task and state, a finish
   assert.equal(des.end, null);
   assert.equal(des.action, 'Writing P1.2 Practice Set - Acceleration.docx');
   assert.equal(des.written, 5500);
+  assert.deepEqual([main.model, des.model], ['claude-opus-9-2', 'claude-sonnet-9-2']);
   assert.equal(aud.state, 'waiting');
   assert.equal(aud.action, 'Reading P1.2 Practice Set - Acceleration.docx');
   const after = await readCrew(sys, dir, 'S2', { running: false, now });

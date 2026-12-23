@@ -11,9 +11,9 @@ import { makePdf } from './pdf.mjs';
 import { makeDocx } from './docx.mjs';
 const a = process.argv.slice(2);
 if (a[0] === '--version') { console.log('2.1.4 (Claude Code)'); process.exit(0); }
-// The one-time outbox trust step (`claude --no-chrome /exit`, started in the outbox): the real one asks its
+// The one-time outbox trust step (`claude --model opus --no-chrome /exit`, started in the outbox): the real one asks its
 // trust question and exits. This one notes where it ran, then exits.
-if (a.length === 2 && a[0] === '--no-chrome' && a[1] === '/exit') {
+if (a.at(-1) === '/exit' && !a.includes('--add-dir')) {
   appendFileSync(join(process.cwd(), '.fake-claude-trust.log'), `${JSON.stringify({ cwd: process.cwd(), args: a })}\n`);
   process.exit(0);
 }

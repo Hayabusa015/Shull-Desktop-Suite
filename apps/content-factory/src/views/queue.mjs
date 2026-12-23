@@ -7,7 +7,7 @@ import { courseList } from '../core/workwork.mjs';
 import { loadQueue, saveQueue, loadReviews, saveSettings } from '../core/settings.mjs';
 import { createControl } from '../run/control.mjs';
 import { providerOf, cleanModel } from '../run/runner.mjs';
-import { modelEntry, helperModels } from '../content/catalog.mjs';
+import { MODELS, modelEntry, helperModels } from '../content/catalog.mjs';
 import { checkTicket } from '../check.mjs';
 import { buildTicket, canTicket, newJobId } from '../create/job.mjs';
 import { EXAM_LABEL, buildExamTicket } from '../create/exam.mjs';
@@ -66,6 +66,7 @@ export function install(app) {
       },
       onData: (id, d) => app.termData(id, d),
       still: () => app.workStill(),
+      usual: () => state.usualModel,
     });
     if (['queue', 'review'].includes(state.tab)) renderMain(); // the window opened on one of these
     await state.ctl.refresh().catch(fail);
@@ -142,10 +143,12 @@ export function install(app) {
   }
 
   /* ---------- the Claude model each job runs with ---------- */
-  /** The model new jobs run with: the last one picked, kept in this computer's settings. '' is Claude Code's own setting. */
+  /** The model new jobs run with: the last one picked, kept in this computer's settings, or for Claude the kind it is
+   * set to here until one is picked (runner usualModel). '' is Codex's own setting. */
   const pickedProvider = () => providerOf(state.settings.provider);
-  const pickedModel = (provider = pickedProvider()) => cleanModel(provider === 'codex' ? state.settings.codexModel : state.settings.model);
-  const creatorName = (provider, m) => provider === 'codex' ? (m ? 'Codex · ' + m : 'Codex') : 'Claude · ' + modelName(m);
+  const pickedModel = (provider = pickedProvider()) => (provider === 'codex' ? cleanModel(state.settings.codexModel) : cleanModel(state.settings.model) || state.usualModel);
+  /** Who makes a job, and on which model: its kind, or its exact version where Claude Code's log told it. */
+  const creatorName = (provider, m) => `${provider === 'codex' ? 'Codex' : 'Claude'}${m ? ` · ${provider === 'codex' ? m : modelName(m)}` : ''}`;
   document.addEventListener('click', async e => {
     const b = e.target.closest?.('button[data-creator]');
     if (!b || state.generating) return;
@@ -181,7 +184,7 @@ export function install(app) {
     s.blur(); // let the page redraw again
     if (s.matches('[data-model-pick]')) { pickModel(s.value).catch(fail); return; }
     const id = s.dataset.modelFor;
-    state.ctl?.setModel(id, s.value).then((ok) => { if (ok) toast(`This job will run with ${modelName(cleanModel(s.value))}.`, { tone: 'ok' }); else { s.value = state.ctl.modelOf(id); renderQueueParts(); } }).catch(fail);
+    state.ctl?.setModel(id, s.value).then((ok) => { if (ok) toast(`This job will run with ${MODELS.includes(modelEntry(s.value)) ? 'the newest ' : ''}${modelName(s.value)}.`, { tone: 'ok' }); else { s.value = state.ctl.modelOf(id); renderQueueParts(); } }).catch(fail);
   });
 
   /** A picker inside `el` has the focus (open, or being changed with the keyboard). */

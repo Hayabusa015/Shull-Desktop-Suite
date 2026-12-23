@@ -1,9 +1,9 @@
 /* The check when this window opens (ADR-0029): is Google Drive open on this computer, is anything still waiting to
  * be saved, has every new document reached Google, does every unit have its folders. It starts File Butler, which
- * answers. WorkWork is brought up to date behind it, and Fenix itself when a new version is out. When all is well it
- * closes by itself; what needs a hand stays, with the button that sorts it out. It can be skipped at any moment.
- * The Sync screen shows the same lines at any other time, with a button to do it all again. Part of the page: main.mjs
- * calls install(app). */
+ * answers. WorkWork and Claude Code are brought up to date behind it, and Fenix itself when a new version is out. When
+ * all is well it closes by itself; what needs a hand stays, with the button that sorts it out. It can be skipped at any
+ * moment. The Sync screen shows the same lines at any other time, with a button to do it all again. Part of the page:
+ * main.mjs calls install(app). */
 
 /** Longest it waits for an answer, or for documents still on their way to Google. */
 export const LIMIT = 15_000;
@@ -15,7 +15,7 @@ const many = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 const names = (list) => list.slice(0, 4).map((p) => p.split('/').pop()).concat(list.length > 4 ? [`and ${list.length - 4} more`] : []);
 
 /** What the check says, a line each. `state`: ok, note (worth knowing, needs no one), wait (still busy), bad, or todo
- * (with `act`, the button for it). `also`: lines about WorkWork and Fenix itself, or nothing.
+ * (with `act`, the button for it). `also`: lines about WorkWork, Claude Code and Fenix itself, or nothing.
  * `late`: the time is up, so whatever hasn't answered by now is said to be so. `library`: 'none' when this PC has no
  * library yet, 'personal' when that one is open. */
 export function lines(files, home, { also = [], ...how } = {}) {
@@ -61,7 +61,7 @@ export function install(app) {
   const box = $('#opencheck');
   let error = '', begun = 0, drawn = '', at = 0, syncing = false;
   const late = () => Date.now() - begun >= LIMIT;
-  const now = () => lines(app.filesEngine().status(), state.home, { late: late(), error, library: state.openLibrary, also: [app.filesEngine().status().state === 'ready' && state.updated, state.work] });
+  const now = () => lines(app.filesEngine().status(), state.home, { late: late(), error, library: state.openLibrary, also: [app.filesEngine().status().state === 'ready' && state.updated, state.work, state.claudeCode] });
   const MARK = { note: () => icon('info', { size: 16 }), ok: () => icon('check', { size: 15 }), wait: () => '<i class="dotwait"></i>', bad: () => icon('warn', { size: 17 }), todo: () => icon('folder', { size: 17 }) };
 
   const rows = (list) => `<ul class="synclist" aria-live="polite">${[...list].sort((a, b) => ORDER[a.state] - ORDER[b.state]).map((l) => `<li data-state="${l.state}"><span class="cmark">${MARK[l.state]()}</span><div><strong>${esc(l.text)}</strong>${l.more ? `<p>${esc(l.more)}</p>` : ''}${l.names ? `<p>${l.names.map(esc).join('<br>')}</p>` : ''}</div>

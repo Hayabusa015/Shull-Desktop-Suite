@@ -63,8 +63,41 @@ test('WorkWork is checked every time Fenix opens, and what is new there is in us
     // Nothing new: said in a line, and the window gets out of the way by itself.
     const again = await pc.openWindow();
     await lineOf(again.page, 'Ember is up to date').waitFor();
+    assert.equal(await lineOf(again.page, 'Claude Code').count(), 0, 'a Claude Code that its own installer did not put there is left alone');
     await again.page.locator('#opencheck').waitFor({ state: 'hidden', timeout: 15000 });
     await again.page.close();
+  } finally { pc.done(); }
+});
+
+test('Claude Code is brought up to date every time Fenix opens, for a new model comes with it', skip, async () => {
+  const pc = setUp('claude');
+  writeFileSync(join(pc.home, '.claude.json'), '{"installMethod": "native"}');
+  let version = '2.1.4', latest = '2.1.9', let_go; const slow = new Promise((r) => { let_go = r; }), ran = [];
+  const exec = async (l) => {
+    if (!/fake-claude/.test(l)) return null;
+    ran.push(l);
+    if (!/ update$/.test(l)) return { stdout: `${version} (Claude Code)` };
+    if (!latest) return { code: 1, stderr: 'Error: Failed to fetch version' };
+    if (version === latest) return { stdout: `Claude Code is up to date (${version})` };
+    await slow; version = latest;
+    return { stdout: `Successfully updated from 2.1.4 to version ${version}` };
+  };
+  try {
+    const { page, errors } = await pc.openWindow({ exec });
+    await lineOf(page, 'Checking Claude Code').waitFor();
+    let_go();
+    await lineOf(page, 'Claude Code was updated to 2.1.9').waitFor();
+    await shot(page, 'start-claude');
+    assert.equal(ran.filter((l) => / update$/.test(l)).length, 1);
+    assert.deepEqual(errors.filter((e) => !/not in the stand-in/.test(e)), []);
+    await page.reload();
+    await lineOf(page, 'Claude Code is up to date').waitFor();
+    latest = '';
+    await page.reload();
+    await lineOf(page, 'Claude Code couldn’t look for a new version').waitFor();
+    assert.match(await lineOf(page, 'Claude Code').textContent(), /Version 2\.1\.9 on this PC is used/);
+    await page.locator('#opencheck').waitFor({ state: 'hidden', timeout: 15000 });
+    await page.close();
   } finally { pc.done(); }
 });
 

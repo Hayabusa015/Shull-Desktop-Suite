@@ -31,10 +31,11 @@ export function actionLine(tool) {
 
 /**
  * One transcript (.jsonl text) as plain facts: when it started and last wrote, the tokens it used (each API
- * reply counted once, though Claude Code writes a line per content block), and what it is doing now.
+ * reply counted once, though Claude Code writes a line per content block), the exact model that answered last,
+ * and what it is doing now.
  */
 export function readTranscript(text) {
-  const out = { start: null, last: null, written: 0, context: 0, action: '', turns: 0 };
+  const out = { start: null, last: null, written: 0, context: 0, action: '', turns: 0, model: '', answered: null };
   const seen = new Set();
   for (const line of String(text ?? '').split('\n')) {
     if (!line.trim()) continue;
@@ -44,6 +45,7 @@ export function readTranscript(text) {
     if (!Number.isNaN(t)) { out.start ??= t; out.last = t; }
     const m = e.message;
     if (e.type !== 'assistant' || !m || typeof m !== 'object') continue;
+    if (/^claude-/.test(m.model)) { out.model = m.model; out.answered = t; } // Claude Code's own notes to itself say <synthetic>
     const id = m.id ?? e.requestId ?? e.uuid;
     const u = m.usage;
     if (u && !seen.has(id)) {
@@ -59,6 +61,10 @@ export function readTranscript(text) {
   }
   return out;
 }
+
+/** The exact model a run is on, from its session's log; '' until one has answered. The log of a resumed session starts
+ * with what was said in its earlier runs, perhaps on another model. */
+export const modelSince = (log, startedAt) => (log?.answered >= Date.parse(startedAt) ? log.model : '');
 
 /** The folder under ~/.claude/projects that holds this session, found by its transcript's name. */
 export async function findSessionDir(sys, sessionId, home = sys.home) {

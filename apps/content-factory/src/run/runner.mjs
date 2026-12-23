@@ -9,6 +9,7 @@ import { REFERENCE, refName } from '../create/refs.mjs';
 import { EARLIER } from '../create/earlier.mjs';
 import { CHECK_RESULT } from './doccheck.mjs';
 import { APP } from '../core/name.mjs';
+import { modelKind } from '../content/catalog.mjs';
 
 export const FILES = { ticket: 'job.json', prompt: 'prompt.md', finished: 'finished.json', receipt: 'receipt.json' };
 const ULID = /^[0-9A-HJKMNP-TV-Z]{26}$/;
@@ -210,6 +211,12 @@ export function jobActions(statusKey) {
  * PowerShell also ends a single-quoted string at the curly quotes ‘ ’ ‚ ‛ (a folder like "Matt’s Outbox"), so each is doubled too. */
 export const shellQuote = (platform, s) => (platform === 'win32' ? `'${String(s).replace(/['\u2018\u2019\u201A\u201B]/g, (c) => c + c)}'` : `'${String(s).replace(/'/g, `'\\''`)}'`);
 
+/**
+ * Python reads and writes UTF-8 in every job, as it does where WorkWork's scripts are written. Windows' own code page
+ * stopped the QA script on a "→" and reads a "—" in a spec as three other characters (the P4.2 lab, 2026-12-23).
+ */
+const utf8 = (platform) => (platform === 'win32' ? "$env:PYTHONUTF8='1'; " : '');
+
 /** A random UUID (Claude Code's --session-id wants one), so the run can be resumed exactly. */
 export const newSessionId = () => crypto.randomUUID();
 
@@ -219,7 +226,7 @@ export const newSessionId = () => crypto.randomUUID();
  * Claude Code's exit code. `--add-dir` takes any number of folders, so the instruction goes after `--`
  * or Claude Code reads it as one more folder and never starts (seen on Matt's PC, 2026-12-05).
  * `model`: the job's model (catalog MODELS), passed as `--model`, which sets it for this session only and wins over
- * Claude Code's own setting. With none, no model is named and Claude Code uses its own setting.
+ * what is saved in Claude Code. One is always named, for a saved exact version never moves on to the next (catalog MODELS).
  * `--no-chrome`: a job never needs the browser, and Claude in Chrome would load its tools and ask about them at every start.
  * `trustDir`: the outbox, when Claude Code has no saved trust for it yet (see `trustCovers`). The line then starts
  * Claude Code there first with just `/exit`: Claude Code shows its own folder-trust question once, saves Matt's
@@ -233,14 +240,14 @@ export function claudeCommandLine({ platform, claude, jobDir, promptPath, sessio
   const ask = said || (resume
     ? `Carry on with the job in ${promptPath}. Check which of its files already exist before making more.`
     : `Read the job prompt at ${promptPath} and do what it says.`) + then;
-  const m = cleanModel(model);
-  const parts = [q(claude || 'claude'), resume ? '--resume' : '--session-id', sessionId, ...(m ? ['--model', q(m)] : []), '--no-chrome', '--add-dir', q(jobDir), '--', q(ask)];
+  const on = `--model ${q(cleanModel(model) || 'opus')} --no-chrome`;
+  const parts = [q(claude || 'claude'), resume ? '--resume' : '--session-id', sessionId, on, '--add-dir', q(jobDir), '--', q(ask)];
   const run = platform === 'win32' ? `& ${parts.join(' ')}` : parts.join(' ');
   // The trust step's own exit code is not the job's: only the job's run decides how the line exits.
   const trust = !trustDir ? ''
-    : platform === 'win32' ? `Push-Location -LiteralPath ${q(trustDir)}; & ${q(claude || 'claude')} --no-chrome '/exit'; Pop-Location; `
-      : `(cd ${q(trustDir)} && ${q(claude || 'claude')} --no-chrome '/exit'); `;
-  return platform === 'win32' ? `${trust}${run}; exit $LASTEXITCODE` : `${trust}${run}; exit $?`;
+    : platform === 'win32' ? `Push-Location -LiteralPath ${q(trustDir)}; & ${q(claude || 'claude')} ${on} '/exit'; Pop-Location; `
+      : `(cd ${q(trustDir)} && ${q(claude || 'claude')} ${on} '/exit'); `;
+  return `${utf8(platform)}${trust}${run}; exit ${platform === 'win32' ? '$LASTEXITCODE' : '$?'}`;
 }
 
 /** The key the queue remembers the one-time trust question under, so it is asked once per outbox. */
@@ -248,6 +255,16 @@ export const trustKey = (dir, platform) => { const s = String(dir).replace(/\\/g
 
 /** Claude Code's own record of the folders Matt trusted (read only, never written by Content Factory). */
 export const claudeConfigPath = (sys) => sys.join(sys.home, '.claude.json');
+
+/**
+ * The kind of model Claude Code is set to on this computer (/model saves it), for jobs nobody picked one for. Only the
+ * kind: every start asks for the newest of it. Nothing saved, or nothing readable, is Opus, as in Claude Code.
+ */
+export async function usualModel(sys) {
+  let saved = '';
+  try { saved = JSON.parse((await sys.readText(sys.join(sys.home, '.claude', 'settings.json'))).replace(/^\uFEFF/, '')).model; } catch { /* none */ }
+  return cleanModel(modelKind(typeof saved === 'string' ? saved : '')) || 'opus';
+}
 
 /**
  * Does Claude Code already have saved trust that covers `dir`? Claude Code keeps it in ~/.claude.json as
@@ -391,7 +408,7 @@ export function codexCommandLine({ platform, workwork, jobDir, model, resume, as
       "$cfLogin = if ($cfCodex) { (& $cfCodex login status 2>&1 | ForEach-Object { \"$_\" }) -join ' ' }; " +
       "if ($cfCodex -and $LASTEXITCODE -eq 0 -and $cfLogin -match 'Logged in using ChatGPT') { & $cfCodex " + args +
       "; $cfResult = $LASTEXITCODE } else { Write-Warning " + fix + "; $cfResult = 1 }";
-    return cmd + (copy ? '' : '; exit $cfResult');
+    return utf8(platform) + cmd + (copy ? '' : '; exit $cfResult');
   }
   const cmd = 'if cfLogin=$(codex login status 2>&1) && printf "%s" "$cfLogin" | grep -qi "Logged in using ChatGPT"; then codex ' +
     args + '; else echo ' + fix + ' >&2; false; fi';

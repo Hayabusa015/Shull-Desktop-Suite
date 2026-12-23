@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { jobPhase, jobStages, submitButton, segments, dial, modelSelect } from '../src/core/ui.mjs';
-import { MODELS } from '../src/content/catalog.mjs';
+import { MODELS, modelKind, versionName } from '../src/content/catalog.mjs';
 import { viewCounts } from '../src/planner/plannerview.mjs';
 
 test('job statuses map to the six submission phases, from real states only', () => {
@@ -43,19 +43,23 @@ test('the view switch counts lessons in the day, week and month', () => {
 test('the model picker: every listed model, the current one selected, and a model no longer listed kept by name', () => {
   const html = modelSelect('opus');
   assert.equal((html.match(/<option/g) ?? []).length, MODELS.length);
-  assert.match(html, /<option value="opus" selected>Opus<\/option>/);
+  assert.match(html, /<option value="opus" selected>Newest Opus<\/option>/);
   assert.match(html, /data-model-pick/);
-  assert.match(modelSelect(''), /<option value="" selected>Claude Code&#39;s setting<\/option>/);
-  const old = modelSelect('claude-opus-4-6', { attrs: 'data-model-for="J1"' });
-  assert.match(old, /<option value="claude-opus-4-6" selected>claude-opus-4-6<\/option>/);
+  const old = modelSelect('claude-opus-8-1', { attrs: 'data-model-for="J1"' });
+  assert.match(old, /<option value="claude-opus-8-1" selected>Opus 8\.1<\/option>/, 'an exact version is never called the newest');
   assert.match(old, /data-model-for="J1"/);
   assert.doesNotMatch(old, /data-model-pick/);
 });
 
-test('the model list: Claude Code\'s own setting first, then aliases --model takes, each with a name and a note', () => {
-  assert.equal(MODELS[0].id, '', 'naming no model stays possible');
+test('the model list names kinds only: an exact version would stay on an old model for good', () => {
   const ids = MODELS.map((m) => m.id);
   assert.equal(new Set(ids).size, ids.length);
-  for (const m of MODELS.slice(1)) assert.match(m.id, /^[a-z0-9][a-z0-9.-]*(\[1m\])?$/);
-  for (const m of MODELS) { assert.ok(m.label); assert.ok(m.note); }
+  for (const m of MODELS) { assert.match(m.id, /^[a-z]+$/); assert.ok(m.label); assert.ok(m.note); }
+});
+
+test('a model in words, and the kind it is of', () => {
+  const words = { 'claude-opus-9-2': 'Opus 9.2', 'claude-sonnet-9-2[1m]': 'Sonnet 9.2', 'claude-haiku-8-5-20990101': 'Haiku 8.5', 'claude-fable-9': 'Fable 9', opus: 'opus', '': '' };
+  for (const [id, says] of Object.entries(words)) assert.equal(versionName(id), says);
+  const kinds = { 'claude-opus-9-1': 'opus', 'claude-opus-9-1[1m]': 'opus', 'claude-8-5-sonnet-20990101': 'sonnet', 'us.anthropic.claude-haiku-8-5-v1:0': 'haiku', 'sonnet[1m]': 'sonnet', best: 'opus', default: 'opus', opusplan: 'sonnet', '': 'opus', fable: 'fable', 'my-own-model': 'my-own-model' };
+  for (const [id, kind] of Object.entries(kinds)) assert.equal(modelKind(id), kind, id);
 });
