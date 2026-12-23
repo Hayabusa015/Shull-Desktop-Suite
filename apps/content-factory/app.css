@@ -863,14 +863,6 @@ td.drop.dropping { background: color-mix(in srgb, var(--course, var(--accent)) 1
   .main .submit { min-width: 0; max-width: 100%; }
 }
 @media (max-width: 1100px) { :root { --side: 224px; } }
-/* A short window: the menu, the limits and the status still fit without scrolling. */
-@media (max-height: 760px) and (min-width: 761px) {
-  .side { gap: 8px; }
-  .side .tab { height: 34px; }
-  .side .screen { height: 29px; }
-  .limits { padding: 8px 12px 10px; gap: 6px 12px; }
-  .statuscard { padding: 8px 12px; gap: 3px; }
-}
 /* A phone: the panel fills the screen and the places are a bar along the bottom. */
 @media (max-width: 760px) {
   .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
@@ -1263,4 +1255,22 @@ td.drop.dropping { background: color-mix(in srgb, var(--course, var(--accent)) 1
   .qdetail .pipe { grid-auto-flow: row; grid-template-columns: repeat(3,1fr); row-gap: 8px; }
   .qdetail .pipe li:nth-child(4)::before { display: none; }
   .qjtop > div { max-width: none; background: color-mix(in srgb, var(--surface) 84%, transparent); }
+}
+
+/* The limits card in the narrow menu: the names go above their bars, and the reset times are in the hover text. */
+@media (min-width: 761px) and (max-width: 1120px) {
+  .side .limits { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 10px; padding: 9px; font-size: 12px; }
+  .limits .limhead:first-child, .lim > span > i { display: none; }
+  .limits .limwho { grid-column: 1 / -1; margin-bottom: -3px; color: var(--text-2); }
+}
+/* A short window: the menu, the limits and the status still fit without scrolling. */
+@media (max-height: 800px) and (min-width: 761px) {
+  .side { gap: 8px; padding-top: 10px; }
+  .side .brand { padding-block: 0; }
+  .side .places { gap: 1px; }
+  .side .tab { height: 34px; }
+  .side .screens { margin-bottom: 2px; }
+  .side .screen { min-height: 27px; padding-block: 3px; }
+  .limits { padding-block: 7px 9px; row-gap: 5px; }
+  .statuscard { padding-block: 7px; gap: 2px; }
 }

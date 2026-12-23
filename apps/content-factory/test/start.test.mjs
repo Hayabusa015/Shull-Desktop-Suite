@@ -97,7 +97,8 @@ test('an older File Butler is replaced when Fenix opens, with nothing to press',
     return { code: 1 };
   };
   // The window as it is published: it names the File Butler that belongs to it.
-  const stamped = await browser.newContext();
+  // No wing opening: it would outlast this pretend update.
+  const stamped = await browser.newContext({ reducedMotion: 'reduce' });
   await stamped.route('**/build-info.mjs', (r) => r.fulfill({ contentType: 'text/javascript', body: `export const BUILD = ${JSON.stringify({ version: '1', commit: 'c'.repeat(40), committedAt: '2026-12-23T00:00:00Z', publishedAt: '2026-12-23T00:00:00Z', engine: { version: '0.9.1', url: 'https://github.com/x/y/Setup.exe', sha256, size: 9 } })};` }));
   pc.browser = { newPage: (o) => stamped.newPage(o).catch(() => stamped.newPage()) };
   try {
