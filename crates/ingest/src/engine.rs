@@ -77,12 +77,22 @@ impl Engine {
     pub fn poke(&self, p: PathBuf) {
         let _ = self.wake.send(p);
     }
+
+    /// Tell it to stop. Doesn't wait until it has: dropping it does.
+    pub fn stop(&self) {
+        self.stop.store(true, Ordering::SeqCst);
+        let _ = self.wake.send(PathBuf::new());
+    }
+
+    /// It was told to stop.
+    pub fn stopping(&self) -> bool {
+        self.stop.load(Ordering::SeqCst)
+    }
 }
 
 impl Drop for Engine {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::SeqCst);
-        let _ = self.wake.send(PathBuf::new());
+        self.stop();
         if let Some(h) = self.handle.take() {
             let _ = h.join();
         }
@@ -165,6 +175,16 @@ fn changes_elsewhere(db: &file_registry::ProfileDb) -> i64 {
 }
 
 pub fn start(setup: EngineSetup, notify_ui: Notify) -> Engine {
+    start_after(None, setup, notify_ui)
+}
+
+/// Start a library's watcher in place of `old`. Two never work on one library at the same time: the new
+/// one begins when the old one has stopped. It waits for that in its own thread, since the old one may be
+/// reading the whole library just now, and everything on screen waits for whoever calls this.
+pub fn start_after(old: Option<Engine>, setup: EngineSetup, notify_ui: Notify) -> Engine {
+    if let Some(e) = &old {
+        e.stop();
+    }
     let stop = Arc::new(AtomicBool::new(false));
     let (tx, rx) = channel::<PathBuf>();
     let wake = tx.clone();
@@ -172,6 +192,11 @@ pub fn start(setup: EngineSetup, notify_ui: Notify) -> Engine {
     let handle = std::thread::Builder::new()
         .name(format!("ingest-{}", setup.profile_id))
         .spawn(move || {
+            drop(old);
+            let stopping = || stop2.load(Ordering::SeqCst);
+            if stopping() {
+                return;
+            }
             let EngineSetup { profile_id, db, library, pack, thresholds, folders } = setup;
             let emit = |kind: &str, summary: String| notify_ui(EngineEvent { profile_id: profile_id.clone(), kind: kind.into(), summary });
             let release = RecycleBin;
@@ -199,6 +224,9 @@ pub fn start(setup: EngineSetup, notify_ui: Notify) -> Engine {
                 }
             };
             sweep(&db);
+            if stopping() {
+                return;
+            }
             let ctx = Ctx { db: &db, lib: &library, pack: pack.as_ref(), thresholds, release: &release, opts: Options::default() };
 
             // 3. Watch. A folder that can't be watched is reported, never silently skipped.
@@ -292,7 +320,7 @@ pub fn start(setup: EngineSetup, notify_ui: Notify) -> Engine {
             // Saves that were interrupted, or only waited for Google Drive, are gone on with.
             let shull = || ctx.pack.and_then(|pack| crate::jobs::filing::shull_science_in_use(ctx.db, pack));
             let go_on = |retries: &mut Retries| {
-                let done = crate::jobs::filing::file_waiting(&ctx, shull, |job| retries.due(job, Instant::now()));
+                let done = crate::jobs::filing::file_waiting(&ctx, shull, |job| !stopping() && retries.due(job, Instant::now()));
                 for f in &done {
                     let id = &f.job_id[f.job_id.len().saturating_sub(6)..];
                     if f.state == "filed" {
@@ -311,14 +339,14 @@ pub fn start(setup: EngineSetup, notify_ui: Notify) -> Engine {
             let mut again: HashMap<PathBuf, u32> = HashMap::new();
             let (mut last_reconcile, mut last_index, mut last_look) = (Instant::now(), Instant::now(), Instant::now());
 
-            while !stop2.load(Ordering::SeqCst) {
+            while !stopping() {
                 match rx.recv_timeout(Duration::from_millis(250)) {
                     Ok(p) if !p.as_os_str().is_empty() => queue(p, &mut pending),
                     Ok(_) => {}
                     Err(RecvTimeoutError::Disconnected) => break,
                     Err(RecvTimeoutError::Timeout) => {}
                 }
-                if stop2.load(Ordering::SeqCst) {
+                if stopping() {
                     break;
                 }
                 if last_look.elapsed() >= LOOK_EVERY {
@@ -344,6 +372,9 @@ pub fn start(setup: EngineSetup, notify_ui: Notify) -> Engine {
                 let now = Instant::now();
                 let due: Vec<PathBuf> = pending.iter().filter(|(_, (_, at))| *at <= now).map(|(p, _)| p.clone()).collect();
                 for p in due {
+                    if stopping() {
+                        break; // the rest waits where it is for the next watcher
+                    }
                     let Some(f) = owner(&p) else {
                         pending.remove(&p);
                         continue;

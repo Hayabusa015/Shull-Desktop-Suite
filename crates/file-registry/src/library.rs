@@ -116,6 +116,7 @@ pub struct Properties {
     pub item_count: u64,
 }
 
+#[derive(Debug, Clone)]
 pub struct Library {
     root: PathBuf,
     /// The folder `.butler` is in: the library itself or, for a library in Google Drive, a folder on

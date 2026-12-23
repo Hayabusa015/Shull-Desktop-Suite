@@ -1,14 +1,15 @@
 //! Phase 3 commands: version history, restore, pin, the Revisions view, and the Duplicates view.
 //! Profile data only through `AppState::active()`.
 
+use crate::commands::{apart, change, off_thread, revs};
 use crate::state::AppState;
 use ingest::duplicates::{self, CleanupPlan, CleanupResult, Duplicates, KeepChoice};
-use ingest::resources::{self, FileHistory, RecentRevision, Revs};
+use ingest::resources::{self, FileHistory, RecentRevision};
 use ingest::txn::RecycleBin;
-use settings::ProfileKind;
+use settings::OpenProfile;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
-use tauri::State;
+use tauri::{AppHandle, State};
 
 type Cmd<T> = Result<T, String>;
 type S<'a> = State<'a, Mutex<AppState>>;
@@ -17,28 +18,18 @@ fn lock<'a>(s: &'a S) -> std::sync::MutexGuard<'a, AppState> {
     s.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-fn with_revs<T>(s: &AppState, f: impl FnOnce(&Revs) -> Result<T, String>) -> Result<T, String> {
-    let p = s.active()?;
-    let release = RecycleBin;
-    let pack = (p.kind == ProfileKind::Teaching).then_some(&s.pack);
-    f(&Revs {
-        db: &p.db,
-        lib: &p.library,
-        pack,
-        release: &release,
-    })
-}
-
 #[tauri::command]
 pub fn file_history(state: S, path: String) -> Cmd<Option<FileHistory>> {
-    with_revs(&lock(&state), |r| resources::history(r, &path))
+    let s = lock(&state);
+    resources::history(&revs(s.active()?, &s.pack), &path)
 }
 
 #[tauri::command]
-pub fn revision_restore(state: S, revision_id: String) -> Cmd<String> {
-    with_revs(&lock(&state), |r| {
-        resources::restore(r, &revision_id, resources::stamping_enabled(r.db))
+pub async fn revision_restore(app: AppHandle, revision_id: String) -> Cmd<String> {
+    change(app, move |p, pack| {
+        resources::restore(&revs(p, pack), &revision_id, resources::stamping_enabled(&p.db))
     })
+    .await
 }
 
 #[tauri::command]
@@ -71,68 +62,70 @@ pub fn stamping_set(state: S, on: bool) -> Cmd<()> {
     resources::set_stamping(&lock(&state).active()?.db, on).map_err(|e| e.to_string())
 }
 
-/// Runs off the window's thread: the first look at a large (or Google Drive) library reads every file.
-#[tauri::command]
-pub async fn duplicates_list(app: tauri::AppHandle) -> Cmd<Duplicates> {
-    tauri::async_runtime::spawn_blocking(move || {
-        use tauri::Manager;
-        let state = app.state::<Mutex<AppState>>();
-        let s = state.lock().unwrap_or_else(|p| p.into_inner());
-        let p = s.active()?;
+/// Look for identical files. The first look at a large (or Google Drive) library reads every file, and each
+/// one goes through all its folders, so nothing else waits for it. They take turns, though: the screens ask
+/// for one after every document that's filed.
+async fn look<T: Send + 'static>(
+    app: AppHandle,
+    f: impl FnOnce(&OpenProfile) -> Cmd<T> + Send + 'static,
+) -> Cmd<T> {
+    static TURN: Mutex<()> = Mutex::new(());
+    off_thread(move || {
+        let _turn = TURN.lock().unwrap_or_else(|p| p.into_inner());
+        let (p, _) = apart(&app)?;
         let _ = ingest::index::refresh(&p.db, &p.library);
-        duplicates::list(&p.db, &p.library)
+        f(&p)
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn duplicate_put_back(state: S, item_id: String) -> Cmd<String> {
-    let s = lock(&state);
-    let p = s.active()?;
-    duplicates::put_back(&p.db, &p.library, &item_id, &RecycleBin)
+pub async fn duplicates_list(app: AppHandle) -> Cmd<Duplicates> {
+    look(app, |p| duplicates::list(&p.db, &p.library)).await
 }
 
 #[tauri::command]
-pub fn duplicates_recycle(state: S, item_ids: Vec<String>) -> Cmd<u32> {
-    let s = lock(&state);
-    let p = s.active()?;
-    duplicates::recycle(&p.db, &p.library, &item_ids, &RecycleBin)
+pub async fn duplicate_put_back(app: AppHandle, item_id: String) -> Cmd<String> {
+    change(app, move |p, _| {
+        duplicates::put_back(&p.db, &p.library, &item_id, &RecycleBin)
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn duplicates_keep_one(state: S, sha256: String, keep: String) -> Cmd<u32> {
-    let s = lock(&state);
-    let p = s.active()?;
-    duplicates::keep_one(&p.db, &p.library, &sha256, &keep, &RecycleBin)
+pub async fn duplicates_recycle(app: AppHandle, item_ids: Vec<String>) -> Cmd<u32> {
+    change(app, move |p, _| {
+        duplicates::recycle(&p.db, &p.library, &item_ids, &RecycleBin)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn duplicates_keep_one(
+    app: AppHandle,
+    sha256: String,
+    keep: String,
+) -> Cmd<u32> {
+    change(app, move |p, _| {
+        duplicates::keep_one(&p.db, &p.library, &sha256, &keep, &RecycleBin)
+    })
+    .await
 }
 
 /// The automatic plan for every identical group: which copy stays, what goes, space freed.
 #[tauri::command]
-pub async fn duplicates_cleanup_plan(app: tauri::AppHandle) -> Cmd<CleanupPlan> {
-    tauri::async_runtime::spawn_blocking(move || {
-        use tauri::Manager;
-        let state = app.state::<Mutex<AppState>>();
-        let s = state.lock().unwrap_or_else(|p| p.into_inner());
-        let p = s.active()?;
-        let _ = ingest::index::refresh(&p.db, &p.library);
-        duplicates::cleanup_plan(&p.db, &p.library)
-    })
-    .await
-    .map_err(|e| e.to_string())?
+pub async fn duplicates_cleanup_plan(app: AppHandle) -> Cmd<CleanupPlan> {
+    look(app, |p| duplicates::cleanup_plan(&p.db, &p.library)).await
 }
 
 /// Clean up every group at once (each copy re-checked first; everything to the Recycle Bin).
 #[tauri::command]
 pub async fn duplicates_cleanup(
-    app: tauri::AppHandle,
+    app: AppHandle,
     choices: Vec<KeepChoice>,
 ) -> Cmd<CleanupResult> {
-    tauri::async_runtime::spawn_blocking(move || {
-        use tauri::{Emitter, Manager};
-        let state = app.state::<Mutex<AppState>>();
-        let s = state.lock().unwrap_or_else(|p| p.into_inner());
-        let p = s.active()?;
+    change(app.clone(), move |p, _| {
+        use tauri::Emitter;
         Ok(duplicates::cleanup_apply(
             &p.db,
             &p.library,
@@ -147,5 +140,4 @@ pub async fn duplicates_cleanup(
         ))
     })
     .await
-    .map_err(|e| e.to_string())?
 }

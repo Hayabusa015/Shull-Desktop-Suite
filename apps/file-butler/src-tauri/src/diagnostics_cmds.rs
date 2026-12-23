@@ -105,7 +105,7 @@ pub fn diagnostics_save(app: AppHandle, state: S) -> Result<String, String> {
 
 /// Show the saved report in Explorer.
 #[tauri::command]
-pub fn diagnostics_reveal(path: String) -> Result<(), String> {
+pub async fn diagnostics_reveal(path: String) -> Result<(), String> {
     let p = std::path::PathBuf::from(&path);
     // Only our own reports: this is not a general "reveal any path" command.
     let ok = p
@@ -115,5 +115,8 @@ pub fn diagnostics_reveal(path: String) -> Result<(), String> {
     if !ok || !p.is_file() {
         return Err("That isn't a diagnostics report from Nest".into());
     }
-    tauri_plugin_opener::reveal_item_in_dir(p).map_err(|e| e.to_string())
+    crate::commands::off_thread(move || {
+        tauri_plugin_opener::reveal_item_in_dir(p).map_err(|e| e.to_string())
+    })
+    .await
 }

@@ -1,14 +1,15 @@
 //! Commands for watched folders, the Inbox, rules and thresholds (Phase 2). Profile data is reached
 //! only through `AppState::active()`.
 
+use crate::commands::{apart, change, off_thread, rules};
 use crate::state::AppState;
-use classify::Thresholds;
+use classify::{RulePack, Thresholds};
 use file_registry::Route;
 use ingest::pipeline::{Ctx, FileTarget, InboxItem, Outcome, WatchedFolder};
 use ingest::rules::UserRule;
 use ingest::txn::{Options, RecycleBin};
 use serde::Serialize;
-use settings::ProfileKind;
+use settings::{OpenProfile, ProfileKind};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager, State};
@@ -168,16 +169,15 @@ pub fn watched_remove(state: S, id: String) -> Cmd<()> {
 }
 
 pub(crate) fn with_ctx<T>(
-    s: &AppState,
+    p: &OpenProfile,
+    pack: &RulePack,
     f: impl FnOnce(&Ctx) -> Result<T, String>,
 ) -> Result<T, String> {
-    let p = s.active()?;
     let release = RecycleBin;
-    let pack = (p.kind == ProfileKind::Teaching).then_some(&s.pack);
     let ctx = Ctx {
         db: &p.db,
         lib: &p.library,
-        pack,
+        pack: rules(p, pack),
         thresholds: ingest::watched::thresholds(&p.db),
         release: &release,
         opts: Options::default(),
@@ -191,27 +191,31 @@ pub fn inbox_list(state: S) -> Cmd<Vec<InboxItem>> {
 }
 
 #[tauri::command]
-pub fn inbox_preview(state: S, id: String, target: FileTarget) -> Cmd<Route> {
-    let s = lock(&state);
-    with_ctx(&s, |ctx| ingest::preview(ctx, &id, &target))
+pub async fn inbox_preview(app: AppHandle, id: String, target: FileTarget) -> Cmd<Route> {
+    off_thread(move || {
+        let (p, pack) = apart(&app)?;
+        with_ctx(&p, &pack, |ctx| ingest::preview(ctx, &id, &target))
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn inbox_file(state: S, id: String, target: FileTarget) -> Cmd<Outcome> {
-    let mut s = lock(&state);
-    let out = with_ctx(&s, |ctx| ingest::file_item(ctx, &id, &target))?;
-    // A new "remember" rule changes what the watcher should do with files already waiting.
-    if matches!(
-        target,
-        FileTarget::Folder {
-            remember_extension: true,
-            ..
+pub async fn inbox_file(app: AppHandle, id: String, target: FileTarget) -> Cmd<Outcome> {
+    change(app.clone(), move |p, pack| {
+        let out = with_ctx(p, pack, |ctx| ingest::file_item(ctx, &id, &target))?;
+        // A new "remember" rule changes what the watcher should do with files already waiting.
+        if matches!(
+            target,
+            FileTarget::Folder {
+                remember_extension: true,
+                ..
+            }
+        ) {
+            lock(&app.state()).restart_engine(&p.id);
         }
-    ) {
-        let pid = s.active()?.id.clone();
-        s.restart_engine(&pid);
-    }
-    Ok(out)
+        Ok(out)
+    })
+    .await
 }
 
 /// The waiting files in groups, to decide many at once (0.6.1).
@@ -242,12 +246,10 @@ pub async fn inbox_file_many(
     ids: Vec<String>,
     target: ingest::inbox_groups::ManyTarget,
 ) -> Cmd<ingest::inbox_groups::ManyResult> {
-    tauri::async_runtime::spawn_blocking(move || {
+    change(app.clone(), move |p, pack| {
         use tauri::Emitter;
-        let state = app.state::<Mutex<AppState>>();
-        let s = state.lock().unwrap_or_else(|p| p.into_inner());
-        let items = ingest::inbox(&s.active()?.db).map_err(|e| e.to_string())?;
-        let r = with_ctx(&s, |ctx| {
+        let items = ingest::inbox(&p.db).map_err(|e| e.to_string())?;
+        let r = with_ctx(p, pack, |ctx| {
             Ok(ingest::inbox_groups::file_many(
                 ctx,
                 &items,
@@ -259,7 +261,7 @@ pub async fn inbox_file_many(
             ))
         })?;
         if r.filed > 0 {
-            let _ = s.active()?.db.log_activity(
+            let _ = p.db.log_activity(
                 "ingest.filed_many",
                 &format!(
                     "Filed {} waiting file{} in one go",
@@ -272,7 +274,6 @@ pub async fn inbox_file_many(
         Ok(r)
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 /// Leave many waiting files where they are.

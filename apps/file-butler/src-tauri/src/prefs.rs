@@ -54,6 +54,9 @@ pub fn load(store: &settings::AppStore) -> Preferences {
 
 /// Show a Windows notification for a background event, if the user wants one and the window isn't
 /// already in front. Notifications carry the summary only (file names, never document content).
+///
+/// Only the window's thread knows whether the window is in front, and it's busy whenever a command waits
+/// for the worker that reports this. So the rest happens there when it gets to it: no worker waits for it.
 pub fn notify_event(app: &AppHandle, kind: &str, summary: &str) {
     let Some(p) = app
         .try_state::<Prefs>()
@@ -70,25 +73,27 @@ pub fn notify_event(app: &AppHandle, kind: &str, summary: &str) {
     if !wanted {
         return;
     }
-    let in_front = app
-        .get_webview_window("main")
-        .map(|w| w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false))
-        .unwrap_or(false);
-    if in_front {
-        return;
-    }
     let title = match kind {
         "review" => "A file needs a decision",
         "filed" => "Filed",
         "revised" => "New version kept",
         _ => "Backup",
     };
-    let _ = app
-        .notification()
-        .builder()
-        .title(title)
-        .body(summary)
-        .show();
+    let (handle, summary) = (app.clone(), summary.to_string());
+    let _ = app.run_on_main_thread(move || {
+        let in_front = handle
+            .get_webview_window("main")
+            .map(|w| w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false))
+            .unwrap_or(false);
+        if !in_front {
+            let _ = handle
+                .notification()
+                .builder()
+                .title(title)
+                .body(summary)
+                .show();
+        }
+    });
 }
 
 type S<'a> = State<'a, std::sync::Mutex<crate::state::AppState>>;

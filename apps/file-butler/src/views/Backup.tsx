@@ -9,6 +9,7 @@ import type { BackupView, NewerInBackup } from '@shull/shared-types';
 import { api, isLive, pickFolder } from '../api';
 import { AsyncButton } from '../components/AsyncButton';
 import { ConfirmDialog } from '../components/Dialogs';
+import { Loading } from '../components/Loading';
 import { invalidate } from '../lib/cache';
 import { whenIso } from '../lib/format';
 import { backupSummary } from '../lib/backup';
@@ -31,7 +32,7 @@ export function Backup({ notify, onChanged }: { notify: (m: string) => void; onC
   const [confirmOff, setConfirmOff] = useState(false);
   const load = () => api.backupView().then((x) => { setV(x); setRoot((r) => r || x.driveRoots[0] || ''); onChanged(); }).catch((e) => notify(String(e)));
   useEffect(() => { load(); const t = setInterval(load, 5000); return () => clearInterval(t); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!v) return <div className="route-note">Loading…</div>;
+  if (!v) return <Loading />;
   const s = v.status;
   const d = s.destination;
   const sum = backupSummary(s);

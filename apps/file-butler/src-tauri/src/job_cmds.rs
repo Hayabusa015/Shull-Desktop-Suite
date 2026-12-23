@@ -2,12 +2,14 @@
 //! (playbook A3), the File command and the SHULL Science folder it copies into (playbook A4,
 //! ADR-0023 Part 1).
 
+use crate::commands::{apart, change, off_thread};
 use crate::state::AppState;
+use classify::RulePack;
 use ingest::jobs::filing::{self, FiledBadge, Filing};
 use ingest::jobs::Job;
 use serde::Serialize;
-use settings::ProfileKind;
-use std::path::PathBuf;
+use settings::{AppStore, OpenProfile, ProfileKind};
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{ipc::Channel, AppHandle, Manager, State};
 use ts_rs::TS;
@@ -60,48 +62,57 @@ pub fn outbox_check(state: S) -> Cmd<String> {
 
 /// Watch this folder as the Content Factory outbox (None: stop watching it).
 #[tauri::command]
-pub fn outbox_set(app: AppHandle, state: S, path: Option<String>) -> Cmd<OutboxInfo> {
-    let mut s = lock(&state);
-    let (id, teaching, old) = {
-        let p = s.active()?;
-        (
-            p.id.clone(),
-            p.kind == ProfileKind::Teaching,
-            ingest::jobs::outbox(&p.db).map(|o| o.0),
-        )
-    };
-    if !teaching {
+pub async fn outbox_set(app: AppHandle, path: Option<String>) -> Cmd<OutboxInfo> {
+    off_thread(move || watch_outbox(&app, path)).await
+}
+
+fn watch_outbox(app: &AppHandle, path: Option<String>) -> Cmd<OutboxInfo> {
+    let (p, _) = apart(app)?;
+    if p.kind != ProfileKind::Teaching {
         return Err("Fenix jobs are filed by a teaching profile.".into());
     }
-    if let Some(p) = &path {
-        let dir = std::path::Path::new(p);
+    let old = ingest::jobs::outbox(&p.db).map(|o| o.0);
+    let state = app.state();
+    let mut s = lock(&state);
+    if let Some(new) = &path {
+        let dir = Path::new(new);
         s.outside_links(dir)?;
         if !dir.is_dir() {
-            return Err(format!("{p} isn't a folder."));
+            return Err(format!("{new} isn't a folder."));
         }
-        if let Some(why) = crate::ingest_cmds::denied(&app, dir) {
-            return Err(format!("{p} can't be watched: {why}."));
+        if let Some(why) = crate::ingest_cmds::denied(app, dir) {
+            return Err(format!("{new} can't be watched: {why}."));
         }
     }
-    if old.is_some() && old == path {
-        drop(s);
-        return outbox_get(state);
+    if old.is_none() || old != path {
+        if old.is_some() {
+            // Another library may have the old outbox next: be done with it first, the app going on meanwhile.
+            let watcher = s.take_engine(&p.id);
+            drop(s);
+            drop(watcher);
+            s = lock(&state);
+        }
+        let done = swap_outbox(&s.store, &p, old.as_deref(), path.as_deref());
+        s.restart_engine(&p.id);
+        done?;
     }
-    if let Some(o) = &old {
-        s.store.release_watch(o).map_err(|e| e.to_string())?;
+    drop(s);
+    outbox_get(state)
+}
+
+fn swap_outbox(store: &AppStore, p: &OpenProfile, old: Option<&str>, new: Option<&str>) -> Cmd<()> {
+    if let Some(o) = old {
+        store.release_watch(o).map_err(|e| e.to_string())?;
     }
-    if let Some(p) = &path {
-        if let Err(e) = s.store.claim_watch(std::path::Path::new(p), &id) {
-            if let Some(o) = &old {
-                let _ = s.store.claim_watch(std::path::Path::new(o), &id);
+    if let Some(n) = new {
+        if let Err(e) = store.claim_watch(Path::new(n), &p.id) {
+            if let Some(o) = old {
+                let _ = store.claim_watch(Path::new(o), &p.id);
             }
             return Err(e.to_string());
         }
     }
-    ingest::jobs::set_outbox(&s.active()?.db, path.as_deref()).map_err(|e| e.to_string())?;
-    s.restart_engine(&id);
-    drop(s);
-    outbox_get(state)
+    ingest::jobs::set_outbox(&p.db, new).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -123,40 +134,43 @@ pub struct ShullScienceInfo {
     pub teaching: bool,
 }
 
-/// The SHULL Science folder filing uses: the one chosen in Settings, else one found automatically.
-fn shull_science_in_use(s: &AppState) -> Cmd<(Option<String>, Option<PathBuf>)> {
-    let p = s.active()?;
+/// The SHULL Science folder filing uses: the one chosen in Settings, else one found automatically. That is
+/// looked for under every drive letter, which can take long (see `backup_view`).
+fn shull_science_in_use(p: &OpenProfile, pack: &RulePack) -> (Option<String>, Option<PathBuf>) {
     if p.library.is_in_drive() {
-        return Ok((None, Some(p.library.root().to_path_buf()))); // the library is that folder
+        return (None, Some(p.library.root().to_path_buf())); // the library is that folder
     }
     let chosen = filing::shull_science(&p.db);
-    let use_ = filing::shull_science_in_use(&p.db, &s.pack);
-    Ok((chosen, use_))
+    let use_ = filing::shull_science_in_use(&p.db, pack);
+    (chosen, use_)
 }
 
 #[tauri::command]
-pub fn shull_science_get(state: S) -> Cmd<ShullScienceInfo> {
-    let s = lock(&state);
-    let teaching = s.active()?.kind == ProfileKind::Teaching;
-    let (chosen, in_use) = shull_science_in_use(&s)?;
-    let detected = filing::detect_shull_science(&s.pack).map(|d| d.to_string_lossy().to_string());
-    let problem = match &in_use {
-        None => Some("No SHULL Science folder found. Is Google Drive for Desktop running? Choose the folder to file into.".to_string()),
-        Some(d) => filing::check_shull_science(d, &s.pack).err(),
-    };
-    Ok(ShullScienceInfo {
-        path: chosen,
-        detected,
-        problem,
-        teaching,
+pub async fn shull_science_get(app: AppHandle) -> Cmd<ShullScienceInfo> {
+    off_thread(move || {
+        let (p, pack) = apart(&app)?;
+        let (chosen, in_use) = shull_science_in_use(&p, &pack);
+        let detected = filing::detect_shull_science(&pack).map(|d| d.to_string_lossy().to_string());
+        let problem = match &in_use {
+            None => Some("No SHULL Science folder found. Is Google Drive for Desktop running? Choose the folder to file into.".to_string()),
+            Some(d) => filing::check_shull_science(d, &pack).err(),
+        };
+        Ok(ShullScienceInfo {
+            path: chosen,
+            detected,
+            problem,
+            teaching: p.kind == ProfileKind::Teaching,
+        })
     })
+    .await
 }
 
 /// Choose the SHULL Science folder (None: find it automatically). It must hold `_Brand` and the three
 /// course folders.
 #[tauri::command]
-pub fn shull_science_set(state: S, path: Option<String>) -> Cmd<ShullScienceInfo> {
+pub async fn shull_science_set(app: AppHandle, path: Option<String>) -> Cmd<ShullScienceInfo> {
     {
+        let state = app.state();
         let s = lock(&state);
         let p = s.active()?;
         if p.kind != ProfileKind::Teaching {
@@ -167,7 +181,7 @@ pub fn shull_science_set(state: S, path: Option<String>) -> Cmd<ShullScienceInfo
         }
         filing::set_shull_science(&p.db, path.as_deref()).map_err(|e| e.to_string())?;
     }
-    shull_science_get(state)
+    shull_science_get(app).await
 }
 
 /// The File button, and Try again: file a Ready job on this PC and in SHULL Science.
@@ -177,15 +191,9 @@ pub async fn jobs_file(
     job_id: String,
     on_progress: Channel<[usize; 3]>,
 ) -> Cmd<Filing> {
-    let profile_id = lock(&app.state()).active()?.id.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let state = app.state();
-        let s = lock(&state);
-        if s.active()?.id != profile_id {
-            return Err("The library changed. Select the job again.".into());
-        }
-        let (_, drive) = shull_science_in_use(&s)?;
-        crate::ingest_cmds::with_ctx(&s, |ctx| {
+    change(app, move |p, pack| {
+        let (_, drive) = shull_science_in_use(p, pack);
+        crate::ingest_cmds::with_ctx(p, pack, |ctx| {
             filing::file_job_observed(ctx, drive.as_deref(), &job_id, Vec::new(), &|counts| {
                 // The view can close while the copies are being verified.
                 let _ = on_progress.send(counts);
@@ -193,13 +201,15 @@ pub async fn jobs_file(
         })
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 /// The Filed badge for a library file (None when no job filed it).
 #[tauri::command]
-pub fn filed_badge(state: S, path: String) -> Cmd<Option<FiledBadge>> {
-    let s = lock(&state);
-    let (_, drive) = shull_science_in_use(&s)?;
-    filing::filed_badge(&s.active()?.db, drive.as_deref(), &path)
+pub async fn filed_badge(app: AppHandle, path: String) -> Cmd<Option<FiledBadge>> {
+    off_thread(move || {
+        let (p, pack) = apart(&app)?;
+        let (_, drive) = shull_science_in_use(&p, &pack);
+        filing::filed_badge(&p.db, drive.as_deref(), &path)
+    })
+    .await
 }

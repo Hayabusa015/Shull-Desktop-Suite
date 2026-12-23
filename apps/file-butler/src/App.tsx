@@ -6,7 +6,8 @@ import { api, type SyncInfo, isLive, where, onExternalDrop, onIngest, onProfileC
 import { hear, tell } from './link';
 import { MotionConfig, AnimatePresence, motion } from 'motion/react';
 import { DndProvider, useDnd, type DragPayload } from './lib/dnd';
-import { invalidate } from './lib/cache';
+import { count, invalidate } from './lib/cache';
+import { oneAtATime } from './lib/turns';
 import { useSmoothScroll } from './lib/smooth';
 import { readPref, writePref } from './lib/prefs';
 import { TitleBar, type View } from './components/TitleBar';
@@ -133,30 +134,37 @@ export function App() {
     const timer = window.setInterval(refresh, 5000);
     return () => { live = false; clearInterval(timer); };
   }, [active?.id, active?.inDrive]);
+  // An answer about a library that was left meanwhile doesn't count.
+  const openNow = useRef<string>();
+  openNow.current = active?.id;
+  const aboutThis = <T,>(use: (x: T) => void) => { const id = active?.id; return (x: T) => { if (openNow.current === id) use(x); }; };
   // Is Google Drive open, and has everything new reached Google?
-  const checkHome = useCallback(() => { if (active?.inDrive) api.homeStatus().then(setHome).catch(() => {}); }, [active?.id, active?.inDrive]);
+  const checkHome = useMemo(() => oneAtATime(async () => { if (active?.inDrive) await api.homeStatus().then(aboutThis(setHome)); }), [active?.id, active?.inDrive]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     checkHome();
     const timer = window.setInterval(checkHome, 20_000);
     return () => clearInterval(timer);
   }, [checkHome]);
 
-  const backupRequest = useRef(0);
   useEffect(() => { setBackup(null); }, [active?.id]);
+  // The whole library is looked through for these.
+  const lookThrough = useMemo(() => oneAtATime(async () => {
+    if (!active) return;
+    await Promise.allSettled([
+      count(active.id, '').then(aboutThis((x) => setFiles(x.files))),
+      api.duplicates().then(aboutThis((d) => setDupes(d.quarantined.length + d.groups.length))),
+      active.inDrive ? null : api.backupView().then(aboutThis((b) => setBackup(b.status)), aboutThis(() => setBackup(null))),
+    ]);
+  }), [active?.id, active?.inDrive]); // eslint-disable-line react-hooks/exhaustive-deps
   const refreshStatus = useCallback(() => {
     if (!active) return;
     api.intake().then((s) => { setIntake(s); setInbox(s.inbox); }).catch(() => {});
     if (active.kind === 'teaching') api.jobsList().then((j) => setReady(j.filter((x) => x.state === 'ready').length)).catch(() => {}); else setReady(0);
-    api.summary('').then((x) => setFiles(x.files)).catch(() => {});
-    api.duplicates().then((d) => setDupes(d.quarantined.length + d.groups.length)).catch(() => {});
-    if (active.inDrive) { checkHome(); return; }
-    const request = ++backupRequest.current;
-    api.backupView().then((b) => {
-      if (backupRequest.current === request) setBackup(b.status);
-    }).catch(() => { if (backupRequest.current === request) setBackup(null); });
-  }, [active?.id, checkHome]); // eslint-disable-line react-hooks/exhaustive-deps
+    lookThrough();
+    checkHome();
+  }, [active?.id, checkHome, lookThrough]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { refreshStatus(); }, [refreshStatus]);
-  // The whole database is read for this, and nothing else answers meanwhile: when a library opens, not at every document.
+  // The whole database is read for this: when a library opens, not at every document.
   const checkDatabase = useCallback(() => { if (active) api.integrity().then(setDatabase).catch(() => {}); }, [active?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setDatabase(null); checkDatabase(); }, [checkDatabase]);
   useEffect(() => { if (active) api.prefs().then(setPrefs).catch(() => {}); }, [active?.id]); // eslint-disable-line react-hooks/exhaustive-deps

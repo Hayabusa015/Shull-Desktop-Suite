@@ -1,11 +1,11 @@
 //! Find & Import commands. Scanning and importing run off the UI thread and report progress as
 //! "import-progress" events. Only folders the user picks are read (ADR-0007).
 
+use crate::commands::{apart, change, off_thread, revs, rules};
 use crate::state::AppState;
 use ingest::import_wizard::{self, ExecuteRequest, ImportPlan, ImportReport, ScanRoot};
 use ingest::txn::RecycleBin;
 use serde::Serialize;
-use settings::ProfileKind;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager};
@@ -32,9 +32,14 @@ pub struct ImportProgress {
     pub current: String,
 }
 
-/// Places worth offering: Downloads, Google Drive for Desktop, and other drives (flash drives).
+/// Places worth offering: Downloads, Google Drive for Desktop, and other drives (flash drives). Looks under
+/// every drive letter, which can take long (see `backup_view`).
 #[tauri::command]
-pub fn import_sources(app: AppHandle) -> Result<Vec<ImportSource>, String> {
+pub async fn import_sources(app: AppHandle) -> Result<Vec<ImportSource>, String> {
+    off_thread(move || sources(&app)).await
+}
+
+fn sources(app: &AppHandle) -> Result<Vec<ImportSource>, String> {
     let mut out = Vec::new();
     // Windows always reports Downloads; elsewhere fall back to <home>/Downloads.
     let downloads = app
@@ -177,35 +182,30 @@ pub async fn import_scan(
         s.active()?.library.root().to_path_buf()
     };
     let app2 = app.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    off_thread(move || {
         let (found, truncated, online_only) =
             import_wizard::scan_counting(&checked, &lib_root, include_images, &|n, cur| {
                 emit(&app2, "scan", n, 0, cur)
             });
         emit(&app2, "plan", found.len(), found.len(), "");
+        let (p, pack) = apart(&app2)?;
+        let _ = ingest::index::refresh(&p.db, &p.library);
+        let mut plan = import_wizard::plan(
+            &p.db,
+            &p.library,
+            rules(&p, &pack),
+            ingest::watched::thresholds(&p.db),
+            checked,
+            found,
+            truncated,
+        );
+        plan.online_only = online_only;
         let st = app2.state::<Mutex<AppState>>();
         let mut s = st.lock().unwrap_or_else(|p| p.into_inner());
-        let plan = {
-            let p = s.active()?;
-            let _ = ingest::index::refresh(&p.db, &p.library);
-            let pack = (p.kind == ProfileKind::Teaching).then_some(&s.pack);
-            let mut plan = import_wizard::plan(
-                &p.db,
-                &p.library,
-                pack,
-                ingest::watched::thresholds(&p.db),
-                checked,
-                found,
-                truncated,
-            );
-            plan.online_only = online_only;
-            plan
-        };
-        s.import_plan = Some(plan.clone());
+        s.import_plan = Some((p.id, plan.clone()));
         Ok(plan)
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 /// Carry out the confirmed plan.
@@ -214,28 +214,20 @@ pub async fn import_execute(
     app: AppHandle,
     request: ExecuteRequest,
 ) -> Result<ImportReport, String> {
-    let app2 = app.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let st = app2.state::<Mutex<AppState>>();
-        let mut s = st.lock().unwrap_or_else(|p| p.into_inner());
-        let plan = s
-            .import_plan
-            .take()
-            .ok_or("The scan expired. Scan again.")?;
-        let p = s.active()?;
+    change(app.clone(), move |p, pack| {
+        let plan = {
+            let st = app.state::<Mutex<AppState>>();
+            let mut s = st.lock().unwrap_or_else(|p| p.into_inner());
+            // Made for the library that was open then, which isn't always the one that's open now.
+            s.import_plan.take().filter(|(id, _)| *id == p.id)
+        };
+        let (_, plan) = plan.ok_or("The scan expired. Scan again.")?;
         let rep =
             import_wizard::execute(&p.db, &p.library, &plan, &request, &RecycleBin, &|d, t| {
-                emit(&app2, "import", d, t, "")
+                emit(&app, "import", d, t, "")
             });
-        let pack = (p.kind == settings::ProfileKind::Teaching).then_some(&s.pack);
-        let _ = ingest::resources::sweep(&ingest::resources::Revs {
-            db: &p.db,
-            lib: &p.library,
-            pack,
-            release: &RecycleBin,
-        });
+        let _ = ingest::resources::sweep(&revs(p, pack));
         Ok(rep)
     })
     .await
-    .map_err(|e| e.to_string())?
 }

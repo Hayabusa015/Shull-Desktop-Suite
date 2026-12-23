@@ -7,6 +7,7 @@ import { onInvalidate } from '../lib/cache';
 import { whenIso } from '../lib/format';
 import { ArrowRight, History } from '../lib/icons';
 import { FileIcon } from '../components/FileIcon';
+import { Loading } from '../components/Loading';
 import { kind } from '../lib/kind';
 
 const HOW: Record<string, string> = { ingest: 'New version filed', 'in-place': 'Saved in place', restore: 'Restored' };
@@ -23,7 +24,7 @@ export function Revisions({ go }: { go: (p: string) => void }) {
         Every document keeps its current file plus five earlier versions, outside the normal folders. A newer copy only replaces the current file after
         the current one is safely stored. Select a file in Files to see its full history and restore any version.
       </p>
-      {rows === null ? <div className="route-note">Loading…</div> : rows.length === 0 ? (
+      {rows === null ? <Loading /> : rows.length === 0 ? (
         <div className="empty card"><History size={34} weight="duotone" /><div style={{ color: 'var(--text)', fontWeight: 650 }}>No new versions yet</div>
           <div>When a newer copy of a filed document arrives, or you save over one, it shows up here.</div></div>
       ) : (
