@@ -27,7 +27,7 @@ export function UpdatesCard({ notify }: {
       </p>
       {a ? (
         <div className="update-card" role="region" aria-label="Update available">
-          <div className="update-head"><UpdateIcon size={22} weight="duotone" aria-hidden /> <strong>File Butler {a.version} is available</strong></div>
+          <div className="update-head"><UpdateIcon size={22} weight="duotone" aria-hidden /> <strong>Nest {a.version} is available</strong></div>
           {a.notes && <pre className="update-notes">{a.notes}</pre>}
           {installing && (
             <div className="update-progress" role="status">
@@ -35,14 +35,14 @@ export function UpdatesCard({ notify }: {
               {progress ? `Downloading ${mb(progress.downloaded)}${progress.total ? ` of ${mb(progress.total)}` : ''}…` : 'Starting the download…'}
             </div>
           )}
-          <p className="route-note">File Butler closes while the update installs, then opens again. Your files, settings and history are kept.</p>
+          <p className="route-note">Nest closes while the update installs, then opens again. Your files, settings and history are kept.</p>
           <AsyncButton className="btn primary" disabled={installing} onRun={async () => {
             setInstalling(true);
             try { await api.updateInstall(); } catch (x) { setInstalling(false); notify(String(x)); throw x; }
           }}>Update now</AsyncButton>
         </div>
       ) : (
-        st?.checkedAt && !st.error && <p className="route-note" role="status">File Butler is up to date.</p>
+        st?.checkedAt && !st.error && <p className="route-note" role="status">Nest is up to date.</p>
       )}
       {st?.error && <p className="route-note" role="status">{st.error}</p>}
       <AsyncButton onRun={async () => { setSt(await api.updateCheck()); }}><RefreshCw size={16} /> Check for updates</AsyncButton>

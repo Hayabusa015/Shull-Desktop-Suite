@@ -66,7 +66,7 @@ test("Matt's 12/7 week: every box lands on its course and day, and units are che
   // A suggested unit WorkWork doesn't have is dropped, never guessed.
   const p2 = readScan(JSON.stringify(week).replace('"unit":6,"section":"6.3"', '"unit":19,"section":"19.3"'), { courses });
   assert.equal(p2.cells.find((c) => c.key === 'chemistry:5').section, null);
-  assert.deepEqual(p2.notes, ["A suggested unit isn't in WorkWork's list, so none was set (Chemistry Fri). Pick one if you want."]);
+  assert.deepEqual(p2.notes, ["A suggested unit isn't in Ember's list, so none was set (Chemistry Fri). Pick one if you want."]);
   assert.deepEqual(cell('physics:1').section, { course: 'physics', unit: 3, code: '3.5' });
   assert.equal(cell('physics:1').date, '2026-12-07');
   assert.equal(cell('geology:5').date, '2026-12-11');

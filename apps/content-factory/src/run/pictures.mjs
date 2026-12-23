@@ -214,7 +214,7 @@ export function checkRequest(json, cap, { styleText = null } = {}) {
   const problems = [];
   const doc = styleText != null;
   if (!json || typeof json !== 'object' || json.schema !== REQUEST_SCHEMA || !Array.isArray(json.pictures)) {
-    return { take: [], over: [], problems: [`The picture list isn't a ${REQUEST_SCHEMA} list${doc ? '' : " from WorkWork's image_prompts.py --json"}.`], style: '' };
+    return { take: [], over: [], problems: [`The picture list isn't a ${REQUEST_SCHEMA} list${doc ? '' : ' from image_prompts.py --json'}.`], style: '' };
   }
   const style = cleanPromptText(doc ? styleText : json.style);
   if (!style) problems.push(doc ? 'The picture style has no words.' : 'The picture list has no style paragraph.');

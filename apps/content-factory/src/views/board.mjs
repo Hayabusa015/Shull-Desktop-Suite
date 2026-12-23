@@ -66,8 +66,8 @@ export function install(app) {
     const policy = `<div class="seg" role="group" aria-label="When a section leaves a unit">${[['retire', 'Retire its code'], ['close', 'Close the gap']].map(([v, l]) => `<button type="button" data-bact="policy" data-v="${v}" aria-pressed="${m.board.policy === v}">${l}</button>`).join('')}</div>`;
     return `<div class="bpage" data-course="${B.course}">
       <div class="gal-head">${title}<div class="uchips" role="group" aria-label="Course">${chips}</div></div>
-      <p class="lede">Drag a section to another place or unit, or drag a unit by its heading to reorder. Codes follow position. Nothing changes in WorkWork until you apply it and then approve the change record.</p>
-      ${B.dropped ? `<div class="notice">${icon('info')}<span>WorkWork changed since you last edited this board, so ${B.dropped} of your changes no longer fit and were dropped.</span></div>` : ''}
+      <p class="lede">Drag a section to another place or unit, or drag a unit by its heading to reorder. Codes follow position. Nothing changes in Ember until you apply it and then approve the change record.</p>
+      ${B.dropped ? `<div class="notice">${icon('info')}<span>Ember changed since you last edited this board, so ${B.dropped} of your changes no longer fit and were dropped.</span></div>` : ''}
       <div class="btools"><span class="muted">When a section leaves a unit:</span>${policy}
         <span class="bspacer"></span>
         ${n ? `<span class="muted">${n} change${n === 1 ? '' : 's'} on the board</span><button type="button" class="btn press" data-bact="undo">Undo</button><button type="button" class="btn press" data-bact="reset">Start over</button>` : '<span class="muted">No changes yet</span>'}
@@ -131,8 +131,8 @@ export function install(app) {
       ul('Units that change number', k.unitChanges.map((u) => `<b>U${u.from} → U${u.to}</b> ${esc(u.title)}`)),
       ul('Units renamed', k.unitsRenamed.map((u) => `<b>U${u.number}</b> ${esc(u.was)} → ${esc(u.title)}`)),
       ul('Units added', k.unitsAdded.map((u) => `<b>U${u.number}</b> ${esc(u.title)}`)),
-      state.library?.ok ? ul(`Documents already saved (${k.documents.length}). File Butler offers to rename these after the change is in WorkWork`, k.documents.map((d) => `${esc(d.title)} <span class="muted">${d.changes.map((c) => `${esc(c.from)} → ${esc(c.to ?? 'no new home')}`).join(', ')}</span>`))
-        : `<h4>Documents already saved</h4><p class="muted">Not known: File Butler's library index isn't available on this computer.</p>`,
+      state.library?.ok ? ul(`Documents already saved (${k.documents.length}). Nest offers to rename these after the change is in Ember`, k.documents.map((d) => `${esc(d.title)} <span class="muted">${d.changes.map((c) => `${esc(c.from)} → ${esc(c.to ?? 'no new home')}`).join(', ')}</span>`))
+        : `<h4>Documents already saved</h4><p class="muted">Not known: Nest's library index isn't available on this computer.</p>`,
       state.planner?.session ? ul(`Lesson plans that point at a changed code (${k.plans.length})`, k.plans.map((p) => `${esc(p.date ?? 'Unscheduled')} <span class="muted">${esc(p.from)} → ${esc(p.to ?? 'no new home')}</span>`))
         : '<h4>Lesson plans</h4><p class="muted">Not checked: open the Planner once so its lessons are loaded.</p>',
       ul('Lines in DECISIONS.md this leaves as they are, which mention what changes', k.staleLines.map((s) => `<span class="muted">line ${s.line}</span> <code>${esc(s.text.trim())}</code>`)),
@@ -146,11 +146,11 @@ export function install(app) {
     const can = canRun({ jobRunning: !!state.ctl?.running, changeRunning: !!B.run, localChanges: B.localChanges });
     return `<section class="card breview" id="breview" aria-label="The change">
       <div class="breview-head"><h2>The change to <code>courses/${esc(B.course)}/DECISIONS.md</code></h2><button type="button" class="btn press" data-bact="close-review">Close</button></div>
-      ${blocked ? `<div class="notice">${icon('warn')}<span><strong>WorkWork wouldn't read this back as the board shows it, so it can't be applied.</strong> ${blocked.map(esc).join(' ')}</span></div>` : ''}
+      ${blocked ? `<div class="notice">${icon('warn')}<span><strong>Ember wouldn't read this back as the board shows it, so it can't be applied.</strong> ${blocked.map(esc).join(' ')}</span></div>` : ''}
       <div class="bcols2"><div><h3>Exact lines</h3><div class="bdiff">${diffHtml(m.hunks)}</div></div><div class="bknock"><h3>What else it reaches</h3>${knockHtml(k)}</div></div>
       <div class="bapply">
         ${state.desktop?.pty ? `<button type="button" class="btn primary press${B.busy ? ' busy' : ''}" data-bact="apply" ${blocked || !can.can || B.busy ? 'disabled' : ''}>Apply: write the change record</button>` : ''}
-        <span class="muted">${!can.can ? esc(can.why) : state.desktop?.pty ? "Claude Code writes a PENDING change record in WorkWork with these exact lines. You approve it below before DECISIONS.md changes." : "This window can't open a terminal, so a change can't be applied here."}</span>
+        <span class="muted">${!can.can ? esc(can.why) : state.desktop?.pty ? "Claude Code writes a PENDING change record in Ember with these exact lines. You approve it below before DECISIONS.md changes." : "This window can't open a terminal, so a change can't be applied here."}</span>
       </div></section>`;
   }
 
@@ -174,17 +174,17 @@ export function install(app) {
         acts.push(`<button type="button" class="btn primary press" data-bact="decide" data-id="${id}" data-v="approve">Approve and apply</button><button type="button" class="btn press" data-bact="decide" data-id="${id}" data-v="reject">Reject</button>`);
       }
       if (c.stage === 'record-failed' || c.stage === 'recording') acts.push(`<button type="button" class="btn press" data-bact="retry-record" data-id="${id}">Write the record again</button>`);
-      if (c.stage === 'implemented' && !v) acts.push(`<button type="button" class="btn press" data-bact="verify" data-id="${id}">Check WorkWork now</button>`);
+      if (c.stage === 'implemented' && !v) acts.push(`<button type="button" class="btn press" data-bact="verify" data-id="${id}">Check Ember now</button>`);
     }
     acts.push(`<button type="button" class="btn press" data-bact="open-change" data-id="${id}">${icon('folder', { size: 16 })}Open folder</button>`);
     if (!state.desktop?.pty) acts.push(`<button type="button" class="btn press" data-bact="copy-change" data-id="${id}">${icon('terminal', { size: 16 })}Copy command</button>`);
     const problem = (c.stage === 'record-failed' && c.record?.problem) || (c.stage === 'decision-failed' && c.decision?.problem);
     return `<li class="bchange">
       <div class="bchange-head"><span class="st ${tone}"><i></i>${esc(running ? (B.run.step === 'record' ? 'Writing the change record' : 'Recording your decision') : STAGE_LABEL[c.stage])}</span>
-        ${c.record?.ok ? `<b>${esc(c.record.changeId)}</b>${status ? ` <span class="muted">WorkWork says ${esc(status)}</span>` : ''}` : ''}
+        ${c.record?.ok ? `<b>${esc(c.record.changeId)}</b>${status ? ` <span class="muted">Ember says ${esc(status)}</span>` : ''}` : ''}
         <span class="muted">${esc(new Date(c.change.createdAt).toLocaleString())}</span></div>
       ${problem ? `<p class="bproblem">${esc(problem)}</p>` : ''}
-      ${c.stage === 'implemented' ? `<p class="${v?.ok === false ? 'bproblem' : 'muted'}">${v ? esc(v.detail) : 'Applied by the Secretary.'} File Butler offers to rename the filed documents the next time it loads the rules, and nothing is renamed until you choose Rename there.</p>` : ''}
+      ${c.stage === 'implemented' ? `<p class="${v?.ok === false ? 'bproblem' : 'muted'}">${v ? esc(v.detail) : 'Applied by the Secretary.'} Nest offers to rename the filed documents the next time it loads the rules, and nothing is renamed until you choose Rename there.</p>` : ''}
       <details><summary>What it changes</summary><div class="bdiff">${diffHtml(c.change.hunks.map((h) => ({ at: h.at, lines: [...h.current.filter((x) => !h.proposed.includes(x)).map((t) => ({ kind: '-', text: t })), ...h.proposed.filter((x) => !h.current.includes(x)).map((t) => ({ kind: '+', text: t }))] })))}</div><pre class="bknock-text">${esc(c.change.knockOnText)}</pre></details>
       <div class="bacts-row">${acts.join('')}</div></li>`;
   }
@@ -285,12 +285,12 @@ export function install(app) {
     const now = state.pack?.decisions?.[course];
     const proposed = await sys.readText(sys.join(c.dir, CHANGE_FILES.proposed)).catch(() => null);
     let v;
-    if (!cur || now == null || proposed == null) v = { ok: false, detail: APP + " couldn't read WorkWork to check the change." };
+    if (!cur || now == null || proposed == null) v = { ok: false, detail: APP + " couldn't read Ember to check the change." };
     else {
       const sig = (t) => JSON.stringify(cur.curriculum(t, course).units.map((u) => [u.unit, u.title, u.sections.map((s) => [s.code, s.title])]));
       v = sig(now) === sig(proposed)
-        ? { ok: true, detail: `Checked in ${APP}: WorkWork (${state.pack.commit.slice(0, 7)}) now reads the ${course} units and sections exactly as the board showed.` }
-        : { ok: false, detail: `WorkWork (${state.pack.commit.slice(0, 7)}) doesn't read the ${course} units and sections as the board showed. Open the record and DECISIONS.md to see what differs.` };
+        ? { ok: true, detail: `Checked in ${APP}: Ember (${state.pack.commit.slice(0, 7)}) now reads the ${course} units and sections exactly as the board showed.` }
+        : { ok: false, detail: `Ember (${state.pack.commit.slice(0, 7)}) doesn't read the ${course} units and sections as the board showed. Open the record and DECISIONS.md to see what differs.` };
     }
     B.verify[c.change.id] = { ...v, at: new Date().toISOString() };
     await sys.writeText(sys.join(c.dir, 'verified.json'), JSON.stringify(B.verify[c.change.id], null, 2)).catch(() => {});
@@ -303,13 +303,13 @@ export function install(app) {
     if (before.problems.length) throw new Error(before.problems.join(' '));
     B.busy = true; renderMain();
     try {
-      if (!(await freshen())) throw new Error(state.packError ?? "WorkWork couldn't be read.");
+      if (!(await freshen())) throw new Error(state.packError ?? "Ember couldn't be read.");
       const can = canRun({ jobRunning: !!state.ctl?.running, changeRunning: !!B.run, localChanges: B.localChanges });
       if (!can.can) throw new Error(can.why);
       const m = model();
       if (m.text !== before.text) {
         const same = JSON.stringify(m.hunks) === JSON.stringify(before.hunks);
-        if (!same) { toast('WorkWork changed since you made these changes. Check the change again, then press Apply.'); return; }
+        if (!same) { toast('Ember changed since you made these changes. Check the change again, then press Apply.'); return; }
       }
       if (m.problems.length) throw new Error(m.problems.join(' '));
       const k = knock(m);
@@ -320,18 +320,18 @@ export function install(app) {
       await refreshChanges();
       const c = B.changes.find((x) => x.dir === dir);
       await startRun(c, 'record');
-      toast('Claude Code is writing the change record in WorkWork.', { tone: 'ok' });
+      toast('Claude Code is writing the change record in Ember.', { tone: 'ok' });
     } finally { B.busy = false; renderMain(); }
   }
 
   async function decide(id, approve) {
     const c = B.changes.find((x) => x.change.id === id);
     if (!c?.record?.ok) throw new Error('That change has no record yet.');
-    if (!(await freshen())) throw new Error(state.packError ?? "WorkWork couldn't be read.");
+    if (!(await freshen())) throw new Error(state.packError ?? "Ember couldn't be read.");
     const can = canRun({ jobRunning: !!state.ctl?.running, changeRunning: !!B.run, localChanges: B.localChanges });
     if (!can.can) throw new Error(can.why);
     const status = await recordStatus(state.sys, state.checks.workwork.dir, c.record.path);
-    if (status !== 'PENDING') throw new Error(`WorkWork says ${c.record.changeId} is ${status ?? 'missing'}, not PENDING, so it can't be decided here.`);
+    if (status !== 'PENDING') throw new Error(`Ember says ${c.record.changeId} is ${status ?? 'missing'}, not PENDING, so it can't be decided here.`);
     const words = (B.words[id] ?? '').trim();
     await writeDecision(state.sys, c.dir, c.change, { changeId: c.record.changeId, path: c.record.path, approve, words, at: new Date().toISOString().slice(0, 10) });
     await refreshChanges();
@@ -352,7 +352,7 @@ export function install(app) {
       else if (act === 'remove-section') doEdit({ op: 'remove-section', key });
       else if (act === 'remove-unit') doEdit({ op: 'remove-unit', key });
       else if (act === 'undo') { B.edits = { ...B.edits, [B.course]: (B.edits[B.course] ?? []).slice(0, -1) }; saveEdits(); renderMain(); }
-      else if (act === 'reset') { B.edits = { ...B.edits, [B.course]: [] }; saveEdits(); B.review = false; renderMain(); toast('The board is back to what WorkWork says.'); }
+      else if (act === 'reset') { B.edits = { ...B.edits, [B.course]: [] }; saveEdits(); B.review = false; renderMain(); toast('The board is back to what Ember says.'); }
       else if (act === 'review') { B.review = true; renderMain(); $('#breview')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); B.localChanges = (await cloneState(state.sys, state.checks.workwork.dir)).localChanges; renderMain(); }
       else if (act === 'close-review') { B.review = false; renderMain(); }
       else if (act === 'apply') await apply();

@@ -12,8 +12,8 @@ export function jobPhase(key) {
   switch (key) {
     case 'queued': case 'not-started': return { phase: 'queued', label: 'Queued' };
     case 'generating': return { phase: 'processing', label: 'Generating' };
-    case 'generated': return { phase: 'validating', label: 'File Butler is checking' };
-    case 'file-requested': return { phase: 'validating', label: 'Waiting for File Butler' };
+    case 'generated': return { phase: 'validating', label: 'Nest is checking' };
+    case 'file-requested': return { phase: 'validating', label: 'Waiting for Nest' };
     case 'filing': return { phase: 'validating', label: 'Saving' };
     case 'needs-review': return { phase: 'completed', label: 'Ready for review' };
     case 'filed': return { phase: 'completed', label: 'Saved' };

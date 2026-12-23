@@ -3,6 +3,8 @@
  * Rules tab lists them all with a way to remove each. They go into the prompt of new documents, never revisions.
  * WorkWork stays the authority: a note that disagrees with it is reported, not obeyed. */
 
+import { beforeDone } from '../content/prompt.mjs';
+
 export const MAX_TEXT = 600;
 const HEAD = "## Matt's standing notes";
 
@@ -31,7 +33,5 @@ export const standingFor = (settings, { type, course }) => standingNotes(setting
 /** Put the notes into a finished prompt, before "## Done when" (or at the end). A prompt that has them already is left alone. */
 export function withStanding(prompt, notes = []) {
   if (!notes.length || prompt.includes(`\n${HEAD}\n`)) return prompt;
-  const add = ['', HEAD, 'Matt asked for these on every new document of this type. Follow each one that applies. If one disagrees with a WorkWork standard or a course decision, follow WorkWork and say so in your report.', ...notes.map((n) => `- ${n}`)].join('\n');
-  const at = prompt.indexOf('\n\n## Done when');
-  return at < 0 ? `${prompt}\n${add}` : `${prompt.slice(0, at)}\n${add}${prompt.slice(at)}`;
+  return beforeDone(prompt, ['', HEAD, 'Matt asked for these on every new document of this type. Follow each one that applies. If one disagrees with a WorkWork standard or a course decision, follow WorkWork and say so in your report.', ...notes.map((n) => `- ${n}`)]);
 }

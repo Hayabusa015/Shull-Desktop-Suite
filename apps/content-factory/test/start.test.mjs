@@ -51,18 +51,18 @@ test('WorkWork is checked every time Fenix opens, and what is new there is in us
   let let_go; const slow = new Promise((r) => { let_go = r; });
   try {
     const { page, errors } = await pc.openWindow({ exec: async (l) => { if (/ fetch origin/.test(l)) await slow; return null; } });
-    await lineOf(page, 'Checking WorkWork').waitFor();
+    await lineOf(page, 'Checking Ember').waitFor();
     await shot(page, 'start-checking');
     // The copy that is there can be used meanwhile.
-    await page.locator('#status', { hasText: `WorkWork ${git(other, 'rev-parse', 'HEAD~1').slice(0, 7)}` }).waitFor();
+    await page.locator('#status', { hasText: `Ember ${git(other, 'rev-parse', 'HEAD~1').slice(0, 7)}` }).waitFor();
     let_go();
     await until('it is brought in', () => pc.head() === newer);
-    await page.locator('#status', { hasText: `WorkWork ${newer.slice(0, 7)}` }).waitFor();
+    await page.locator('#status', { hasText: `Ember ${newer.slice(0, 7)}` }).waitFor();
     assert.deepEqual(errors.filter((e) => !/not in the stand-in/.test(e)), []);
     await page.close();
     // Nothing new: said in a line, and the window gets out of the way by itself.
     const again = await pc.openWindow();
-    await lineOf(again.page, 'WorkWork is up to date').waitFor();
+    await lineOf(again.page, 'Ember is up to date').waitFor();
     await again.page.locator('#opencheck').waitFor({ state: 'hidden', timeout: 15000 });
     await again.page.close();
   } finally { pc.done(); }
@@ -118,7 +118,7 @@ test('an older File Butler is replaced when Fenix opens, with nothing to press',
     // The next time there is nothing to do, and nothing is fetched.
     ran.length = 0;
     await page.reload();
-    await lineOf(page, 'WorkWork is up to date').waitFor();
+    await lineOf(page, 'Ember is up to date').waitFor();
     assert.deepEqual(ran.filter((l) => /curl|Start-Process|reg query/.test(l)), []);
   } finally { pc.done(); await stamped.close(); }
 });

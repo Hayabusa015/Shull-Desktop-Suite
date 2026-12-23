@@ -214,7 +214,7 @@ pub fn diagnose(snap: &Snapshot) -> SetupHealth {
         if in_shull(&l.root) {
             add("library-is-shull-science", "problem",
                 format!("The {} library was set up on SHULL Science the old way", l.name),
-                format!("File Butler keeps its own working files and spare copies inside {}, where every PC and Google Drive see them. If your documents are in another teaching library, open that one and move it to SHULL Science; this entry then comes off the list. Nothing has been moved.", s(&l.root)),
+                format!("Nest keeps its own working files and spare copies inside {}, where every PC and Google Drive see them. If your documents are in another teaching library, open that one and move it to SHULL Science; this entry then comes off the list. Nothing has been moved.", s(&l.root)),
                 Some(&l.id), "home");
         } else if in_drive(&l.root) {
             add("library-in-drive", "advice",
@@ -242,7 +242,7 @@ pub fn diagnose(snap: &Snapshot) -> SetupHealth {
         watched_by = watcher.map(|l| l.id.clone());
         if !cf.installed {
             add("cf-not-opened", "advice", "Fenix hasn't been opened on this PC".into(),
-                format!("File Butler expects its outbox at {}. Open Fenix once, then check again.", s(&cf.outbox)),
+                format!("Nest expects its outbox at {}. Open Fenix once, then check again.", s(&cf.outbox)),
                 None, "content-factory");
         } else if !cf.outbox_exists {
             add(
@@ -263,7 +263,7 @@ pub fn diagnose(snap: &Snapshot) -> SetupHealth {
                 if let Some(i) = &cf.index_library {
                     if !same(i, &w.root) {
                         add("index-other-library", "advice", "The outbox still describes another library".into(),
-                            format!("Fenix reads {} from the outbox, but {} watches it. File Butler rewrites it after its next scan of {}.", s(i), w.name, w.name),
+                            format!("Fenix reads {} from the outbox, but {} watches it. Nest rewrites it after its next scan of {}.", s(i), w.name, w.name),
                             Some(&w.id), "outbox");
                     }
                 }
@@ -276,7 +276,7 @@ pub fn diagnose(snap: &Snapshot) -> SetupHealth {
                 add(
                     code,
                     "problem",
-                    "File Butler isn't watching Fenix's outbox".into(),
+                    "Nest isn't watching Fenix's outbox".into(),
                     detail,
                     Some(&lib.id),
                     "outbox",

@@ -51,7 +51,7 @@ export function install(app) {
   function mapView() {
     if (!state.pack) return `<h1 class="page-title">Unit map</h1>${noPack()}`;
     const { course, unit } = currentUnit();
-    if (!unit) return '<h1 class="page-title">Unit map</h1><p class="lede">No units were found in WorkWork.</p>';
+    if (!unit) return '<h1 class="page-title">Unit map</h1><p class="lede">No units were found in Ember.</p>';
     const data = mapData();
     const cols = mapColumns();
     const dash = courseList(state.pack).map((c) => {
@@ -76,7 +76,7 @@ export function install(app) {
     const legend = STATUSES.map((x) => `<span class="lg"><i class="seg ${x.key}"></i>${esc(x.label)}</span>`).join('');
     return `<div data-course="${course.slug}"><div class="gal-head"><h1 class="page-title">Unit map</h1>
         <div class="examgo" role="group" aria-label="Build an exam">${EXAM_SCOPES.map((v) => `<button class="btn press" data-act="map-exam" data-v="${v}">${icon('calendar', { size: 16 })}${EXAM_LABEL[v]}</button>`).join('')}</div></div>
-      <p class="lede">Where every document stands, from the jobs on this computer, your reviews and File Butler's library. Nothing counts as approved until you approve it.</p>
+      <p class="lede">Where every document stands, from the jobs on this computer, your reviews and Nest's library. Nothing counts as approved until you approve it.</p>
       <div class="dash">${plannerToday()}${dash}</div>
       <h2 class="sub">${esc(course.name)} · Unit ${unit.number}: ${esc(unit.title)}</h2>
       <div class="uchips" role="group" aria-label="Unit">${units}</div>

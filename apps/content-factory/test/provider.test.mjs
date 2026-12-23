@@ -58,7 +58,7 @@ test('old WorkWork stops safely and switching to Claude starts fresh', async t =
   const { ctl, lines, end } = fixture(t);
   await ctl.submit(ticket, 'test', { provider: 'codex', model: 'test-model' });
   assert.equal(lines.length, 0);
-  assert.match(ctl.queue.runs[ticket.jobId].startError.message, /Update WorkWork/);
+  assert.match(ctl.queue.runs[ticket.jobId].startError.message, /Update Ember/);
   await ctl.setProvider(ticket.jobId, 'claude', 'sonnet');
   await ctl.retry(ticket.jobId);
   assert.match(lines[0], /--model 'sonnet'/);

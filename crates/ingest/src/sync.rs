@@ -159,7 +159,7 @@ pub fn configure(
     }
     if create {
         if fs::read_dir(folder).map_err(err)?.next().is_some() {
-            return Err("Create a new empty folder in My Drive, or connect to an existing File Butler library.".into());
+            return Err("Create a new empty folder in My Drive, or connect to an existing Nest library.".into());
         }
         let mut file = fs::File::create_new(folder.join(MARKER)).map_err(err)?;
         let marker = Marker {

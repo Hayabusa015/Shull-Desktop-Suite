@@ -224,7 +224,7 @@ export function install(app) {
     try {
       if (d.outbox) await engine.ask('outbox_set', { path: c.outbox.dir });
       if (d.rules) await engine.ask('rules_set_clone', { path: c.workwork.dir });
-      app.toast('File Butler uses the same folders now.', { tone: 'ok' });
+      app.toast('Nest uses the same folders now.', { tone: 'ok' });
     } catch (e) { app.toast(String(e?.message ?? e), { tone: 'bad' }); }
     await checkFolders();
   }
@@ -242,7 +242,7 @@ export function install(app) {
     const busy = s.state === 'starting' || s.state === 'updating' || s.state === 'off';
     note.innerHTML = `<div class="card gate">${busy ? '' : `<span class="files-ico">${icon('folder', { size: 28, duo: true })}</span>`}<h2>${esc(s.title)}</h2>
       ${s.text ? `<p>${esc(s.text)}</p>` : ''}${s.state === 'failed' && s.detail ? `<p class="det mono">${esc(s.detail)}</p>` : ''}
-      ${busy ? '' : `<button type="button" class="btn primary press" data-act="files-open">${icon('refresh')}${s.state === 'closed' ? 'Start File Butler' : (['old', 'missing'].includes(s.state) && updateButton()) || 'Try again'}</button>`}</div>`;
+      ${busy ? '' : `<button type="button" class="btn primary press" data-act="files-open">${icon('refresh')}${s.state === 'closed' ? 'Start Nest' : (['old', 'missing'].includes(s.state) && updateButton()) || 'Try again'}</button>`}</div>`;
   }
 
   /** Show the screen if File Butler draws it, and say so. It isn't drawn into #main, so the frame keeps its place in the library. */
@@ -276,10 +276,10 @@ export function install(app) {
   /** For the status line, once this window has a line to File Butler: that says more than the files it leaves behind. */
   function filesStatus() {
     const s = engine?.status(), say = state.filesSay;
-    if (s?.state === 'closed') return { tone: 'warn', text: "File Butler is closed, so nothing is saved", screen: 'files' };
+    if (s?.state === 'closed') return { tone: 'warn', text: "Nest is closed, so nothing is saved", screen: 'files' };
     if (['old', 'newer'].includes(s?.state)) return { tone: 'warn', text: s.title, screen: 'files' };
     if (s?.state !== 'ready') return null;
-    if (foldersDiffer()) return { tone: 'warn', text: 'File Butler uses another folder', screen: 'settings' };
+    if (foldersDiffer()) return { tone: 'warn', text: 'Nest uses another folder', screen: 'settings' };
     if (state.openLibrary === 'none') return { tone: 'warn', text: 'Files aren’t set up on this PC', screen: 'files' };
     const h = state.home, some = (n) => `${n} document${n === 1 ? '' : 's'}`;
     if (h && !h.oneHome) return { tone: 'warn', text: 'Your documents are in two places', screen: 'onehome' };
@@ -290,7 +290,7 @@ export function install(app) {
     return { tone: 'ok', text, version: s.version, screen: 'sync' };
   }
   /** One request to File Butler, for the search. Rejects when it isn't connected. */
-  const askFiles = (cmd, args) => (engine ? engine.ask(cmd, args) : Promise.reject(new Error('File Butler is not connected.')));
+  const askFiles = (cmd, args) => (engine ? engine.ask(cmd, args) : Promise.reject(new Error('Nest is not connected.')));
 
   Object.assign(app, { updateFiles, updateButton, showFiles, filesAct, filesStatus, foldersDiffer, lookForFiles, openInFiles, askFiles, checkHome, openTeaching, filesEngine: theEngine });
 }

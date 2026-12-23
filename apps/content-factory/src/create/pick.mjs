@@ -23,13 +23,13 @@ export async function loadLibrary(sys, outboxDir) {
   if (!outboxDir) return { ok: false, problem: 'No outbox is set up yet.' };
   const file = sys.join(outboxDir, LIBRARY_INDEX);
   if (!(await sys.exists(file))) {
-    return { ok: false, problem: "File Butler hasn't written its library index yet. Open File Butler with your Teaching profile; sections will show what already exists." };
+    return { ok: false, problem: "Nest hasn't written its library index yet. Open Library once, and sections will show what already exists." };
   }
   try {
     const j = parseLibraryIndex(await sys.readText(file));
     return { ok: true, writtenAt: j.writtenAt, libraryRoot: typeof j.libraryRoot === 'string' && j.libraryRoot ? j.libraryRoot : null, resources: j.resources };
   } catch {
-    return { ok: false, problem: "File Butler's library index couldn't be read." };
+    return { ok: false, problem: "Nest's library index couldn't be read." };
   }
 }
 
@@ -131,5 +131,5 @@ export async function checkLinkedLibrary(sys, dir, attempts = 60, { resource = n
     if (stop.length) throw new Error(`Check Settings, Files and folders before revising this document: ${stop[0]}`);
     return;
   }
-  throw new Error('Waiting for File Butler. Open Library, then try again.');
+  throw new Error('Waiting for Nest. Open Library, then try again.');
 }

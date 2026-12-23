@@ -58,13 +58,13 @@ export function SetupAssistant({ active, onProfilesChanged, onDone }: {
   const fail = (x: unknown) => { setErr(String(x)); throw x; };
 
   return (
-    <div className="overlay wiz-overlay" role="dialog" aria-modal="true" aria-label="Set up File Butler">
+    <div className="overlay wiz-overlay" role="dialog" aria-modal="true" aria-label="Set up Nest">
       <div className="wizard setup-wizard enter" data-lenis-prevent>
         <header className="wiz-head">
           <div className="wiz-tile" aria-hidden><ShieldCheck size={30} weight="duotone" /></div>
           <div className="wiz-titles">
             <div className="wiz-kicker">Set up</div>
-            <h2>Let’s get File Butler running</h2>
+            <h2>Let’s get Nest running</h2>
             <p>About a minute. After this it runs on its own.</p>
           </div>
           <ol className="wiz-steps" aria-label="Steps">
@@ -105,7 +105,7 @@ export function SetupAssistant({ active, onProfilesChanged, onDone }: {
               <>
                 <div className="setup-hero"><Inbox size={34} weight="duotone" /><div>
                   <h3>Organise downloads as they arrive</h3>
-                  <p>When a finished download looks like a teaching document, File Butler names it the WorkWork way and files it. Anything it isn’t sure about waits in the Inbox, untouched.</p>
+                  <p>When a finished download looks like a teaching document, Nest names it the Ember way and files it. Anything it isn’t sure about waits in the Inbox, untouched.</p>
                 </div></div>
                 {alreadyWatched ? <p className="route-note"><Check size={14} /> Downloads is already being watched.</p> : (
                   <label className="switch"><input type="checkbox" checked={watchDl} onChange={(e) => setWatchDl(e.target.checked)} /><span className="track" aria-hidden /> Watch <span className="mono">{downloads || 'Downloads'}</span></label>
@@ -123,7 +123,7 @@ export function SetupAssistant({ active, onProfilesChanged, onDone }: {
               <>
                 <div className="setup-hero"><Cloud size={34} weight="duotone" /><div>
                   <h3>Back up to Google Drive</h3>
-                  <p>File Butler copies your library into its own <b>Shull File Butler</b> folder in Google Drive, and keeps it up to date. It never touches SHULL Science or anything else in your Drive.</p>
+                  <p>Nest copies your library into its own <b>Shull File Butler</b> folder in Google Drive, and keeps it up to date. It never touches SHULL Science or anything else in your Drive.</p>
                 </div></div>
                 {backupSet ? <p className="route-note"><Check size={14} /> Backup is already set up.</p> : driveRoots.length > 0 ? (
                   <fieldset className="dup-keep">
@@ -168,10 +168,10 @@ export function SetupAssistant({ active, onProfilesChanged, onDone }: {
               <>
                 <div className="setup-hero"><ShieldCheck size={34} weight="duotone" /><div>
                   <h3>Keep it running</h3>
-                  <p>File Butler works quietly from the system tray. Closing the window doesn’t stop it.</p>
+                  <p>Nest works quietly from the system tray. Closing the window doesn’t stop it.</p>
                 </div></div>
                 <div className="pref-list">
-                  <label className="switch"><input type="checkbox" checked={startup} onChange={(e) => setStartup(e.target.checked)} /><span className="track" aria-hidden /> Start File Butler when I sign in to Windows</label>
+                  <label className="switch"><input type="checkbox" checked={startup} onChange={(e) => setStartup(e.target.checked)} /><span className="track" aria-hidden /> Start Nest when I sign in to Windows</label>
                   <label className="switch"><input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} /><span className="track" aria-hidden /> Tell me when a file needs a decision{inDrive ? '' : ' or backup has a problem'}</label>
                 </div>
                 <footer className="wiz-foot">

@@ -25,7 +25,7 @@ export function install(app) {
       return `<h1 class="page-title">New document</h1>${noPack()}`;
     }
     const { course, unit } = currentUnit();
-    if (!unit) return '<h1 class="page-title">New document</h1><p class="lede">No units were found in WorkWork.</p>';
+    if (!unit) return '<h1 class="page-title">New document</h1><p class="lede">No units were found in Ember.</p>';
     if (isExam()) return `<div data-course="${course.slug}">${createHead()}${examView(course)}</div>`;
     if (state.exam === 'whole') return `<div data-course="${course.slug}">${createHead()}${unitView(course, unit)}${app.wholeView(course, unit)}</div>`;
     return `<div data-course="${course.slug}">${createHead()}
@@ -110,7 +110,7 @@ export function install(app) {
         ${slider(`${k}.difficulty`, t.difficulty, { min: 1, max: 5 }, 'Difficulty', `${t.difficulty} · ${DIFFICULTY[t.difficulty]}`)}${vers}`;
     };
     const studyBody = `<label class="chk"><input type="checkbox" data-xopt="studyKey" ${o.studyKey ? 'checked' : ''} /><span>Answer key<small>A separate key file</small></span></label>`;
-    return `<p class="lede">Pick the units and sections the ${esc(label.toLowerCase())} covers, then tick what to make. Each thing you tick becomes its own job. Names and folders come from WorkWork.</p>
+    return `<p class="lede">Pick the units and sections the ${esc(label.toLowerCase())} covers, then tick what to make. Each thing you tick becomes its own job. Names and folders come from Ember.</p>
       <h2 class="sub">Course</h2>
       <div class="cchips" role="group" aria-label="Course">${courseChips(course)}</div>
       <div class="gal-head"><h2 class="sub">Units and sections on the ${esc(label.toLowerCase())}</h2>
@@ -164,12 +164,12 @@ export function install(app) {
         <ul class="files"><li><span class="rline">Units ${esc(j.plan.selection.numbers.join(', '))} · ${j.plan.selection.codes.length} sections</span><ul>${files}</ul></li></ul>
         <details class="ticket"><summary>The prompt</summary><textarea class="prompt" rows="14" readonly spellcheck="false" aria-label="The prompt for the selected AI">${esc(j.prompt)}</textarea>
           <div class="selbtns"><button class="btn" data-act="copy-xprompt" data-k="${j.kindId}">Copy prompt</button></div></details>
-        <details class="ticket"><summary>The job ticket File Butler will read</summary><pre>${esc(JSON.stringify(j.shown, null, 2))}</pre></details></div>`;
+        <details class="ticket"><summary>The job ticket Nest will read</summary><pre>${esc(JSON.stringify(j.shown, null, 2))}</pre></details></div>`;
     }).join('');
     const ok = jobs.length && jobs.every((j) => !j.problems.length);
     const files = jobs.reduce((a, j) => a + j.plan.resources.reduce((b, r) => b + r.outputs.length, 0), 0);
     return `${ok ? `<div class="okline">${icon('check', { size: 16 })}Ready to generate. ${jobs.length} job${jobs.length === 1 ? '' : 's'}, ${files} files expected.</div>` : ''}
-      <p class="muted">Names are made by WorkWork's own naming rules. File Butler files them in <code>${esc(course.name)}/${esc(examFolder(state.exam, schoolYear()))}/</code>.</p>${blocks}`;
+      <p class="muted">Names are made by Ember's own naming rules. Nest files them in <code>${esc(course.name)}/${esc(examFolder(state.exam, schoolYear()))}/</code>.</p>${blocks}`;
   }
 
   function examPickBar(course) {
@@ -247,7 +247,7 @@ export function install(app) {
       <p class="lede">${esc(lede)}</p>
       ${list.length ? `<ul class="reflist">${list.map((r, i) => `<li><code>${esc(r.name)}</code><span class="muted">${esc(refKind(r.name))} · ${esc(sizeWords(r.size))}</span><button class="btn" data-act="ref-remove" data-key="${esc(key)}" data-i="${i}" aria-label="Remove ${esc(r.name)}">${icon('x', { size: 14 })}Remove</button></li>`).join('')}</ul>` : ''}
       <div class="refadd">${room ? `<label class="btn press">${icon('folder', { size: 16 })}Attach a document<input type="file" class="cf-reffile" data-key="${esc(key)}" accept="${REF_ACCEPT}" multiple hidden></label>` : ''}
-        <span class="muted">${room ? 'Or drop files here. ' : ''}Word, PDF, PowerPoint, Excel, text or pictures, up to ${REF_LIMITS.files}. They go in the job folder for the selected AI to read, File Butler never files them, and they're cleared once you generate.</span></div>
+        <span class="muted">${room ? 'Or drop files here. ' : ''}Word, PDF, PowerPoint, Excel, text or pictures, up to ${REF_LIMITS.files}. They go in the job folder for the selected AI to read, Nest never files them, and they're cleared once you generate.</span></div>
       ${err ? `<p class="xwarn refwarn">${icon('warn', { size: 14 })}${esc(err)}</p>` : ''}
     </div>`;
   }
@@ -319,7 +319,7 @@ export function install(app) {
       return `<label class="opt"><span>${esc(d.label)}</span><select data-opt="${d.id}">${d.choices.map((c) => `<option value="${esc(c)}" ${c === (v ?? '') ? 'selected' : ''}>${c ? esc(c) : 'No preference'}</option>`).join('')}</select></label>`;
     };
     return `<h2 class="sub">Notes and options</h2>
-      <p class="lede">Anything you write here goes to the selected AI in the prompt. WorkWork's own rules still decide what is allowed.</p>
+      <p class="lede">Anything you write here goes to the selected AI in the prompt. Ember's own rules still decide what is allowed.</p>
       <label class="opt wide"><span>Notes for the whole job</span><textarea data-note="overall" rows="3" placeholder="e.g. keep it to one page, tie it to last week's lab">${esc(n.overall)}</textarea></label>
       <div class="secnotes">${sections.map((s) => `<label class="opt"><span><b>${esc(s.code)}</b> ${esc(s.title)}</span><textarea data-note="${esc(s.code)}" rows="2" placeholder="Notes for this section (optional)">${esc(n.sections?.[s.code] ?? '')}</textarea></label>`).join('')}</div>
       ${optionsFor(family.id).length ? `<div class="optgrid">${optionsFor(family.id).map(control).join('')}</div>` : ''}
@@ -370,15 +370,15 @@ export function install(app) {
       ${standing.length ? `<p class="muted buildson">Your standing notes are added when you generate: ${standing.map(esc).join('; ')}. Change them in Settings, Courses and names.</p>` : ''}
       ${j.pictures ? picturesNotice(j.pictures) : ''}
       <h3 class="sub3">Files the selected AI will be asked for</h3>
-      <p class="muted">Names are made by WorkWork's own naming rules.</p>
+      <p class="muted">Names are made by Ember's own naming rules.</p>
       <ul class="files">${files}</ul>
-      <p class="muted">Built against WorkWork <code>${esc(String(state.pack.commit).slice(0, 7))}</code>${dirty ? ' (this folder has changes that aren\'t committed)' : ''}. WorkWork is brought up to date when you generate.</p>
+      <p class="muted">Built against Ember <code>${esc(String(state.pack.commit).slice(0, 7))}</code>${dirty ? ' (this folder has changes that aren\'t committed)' : ''}. Ember is brought up to date when you generate.</p>
       <h3 class="sub3">The prompt</h3>
-      <p class="muted">Edit it if you like. It starts at the Overseer and points at WorkWork's rules instead of copying them.</p>
+      <p class="muted">Edit it if you like. It starts at the Overseer and points at Ember's rules instead of copying them.</p>
       ${stale ? `<div class="notice">${icon('warn')}<span>You edited the prompt, then changed the job. Your text is kept.</span><button class="btn" data-act="reset-prompt">Use the new prompt</button></div>` : ''}
       <textarea id="prompt" class="prompt" rows="16" spellcheck="false" aria-label="The prompt for the selected AI">${esc(text)}</textarea>
       <div class="selbtns"><button class="btn" data-act="copy-prompt">Copy prompt</button>${edited ? '<button class="btn" data-act="reset-prompt">Reset to the generated prompt</button>' : ''}</div>
-      <details class="ticket"><summary>The job ticket File Butler will read</summary><pre>${esc(JSON.stringify(j.shown, null, 2))}</pre></details>`;
+      <details class="ticket"><summary>The job ticket Nest will read</summary><pre>${esc(JSON.stringify(j.shown, null, 2))}</pre></details>`;
   }
 
   /** What a job with Codex pictures will use, said before Generate (SHULL-CHG-0188, 0190). */

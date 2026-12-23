@@ -3,6 +3,7 @@
  * exams and revisions each write their own "Job" section between the opening and the tail. */
 
 import { HELPER_STEPS } from './catalog.mjs';
+import { PARTS } from '../core/name.mjs';
 
 /** The marker the run writes when it is finished, so the session can close on its own. A dot-file, so File Butler ignores it. */
 export const DONE_FILE = '.done.json';
@@ -72,10 +73,25 @@ export function helperModelLines(picks = {}) {
   return L;
 }
 
-/** Put the helper models into a finished prompt, before "## Done when" (or at the end if it has none). */
+/** Put a section (its lines, the first one empty) into a finished prompt, before "## Done when" (or at the end if it has none). */
+export function beforeDone(prompt, lines) {
+  const at = prompt.indexOf('\n\n## Done when');
+  return at < 0 ? `${prompt}\n${lines.join('\n')}` : `${prompt.slice(0, at)}\n${lines.join('\n')}${prompt.slice(at)}`;
+}
+
+/** Put the helper models into a finished prompt. */
 export function withHelperModels(prompt, picks = {}) {
   const add = helperModelLines(picks);
-  if (!add.length || prompt.includes('\n## Helper models\n')) return prompt;
-  const at = prompt.indexOf('\n\n## Done when');
-  return at < 0 ? `${prompt}\n${add.join('\n')}` : `${prompt.slice(0, at)}\n${add.join('\n')}${prompt.slice(at)}`;
+  return !add.length || prompt.includes('\n## Helper models\n') ? prompt : beforeDone(prompt, add);
+}
+
+/**
+ * On screen WorkWork is called Ember and File Butler Nest (core/name.mjs), so Matt may write that in a note. A prompt that
+ * has one of the two says once which it is; every other prompt stays as it was. Plume is left out: no job uses the design
+ * library, and Geology has plumes of its own.
+ */
+export const NAMES = '## Names in the notes';
+export function withNames(prompt) {
+  const used = PARTS.filter((p) => p.name !== 'Plume' && new RegExp(`\\b${p.name}\\b`).test(prompt));
+  return !used.length || prompt.includes(`\n${NAMES}\n`) ? prompt : beforeDone(prompt, ['', NAMES, ...used.map((p) => `- ${p.name} is what the app calls ${p.real}.`)]);
 }

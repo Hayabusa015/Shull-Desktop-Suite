@@ -21,7 +21,7 @@ test('the gallery is WorkWork\'s own catalog; folders without a preview are list
 
 test('a missing or broken catalog says so instead of showing an empty gallery', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'cf-gal-'));
-  assert.match((await loadGallery(nodeSys(), dir)).problem, /no rendered template previews/);
+  assert.match((await loadGallery(nodeSys(), dir)).problem, /no template pictures/);
   mkdirSync(join(dir, 'app/public/previews'), { recursive: true });
   writeFileSync(join(dir, 'app/public/previews/catalog.json'), '{nope');
   assert.match((await loadGallery(nodeSys(), dir)).problem, /couldn't be read/);

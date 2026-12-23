@@ -93,7 +93,7 @@ export function CommandPalette({ onClose, go, openFile, onView, teaching, inDriv
             );
           })}
         </ul>
-        {unread > 0 && q.trim().length >= 2 && <p className="pl-note">File Butler is still reading {unread.toLocaleString()} document{unread === 1 ? '' : 's'}. Words inside {unread === 1 ? 'it' : 'them'} can't be found yet; names can.</p>}
+        {unread > 0 && q.trim().length >= 2 && <p className="pl-note">Nest is still reading {unread.toLocaleString()} document{unread === 1 ? '' : 's'}. Words inside {unread === 1 ? 'it' : 'them'} can't be found yet; names can.</p>}
       </div>
     </div>
   );

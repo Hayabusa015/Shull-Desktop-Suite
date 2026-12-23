@@ -253,7 +253,7 @@ pub fn classify(facts: &FileFacts, pack: &RulePack, t: Thresholds) -> Classifica
                 .and_then(|h| name_from_content(h, facts.title.as_deref(), &ext, pack));
             match found.and_then(|(n, e)| parse_name(&n, pack).map(|p| (p, e))) {
                 Some((p, e)) if !p.image => {
-                    evidence.push(ev("filename", "doesn't follow the WorkWork naming grammar"));
+                    evidence.push(ev("filename", "doesn't follow Ember's naming rules"));
                     evidence.extend(e);
                     base_from_name = false;
                     p
@@ -261,7 +261,7 @@ pub fn classify(facts: &FileFacts, pack: &RulePack, t: Thresholds) -> Classifica
                 _ => {
                     evidence.push(ev(
                         "filename",
-                        "does not follow the WorkWork naming grammar",
+                        "does not follow Ember's naming rules",
                     ));
                     return Classification::unresolved(
                         "The name doesn't say what this is. Choose where it goes.",
@@ -286,7 +286,7 @@ pub fn classify(facts: &FileFacts, pack: &RulePack, t: Thresholds) -> Classifica
         evidence.push(ev(
             "filename",
             format!(
-                "WorkWork exam name: {which} {}, units {}",
+                "Ember exam name: {which} {}, units {}",
                 parsed.doc_type.replace('_', " "),
                 units
                     .iter()
@@ -316,7 +316,7 @@ pub fn classify(facts: &FileFacts, pack: &RulePack, t: Thresholds) -> Classifica
                     parsed.doc_type.replace('_', " ")
                 )
             } else {
-                format!("WorkWork name, type {}", parsed.doc_type.replace('_', " "))
+                format!("Ember name, type {}", parsed.doc_type.replace('_', " "))
             },
         ));
     }
@@ -451,7 +451,7 @@ pub fn classify(facts: &FileFacts, pack: &RulePack, t: Thresholds) -> Classifica
                 "{what} isn't in any course's DECISIONS.md, so it can't be filed automatically."
             )
         } else {
-            format!("{what} appears in {}'s DECISIONS.md but WorkWork's curriculum reader doesn't place it in a unit, so it can't be filed automatically.", unmapped.join(", "))
+            format!("{what} appears in {}'s DECISIONS.md but Ember's curriculum reader doesn't place it in a unit, so it can't be filed automatically.", unmapped.join(", "))
         };
         evidence.push(ev("course decisions", reason.clone()));
         let mut c = Classification::unresolved(reason, evidence);
@@ -541,7 +541,7 @@ pub fn classify(facts: &FileFacts, pack: &RulePack, t: Thresholds) -> Classifica
         Ok(n) => Some(n),
         Err(e) => {
             confidence = confidence.min(0.55);
-            reason.get_or_insert(format!("The WorkWork name can't be built: {e}"));
+            reason.get_or_insert(format!("The Ember name can't be built: {e}"));
             None
         }
     };

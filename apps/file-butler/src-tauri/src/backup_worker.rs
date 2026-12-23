@@ -51,7 +51,7 @@ pub fn provider_for(
     match dest.kind.as_str() {
         "drive-desktop" => Ok(Box::new(DesktopFolder::new(&dest.location))),
         "drive-api" => {
-            let c = oauth.ok_or("Google sign-in isn't set up in this copy of File Butler (Settings → Backup → Google sign-in).")?;
+            let c = oauth.ok_or("Google sign-in isn't set up in this copy of Nest (Settings → Backup → Google sign-in).")?;
             Ok(Box::new(DriveApi::new(
                 Endpoints::google(),
                 c.clone(),
@@ -170,7 +170,7 @@ pub fn start(
                                     emit("backup-stopped", match s.as_str() {
                                         "offline" => "Backup is waiting for the internet connection".into(),
                                         "auth" => "Backup paused: sign in to Google Drive again".into(),
-                                        "rate-limited" => "Google Drive asked File Butler to slow down; backup continues shortly".into(),
+                                        "rate-limited" => "Google Drive asked Nest to slow down; backup continues shortly".into(),
                                         other => format!("Backup problem: {other}"),
                                     });
                                 }

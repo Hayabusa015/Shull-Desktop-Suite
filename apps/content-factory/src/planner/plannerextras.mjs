@@ -3,7 +3,6 @@
  * plannerview.mjs: they take `esc` and `icon` from the page and are tested in Node. */
 import { FIELD_KINDS, partsToText } from './planner.mjs';
 import { dayLabel } from './plannerview.mjs';
-import { TALK_FIELDS } from './plantalk.mjs';
 import { SCOPES } from './planpdf.mjs';
 import { APP } from '../core/name.mjs';
 

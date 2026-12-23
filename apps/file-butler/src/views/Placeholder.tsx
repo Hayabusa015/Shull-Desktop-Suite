@@ -1,6 +1,6 @@
 /* Honest placeholders: each screen says which phase delivers it, and does nothing pretend. */
 const COPY: Record<string, { title: string; phase: string; body: string }> = {
-  recent: { title: 'Recent files', phase: 'a later update', body: 'Files you opened or File Butler filed recently, across the library. Every file is now tracked as a resource (Phase 3), which this list will build on.' },
+  recent: { title: 'Recent files', phase: 'a later update', body: 'Files you opened or Nest filed recently, across the library. Every file is now tracked as a resource (Phase 3), which this list will build on.' },
   favorites: { title: 'Favorites', phase: 'a later update', body: 'Pin resources you use every week. Favorites follow the resource, not the filename, so they survive renames and revisions.' },
 };
 

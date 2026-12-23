@@ -328,9 +328,9 @@ pub fn sign_in(
         .unwrap_or_default();
     let ok = params.get("state") == Some(&p.state) && params.contains_key("code");
     let page = if ok {
-        "<h2>Signed in.</h2><p>You can close this window and return to Shull File Butler.</p>"
+        "<h2>Signed in.</h2><p>You can close this window and go back to Nest.</p>"
     } else {
-        "<h2>Sign-in didn't complete.</h2><p>Return to Shull File Butler and try again.</p>"
+        "<h2>Sign-in didn't complete.</h2><p>Go back to Nest and try again.</p>"
     };
     let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{page}", page.len());
     if !ok {
@@ -353,7 +353,7 @@ pub fn sign_in(
     let pairs: Vec<(&str, &str)> = form.iter().map(|(k, v)| (*k, v.as_str())).collect();
     let resp = http(agent().post(&ep.token).send_form(&pairs)).map_err(|e| e.to_string())?;
     let v: Value = resp.into_json().map_err(|e| e.to_string())?;
-    let rt = v.get("refresh_token").and_then(|x| x.as_str()).ok_or("Google didn't return a refresh token. Remove File Butler's access in your Google account and sign in again.")?;
+    let rt = v.get("refresh_token").and_then(|x| x.as_str()).ok_or("Google didn't return a refresh token. Remove Nest's access in your Google account and sign in again.")?;
     store.set(rt)
 }
 

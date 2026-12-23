@@ -461,7 +461,7 @@ export function install(app) {
       } catch (e) { toast(e?.code === 'rate_limited' ? 'Claude is busy. Try again in a minute.' : `Couldn't draft one: ${e?.message ?? e}`); return true; }
     } else if (act === 'pl-make') {
       const sec = P.editing?.section;
-      if (!sec?.code || !state.pack || state.mode !== 'ready') { toast('Make it needs the desktop app with WorkWork set up.'); return true; }
+      if (!sec?.code || !state.pack || state.mode !== 'ready') { toast('Make it needs the desktop app with Ember set up.'); return true; }
       const form = document.querySelector('form[data-form="pl-lesson"]');
       createFor(sec, { ...P.editing, ...(form ? readEditor(new FormData(form), { lesson: P.editing, year: S.state.year }) : {}) });
       return true;

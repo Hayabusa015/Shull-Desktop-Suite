@@ -73,7 +73,7 @@ export function IntakeSettings({ profile, notify }: { profile: ProfileSummary; n
       {teaching && t && (
         <>
           <h2 className="section">How sure before filing</h2>
-          <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 0 }}>Confidence only decides whether File Butler asks you. It never proves what a file is, and unmapped codes or ambiguous courses always ask.</p>
+          <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 0 }}>Confidence only decides whether Nest asks you. It never proves what a file is, and unmapped codes or ambiguous courses always ask.</p>
           <form className="inline-form" onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget); act(() => api.setThresholds(Number(f.get('auto')), Number(f.get('suggest'))), 'Saved'); }}>
             <label>File automatically at <input name="auto" type="number" min={0.5} max={1} step={0.05} defaultValue={t.auto} aria-label="Auto-file threshold" /></label>
             <label>Suggest at <input name="suggest" type="number" min={0} max={1} step={0.05} defaultValue={t.suggest} aria-label="Suggestion threshold" /></label>

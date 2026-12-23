@@ -215,7 +215,7 @@ fn a_new_job_is_filed_on_the_pc_and_in_shull_science_and_checked() {
     let h = resources::history(&r, &rel).unwrap().unwrap();
     assert_eq!(
         h.revisions[0].origin.as_deref(),
-        Some("Fenix job 9EER30, WorkWork commit 8c102fa")
+        Some("Fenix job 9EER30, Ember commit 8c102fa")
     );
     // The receipt says so, and follows its schema.
     let rc = receipt(&dir);
@@ -337,7 +337,7 @@ fn a_revision_replaces_the_drive_copy_in_place_only_after_the_new_version_is_sto
     assert_eq!(h.revisions.len(), 2);
     assert_eq!(
         h.revisions[0].origin.as_deref(),
-        Some("Fenix job D9CQWN, WorkWork commit 8c102fa")
+        Some("Fenix job D9CQWN, Ember commit 8c102fa")
     );
 }
 

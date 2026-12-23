@@ -25,12 +25,12 @@ function fileLines(files, home, { late = false, error = '', library = null }) {
   if (files.state === 'updating') return [{ state: 'wait', text: files.title, more: files.text }];
   if (files.state !== 'ready') {
     const busy = ['off', 'starting'].includes(files.state) && !late;
-    return [busy ? { state: 'wait', text: 'Starting File Butler…' } : { state: 'bad', text: files.state === 'starting' ? 'File Butler hasn’t answered yet' : files.title, more: files.text, act: ['files-open', ['off', 'closed'].includes(files.state) ? 'Start File Butler' : 'Try again'] }];
+    return [busy ? { state: 'wait', text: 'Starting Nest…' } : { state: 'bad', text: files.state === 'starting' ? 'Nest hasn’t answered yet' : files.title, more: files.text, act: ['files-open', ['off', 'closed'].includes(files.state) ? 'Start Nest' : 'Try again'] }];
   }
   if (library === 'none') return [{ state: 'todo', text: 'Files aren’t set up on this PC yet', more: 'Choose SHULL Science in Google Drive once, and every document you have is on this PC too.', act: ['check-setup', 'Set it up'] }];
   if (library === 'personal') return [{ state: 'todo', text: 'Your personal library is open', more: 'SHULL Science is checked when your teaching library is open.', act: ['check-teaching', 'Open my teaching library'] }];
   if (error) return [{ state: 'bad', text: 'Google Drive couldn’t be checked', more: error }];
-  if (!home) return [{ state: late ? 'bad' : 'wait', text: late ? 'File Butler hasn’t answered yet' : 'Looking at Google Drive…' }];
+  if (!home) return [{ state: late ? 'bad' : 'wait', text: late ? 'Nest hasn’t answered yet' : 'Looking at Google Drive…' }];
   if (!home.oneHome) return [{ state: 'todo', text: 'Your documents are still in two places', more: 'On this PC, and in SHULL Science in Google Drive. Bring them together once, and every PC opens the same folder.', act: ['check-home', 'Show me'] }];
   const out = [home.open
     ? { state: 'ok', text: 'Google Drive is open' }

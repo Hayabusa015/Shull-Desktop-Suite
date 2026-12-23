@@ -60,7 +60,7 @@ export function install(app) {
 
   function queueView() {
     if (!state.ctl) {
-      return `<h1 class="page-title">Queue</h1><div class="card placeholder"><p class="lede" role="status" style="margin:0">${!state.desktop?.pty ? "This window can't open a terminal, so jobs can't run here. Copy the prompt from Create and run Claude Code yourself." : state.opened ? 'The queue opens once Claude Code, WorkWork and the outbox are set up.' : 'Reading your jobs…'}</p></div>`;
+      return `<h1 class="page-title">Queue</h1><div class="card placeholder"><p class="lede" role="status" style="margin:0">${!state.desktop?.pty ? "This window can't open a terminal, so jobs can't run here. Copy the prompt from Create and run Claude Code yourself." : state.opened ? 'The queue opens once Claude Code, Ember and the outbox are set up.' : 'Reading your jobs…'}</p></div>`;
     }
     state.queueFilter = 'all'; // every job shows when the page opens
     return `<div class="qhead"><h1 class="page-title">Queue</h1><div id="qbar"></div></div>
@@ -116,7 +116,7 @@ export function install(app) {
     const asked = state.asking?.id === run.id;
     el.classList.toggle('asking', asked);
     patch(el.querySelector('.qsay'), `${asked ? notice(`<strong>${c.queue.runs[run.id]?.provider === 'codex' ? 'Codex' : 'Claude'} is waiting for your answer.</strong> ${esc(state.asking.q)} Click in the terminal below and choose one.`, { cls: 'qasking', role: 'status' }) : ''}
-      <div class="qacts">${c.stage !== 'pictures' ? btn(run, 'finish-job', `${icon('check', { size: 16 })}Finished – hand to File Butler`, state.settings.autoFinish === false ? 'primary' : '') : ''}
+      <div class="qacts">${c.stage !== 'pictures' ? btn(run, 'finish-job', `${icon('check', { size: 16 })}Finished – hand to Nest`, state.settings.autoFinish === false ? 'primary' : '') : ''}
         ${btn(run, 'cancel', `${icon('x', { size: 16 })}Cancel`)}${watchButton(run, 'Watch it work')}</div>`);
     // While he watches, the files it has to make stand above the crew and the terminal. A question needs the terminal in sight.
     patch(el.querySelector('.qouts'), watching === run.id && !asked ? filesHtml(run) : '');
@@ -255,8 +255,8 @@ export function install(app) {
     const says = [
       run?.startError && again ? notice(esc(run.startError.message), { role: 'alert' }) : '',
       key === 'failed' && !run?.startError ? notice(`It ended with an error before the files were done.${c.output(r.id) ? ' <strong>Run details</strong> has what the terminal showed.' : ''} <strong>Resume</strong> goes on from what is there; <strong>Start again</strong> begins a fresh one.`) : '',
-      key === 'waiting-pictures' ? notice(`Codex reached your ChatGPT limit before every picture was made. The ${pics?.doc ? 'document' : 'deck'} is already built. This job waits here and makes the rest ${pics?.resetAt ? 'by itself once the limit resets, then finishes as usual' : 'when you press <strong>Make the rest now</strong> after the limit resets'}, even if you close ${APP} and open it later. <strong>Finish without them</strong> places the pictures already made and hands the job to File Butler now; <strong>Stop</strong> ends it without them. Nothing is ever bought.`, { icon: 'info' }) : '',
-      key === 'interrupted' ? notice(`This run stopped when the window closed. <strong>Resume</strong> ${codex ? 'continues from saved files in a new Codex session' : 'picks up the same Claude Code conversation'}; <strong>Start again</strong> begins a fresh one; <strong>Stop</strong> hands what was made to File Butler as cancelled.`) : '',
+      key === 'waiting-pictures' ? notice(`Codex reached your ChatGPT limit before every picture was made. The ${pics?.doc ? 'document' : 'deck'} is already built. This job waits here and makes the rest ${pics?.resetAt ? 'by itself once the limit resets, then finishes as usual' : 'when you press <strong>Make the rest now</strong> after the limit resets'}, even if you close ${APP} and open it later. <strong>Finish without them</strong> places the pictures already made and hands the job to Nest now; <strong>Stop</strong> ends it without them. Nothing is ever bought.`, { icon: 'info' }) : '',
+      key === 'interrupted' ? notice(`This run stopped when the window closed. <strong>Resume</strong> ${codex ? 'continues from saved files in a new Codex session' : 'picks up the same Claude Code conversation'}; <strong>Start again</strong> begins a fresh one; <strong>Stop</strong> hands what was made to Nest as cancelled.`) : '',
       ['mismatch', 'rejected', 'partly-filed', 'filing-failed'].includes(key) && problems.length ? notice(problems.map((p) => esc(p.message)).join(' ')) : '',
     ].join('');
     // The model can change on any job that will still run: waiting in line, or stopped and offered Resume or Start again.
@@ -310,7 +310,7 @@ export function install(app) {
     const outs = outputsOf(job).filter((o) => o.receipt?.file || o.receipt?.filed);
     // The row's own button opens what the class gets, as Today does: the PDF where there is one, never the key first.
     const o = line ? outs.find((x) => x.line === line) : fileToOpen({ files: outs }) ?? outs[0];
-    if (!o) throw new Error("File Butler hasn't said where that file is yet. Try again in a moment.");
+    if (!o) throw new Error("Nest hasn't said where that file is yet. Try again in a moment.");
     return { name: o.receipt.file ?? o.expectedName, ...placeOf(job, o) };
   }
 
@@ -351,9 +351,9 @@ export function install(app) {
     const shows = running || !!c.output(id);
     live.children[1].hidden = !shows;
     patch(live.querySelector('#qfoot'), `<p class="muted">${running
-      ? `The creator runs in the terminal above. You can type to it. ${state.settings.autoFinish === false ? 'When it says it\'s done, press <strong>Finished</strong> (or type <code>/exit</code>) and File Butler checks the files.' : 'It closes by itself when it\'s done, and File Butler checks the files. Press <strong>Finished</strong> only if it gets stuck.'}`
+      ? `The creator runs in the terminal above. You can type to it. ${state.settings.autoFinish === false ? 'When it says it\'s done, press <strong>Finished</strong> (or type <code>/exit</code>) and Nest checks the files.' : 'It closes by itself when it\'s done, and Nest checks the files. Press <strong>Finished</strong> only if it gets stuck.'}`
       : `${shows ? 'What the terminal showed in this window.' : 'No terminal output from this window.'} Files: <code>${esc(c.jobs.find((x) => x.ticket.jobId === id).dir)}</code>`}</p>
-      <div class="qacts">${btn(r, 'copy-job-prompt', 'Copy prompt')}${btn(r, 'copy-command', `${icon('terminal', { size: 16 })}Copy command`)}${btn(r, 'open-folder', `${icon('folder', { size: 16 })}Open folder`)}${a.done ? btn(r, 'done', 'I ran it myself – hand to File Butler') : ''}</div>`);
+      <div class="qacts">${btn(r, 'copy-job-prompt', 'Copy prompt')}${btn(r, 'copy-command', `${icon('terminal', { size: 16 })}Copy command`)}${btn(r, 'open-folder', `${icon('folder', { size: 16 })}Open folder`)}${a.done ? btn(r, 'done', 'I ran it myself – hand to Nest') : ''}</div>`);
     if (shows) term.show(live.querySelector('#term-slot'), id); else term.stop();
   }
 

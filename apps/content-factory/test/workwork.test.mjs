@@ -44,7 +44,7 @@ test('a folder that is not WorkWork says what is missing', async () => {
   const sys = nodeSys({ home: '/' });
   const r = await checkWorkWork(sys, '/tmp');
   assert.equal(r.ok, false);
-  assert.match(r.problem, /doesn't look like WorkWork: it has no app\/curriculum\.mjs/);
+  assert.match(r.problem, /doesn't look like Ember's folder: it has no app\/curriculum\.mjs/);
   assert.match((await checkWorkWork(sys, '/no/such/folder')).problem, /isn't there/);
 });
 

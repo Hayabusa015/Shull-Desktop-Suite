@@ -189,7 +189,7 @@ test('with WorkWork there: setup finishes and the course tree is real', { skip: 
   await page.locator('.sections .sec').first().waitFor();
   assert.equal(await page.locator('.ucard[aria-pressed=true] .utitle').textContent(), u.title);
   assert.deepEqual(await page.locator('.sec .code').allTextContents(), u.sections.map((s) => s.code));
-  assert.match(await page.locator('#status').textContent(), /WorkWork [0-9a-f]{7}/);
+  assert.match(await page.locator('#status').textContent(), /Ember [0-9a-f]{7}/);
   assert.match(await page.evaluate(() => window.__icon ?? ''), /^data:image\/png;base64,/);
   await shot(page, 'cf-unit-dark');
   await go(page, 'rules');
@@ -218,7 +218,7 @@ test('Connect File Butler: each step reads from File Butler\'s own files, and th
   assert.equal(await page.locator('.cstep[data-step=installed].ok').count(), 1);
   assert.equal(await page.locator('.cstep[data-step=outbox].wait').count(), 1);
   assert.match(await panel.textContent(), /Teaching library/);
-  assert.match(await page.locator('#status').textContent(), /File Butler hasn't looked at this folder yet/);
+  assert.match(await page.locator('#status').textContent(), /Nest hasn't looked at this folder yet/);
   await shot(page, 'cf-connect-waiting');
   // An old File Butler wrote the index: refused, with the version it found.
   const index = (version) => JSON.stringify({ schema: 'shull.generation/1', kind: 'library-index', writtenAt: '2026-12-04T10:00:00Z', fileButler: { version, rules: 'x' }, libraryRoot: join(home, 'Library'), resources: [] });
@@ -226,7 +226,7 @@ test('Connect File Butler: each step reads from File Butler\'s own files, and th
   await page.getByRole('button', { name: 'Check again' }).click();
   await page.locator('.cstep[data-step=version].bad').waitFor();
   assert.match(await panel.textContent(), /0\.7\.0.*needs 0\.7\.1/);
-  assert.match(await page.locator('#status').textContent(), /File Butler: needs updating/);
+  assert.match(await page.locator('#status').textContent(), /Nest: needs updating/);
   await shot(page, 'cf-connect-old');
   // The right version: every step is green and it says Connected.
   await fs.writeFile(join(outbox, 'library-index.json'), index('0.7.1'));
@@ -644,9 +644,9 @@ test('Generate: the ticket is written, Claude Code runs in the terminal, Finishe
   assert.ok(tty.y - (say.y + say.height) < 120, `the terminal starts ${Math.round(tty.y - say.y - say.height)}px under the question`);
   await shot(page, 'cf-queue-asking');
   await page.evaluate(() => { window.__told = []; });
-  await page.getByRole('button', { name: /Finished – hand to File Butler/ }).click();
+  await page.getByRole('button', { name: /Finished – hand to Nest/ }).click();
   // The card is gone, and the job stands in the list, open, with what happens to it next.
-  await page.locator('.qrow.open .qdetail .st.big', { hasText: 'waiting for File Butler' }).waitFor();
+  await page.locator('.qrow.open .qdetail .st.big', { hasText: 'waiting for Nest' }).waitFor();
   assert.equal(await rowOf(page, jobId).locator('.qdetail').count(), 1);
   assert.equal(await page.locator('#qnow').isHidden(), true);
   assert.equal(await page.locator('.qasking').count(), 0, 'handoff clears the pending question immediately');
@@ -904,8 +904,8 @@ test('Review: pages side by side, the checks, your decision, then File asks File
   await page.locator('[data-form=key]').check();
   await page.locator('[data-act=generate]').click();
   await watchNow(page, 'Saved 4 files');
-  await page.getByRole('button', { name: /Finished – hand to File Butler/ }).click();
-  await page.locator('.qdetail .st.big', { hasText: 'waiting for File Butler' }).waitFor();
+  await page.getByRole('button', { name: /Finished – hand to Nest/ }).click();
+  await page.locator('.qdetail .st.big', { hasText: 'waiting for Nest' }).waitFor();
   const [jobId] = (await fs.readdir(outbox)).filter((n) => /^[0-9A-Z]{26}$/.test(n));
   const dir = join(outbox, jobId);
   const ticket = JSON.parse(readFileSync(join(dir, 'job.json'), 'utf8'));
@@ -928,7 +928,7 @@ test('Review: pages side by side, the checks, your decision, then File asks File
   assert.equal(await page.locator('.pcol').nth(1).locator('img').count(), 2);
   const checks = await page.locator('.autochecks .ac').evaluateAll((l) => l.map((x) => [x.className.replace('ac ', ''), x.querySelector('.acl').textContent]));
   assert.deepEqual(checks.filter(([c]) => c === 'fail'), []);
-  assert.deepEqual(checks.map(([, l]) => l), ['The expected files exist', 'The formats are right', "The names follow WorkWork's naming rules", 'The key is there', 'The receipt is for this ticket', 'The fonts and text inside the files', 'The documents open', 'The page count is within budget']);
+  assert.deepEqual(checks.map(([, l]) => l), ['The expected files exist', 'The formats are right', "The names follow Ember's naming rules", 'The key is there', 'The receipt is for this ticket', 'The fonts and text inside the files', 'The documents open', 'The page count is within budget']);
   await page.waitForFunction(() => [...document.querySelectorAll('.autochecks .ac')].every((x) => !x.classList.contains('wait')));
   assert.match(await page.locator('.autochecks').textContent(), /2 pages each/);
   assert.match(await page.locator('.filecard .fwhy').textContent(), /0\.7\.0.*0\.7\.1/);
@@ -980,7 +980,7 @@ test('Review: pages side by side, the checks, your decision, then File asks File
   await page.locator('[data-act=approve-save]').click();
   await page.locator('.filecard.requested').waitFor();
   assert.equal(JSON.parse(readFileSync(join(settingsDir, 'reviews.json'), 'utf8'))[jobId].state, 'approved');
-  assert.match(await page.locator('.filecard .fwhy').textContent(), /File Butler needs to be open/);
+  assert.match(await page.locator('.filecard .fwhy').textContent(), /Nest needs to be open/);
   const request = JSON.parse(readFileSync(join(dir, 'file-request.json'), 'utf8'));
   assert.deepEqual([request.kind, request.jobId, request.ticketSha256, request.requestedBy.app], ['file-request', jobId, sha, 'content-factory']);
   assert.deepEqual((await fs.readdir(dir)).sort(), [...before, 'file-request.json'].sort());
@@ -1059,8 +1059,8 @@ test('Send back for revision: from Review, with notes, a new attempt starts from
   await page.locator('[data-form=key]').check();
   await page.locator('[data-act=generate]').click();
   await watchNow(page, 'Saved 4 files');
-  await page.getByRole('button', { name: /Finished – hand to File Butler/ }).click();
-  await page.locator('.qdetail .st.big', { hasText: 'waiting for File Butler' }).waitFor();
+  await page.getByRole('button', { name: /Finished – hand to Nest/ }).click();
+  await page.locator('.qdetail .st.big', { hasText: 'waiting for Nest' }).waitFor();
   const [jobId] = (await fs.readdir(outbox)).filter((n) => /^[0-9A-Z]{26}$/.test(n));
   const dir = join(outbox, jobId);
   const ticket = JSON.parse(readFileSync(join(dir, 'job.json'), 'utf8'));
@@ -1289,7 +1289,7 @@ test('Review shows a job\'s pages by itself: when File Butler answers, when the 
   const item = (id) => page.locator(`#rv .qlist .qitem[data-id="${id}"]`), pages = (n) => page.waitForFunction((k) => document.querySelectorAll('.rvdetail .pgbtn').length === k, n, { timeout: 12000 });
   // It ended, and File Butler hasn't looked yet: that is what the page says, and the pages come in once it has.
   await item(made).click();
-  await page.locator('.rvdetail .pcol', { hasText: 'Waiting for File Butler to check it.' }).first().waitFor();
+  await page.locator('.rvdetail .pcol', { hasText: 'Waiting for Nest to check it.' }).first().waitFor();
   answer(join(outbox, made), 'ready');
   await pages(2);
   // Made again in the same folder: these are the new pages, never the ones looked at before.
@@ -1387,8 +1387,8 @@ test('Library and Revision mode: pick a filed document, say what to change, and 
   assert.equal(readFileSync(copy, 'utf8'), '%PDF-1.4 the filed original');
   assert.equal(readFileSync(original, 'utf8'), '%PDF-1.4 the filed original');
   // End the run, so the stand-in Claude Code doesn't wait for /exit after the test.
-  await page.getByRole('button', { name: /Finished – hand to File Butler/ }).click();
-  await page.locator('.qdetail .st.big', { hasText: 'waiting for File Butler' }).waitFor();
+  await page.getByRole('button', { name: /Finished – hand to Nest/ }).click();
+  await page.locator('.qdetail .st.big', { hasText: 'waiting for Nest' }).waitFor();
   assert.deepEqual(errors, []);
   await page.close();
 });
@@ -1835,7 +1835,7 @@ test('Today: what the next two teaching days need, one press makes what is missi
   await again.page.getByRole('button', { name: /^Make the \d missing documents/ }).first().click();
   const said = again.page.locator('.toast', { hasText: "couldn't be made" });
   await said.waitFor({ timeout: 20000 });
-  assert.match(await said.textContent(), /Practice set 6\.99 couldn't be made: 6\.99 isn't in WorkWork's chemistry units any more\..*in the queue\./);
+  assert.match(await said.textContent(), /Practice set 6\.99 couldn't be made: 6\.99 isn't in Ember's chemistry units any more\..*in the queue\./);
   await go(again.page, 'queue');
   await again.page.locator('#qnow:not([hidden]), .qitem', { hasText: 'Section 6.4' }).first().waitFor();
   assert.ok((await fs.readdir(outbox)).filter((x) => /^[0-9A-Z]{26}$/.test(x)).length >= 1);
@@ -2172,8 +2172,8 @@ test('The PC builds a job sent from the phone, holds one whose section is gone, 
   assert.match(await page.locator('.jobrow[data-row=phone]').textContent(), /On\. Open Fenix/);
   // Hand the running job over so its terminal ends with the test.
   await go(page, 'queue');
-  await page.getByRole('button', { name: /Finished – hand to File Butler/ }).click();
-  await page.locator('.qdetail .st.big', { hasText: 'waiting for File Butler' }).waitFor();
+  await page.getByRole('button', { name: /Finished – hand to Nest/ }).click();
+  await page.locator('.qdetail .st.big', { hasText: 'waiting for Nest' }).waitFor();
   assert.deepEqual(errors, []);
   await page.close();
 });
@@ -2243,7 +2243,7 @@ test('Curriculum board: drag a section to another unit, review the exact change,
   assert.equal(await page.locator('.bcol[data-unit="u3"] [data-card="s3.5"]').count(), 1);
   await page.locator('.bterm').getByRole('button', { name: 'Finished' }).click();
   await page.locator('.bchange', { hasText: 'Waiting for your decision' }).waitFor({ timeout: 10000 });
-  assert.match(await page.locator('.bchange').textContent(), /SHULL-CHG-9001\s*WorkWork says PENDING/);
+  assert.match(await page.locator('.bchange').textContent(), /SHULL-CHG-9001\s*Ember says PENDING/);
   await shot(page, 'cf-board-pending');
   // Approve needs Matt's own words.
   await page.getByRole('button', { name: 'Approve and apply' }).click();
@@ -2253,7 +2253,7 @@ test('Curriculum board: drag a section to another unit, review the exact change,
   await page.waitForFunction(() => document.querySelector('#bterm')?.textContent.includes('Recorded the decision'), null, { timeout: 15000 });
   assert.match(readFileSync(join(base, id, 'decision-prompt.md'), 'utf8'), /"Approve, move Friction into Unit 4\."/);
   await page.locator('.bterm').getByRole('button', { name: 'Finished' }).click();
-  await page.locator('.bchange', { hasText: 'Applied to WorkWork' }).waitFor({ timeout: 10000 });
+  await page.locator('.bchange', { hasText: 'Applied to Ember' }).waitFor({ timeout: 10000 });
   await page.locator('.bchange', { hasText: 'exactly as the board showed' }).waitFor({ timeout: 10000 });
   assert.match(readFileSync(join(copy, 'courses/physics/DECISIONS.md'), 'utf8'), /`4\.2` Friction/);
   // The board now reads the new curriculum from WorkWork.

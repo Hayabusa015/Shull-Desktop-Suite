@@ -128,7 +128,7 @@ export function readScan(raw, { courses = [], weekOf = null } = {}) {
     }
   }
   cells.sort((a, b) => COURSES.indexOf(a.course) - COURSES.indexOf(b.course) || a.day - b.day);
-  if (dropped.length) notes.push(courses.some((c) => c.units.length) ? `A suggested unit isn't in WorkWork's list, so none was set (${dropped.join(', ')}). Pick one if you want.` : 'Units and sections need WorkWork, which this window can\'t see, so none were set. Pick them in the desktop app.');
+  if (dropped.length) notes.push(courses.some((c) => c.units.length) ? `A suggested unit isn't in Ember's list, so none was set (${dropped.join(', ')}). Pick one if you want.` : 'Units and sections need Ember, which this window can\'t see, so none were set. Pick them in the desktop app.');
   if (!cells.length) notes.push('Nothing was found written in the boxes.');
   return { weekOf: monday, cells, notes };
 }

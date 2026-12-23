@@ -16,11 +16,11 @@ const FILES = ['app/curriculum.mjs', 'templates/shull_name.cjs', 'standards/NAMI
 
 /** Is `dir` a WorkWork clone? Says what is missing, in plain words. */
 export async function checkWorkWork(sys, dir) {
-  if (!dir) return { ok: false, problem: 'No WorkWork folder chosen yet.' };
+  if (!dir) return { ok: false, problem: 'No folder chosen for Ember yet.' };
   if (!(await sys.exists(dir))) return { ok: false, problem: `${dir} isn't there.` };
   const missing = [];
   for (const f of FILES) if (!(await sys.exists(sys.join(dir, f)))) missing.push(f);
-  if (missing.length) return { ok: false, problem: `${dir} doesn't look like WorkWork: it has no ${missing.join(', ')}.` };
+  if (missing.length) return { ok: false, problem: `${dir} doesn't look like Ember's folder: it has no ${missing.join(', ')}.` };
   return { ok: true, problem: null };
 }
 
@@ -45,7 +45,7 @@ export function pointNodeModule(src, shim) {
   const imports = [...src.matchAll(/^\s*import\s[^;]*?from\s*['"]([^'"]+)['"]/gm)].map((m) => m[1]);
   const bad = imports.filter((s) => s !== 'node:module');
   if (bad.length || imports.length !== 1) {
-    throw new Error(`WorkWork's app/curriculum.mjs now imports ${imports.join(', ') || 'nothing'}; ${APP} expects only node:module. It needs updating to read this WorkWork.`);
+    throw new Error(`Ember's app/curriculum.mjs now imports ${imports.join(', ') || 'nothing'}; ${APP} expects only node:module. It needs updating to read this version.`);
   }
   return src.replace(/(from\s*)['"]node:module['"]/, `$1${JSON.stringify(shim)}`);
 }

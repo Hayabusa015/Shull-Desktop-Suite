@@ -532,7 +532,7 @@ pub fn match_incoming(r: &Revs, inc: &Incoming) -> Result<Match, String> {
                 if let Some(fid) = file_in_variant(r.db, &vid, inc.identity).map_err(e2s)? {
                     return Ok(Match::Revision {
                         file_id: fid,
-                        why: "it carries File Butler's identity for this document".into(),
+                        why: "it carries Nest's identity for this document".into(),
                     });
                 }
             }
@@ -1792,7 +1792,7 @@ pub fn history(r: &Revs, rel: &str) -> Result<Option<FileHistory>, String> {
                 let short = &j[j.len().saturating_sub(6)..];
                 match commit.as_deref().filter(|c| !c.is_empty()) {
                     Some(c) => format!(
-                        "Fenix job {short}, WorkWork commit {}",
+                        "Fenix job {short}, Ember commit {}",
                         &c[..7.min(c.len())]
                     ),
                     None => format!("Fenix job {short}"),

@@ -2,12 +2,12 @@
  * this file draws the shell (tabs, sidebar, status bar, setup and Settings), handles the page-wide clicks and
  * forms, and wires it all to the Claude desktop app's `desktop` API (plan §4, §9; playbook C1). Each tab's
  * views live in src/views/ and are installed below, in the order they always ran. src/README.md has the map. */
-import { APP } from './core/name.mjs';
+import { APP, PARTS } from './core/name.mjs';
 import { ICONS } from './core/icons.generated.mjs';
 import { makeSys, urlMaker } from './core/host.mjs';
 import { checkAll, ready, cloneWorkWork, findOutbox, findClaude, findWorkWork, pullWorkWork } from './core/setup.mjs';
 import { loadCourses, courseList } from './core/workwork.mjs';
-import { checkConnection, statusLine, MIN_FILE_BUTLER } from './core/connect.mjs';
+import { checkConnection, statusLine } from './core/connect.mjs';
 import { loadSettings, saveSettings, saveReviews } from './core/settings.mjs';
 import { codexCommandLine, claudeCommandLine, shellQuote, cleanModel, FILES } from './run/runner.mjs';
 import { hide, unhide, canHide } from './run/hidden.mjs';
@@ -139,12 +139,10 @@ import { install as installToday } from './views/today.mjs';
   const rerenderReview = (...a) => app.rerenderReview(...a);
   const pushStatus = (...a) => app.pushStatus(...a);
   const reviseFromJob = (...a) => app.reviseFromJob(...a);
-  const ring = (...a) => app.ring(...a);
   const rulesView = (...a) => app.rulesView(...a);
   const setExamOpt = (...a) => app.setExamOpt(...a);
   const showPages = (...a) => app.showPages(...a);
   const startControl = (...a) => app.startControl(...a);
-  const unitProgress = (...a) => app.unitProgress(...a);
   const when = (...a) => app.when(...a);
   const zoomAct = (...a) => app.zoomAct(...a);
 
@@ -235,7 +233,7 @@ import { install as installToday } from './views/today.mjs';
   function troubles() {
     const c = state.checks, list = [];
     if (state.packError) list.push(["The course files couldn't be read", 'settings']);
-    else if (!c.workwork?.ok) list.push(["WorkWork isn't set up", 'settings']);
+    else if (!c.workwork?.ok) list.push(["Ember isn't set up", 'settings']);
     if (state.settings.provider === 'codex' ? !c.codex?.ok : !c.claude?.ok) list.push([state.settings.provider === 'codex' ? 'Codex needs its sign-in checked' : "Claude Code wasn't found", 'settings']);
     const files = filesNow(c);
     if (files?.tone === 'warn') list.push([files.text, files.screen ?? 'settings']);
@@ -248,14 +246,14 @@ import { install as installToday } from './views/today.mjs';
     else if (state.mode === 'phone') {
       const st = state.remote.status, cat = state.remote.catalog;
       line = `<span><i class="dot ${pcOpen(st) ? 'ok' : ''}"></i>${st ? `${esc(st.device ?? 'Your PC')}: ${pcOpen(st) ? 'open now' : `last open ${esc(when(st.seenAt))}`}` : 'Your PC: not seen yet'}</span>`;
-      if (cat?.commit) facts.push(`<span>WorkWork ${esc(String(cat.commit).slice(0, 7))}</span>`);
+      if (cat?.commit) facts.push(`<span>Ember ${esc(String(cat.commit).slice(0, 7))}</span>`);
     } else if (!c) line = '<span><i class="dot"></i>Checking this computer…</span>';
     else {
       const bad = troubles(), files = filesNow(c);
       line = bad.length ? `<button type="button" class="statusline press" data-act="status" data-screen-id="${bad[0][1]}"><i class="dot warn"></i>${bad.map(([t]) => esc(t)).join(' · ')}</button>` : `<span><i class="dot ${files?.tone ?? 'ok'}"></i>${esc((state.connection?.connected && !app.filesStatus() ? null : files?.text) ?? 'Everything is working')}</span>`;
       if (!bad.length && files?.screen) line = `<button type="button" class="statusline press" data-act="status" data-screen-id="${files.screen}">${line.slice(6, -7)}</button>`;
     }
-    if (state.pack) facts.push(`<span title="${esc(state.pack.origin.dir)}">WorkWork ${esc(state.pack.commit.slice(0, 7))}${state.pack.origin.localChanges ? ' + local changes' : ''}</span>`);
+    if (state.pack) facts.push(`<span title="${esc(state.pack.origin.dir)}">Ember ${esc(state.pack.commit.slice(0, 7))}${state.pack.origin.localChanges ? ' + local changes' : ''}</span>`);
     // The published version (stamped at publish; none in the repository or the tests).
     if (BUILD) facts.push(`<span title="${APP} ${esc(BUILD.version)}, published ${esc(new Date(BUILD.publishedAt).toLocaleString())}">Version ${esc(String(BUILD.commit).slice(0, 7))}</span>`);
     $('#status').innerHTML = `${line}${facts.length ? `<span class="facts">${facts.join('')}</span>` : ''}`;
@@ -300,7 +298,7 @@ import { install as installToday } from './views/today.mjs';
   function browserView() {
     const can = state.installState === 'available', inst = state.installState === 'installed';
     return `<div class="card gate"><h2>${APP} runs as a desktop app</h2>
-      <p>It works with files and programs on your computer (Claude Code, your WorkWork folder, File Butler's outbox), so it opens in its own window from the Claude desktop app.</p>
+      <p>It works with files and programs on your computer (Claude Code, your rules and templates, the folder your finished documents wait in), so it opens in its own window from the Claude desktop app.</p>
       ${can ? `<button type="button" class="btn primary press" data-act="install">${icon('download')}Install as app</button>`
         : inst && state.desktop?.install?.open ? `<button type="button" class="btn primary press" data-act="open-app">Open the app</button>`
         : '<p style="margin:0">Open this page in the Claude desktop app and choose <strong>Install as app</strong> from its menu.</p>'}</div>`;
@@ -309,7 +307,7 @@ import { install as installToday } from './views/today.mjs';
   function gateView() {
     const p = state.permission;
     return `<div class="card gate"><h2>${APP} needs access to this computer</h2>
-      <p>To find Claude Code, read your WorkWork folder and leave documents in File Butler's outbox, it needs full access to files and programs. It never deletes or replaces your files; anything it would change is shown first.</p>
+      <p>To find Claude Code, read your rules and templates and save finished documents, it needs full access to files and programs. It never deletes or replaces your files; anything it would change is shown first.</p>
       ${p === 'denied' ? `<p>Access was turned off for this app.</p><button type="button" class="btn primary press" data-act="manage">Open permissions</button>`
         : p === 'unavailable' ? '<p>Access isn\'t available in this window right now. If Claude is still signing in, wait a moment and reopen the app.</p><button type="button" class="btn press" data-act="recheck-perm">Try again</button>'
         : `<button type="button" class="btn primary press" data-act="allow">Allow access and check this computer</button>`}</div>`;
@@ -318,11 +316,11 @@ import { install as installToday } from './views/today.mjs';
   const ROWS = [
     ['claude', 'Claude Code', 'Default document creator.'],
     ['codex', 'Codex CLI', 'Optional creator using ChatGPT sign-in.'],
-    ['workwork', 'WorkWork', 'The rules, templates and curriculum. Read live, never copied.'],
+    ['workwork', 'Ember', 'The rules, templates and curriculum. Read live, never copied.'],
     ['outbox', 'Outbox', 'Where finished documents wait until you save them.'],
-    ['fileButler', 'File Butler', 'Saves what is made here into SHULL Science.'],
-    ['git', 'Git', 'Gets WorkWork and keeps it current.'],
-    ['python', 'Python 3', "Runs WorkWork's document builders."],
+    ['fileButler', 'Nest', 'Saves what is made here into SHULL Science.'],
+    ['git', 'Git', 'Gets Ember and keeps it current.'],
+    ['python', 'Python 3', "Runs Ember's document builders."],
     ['libreoffice', 'LibreOffice', 'Makes PDFs and page previews.'],
   ];
   const NEEDED = new Set(['claude', 'workwork', 'outbox']);
@@ -331,14 +329,14 @@ import { install as installToday } from './views/today.mjs';
   function connectView() {
     const cn = state.connection, other = app.foldersDiffer();
     if (!state.checks) return '';
-    if (other) return `<section class="connect" aria-label="Connect File Butler"><h2>File Butler looks in another folder</h2>
-      <p class="det">${[other.outbox && 'It collects finished documents from a different folder than the one this window puts them in.', other.rules && 'It reads the course rules from a different WorkWork folder.'].filter(Boolean).join(' ')}</p>
+    if (other) return `<section class="connect" aria-label="Connect Nest"><h2>Nest looks in another folder</h2>
+      <p class="det">${[other.outbox && 'It collects finished documents from a different folder than the one this window puts them in.', other.rules && 'It reads the course rules from another copy of Ember.'].filter(Boolean).join(' ')}</p>
       <button type="button" class="btn primary press" data-act="same-folders">Use the same folders</button></section>`;
     if (cn?.connected || app.filesEngine().status().state === 'ready') return ''; // its row in the list says so
-    if (!cn) return `<section class="connect"><h2>Connect File Butler</h2><p class="det">Couldn't read File Butler's side just now. Choose Check again.</p></section>`;
+    if (!cn) return `<section class="connect"><h2>Connect Nest</h2><p class="det">Couldn't read Nest's side just now. Choose Check again.</p></section>`;
     const items = cn.steps.map((s) => `<li class="cstep ${s.state}" data-step="${s.id}"><span class="st">${s.state === 'ok' ? icon('check', { size: 14 }) : s.state === 'bad' ? icon('warn', { size: 14 }) : icon('info', { size: 14 })}</span>
       <div><div class="name">${esc(s.label)}</div><div class="det">${esc(s.detail)}</div>${s.fix ? `<div class="fix">${esc(s.fix)}</div>` : ''}</div></li>`).join('');
-    return `<section class="connect" aria-label="Connect File Butler"><h2>Connect File Butler</h2>
+    return `<section class="connect" aria-label="Connect Nest"><h2>Connect Nest</h2>
       <p class="det">${esc(cn.headline)}</p>
       <ol class="csteps">${items}</ol></section>`;
   }
@@ -410,7 +408,7 @@ import { install as installToday } from './views/today.mjs';
       const acts = [];
       if (k === 'claude') acts.push(`<button type="button" class="btn press" data-edit="claude">Choose where claude is…</button>`);
       if (k === 'workwork') {
-        if (r && !r.ok && r.canClone && c.git?.ok) acts.push(`<button type="button" class="btn primary press${state.busy.clone ? ' busy' : ''}" data-act="clone" ${state.busy.clone ? 'disabled' : ''}>Get WorkWork</button>`);
+        if (r && !r.ok && r.canClone && c.git?.ok) acts.push(`<button type="button" class="btn primary press${state.busy.clone ? ' busy' : ''}" data-act="clone" ${state.busy.clone ? 'disabled' : ''}>Get Ember</button>`);
         if (r?.ok && r.canPull) acts.push(`<button type="button" class="btn press${state.busy.pull ? ' busy' : ''}" data-act="pull" ${state.busy.pull ? 'disabled' : ''}>${icon('refresh', { size: 16 })}Update</button>`);
         acts.push(`<button type="button" class="btn press" data-edit="workwork">Use another folder…</button>`);
       }
@@ -424,7 +422,7 @@ import { install as installToday } from './views/today.mjs';
         <div><div class="name">${esc(name)}${NEEDED.has(k) ? '' : ' <span class="det">(advised)</span>'}</div>
           <div class="det ${r?.ok && (k === 'workwork' || k === 'outbox') ? 'mono' : ''}">${esc(det)}</div>
           ${r && !r.ok && r.fix ? `<div class="fix">${esc(r.fix)}</div>` : ''}
-          ${k === 'workwork' && !r?.ok && r?.canClone && c?.git?.ok ? `<div class="fix">Get WorkWork clones it into <span class="mono">${esc(r.dir)}</span>.</div>` : ''}</div>
+          ${k === 'workwork' && !r?.ok && r?.canClone && c?.git?.ok ? `<div class="fix">Get Ember puts it in <span class="mono">${esc(r.dir)}</span>.</div>` : ''}</div>
         <div class="acts">${acts.join('')}</div>
         ${editing ? `<form data-form="${k}"><input id="path-${k}" value="${esc(value)}" placeholder="${k === 'claude' ? 'C:\\Users\\…\\.local\\bin\\claude.exe' : 'C:\\Users\\…\\Documents\\Shull\\WorkWork'}" aria-label="${esc(name)} location" autocomplete="off" spellcheck="false"><button class="btn primary press" type="submit">Use it</button><button class="btn press" type="button" data-act="cancel-edit">Cancel</button></form>` : ''}
       </li>`;
@@ -444,6 +442,7 @@ import { install as installToday } from './views/today.mjs';
         <p>${!c ? 'A moment.' : n ? 'The rest is in place.' : APP + ' found everything it needs.'}</p></div></div>${again}</div>
       ${n ? `<ul class="checks">${checkRows(wrong)}</ul>` : ''}
       ${c && fine ? fold('pc', 'Programs and folders', c[optional]?.ok ? `${fine} in place` : `${fine - 1} in place, ${optional === 'codex' ? 'Codex' : 'Claude Code'} not set up`, `<ul class="checks">${checkRows((k) => !wrong(k))}</ul>`) : ''}
+      ${fold('names', 'What the names mean', PARTS.map((p) => p.name).join(', ').replace(/, (?=[^,]*$)/, ' and '), PARTS.map((p) => setRow(p.name, p.does)).join(''))}
     </section>`;
   }
 
@@ -456,7 +455,7 @@ import { install as installToday } from './views/today.mjs';
       ${connectView()}
       <div class="setup-foot"><button type="button" class="btn press${state.busy.check ? ' busy' : ''}" data-act="check" ${state.busy.check ? 'disabled' : ''}>${icon('refresh', { size: 16 })}Check again</button>
         ${done ? `<button type="button" class="btn primary press" data-act="finish">Open ${APP}</button>` : ''}
-        ${!done && c ? '<span class="det">Claude Code, WorkWork and the outbox are needed to continue.</span>' : ''}</div>`;
+        ${!done && c ? '<span class="det">Claude Code, Ember and the outbox are needed to continue.</span>' : ''}</div>`;
   }
 
   function currentUnit() {
@@ -476,12 +475,12 @@ import { install as installToday } from './views/today.mjs';
   function whyNoPack() {
     if (state.packError) return state.packError;
     const c = state.checks;
-    if (!c) return state.busy.check ? 'Still checking Claude Code, Git and WorkWork. This usually takes a few seconds.' : "The startup checks haven't run. Open Settings and choose Check again.";
+    if (!c) return state.busy.check ? 'Still checking Claude Code, Git and Ember. This usually takes a few seconds.' : "The startup checks haven't run. Open Settings and choose Check again.";
     if (!ready(c)) {
       const probs = ['claude', 'workwork', 'outbox'].filter((k) => !c[k]?.ok).map((k) => c[k]?.problem).filter(Boolean);
       return probs.length ? probs.join(' ') : 'A startup check failed. Open Settings to see which.';
     }
-    return 'Reading the course files from WorkWork…';
+    return 'Reading the course files from Ember…';
   }
 
   /* ---------- the page's parts (src/views): each installs its functions on `app` ---------- */
@@ -552,9 +551,9 @@ import { install as installToday } from './views/today.mjs';
   /** Bring the WorkWork folder up to date with GitHub: one after the other, for git can't do two things in one folder
    * at once, and never under a job that runs on it. */
   function pullWork() {
-    const next = () => (state.ctl?.busy ? { ok: false, busy: true, problem: 'A job is running on WorkWork now. Bring it up to date once the job ends.' }
+    const next = () => (state.ctl?.busy ? { ok: false, busy: true, problem: 'A job is using Ember now. Bring it up to date once the job ends.' }
       : pullWorkWork(state.sys, state.checks.workwork.dir));
-    return (pulling = pulling.then(next).catch((e) => ({ ok: false, why: `${String(e?.message ?? e)}.`, problem: `WorkWork couldn't be brought up to date: ${String(e?.message ?? e)}` })));
+    return (pulling = pulling.then(next).catch((e) => ({ ok: false, why: `${String(e?.message ?? e)}.`, problem: `Ember couldn't be brought up to date: ${String(e?.message ?? e)}` })));
   }
   /** Nothing is being changed in that folder any more. A job starts only then. */
   async function workStill() { for (let p; p !== pulling;) { p = pulling; await p; } }
@@ -565,15 +564,15 @@ import { install as installToday } from './views/today.mjs';
   /** When the window opens: what GitHub has comes in behind the copy on this computer, which can be used meanwhile. */
   async function freshWorkWork() {
     if (!state.checks.workwork.canPull) { sayWork(null); return; }
-    sayWork({ state: 'wait', text: 'Checking WorkWork…' });
+    sayWork({ state: 'wait', text: 'Checking Ember…' });
     const had = state.pack?.commit;
     const r = await pullWork();
-    if (r.busy) { sayWork({ state: 'note', text: 'WorkWork waits until your job ends', more: 'Press Sync now on the Sync screen once it has.' }); return; }
+    if (r.busy) { sayWork({ state: 'note', text: 'Ember waits until your job ends', more: 'Press Sync now on the Sync screen once it has.' }); return; }
     if (r.ok && r.commit !== had) await readWorkWork();
-    if (r.ok) sayWork({ state: 'ok', text: r.commit === had ? 'WorkWork is up to date' : 'WorkWork was brought up to date' });
+    if (r.ok) sayWork({ state: 'ok', text: r.commit === had ? 'Ember is up to date' : 'Ember was brought up to date' });
     else {
-      sayWork(r.offline ? { state: 'note', text: 'GitHub didn’t answer, so WorkWork wasn’t checked', more: 'The copy on this PC is used.' }
-        : { state: 'bad', text: 'WorkWork couldn’t be brought up to date', more: `${r.why} The copy on this PC is used.` });
+      sayWork(r.offline ? { state: 'note', text: 'GitHub didn’t answer, so Ember wasn’t checked', more: 'The copy on this PC is used.' }
+        : { state: 'bad', text: 'Ember couldn’t be brought up to date', more: `${r.why} The copy on this PC is used.` });
       if (!$('#opencheck').open && state.tab !== 'sync') toast(r.problem);
     }
   }
@@ -634,7 +633,7 @@ import { install as installToday } from './views/today.mjs';
       }
     } catch (e) {
       state.pack = null;
-      state.packError = `WorkWork's curriculum couldn't be read: ${String(e?.message ?? e)}`;
+      state.packError = `Ember's curriculum couldn't be read: ${String(e?.message ?? e)}`;
     } finally {
       u.release();
     }
@@ -668,7 +667,7 @@ import { install as installToday } from './views/today.mjs';
     state.sys = makeSys(desktop, { platform, home });
     state.settings = await loadSettings(state.sys);
     state.mode = state.settings.setupDone ? 'ready' : 'setup';
-    state.work = { state: 'wait', text: 'Checking WorkWork…' };
+    state.work = { state: 'wait', text: 'Checking Ember…' };
     app.updateFiles();
     renderMain();
     if (state.mode === 'ready') app.openCheck().catch(fail);
@@ -771,11 +770,11 @@ import { install as installToday } from './views/today.mjs';
         const dir = state.checks.workwork.dir;
         await busy('clone', async () => { state.checks.workwork = await cloneWorkWork(state.sys, dir); });
         await save({ workwork: dir });
-        toast('WorkWork is on this computer.');
+        toast('Ember is on this computer.');
         await runChecks();
       } else if (act === 'pull') {
         const r = await busy('pull', pullWork);
-        toast(r.ok ? `WorkWork is up to date. ${r.detail}` : r.problem);
+        toast(r.ok ? `Ember is up to date. ${r.detail}` : r.problem);
         if (!r.busy) await readCourses();
       } else if (act === 'outbox') {
         state.checks.outbox = await findOutbox(state.sys, state.settings.outbox, { create: true });
@@ -820,7 +819,7 @@ import { install as installToday } from './views/today.mjs';
           if (!f.can || f.key !== 'ready') throw new Error(f.why || 'It is approved. Look at how saving went below.');
           await writeFileRequest(state.sys, job, { version: CF_VERSION });
           await state.ctl.refresh();
-          toast('Approved. Waiting for File Butler to save it.');
+          toast('Approved. Waiting for Nest to save it.');
         } else toast(`${DECISIONS[b.dataset.d]}.`);
       } else if (act === 'file') {
         const job = state.ctl.jobs.find((j) => j.ticket.jobId === b.dataset.id);
@@ -828,7 +827,7 @@ import { install as installToday } from './views/today.mjs';
         if (!f.can) throw new Error(f.why);
         await writeFileRequest(state.sys, job, { version: CF_VERSION });
         await state.ctl.refresh();
-        toast('Asked File Butler to save it. It needs to be open.');
+        toast('Asked Nest to save it. It needs to be open.');
       } else if (act === 'replace-older') {
         const job = state.ctl.jobs.find((j) => j.ticket.jobId === b.dataset.id);
         const f = fileState(job);
@@ -837,7 +836,7 @@ import { install as installToday } from './views/today.mjs';
         if (!one.length) throw new Error('That file is no longer in the way. Press Try again.');
         await writeFileRequest(state.sys, job, { version: CF_VERSION, replace: one });
         await state.ctl.refresh();
-        toast('Asked File Butler to replace it. It needs to be open.');
+        toast('Asked Nest to replace it. It needs to be open.');
       } else if (act === 'generate') {
         await generate();
       } else if (act === 'generate-exam') {
@@ -924,12 +923,12 @@ import { install as installToday } from './views/today.mjs';
         await state.ctl.finish();
       } else if (act === 'finish-pictures') {
         const r = await state.ctl.finishPictures(b.dataset.id);
-        if (r && r.placed) toast(`The creator places the ${r.placed === 1 ? 'picture' : `${r.placed} pictures`} already made, then hands the job to File Butler${r.paused ? ' once you resume the Queue' : ''}.`);
-        else if (r) toast('Handed to File Butler as built, with no Codex pictures.');
+        if (r && r.placed) toast(`The creator places the ${r.placed === 1 ? 'picture' : `${r.placed} pictures`} already made, then hands the job to Nest${r.paused ? ' once you resume the Queue' : ''}.`);
+        else if (r) toast('Handed to Nest as built, with no Codex pictures.');
       } else if (act === 'cancel' || act === 'retry' || act === 'resume' || act === 'stop' || act === 'done') {
         await state.ctl[act](b.dataset.id);
-        if (act === 'stop') toast('Marked as stopped. File Butler checks whatever was made.');
-        if (act === 'done') toast('Handed to File Butler. It checks the files now.');
+        if (act === 'stop') toast('Marked as stopped. Nest checks whatever was made.');
+        if (act === 'done') toast('Handed to Nest. It checks the files now.');
       } else if (act === 'pause' || act === 'unpause') {
         await state.ctl.setPaused(act === 'pause');
       } else if (act === 'copy-job-prompt' || act === 'copy-command') {

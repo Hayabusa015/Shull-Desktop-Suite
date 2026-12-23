@@ -75,12 +75,12 @@ export function makeRequest(choices, { id, now = new Date(), known = null }) {
  */
 export function resolveRequest(req, pack) {
   const course = pack?.courses?.[req.course];
-  if (!course) return { ok: false, problem: `WorkWork has no course "${req.course}".` };
+  if (!course) return { ok: false, problem: `Ember has no course "${req.course}".` };
   const unit = course.units.find((u) => u.number === req.unit);
-  if (!unit) return { ok: false, problem: `${course.name} has no Unit ${req.unit} in WorkWork's DECISIONS any more.` };
+  if (!unit) return { ok: false, problem: `${course.name} has no Unit ${req.unit} in Ember any more.` };
   const have = new Set(unit.sections.map((s) => s.code));
   const gone = req.codes.filter((c) => !have.has(c));
-  if (gone.length) return { ok: false, problem: `${gone.length === 1 ? 'Section' : 'Sections'} ${gone.join(', ')} ${gone.length === 1 ? "isn't" : "aren't"} in ${course.name} Unit ${unit.number} in WorkWork's DECISIONS any more. Send it again with the current sections.` };
+  if (gone.length) return { ok: false, problem: `${gone.length === 1 ? 'Section' : 'Sections'} ${gone.join(', ')} ${gone.length === 1 ? "isn't" : "aren't"} in ${course.name} Unit ${unit.number} in Ember any more. Send it again with the current sections.` };
   if (!templateFor(req.familyId) || !pack.types?.includes(templateFor(req.familyId).type)) return { ok: false, problem: "That template can't make a job ticket on this PC." };
   return { ok: true, course, unit, codes: unit.sections.map((s) => s.code).filter((c) => req.codes.includes(c)) };
 }

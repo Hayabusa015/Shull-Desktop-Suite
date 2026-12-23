@@ -64,7 +64,7 @@ test('review groups repeated downloads and imports the chosen files', async () =
   await page.getByRole('button', { name: /^Import 3/ }).click();
   await page.locator('.done-list').waitFor();
   const done = await page.locator('.done-list').textContent();
-  assert.match(done, /1\s*filed with WorkWork names/);
+  assert.match(done, /1\s*filed with Ember names/);
   assert.match(done, /2\s*waiting in the Inbox/);
   await page.getByRole('button', { name: 'Open Inbox' }).waitFor();
   await page.close();

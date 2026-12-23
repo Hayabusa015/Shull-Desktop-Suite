@@ -118,7 +118,7 @@ function inboxSeed(): Record<string, InboxItem[]> {
     teaching: [
       { id: 'i1', srcPath: `${DL}\\2.3 Lab.pdf`, fileName: '2.3 Lab.pdf', size: 182_000, arrivedAt: new Date(now - 3_600_000).toISOString(), watchedFolderId: 'w-dl', present: true,
         proposal: { classification: { status: 'suggest', confidence: 0.55, course: null, unit: null, section: '2.3', scope: 'section', docType: 'Lab', version: null, key: false, proposedName: null,
-          evidence: [ev('filename', 'WorkWork name, type Lab'), ev('course decisions', 'Chemistry, Geology, Physics all have this code')], reason: 'Could be Chemistry or Geology or Physics. Nothing in the file says which course.' },
+          evidence: [ev('filename', 'Ember name, type Lab'), ev('course decisions', 'Chemistry, Geology, Physics all have this code')], reason: 'Could be Chemistry or Geology or Physics. Nothing in the file says which course.' },
           route: null, rule: null, reason: 'Could be Chemistry or Geology or Physics. Nothing in the file says which course.', revisionOf: null } },
       { id: 'i2', srcPath: `${DL}\\SHULL_GEO_U02_S2.3_Activity.docx`, fileName: 'SHULL_GEO_U02_S2.3_Activity.docx', size: 96_000, arrivedAt: new Date(now - 7_200_000).toISOString(), watchedFolderId: 'w-dl', present: true,
         proposal: { classification: { status: 'suggest', confidence: 0.85, course: 'geology', unit: 2, section: '2.3', scope: 'section', docType: 'Activity', version: null, key: false, proposedName: '2.3 Activity.docx',
@@ -287,7 +287,7 @@ let jobs: GenerationJob[] = [
 let flaky = true; // the Physics quiz fails once (Drive for Desktop isn't running), then Try again works
 function fileMock(jobId: string): JobFiling {
   const j = jobs.find((x) => x.jobId === jobId);
-  if (!j) throw new Error("File Butler hasn't read this job.");
+  if (!j) throw new Error("Nest hasn't read this job.");
   if (j.jobId === '4KQ7M2' && flaky) {
     flaky = false;
     j.state = 'partly-filed';
@@ -416,10 +416,10 @@ function setupHealthMock() {
   const issues: { code: string; severity: string; title: string; detail: string; library: string | null; step: string }[] = [];
   const add = (code: string, severity: string, title: string, detail: string, library: string | null, step: string) => issues.push({ code, severity, title, detail, library, step });
   const home = (id: string) => profiles.find((p) => p.id === id)!.inDrive;
-  for (const l of libs) if (l.isShullScience && !home(l.id)) add('library-is-shull-science', 'problem', `The ${l.name} library was set up on SHULL Science the old way`, `File Butler keeps its own working files inside ${l.root}. Nothing has been moved.`, l.id, 'home');
+  for (const l of libs) if (l.isShullScience && !home(l.id)) add('library-is-shull-science', 'problem', `The ${l.name} library was set up on SHULL Science the old way`, `Nest keeps its own working files inside ${l.root}. Nothing has been moved.`, l.id, 'home');
   const open = libs.find((l) => l.active);
   if (cf && open && cf.id !== open.id) add('other-library-open', 'advice', `You're looking at the ${open.name} library`, `Fenix files into the ${cf.name} library.`, cf.id, 'library');
-  if (!watcher && cf) add(cf.outbox ? 'outbox-mismatch' : 'outbox-unwatched', 'problem', "File Butler isn't watching Fenix's outbox", `Fenix leaves finished documents in ${CF_OUTBOX}.`, cf.id, 'outbox');
+  if (!watcher && cf) add(cf.outbox ? 'outbox-mismatch' : 'outbox-unwatched', 'problem', "Nest isn't watching Fenix's outbox", `Fenix leaves finished documents in ${CF_OUTBOX}.`, cf.id, 'outbox');
   if (cf && !home(cf.id)) add('two-homes', 'problem', 'Your documents are kept in two places', `${cf.root} on this PC, and SHULL Science in Google Drive. Move to SHULL Science once, and every PC has the same documents from then on.`, cf.id, 'home');
   return {
     libraries: libs, contentFactory: { outbox: CF_OUTBOX, installed: true, outboxExists: true, indexLibrary: watcher?.root ?? null, watchedBy: watcher?.id ?? null },
@@ -475,7 +475,7 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
       return shullScienceInfo();
     }
     case 'rules_set_clone': {
-      if (a.path && !/workwork/i.test(a.path)) throw new Error(`${a.path} isn't a WorkWork clone: app/curriculum.mjs, templates/shull_name.cjs missing.`);
+      if (a.path && !/workwork/i.test(a.path)) throw new Error(`${a.path} isn't Ember's folder: app/curriculum.mjs, templates/shull_name.cjs missing.`);
       clonePath = a.path ?? 'C:\\Users\\Preview\\Documents\\Shull\\WorkWork';
       return rulePack();
     }
@@ -616,7 +616,7 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
         let to = from; let reason: string | null = null;
         if (a.mode.kind === 'workwork') {
           const m = from.match(/^(.*?)(?: \(\d+\)| - Copy)+(\.[^.]+)$/);
-          if (m) to = m[1] + m[2]; else if (/^(\d+\.\d+|Unit \d+) [A-Z]/.test(from)) to = from; else reason = "File Butler can't tell what this is from its name";
+          if (m) to = m[1] + m[2]; else if (/^(\d+\.\d+|Unit \d+) [A-Z]/.test(from)) to = from; else reason = "Nest can't tell what this is from its name";
         } else {
           const i = from.lastIndexOf('.'); const stem = i > 0 ? from.slice(0, i) : from; const ext = i > 0 ? from.slice(i) : '';
           to = (a.mode.find ? stem.split(a.mode.matchCase ? a.mode.find : new RegExp(a.mode.find.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i')).join(a.mode.replace) : stem).trim() + ext;
@@ -674,7 +674,7 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
       }
       renumberDone = true;
       renumberUndo = items.map((i) => ({ path: [...(i.dest ? i.dest.split('/') : i.path.split('/').slice(0, -1)), i.to].join('/'), to: i.path.split('/').pop()!, ...(i.dest ? { dest: i.path.split('/').slice(0, -1).join('/') } : {}) }));
-      log('library.renumbered', `Renumbered ${items.length} files and folders to follow WorkWork`);
+      log('library.renumbered', `Renumbered ${items.length} files and folders to follow Ember`);
       return { renamed: items.length, failed: [], undo: renumberUndo };
     }
     case 'renumber_dismiss': { renumberDone = true; return null; }
@@ -825,7 +825,7 @@ export async function mockCall(cmd: string, a: Record<string, any> = {}): Promis
     case 'intake_status': return { inbox: inbox[kindOf()].length, watched: watched[kindOf()].filter((w) => w.enabled).length, running: watched[kindOf()].some((w) => w.enabled), filedToday: 2 };
     case 'backup_view': return { status: bStatus(), driveRoots: ['G:\\My Drive'], folderName: `Shull File Butler/${active().name}`, googleAvailable: !!oauth.clientId || true, signedIn: bdest?.kind === 'drive-api' };
     case 'backup_use_folder': {
-      if (/shull science/i.test(a.root)) throw new Error('Backups never go into "SHULL Science": that\'s WorkWork\'s library.');
+      if (/shull science/i.test(a.root)) throw new Error('Backups never go into "SHULL Science": that\'s Ember\'s library.');
       const loc = `${String(a.root).replace(/[\\/]$/, '')}\\Shull File Butler\\${active().name}`;
       bdest = { kind: 'drive-desktop', location: loc, label: loc, since: Date.now() };
       log('backup.destination', `Backup destination set: ${loc}`);

@@ -13,7 +13,7 @@
 import { FILES, PREVIOUS, CURRENT, REFERENCE } from '../run/runner.mjs';
 import { EARLIER } from '../create/earlier.mjs';
 import { ticketHead } from '../content/ticket.mjs';
-import { LAST_STEP, lastStep } from '../content/prompt.mjs';
+import { LAST_STEP, NAMES, lastStep } from '../content/prompt.mjs';
 import { documents } from './review.mjs';
 
 /** The prompt section a redo adds; also how a prompt is recognized as one. */
@@ -38,7 +38,7 @@ export function sendBackState(job, reviews = {}) {
   const rid = filedId(r);
   if (r?.state === 'filed' && rid) return { key: 'revise', can: true, why: '', resourceId: rid };
   const pending = !!job.fileRequest && job.fileRequest.requestId !== r?.fileRequestId;
-  if (r?.state === 'filing' || pending) return { key: 'busy', can: false, why: 'File Butler is saving this. Once it is saved, send it back and the saved document is revised.' };
+  if (r?.state === 'filing' || pending) return { key: 'busy', can: false, why: 'Nest is saving this. Once it is saved, send it back and the saved document is revised.' };
   if (rid) return { key: 'busy', can: false, why: 'Part of this is saved and part is not. Press Try again under Save first, then send it back.' };
   return { key: 'redo', can: true, why: '' };
 }
@@ -76,7 +76,7 @@ export function redoTicket(old, { jobId, createdAt, device, pack, pulled, versio
  */
 export function redoPrompt({ prompt, oldJobId, oldDir, notes, previous, sep = '/', pictures = false, revision = false }) {
   let text = String(prompt).split(oldJobId).join('<job-id>').replace(/\r\n/g, '\n');
-  for (const h of [SENT_BACK, PICTURES, HELPERS]) while (text.includes(`\n\n${h}`)) text = dropSection(text, h);
+  for (const h of [SENT_BACK, PICTURES, HELPERS, NAMES]) while (text.includes(`\n\n${h}`)) text = dropSection(text, h);
   // A revision made before revisions had a last step gets it now, so the new job can close by itself.
   if (!text.includes(`\n${LAST_STEP}`)) text = `${text.replace(/\n+$/, '')}\n${lastStep().join('\n')}\n`;
   const folder = (oldDir.includes('\\') ? oldDir.split('\\') : oldDir.split('/')).slice(0, -1).concat('<job-id>').join(sep);

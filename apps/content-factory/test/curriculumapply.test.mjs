@@ -92,7 +92,7 @@ test('stages and when a run may start', () => {
   assert.equal(stageOf({ record: { ok: true }, decision: { ok: true, decision: 'rejected' } }), 'rejected');
   assert.equal(stageOf({ record: { ok: true }, decision: { ok: false } }), 'decision-failed');
   assert.equal(canRun({}).can, true);
-  assert.match(canRun({ jobRunning: true }).why, /job is running/);
+  assert.match(canRun({ jobRunning: true }).why, /job is using Ember/);
   assert.match(canRun({ changeRunning: true }).why, /already running/);
   assert.match(canRun({ localChanges: true }).why, /aren't committed/);
 });

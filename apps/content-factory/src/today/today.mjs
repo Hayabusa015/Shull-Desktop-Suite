@@ -114,7 +114,7 @@ export function comingUp({ year, lessons, today, after, data, days = 14 }) {
 }
 
 const STUCK = {
-  mismatch: "The files don't match what was asked for", rejected: 'File Butler refused it', failed: 'It stopped with an error',
+  mismatch: "The files don't match what was asked for", rejected: 'Nest refused it', failed: 'It stopped with an error',
   interrupted: 'It was cut off', 'partly-filed': 'Only some of its files were saved', 'filing-failed': "It couldn't be saved",
 };
 /**
@@ -128,6 +128,6 @@ export function waitingOn(jobs, asking = null, inbox = 0) {
     ...(q ? [{ kind: 'asking', id: q.id, name: q.name, say: asking.q }] : []),
     ...jobs.filter((j) => STUCK[j.key]).map((j) => ({ kind: 'stuck', id: j.id, name: j.name, say: STUCK[j.key] })),
     ...jobs.filter((j) => j.key === 'needs-review').map((j) => ({ kind: 'review', id: j.id, name: j.name, say: j.decided ? 'Reviewed, not saved yet' : 'Ready to review' })),
-    ...(inbox ? [{ kind: 'inbox', id: '', name: `${inbox} file${inbox === 1 ? '' : 's'} in the Inbox`, say: `File Butler needs to know where ${inbox === 1 ? 'it goes' : 'they go'}` }] : []),
+    ...(inbox ? [{ kind: 'inbox', id: '', name: `${inbox} file${inbox === 1 ? '' : 's'} in the Inbox`, say: `Nest needs to know where ${inbox === 1 ? 'it goes' : 'they go'}` }] : []),
   ];
 }

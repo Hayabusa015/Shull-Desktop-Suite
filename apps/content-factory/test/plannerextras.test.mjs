@@ -71,7 +71,7 @@ test("talk to plan: Claude's answer is checked: real classes, dates and sections
   assert.ok(b.unclear.includes('class'));
   assert.equal(b.section, null);
   assert.ok(b.unclear.includes('section'));
-  assert.ok(notes.some((n) => /isn't in WorkWork's list/.test(n)));
+  assert.ok(notes.some((n) => /isn't in Ember's list/.test(n)));
   // Not a real date: left blank.
   assert.equal(c.date, null);
   assert.ok(c.unclear.includes('date'));

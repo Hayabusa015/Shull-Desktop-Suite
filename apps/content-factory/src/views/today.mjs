@@ -105,7 +105,7 @@ export function install(app) {
     let done = 0;
     for (const x of list) try {
       const course = courseList(state.pack).find((c) => c.slug === x.course), unit = course?.units.find((u) => u.number === x.unit);
-      if (!unit?.sections.some((s) => s.code === x.code)) throw new Error(`${x.code} isn't in WorkWork's ${x.course} units any more. Fix the lesson in the Planner.`);
+      if (!unit?.sections.some((s) => s.code === x.code)) throw new Error(`${x.code} isn't in Ember's ${x.course} units any more. Fix the lesson in the Planner.`);
       const f = state.gallery?.families?.find((g) => g.id === x.family), family = { id: x.family, name: f?.name ?? templateLabel(x.family), folder: f?.folder ?? x.family };
       const ok = await app.runGenerate(({ pulled, jobId, createdAt }) => {
         const plan = planJob({ pack: state.pack, course, unit, codes: [x.code], split: 'each', familyId: x.family, forms: unitForms(x.family), libreoffice: !!state.checks?.libreoffice?.ok });
@@ -139,7 +139,7 @@ export function install(app) {
       go('planner'); await app.plannerAct('pl-add', b);
     } else if (act === 'td-open') {
       const r = app.mapData().library.find((x) => x.resourceId === b.dataset.res), f = fileToOpen(r, b.dataset.role);
-      if (!f || !state.library?.libraryRoot) throw new Error("File Butler's library index doesn't say where that file is. Open File Butler, then try again.");
+      if (!f || !state.library?.libraryRoot) throw new Error("Nest's library index doesn't say where that file is. Open Library, then try again.");
       const path = state.sys.join(state.library.libraryRoot, ...String(f.path).split(/[\\/]/));
       if (!await state.sys.exists(path)) throw new Error(`${path.split(/[\\/]/).pop()} isn't where it was. Look for it under Files, or in Google Drive's bin.`);
       await state.sys.open(path);

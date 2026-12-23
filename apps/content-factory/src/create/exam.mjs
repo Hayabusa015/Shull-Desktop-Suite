@@ -70,7 +70,7 @@ export function planExam({ pack, course, scope, picks, kindId, opts, libreoffice
   if (!EXAM_SCOPES.includes(scope)) problems.push('Choose Midterm or Final.');
   if (!kind) problems.push('Choose a study guide or a test.');
   if (selection.numbers.length < 2) problems.push('An exam covers two or more units. Choose sections from at least two.');
-  if (!pack?.naming?.documentName) problems.push("WorkWork's naming rules aren't loaded.");
+  if (!pack?.naming?.documentName) problems.push("Ember's naming rules aren't loaded.");
   if (problems.length) return { resources: [], problems, warnings, selection };
 
   const t = o[kindId];

@@ -52,7 +52,7 @@ pub fn default_clone_dir() -> Option<PathBuf> {
 pub fn check_clone(dir: &Path) -> Result<(), String> {
     if !dir.is_dir() {
         return Err(format!(
-            "The WorkWork folder {} doesn't exist.",
+            "Ember's folder {} doesn't exist.",
             dir.display()
         ));
     }
@@ -65,7 +65,7 @@ pub fn check_clone(dir: &Path) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!(
-            "{} isn't a WorkWork clone: {} missing.",
+            "{} isn't Ember's folder: {} missing.",
             dir.display(),
             missing.join(", ")
         ))
@@ -179,12 +179,12 @@ pub fn build(dir: &Path) -> Result<RulePack, String> {
         .map_err(|e| e.to_string())?;
     let (pack_json, vectors_json) = rx
         .recv_timeout(TIME_LIMIT)
-        .map_err(|_| "WorkWork's curriculum code didn't finish in time.".to_string())??;
+        .map_err(|_| "Ember's curriculum code didn't finish in time.".to_string())??;
 
     let mut pack = RulePack::from_json(&pack_json)
-        .map_err(|e| format!("WorkWork's curriculum code gave an unexpected result: {e}"))?;
+        .map_err(|e| format!("Ember's curriculum code gave an unexpected result: {e}"))?;
     if pack.types.is_empty() || pack.courses.len() != 3 {
-        return Err("WorkWork's curriculum code returned no document types or courses.".into());
+        return Err("Ember's curriculum code returned no document types or courses.".into());
     }
     pack.origin = RulesOrigin {
         live: true,
@@ -211,7 +211,7 @@ fn naming_drift(vectors_json: &str) -> Option<String> {
     }
     let vs: Vs = match serde_json::from_str(vectors_json) {
         Ok(v) => v,
-        Err(e) => return Some(format!("couldn't check File Butler's names: {e}")),
+        Err(e) => return Some(format!("couldn't check Nest's names: {e}")),
     };
     let total = vs.vectors.len();
     let mut first = None;
@@ -227,7 +227,7 @@ fn naming_drift(vectors_json: &str) -> Option<String> {
             bad += 1;
             first.get_or_insert_with(|| {
                 format!(
-                    "WorkWork says {}, File Butler says {}",
+                    "Ember says {}, Nest says {}",
                     v.expect.or(v.error).unwrap_or_default(),
                     match got {
                         Ok(n) => n,
@@ -237,7 +237,7 @@ fn naming_drift(vectors_json: &str) -> Option<String> {
             });
         }
     }
-    first.map(|f| format!("{bad} of {total} test names differ from WorkWork's naming code ({f}). File Butler needs an update."))
+    first.map(|f| format!("{bad} of {total} test names differ from Ember's naming code ({f}). Nest needs an update."))
 }
 
 fn git(dir: &Path, args: &[&str]) -> Option<String> {
@@ -344,14 +344,14 @@ fn run_js(
         .map_err(|e| msg("entry", e, &mut ctx))?;
     let promise = entry.load_link_evaluate(&mut ctx);
     ctx.run_jobs()
-        .map_err(|e| msg("WorkWork's curriculum code failed", e, &mut ctx))?;
+        .map_err(|e| msg("Ember's curriculum code failed", e, &mut ctx))?;
     match promise.state() {
         PromiseState::Fulfilled(_) => {}
         PromiseState::Rejected(v) => {
             let e = boa_engine::JsError::from_opaque(v);
-            return Err(msg("WorkWork's curriculum code failed", e, &mut ctx));
+            return Err(msg("Ember's curriculum code failed", e, &mut ctx));
         }
-        PromiseState::Pending => return Err("WorkWork's curriculum code didn't finish.".into()),
+        PromiseState::Pending => return Err("Ember's curriculum code didn't finish.".into()),
     }
     let get = |k, ctx: &mut Context| -> Result<String, String> {
         let v = ctx.global_object().get(k, ctx).map_err(|e| e.to_string())?;

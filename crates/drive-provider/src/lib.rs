@@ -215,7 +215,7 @@ pub fn check_destination_name(location: &str) -> Result<(), ProviderError> {
     let norm = location.replace('\\', "/").to_lowercase();
     if norm.split('/').any(|c| c.trim() == "shull science") {
         return Err(ProviderError::NotAllowed(
-            "Backups never go into \"SHULL Science\": that's WorkWork's library. File Butler uses its own \"Shull File Butler\" folder.".into(),
+            "Backups never go into \"SHULL Science\": that's Ember's library. Nest uses its own \"Shull File Butler\" folder.".into(),
         ));
     }
     Ok(())

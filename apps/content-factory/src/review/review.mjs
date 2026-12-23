@@ -86,7 +86,7 @@ export function runChecks(job, pdf = {}) {
   const add = (id, label, state, detail) => checks.push({ id, label, state, detail });
 
   if (!rec) {
-    add('files', 'The expected files exist', 'wait', 'Waiting for File Butler to check the folder.');
+    add('files', 'The expected files exist', 'wait', 'Waiting for Nest to check the folder.');
   } else {
     const missing = required.filter((o) => !rec.outputs.find((x) => x.line === o.line && x.status !== 'missing'));
     add('files', 'The expected files exist', missing.length ? 'fail' : 'pass',
@@ -98,8 +98,8 @@ export function runChecks(job, pdf = {}) {
     wrong.length ? `Not the format asked for: ${wrong.map((o) => o.expectedName).join(', ')}.` : `${[...new Set(all.map((o) => o.format.toUpperCase()))].join(' and ')} as the ticket asked.`);
 
   const nameProblems = (rec?.problems ?? []).filter((p) => ['name-mismatch', 'unknown-type', 'unknown-section'].includes(p.code));
-  add('names', "The names follow WorkWork's naming rules", !rec ? 'wait' : nameProblems.length ? 'fail' : 'pass',
-    !rec ? 'File Butler checks them against the rules.' : nameProblems.length ? nameProblems.map((p) => p.message).join(' ') : `File Butler checked them against WorkWork ${String(rec.fileButler?.rules ?? '').slice(0, 7)}.`);
+  add('names', "The names follow Ember's naming rules", !rec ? 'wait' : nameProblems.length ? 'fail' : 'pass',
+    !rec ? 'Nest checks them against the rules.' : nameProblems.length ? nameProblems.map((p) => p.message).join(' ') : `Nest checked them against Ember ${String(rec.fileButler?.rules ?? '').slice(0, 7)}.`);
 
   const wantsKey = all.some((o) => o.role === 'key');
   if (wantsKey) {
@@ -139,7 +139,7 @@ export function runChecks(job, pdf = {}) {
         wrongCount.length ? `${wrongCount.map((x) => `${x.o.expectedName}: ${x.r.pages} pages`).join('; ')}. A practice set is exactly ${budget.exact} (${budget.source}).` : known.length < seen.length ? 'Counting pages…' : `${budget.exact} pages each, as a practice set must be.`);
     } else {
       const counts = seen.filter((x) => x.r?.pages != null);
-      add('pages', 'The page count', 'info', counts.length ? `${counts.map((x) => `${x.r.pages}`).join(', ')} page${counts.length === 1 && counts[0].r.pages === 1 ? '' : 's'}. WorkWork sets no fixed budget for a ${String(t.type).replace(/_/g, ' ')}.` : 'Counting pages…');
+      add('pages', 'The page count', 'info', counts.length ? `${counts.map((x) => `${x.r.pages}`).join(', ')} page${counts.length === 1 && counts[0].r.pages === 1 ? '' : 's'}. Ember sets no fixed budget for a ${String(t.type).replace(/_/g, ' ')}.` : 'Counting pages…');
     }
   }
   return checks;
@@ -160,16 +160,16 @@ export function fileState(job, now = Date.now()) {
   const supported = versionAtLeast(r?.fileButler?.version, FILE_REQUEST_FROM);
   if (!job.finished) return { key: 'not-finished', can: false, label: 'Save', why: 'The job has to finish first.' };
   if (['ready', 'mismatch'].includes(r?.state) && stopped(job)) return { key: 'blocked', can: false, label: 'Save', why: retryGeneration };
-  if (!r || r.state === 'waiting') return { key: 'waiting', can: false, label: 'Save', why: 'File Butler needs to be open. It checks the files first, then Save works.' };
-  if (r.state === 'rejected' || r.state === 'mismatch') return { key: 'blocked', can: false, label: 'Save', why: "File Butler found a problem with the files (see the checks). Nothing is saved until that's fixed." };
+  if (!r || r.state === 'waiting') return { key: 'waiting', can: false, label: 'Save', why: 'Nest needs to be open. It checks the files first, then Save works.' };
+  if (r.state === 'rejected' || r.state === 'mismatch') return { key: 'blocked', can: false, label: 'Save', why: "Nest found a problem with the files (see the checks). Nothing is saved until that's fixed." };
   if (r.state === 'filed') return { key: 'filed', can: false, label: 'Saved', why: '' };
   // File Butler writes the receipt again after every document, so a quiet one was interrupted.
   const cut = r.state === 'filing' && now - Date.parse(r.writtenAt) > INTERRUPTED;
   if (r.state === 'filing' && !cut) return { key: 'filing', can: false, label: 'Saving…', why: '' };
   const again = cut || filingRetry(r.state);
-  if (pending) return { key: 'requested', can: false, label: 'Saving…', why: 'File Butler needs to be open to save this. Nothing is lost if it is closed: it saves when it next starts.' };
-  if (!supported) return { key: 'old-file-butler', can: false, label: 'Save', why: `This File Butler (${r.fileButler?.version ?? 'unknown'}) can't be asked from here yet. Press Save in File Butler, or update it to ${FILE_REQUEST_FROM}.` };
-  return { key: again ? 'try-again' : 'ready', can: true, label: again ? 'Try again' : 'Save', why: cut ? 'Saving was interrupted. File Butler goes on with it by itself once it is open.' : '' };
+  if (pending) return { key: 'requested', can: false, label: 'Saving…', why: 'Nest needs to be open to save this. Nothing is lost if it is closed: it saves when it next starts.' };
+  if (!supported) return { key: 'old-file-butler', can: false, label: 'Save', why: `Nest is at ${r.fileButler?.version ?? 'an unknown version'}, and saving from here needs ${FILE_REQUEST_FROM}. Close this window and open it again: it updates Nest too.` };
+  return { key: again ? 'try-again' : 'ready', can: true, label: again ? 'Try again' : 'Save', why: cut ? 'Saving was interrupted. Nest goes on with it by itself once it is open.' : '' };
 }
 const INTERRUPTED = 120000;
 
@@ -219,7 +219,7 @@ export function canDecide(job, state, reviews) {
   const filingStarted = r?.state === 'filed' || filingBegun(r?.state);
   if (state === 'needs-revision') return { can: !!job.finished, why: job.finished ? '' : 'The job has to finish first.' };
   if (!filingStarted && stopped(job)) return { can: false, why: retryGeneration };
-  if (!filingStarted && r?.state !== 'ready') return { can: false, why: 'File Butler has to mark the files ready first.' };
+  if (!filingStarted && r?.state !== 'ready') return { can: false, why: 'Nest has to mark the files ready first.' };
   if (state === 'ready-for-class' && reviews[job.ticket.jobId]?.state !== 'approved' && reviews[job.ticket.jobId]?.state !== 'ready-for-class') return { can: false, why: 'Approve it first.' };
   return { can: true, why: '' };
 }

@@ -200,7 +200,7 @@ pub fn layout_test(unit_dir: &Path, pack: &RulePack) -> Result<(Layout, u8), Str
     }
     if let Some(n) = unreadable {
         return Err(format!(
-            "\"{n}\" in this unit has a name File Butler can't read a type from, so WorkWork's layout test can't decide the unit's layout (step 5: stop and ask)."
+            "\"{n}\" in this unit has a name Nest can't read a type from, so Ember's layout test can't decide the unit's layout (step 5: stop and ask)."
         ));
     }
     Ok((Layout::New, 6))
@@ -240,7 +240,7 @@ impl Tree<'_> {
                 self.create.push(p.clone());
                 Ok(p)
             }
-            _ => Err(format!("There are {} {what} folders that match ({}). WorkWork says ask rather than pick one.", matches.len(), matches.join(", "))),
+            _ => Err(format!("There are {} {what} folders that match ({}). Ember says ask rather than pick one.", matches.len(), matches.join(", "))),
         }
     }
 }
@@ -259,7 +259,7 @@ fn leftover_note(lib: &Library, course: &classify::rule_pack::Course, course_dir
         let title = c[2].trim();
         let other = course.units.iter().find(|u| u.number != n && folder_title(&u.title).eq_ignore_ascii_case(title))?;
         Some(format!(
-            "\"{name}\" is named for Unit {} now, after WorkWork renumbered the units. Rename it with the renumber offer at the top of File Butler, then try again.",
+            "\"{name}\" is named for Unit {} now, after Ember renumbered the units. Rename it with the offer at the top of Files, then try again.",
             other.number
         ))
     })
@@ -407,7 +407,7 @@ fn route_inner(
     if scope == "course" || by_table {
         let abs = lib.resolve(&course_dir).map_err(|e| e.to_string())?;
         let r = find_folder(&abs, "Reference").ok_or(format!(
-            "{} has no Reference folder. WorkWork doesn't create it (SHULL-CHG-0069); add it, then file this again.",
+            "{} has no Reference folder. Ember doesn't create it (SHULL-CHG-0069); add it, then file this again.",
             course.name
         ))?;
         return Ok(Placement {

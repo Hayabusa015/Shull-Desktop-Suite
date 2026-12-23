@@ -61,7 +61,7 @@ export async function createJobFolder(sys, outboxDir, ticket, prompt, { copies =
     const key = `${folder}/${c.name.toLowerCase()}`;
     if (names.has(key)) throw new Error(`Two starting files are both called ${c.name}.`);
     names.add(key);
-    if (!c.optional && !(await sys.exists(c.from))) throw new Error(`${c.name} isn't where File Butler's library index says (${c.from}). Open File Butler so it writes the index again.`);
+    if (!c.optional && !(await sys.exists(c.from))) throw new Error(`${c.name} isn't where Nest's library index says (${c.from}). Open Library, so Nest writes the index again.`);
   }
   const refNames = new Set();
   for (const r of references) {
@@ -174,22 +174,22 @@ export function jobStatus(job, { running = false, queued = false, started = fals
     if (o === 'failed') return { key: 'failed', label: 'Generation failed', tone: 'bad', final: false };
   }
   if (!r || r.state === 'waiting') {
-    if (o === 'cancelled') return { key: 'cancelled', label: 'Cancelled · waiting for File Butler', tone: 'off', final: false };
-    if (o === 'failed') return { key: 'failed', label: 'Document creation stopped with an error · waiting for File Butler', tone: 'bad', final: false };
-    return { key: 'generated', label: 'Generated · waiting for File Butler', tone: 'wait', final: false };
+    if (o === 'cancelled') return { key: 'cancelled', label: 'Cancelled · waiting for Nest', tone: 'off', final: false };
+    if (o === 'failed') return { key: 'failed', label: 'Document creation stopped with an error · waiting for Nest', tone: 'bad', final: false };
+    return { key: 'generated', label: 'Generated · waiting for Nest', tone: 'wait', final: false };
   }
   if (['ready', 'partly-filed', 'failed'].includes(r.state) && job.fileRequest && job.fileRequest.requestId !== r.fileRequestId) {
-    return { key: 'file-requested', label: 'Asked File Butler to save it · waiting for it', tone: 'run', final: false };
+    return { key: 'file-requested', label: 'Asked Nest to save it · waiting for it', tone: 'run', final: false };
   }
   switch (r.state) {
     case 'ready': return { key: 'needs-review', label: 'Needs review · ready to save', tone: 'ok', final: false };
-    case 'mismatch': return { key: 'mismatch', label: "File Butler: the files don't match the ticket", tone: 'bad', final: false };
-    case 'rejected': return { key: 'rejected', label: 'File Butler refused the ticket', tone: 'bad', final: false };
+    case 'mismatch': return { key: 'mismatch', label: "Nest: the files don't match the ticket", tone: 'bad', final: false };
+    case 'rejected': return { key: 'rejected', label: 'Nest refused the ticket', tone: 'bad', final: false };
     case 'filing': return { key: 'filing', label: 'Saving', tone: 'run', final: false };
     case 'filed': return { key: 'filed', label: 'Saved', tone: 'ok', final: true };
     case 'partly-filed': return { key: 'partly-filed', label: 'Partly saved', tone: 'bad', final: false };
     case 'failed': return { key: 'filing-failed', label: 'Not saved', tone: 'bad', final: false };
-    default: return { key: 'unknown', label: `File Butler: ${r.state}`, tone: 'wait', final: false };
+    default: return { key: 'unknown', label: `Nest: ${r.state}`, tone: 'wait', final: false };
   }
 }
 

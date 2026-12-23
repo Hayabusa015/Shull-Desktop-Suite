@@ -21,7 +21,7 @@ function computer({ about = { protocol: PROTOCOL, version: '0.9.0', program: '/f
     const end = (code) => on.close.forEach((f) => f(code));
     if (!pc.running && args.includes('--start')) pc.running = true;
     const alive = pc.running;
-    if (!alive) setImmediate(() => { on.err.forEach((f) => f("File Butler isn't running: no such pipe")); end(2); });
+    if (!alive) setImmediate(() => { on.err.forEach((f) => f("Nest isn't running: no such pipe")); end(2); });
     pc.bridges.push({ say, end });
     return {
       stdout: { on: (_, f) => on.out.push(f) }, stderr: { on: (_, f) => on.err.push(f) }, on: (e, f) => on[e].push(f),

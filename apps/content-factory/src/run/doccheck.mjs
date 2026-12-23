@@ -75,7 +75,7 @@ def fonts(chars, r, role, course):
     want = "Trade Gothic Next or " + r["page"][1] if len(r["page"]) > 1 else r["page"][0]
     if bad >= 40 and bad >= total * 0.03:
         names = ", ".join(f for f, _ in faces.most_common(3))
-        return "stop", f"{round(100 * bad / total)}% of its text is in {names}, not {want}. Install WorkWork's brand/fonts and build it again."
+        return "stop", f"{round(100 * bad / total)}% of its text is in {names}, not {want}. Install the fonts in brand/fonts and build it again."
     out = []
     if bad:
         out.append(f"{bad} letter{'s are' if bad != 1 else ' is'} in {', '.join(f for f, _ in faces.most_common(3))}")

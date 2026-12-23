@@ -13,7 +13,7 @@ pub enum RegistryError {
         recorded: String,
         actual: String,
     },
-    #[error("database schema version {found} is newer than this build understands ({known}); update File Butler")]
+    #[error("database schema version {found} is newer than this build understands ({known}); update Nest")]
     SchemaTooNew { found: i64, known: i64 },
     #[error("{0}")]
     Other(String),

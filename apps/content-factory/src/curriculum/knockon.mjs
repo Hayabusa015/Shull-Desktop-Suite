@@ -101,12 +101,12 @@ export function knockOn({ cur, course, roadmap, board, proposal, oldText, librar
 
   // What File Butler and the Planner can't follow by themselves.
   const warnings = [];
-  for (const r of renamed) if (codeMove.has(r.from)) warnings.push(`${r.from} "${r.was}" is renamed and moved to ${r.code} in the same change. File Butler and the Planner follow a moved section by its exact title, so they won't follow this one. Rename it in a separate change.`);
+  for (const r of renamed) if (codeMove.has(r.from)) warnings.push(`${r.from} "${r.was}" is renamed and moved to ${r.code} in the same change. Filed documents and lesson plans follow a moved section by its exact title, so they won't follow this one. Rename it in a separate change.`);
   const titles = new Map();
   for (const s of now) titles.set(s.title, [...(titles.get(s.title) ?? []), s.code]);
   for (const [t, codes] of titles) if (codes.length > 1 && codes.some((c) => now.find((x) => x.code === c)?.from && codeMove.has(now.find((x) => x.code === c).from))) warnings.push(`"${t}" is the title of ${codes.join(' and ')}. A moved section is followed by its title, so these can't be told apart.`);
   for (const x of extraText(cur, course, oldText, proposal.text, proposal.units)) {
-    if (x.gained) warnings.push(`WorkWork's parser would read the text after ${x.code} "${x.title}" into its title (it's now the last section of its unit). File Butler and the Planner won't follow it by title until WorkWork's parser is fixed.`);
+    if (x.gained) warnings.push(`The parser in app/curriculum.mjs would read the text after ${x.code} "${x.title}" into its title (it's now the last section of its unit). Filed documents and lesson plans won't follow it by title until that parser is fixed.`);
   }
   for (const u of proposal.units) {
     const o = u.from != null ? oldUnits.get(u.from) : null;

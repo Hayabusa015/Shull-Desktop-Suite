@@ -129,7 +129,7 @@ export function Rules({ profile, notify }: { profile: ProfileSummary; notify: (m
         <h1 className="page-title">Rules</h1>
         <button className="btn primary press" onClick={() => setEditing('new')}><Plus size={16} /> New rule</button>
       </div>
-      <p className="page-sub">Your rules run first, top to bottom: the first one that matches decides. Test a rule on real file names before you turn it on.{teaching ? ' Anything your rules don’t catch goes to the WorkWork rules.' : ''}</p>
+      <p className="page-sub">Your rules run first, top to bottom: the first one that matches decides. Test a rule on real file names before you turn it on.{teaching ? ' Anything your rules don’t catch goes to the Ember rules.' : ''}</p>
 
       {rules === null ? <div className="route-note">Loading…</div> : rules.length === 0 ? (
         <div className="empty card"><ListChecks size={34} weight="duotone" /><div style={{ color: 'var(--text)', fontWeight: 650 }}>No rules yet</div>
@@ -167,9 +167,9 @@ export function Rules({ profile, notify }: { profile: ProfileSummary; notify: (m
 
       {teaching && pack && (
         <>
-          <h2 className="section">WorkWork rules</h2>
+          <h2 className="section">Ember rules</h2>
           <div className="card wk-card">
-            <p className="route-note" style={{ marginTop: 0 }}>Read from WorkWork and kept in step with it. They're changed in WorkWork, not here.</p>
+            <p className="route-note" style={{ marginTop: 0 }}>Read from Ember and kept in step with it. They're changed in Ember, not here.</p>
             <dl className="kv">
               <dt>Courses</dt><dd>{pack.courses.map((c) => `${c.name} (${c.units} units, ${c.sections} sections)`).join(' · ')}</dd>
               <dt>Document types</dt><dd>{pack.types.map((t) => t.replace('_', ' ')).join(', ')}</dd>

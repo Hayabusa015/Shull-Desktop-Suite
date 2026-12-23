@@ -269,7 +269,7 @@ test('renumbering: a section moved to another unit is followed by its exact titl
   assert.deepEqual(R.sections.map((m) => `${m.from}>${m.to}`).sort(), ['3.5>4.2', '4.2>4.3']);
   assert.deepEqual(R.changed.map((l) => l.id).sort(), [fr, ke].sort());
   const html = plannerHtml(h, { year: s.state.year, lessons: s.state.lessons, courses: after, renumber: R, date: '2026-08-24' });
-  assert.match(html, /WorkWork renumbered sections/);
+  assert.match(html, /Ember renumbered sections/);
   assert.match(html, /Friction moved from 3\.5 to 4\.2/);
   assert.ok((await s.applyRenumber()).ok);
   const sec = (id) => s.state.lessons.find((l) => l.id === id).section;

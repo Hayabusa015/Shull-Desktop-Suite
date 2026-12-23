@@ -56,20 +56,20 @@ test('File Butler slow or gone: waits, then says it has not answered', () => {
   assert.equal(states(lines({ state: 'starting' }, null, { late: true })), 'bad');
   assert.equal(states(lines(ready, null)), 'wait');
   assert.equal(states(lines(ready, null, { late: true })), 'bad');
-  const l = lines({ state: 'closed', title: 'File Butler is closed', text: '' }, null);
-  assert.deepEqual(l[0].act, ['files-open', 'Start File Butler']);
-  assert.deepEqual(lines({ state: 'old', title: 'File Butler needs an update', text: '' }, null)[0].act, ['files-open', 'Try again'], 'it runs already');
+  const l = lines({ state: 'closed', title: 'Nest is closed', text: '' }, null);
+  assert.deepEqual(l[0].act, ['files-open', 'Start Nest']);
+  assert.deepEqual(lines({ state: 'old', title: 'Nest needs an update', text: '' }, null)[0].act, ['files-open', 'Try again'], 'it runs already');
   assert.match(lines(ready, null, { error: 'SHULL Science holds teaching documents.' })[0].more, /teaching/);
 });
 
 test('WorkWork and Fenix itself have a line of their own, and only a real problem keeps the check open', () => {
   const with_ = (...also) => lines(ready, home(), { also });
   assert.equal(with_(null, undefined, false).length, 3);
-  const busy = with_({ state: 'wait', text: 'Checking WorkWork…' });
+  const busy = with_({ state: 'wait', text: 'Checking Ember…' });
   assert.deepEqual([settled(busy, false), settled(busy, true)], [false, true], 'a slow connection holds no one up');
-  assert.ok(settled(with_({ state: 'ok', text: 'WorkWork is up to date' }), false));
+  assert.ok(settled(with_({ state: 'ok', text: 'Ember is up to date' }), false));
   assert.ok(settled(with_({ state: 'note', text: 'GitHub didn’t answer' }), false));
-  assert.equal(settled(with_({ state: 'bad', text: 'WorkWork couldn’t be brought up to date' }), true), false);
+  assert.equal(settled(with_({ state: 'bad', text: 'Ember couldn’t be brought up to date' }), true), false);
 });
 
 test('while Fenix updates itself the check waits, however long it takes', () => {
@@ -84,6 +84,6 @@ test('one sentence over the lines: what needs a hand first, then what is busy', 
   assert.deepEqual(say(ready, home(), { also: [{ state: 'note', text: 'GitHub didn’t answer' }] }), { tone: 'ok', text: 'Your documents are in sync' });
   assert.deepEqual(say(ready, home({ uploading: ['a.docx'] })), { tone: 'busy', text: 'New documents are on their way' });
   assert.equal(say(ready, null).tone, 'busy');
-  assert.deepEqual(say(ready, home({ open: false }), { also: [{ state: 'wait', text: 'Checking WorkWork…' }] }), { tone: 'look', text: 'One thing needs a look' });
+  assert.deepEqual(say(ready, home({ open: false }), { also: [{ state: 'wait', text: 'Checking Ember…' }] }), { tone: 'look', text: 'One thing needs a look' });
   assert.equal(say(ready, home({ open: false, waiting: ['a.docx'] })).text, '2 things need a look');
 });

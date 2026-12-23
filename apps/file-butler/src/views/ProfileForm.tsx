@@ -57,7 +57,7 @@ export function ProfileForm({ defaultKind, defaultName, onCreated, submitLabel =
       <fieldset className="field" style={{ border: 0, padding: 0, margin: '0 0 12px' }}>
         <legend style={{ fontSize: 12, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '.05em', marginBottom: 4 }}>Kind</legend>
         <div className="radio-row">
-          <label><input type="radio" name="kind" checked={d.kind === 'teaching'} onChange={() => set({ kind: 'teaching' })} /> Teaching <small style={{ color: 'var(--text-muted)' }}>WorkWork rules</small></label>
+          <label><input type="radio" name="kind" checked={d.kind === 'teaching'} onChange={() => set({ kind: 'teaching' })} /> Teaching <small style={{ color: 'var(--text-muted)' }}>Ember rules</small></label>
           <label><input type="radio" name="kind" checked={d.kind === 'personal'} onChange={() => set({ kind: 'personal' })} /> Personal <small style={{ color: 'var(--text-muted)' }}>your own categories</small></label>
         </div>
       </fieldset>

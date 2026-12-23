@@ -82,7 +82,7 @@ pub fn asked() -> bool {
         return false;
     };
     if let Err(e) = done {
-        eprintln!("File Butler isn't running: {e}");
+        eprintln!("Nest isn't running: {e}");
         std::process::exit(2);
     }
     true
@@ -164,9 +164,9 @@ fn answer<R: Runtime>(app: &AppHandle<R>, cmd: String, args: Value, reply: Reply
             return;
         }
         c if OWN_WINDOW.contains(&c) => {
-            return reply.send(Err("Sign in to Google in File Butler's own window: choose Open File Butler from its icon near the clock.".into()))
+            return reply.send(Err("Sign in to Google in Nest's own window: choose Open Nest from its icon near the clock.".into()))
         }
-        c if !ALLOWED.contains(&c) => return reply.send(Err(format!("This File Butler doesn't know \"{c}\". Update File Butler.").into())),
+        c if !ALLOWED.contains(&c) => return reply.send(Err(format!("Nest doesn't know \"{c}\" yet. Close Fenix and open it again: it updates Nest too.").into())),
         _ => {}
     }
     // On the main thread, where File Butler's own page has its commands run.
@@ -176,7 +176,7 @@ fn answer<R: Runtime>(app: &AppHandle<R>, cmd: String, args: Value, reply: Reply
 
 fn run<R: Runtime>(app: &AppHandle<R>, cmd: String, mut args: Value, reply: Reply) {
     let Some(page) = app.get_webview_window("main") else {
-        return reply.send(Err("File Butler is still starting. Try again in a moment.".into()));
+        return reply.send(Err("Nest is still starting. Try again in a moment.".into()));
     };
     // A progress channel arrives as {"channel":true} and gets a number of this engine's own.
     let mut channel = None;

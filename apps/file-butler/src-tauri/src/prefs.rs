@@ -119,7 +119,7 @@ pub fn prefs_set(
     if let Err(e) = r {
         if value.launch_at_startup {
             return Err(format!(
-                "Windows didn't allow File Butler to start automatically: {e}"
+                "Windows didn't allow Nest to start automatically: {e}"
             ));
         }
     }

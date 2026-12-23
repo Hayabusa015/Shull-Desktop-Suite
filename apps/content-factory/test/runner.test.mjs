@@ -50,7 +50,7 @@ test('a revision\'s starting files are copied into current/; the originals are l
   assert.deepEqual(readdirSync(dir).sort(), ['current', 'job.json', 'prompt.md']);
   const t2 = { ...ticket(), jobId: '01JDZZZZZZZZZZZZZZZZZZZZZZ' };
   await assert.rejects(createJobFolder(sys, o, t2, 'p', { copies: [{ from: a, name: 'x.docx' }, { from: b, name: 'x.docx' }] }), /both called/);
-  await assert.rejects(createJobFolder(sys, o, t2, 'p', { copies: [{ from: join(lib, 'gone.docx'), name: 'gone.docx' }] }), /isn't where File Butler's library index says/);
+  await assert.rejects(createJobFolder(sys, o, t2, 'p', { copies: [{ from: join(lib, 'gone.docx'), name: 'gone.docx' }] }), /isn't where Nest's library index says/);
   assert.equal(existsSync(join(o, t2.jobId)), false, 'no half-made job folder');
 });
 

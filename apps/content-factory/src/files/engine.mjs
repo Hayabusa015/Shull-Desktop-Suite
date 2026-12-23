@@ -11,14 +11,14 @@ export const FIRST_VERSION = '0.9.0';
 
 const WORDS = {
   off: ['Not open yet', ''],
-  missing: ["File Butler isn't on this computer", 'It saves what you make into SHULL Science. One press installs it.'],
-  old: ['File Butler needs an update', APP + " does that by itself when it opens, and it didn't work this time. Check the internet connection, then try again."],
-  newer: [APP + ' needs an update', "This File Butler is newer than this window. Close this window and open it again: it updates itself."],
-  starting: ['Starting File Butler…', ''],
+  missing: ["Nest isn't on this computer", 'It saves what you make into SHULL Science. One press installs it.'],
+  old: ['Nest needs an update', APP + " does that by itself when it opens, and it didn't work this time. Check the internet connection, then try again."],
+  newer: [APP + ' needs an update', "Nest is newer than this window. Close this window and open it again: it updates itself."],
+  starting: ['Starting Nest…', ''],
   ready: ['Connected', ''],
   updating: [APP + ' is updating…', 'Nothing to press: your files are back in a moment.'],
-  closed: ['File Butler is closed', "Nothing is saved while it is closed."],
-  failed: ["File Butler didn't answer", 'Try again. If it keeps happening, restart the computer.'],
+  closed: ['Nest is closed', "Nothing is saved while it is closed."],
+  failed: ["Nest didn't answer", 'Try again. If it keeps happening, restart the computer.'],
 };
 
 /**
@@ -97,7 +97,7 @@ export function makeEngine({ sys, spawn, dataDir, wait = (ms) => new Promise((r)
   function lost() {
     line = null;
     const update = updating;
-    for (const w of waiting.values()) w.no(update ? APP + ' is updating.' : 'File Butler closed before it answered.');
+    for (const w of waiting.values()) w.no(update ? APP + ' is updating.' : 'Nest closed before it answered.');
     waiting.clear();
     opening = (update ? afterUpdate() : comesBack()).finally(() => { opening = null; });
   }

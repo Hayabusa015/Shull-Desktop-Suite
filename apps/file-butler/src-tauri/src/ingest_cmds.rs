@@ -110,7 +110,7 @@ pub fn watched_add(
         if d.kind == "drive-desktop"
             && file_registry::paths::overlaps(&p, std::path::Path::new(&d.location))
         {
-            return Err("Can't watch this folder: it overlaps the backup folder, so File Butler would file its own backups.".into());
+            return Err("Can't watch this folder: it overlaps the backup folder, so Nest would file its own backups.".into());
         }
     }
     s.store.claim_watch(&p, &pid).map_err(|e| e.to_string())?;

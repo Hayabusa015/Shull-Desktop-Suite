@@ -114,7 +114,7 @@ function Move({ onProfiles, onDone }: { onProfiles: () => Promise<unknown> | voi
     <section className="card connection" aria-label="Move to SHULL Science">
       <p>Right now your documents are in two places: <span className="mono">{plan.from}</span> on this PC, and SHULL Science. After this, there is only SHULL Science, and your other PC opens the same one.</p>
       <Line state="ok" title={`${plan.same} document${s(plan.same)} already the same in both`} />
-      <Line state="ok" title={`${plan.onlyInDrive} more in SHULL Science`}><div className="route-note">You’ll see these in File Butler too.</div></Line>
+      <Line state="ok" title={`${plan.onlyInDrive} more in SHULL Science`}><div className="route-note">You’ll see these under Files too.</div></Line>
       <Line state={plan.items.length ? 'info' : 'ok'} title={plan.items.length ? `${plan.items.length} only on this PC, or different` : 'Nothing is only on this PC'}>
         {plan.items.length > 0 && <div className="route-note">The ticked ones go into SHULL Science. Look through them below.</div>}
       </Line>

@@ -113,7 +113,7 @@ pub fn diagnostics_reveal(path: String) -> Result<(), String> {
         .and_then(|n| n.to_str())
         .is_some_and(|n| n.starts_with("File Butler diagnostics ") && n.ends_with(".txt"));
     if !ok || !p.is_file() {
-        return Err("That isn't a File Butler diagnostics report".into());
+        return Err("That isn't a diagnostics report from Nest".into());
     }
     tauri_plugin_opener::reveal_item_in_dir(p).map_err(|e| e.to_string())
 }

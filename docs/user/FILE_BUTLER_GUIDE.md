@@ -1,6 +1,8 @@
-# Shull File Butler: user guide
+# Nest: user guide
 
-Your teaching documents live in one place: the `SHULL Science` folder in Google Drive. Every PC opens that same folder. File Butler names documents, puts them in the right unit and keeps their earlier versions. Personal files stay on the computer you choose.
+Nest is the part of Fenix that names, saves and finds your files. Its screens are under **Files**. Windows lists it as **Shull File Butler**.
+
+Your teaching documents live in one place: the `SHULL Science` folder in Google Drive. Every PC opens that same folder. Nest names documents, puts them in the right unit and keeps their earlier versions. Personal files stay on the computer you choose.
 
 ## One sidebar for your files
 
@@ -30,14 +32,14 @@ Nothing on the PC is moved or deleted. The old folder stays where it is, and isn
 
 - whether Google Drive is open on this PC
 - whether anything waits to be saved
-- whether new documents have reached Google. If Drive doesn't say, File Butler doesn't either.
-- whether every unit and section has its folder. **Make them** makes the missing ones, with WorkWork's names.
+- whether new documents have reached Google. If Drive doesn't say, Nest doesn't either.
+- whether every unit and section has its folder. **Make them** makes the missing ones, with Ember's names.
 
 **If Google Drive is closed,** you can go on working. What you save waits, and goes in by itself when Drive is open again.
 
 **Deleting and renaming** here happens in SHULL Science, so on every PC. A deleted document goes to the bin, and Google Drive keeps it for 30 days.
 
-## Documents from Content Factory
+## Documents you make in Fenix
 
 Generate, review, save.
 
@@ -45,13 +47,13 @@ Generate, review, save.
 2. Press **Approve & Save**. The document goes into its unit in SHULL Science, once, and is read back to make sure it's whole.
 3. If something stops it, the card says what. What was saved is kept. **Try again** saves the rest.
 
-In File Butler's own window the same jobs are under **Ready**. A document's details say **Saved in SHULL Science** and when.
+In Nest's own window the same jobs are under **Ready**. A document's details say **Saved in SHULL Science** and when.
 
-If a file with that name is already there and File Butler didn't put it there, it isn't replaced unless you press **Replace the older copy**.
+If a file with that name is already there and Nest didn't put it there, it isn't replaced unless you press **Replace the older copy**.
 
 ## New in 0.6
 
-**Setup assistant.** The first time File Butler starts, it walks you through:
+**Setup assistant.** The first time Nest starts, it walks you through:
 - SHULL Science, or a library folder on this PC
 - watching Downloads
 - bringing in files you already have (only for a library kept on this PC)
@@ -59,25 +61,25 @@ If a file with that name is already there and File Butler didn't put it there, i
 
 Each step can be skipped and changed later.
 
-**Files with meaningless names.** When a download's name doesn't say what it is, File Butler reads the first lines of the document: a WorkWork heading such as "1.3 Lab - Motion Graphs", the `U1 / S1.3` code chip, or the course name. It then suggests a home for it in the Inbox. It won't file on that evidence alone; you confirm.
+**Files with meaningless names.** When a download's name doesn't say what it is, Nest reads the first lines of the document: an Ember heading such as "1.3 Lab - Motion Graphs", the `U1 / S1.3` code chip, or the course name. It then suggests a home for it in the Inbox. It won't file on that evidence alone; you confirm.
 
 **Rules from your choices.** File two similar files into the same folder yourself, and the Inbox offers to make that a rule. Nothing changes unless you click **Make it a rule**.
 
 **Online-only Drive files** are skipped by Find & Import (and counted), so it never downloads your whole Drive.
 
-**Scans and photos.** Scanned PDFs from the copier, and photos of documents, are read with Windows' own text recognition, on this computer only. File Butler reads the printed heading or `U1 / S1.3` code and suggests where the scan goes. A scan always waits in the Inbox for you to confirm, because a scan can be misread. Scanned handouts become searchable with Ctrl+K, every page. Scanned student work (in a folder like *Student Work* or *Graded*, or with a name filled in) is read only to file it; its text isn't kept, so searching a student's name won't find inside it. Settings › General › *Read scanned PDFs and photos* turns this off.
+**Scans and photos.** Scanned PDFs from the copier, and photos of documents, are read with Windows' own text recognition, on this computer only. Nest reads the printed heading or `U1 / S1.3` code and suggests where the scan goes. A scan always waits in the Inbox for you to confirm, because a scan can be misread. Scanned handouts become searchable with Ctrl+K, every page. Scanned student work (in a folder like *Student Work* or *Graded*, or with a name filled in) is read only to file it; its text isn't kept, so searching a student's name won't find inside it. Settings › General › *Read scanned PDFs and photos* turns this off.
 
-**Updates.** Nothing to do. When you open Fenix it brings File Butler up to date by itself, without an administrator prompt, and your files and settings are untouched. If that ever doesn't work, Fenix says so and tries again; you can also open Settings › Updates & help and choose **Check for updates**, then **Update now**.
+**Updates.** Nothing to do. When you open Fenix it brings Nest up to date by itself, without an administrator prompt, and your files and settings are untouched. If that ever doesn't work, Fenix says so and tries again; you can also open Settings › Updates & help and choose **Check for updates**, then **Update now**.
 
 **If something isn't working:** Settings › Updates & help › **Save diagnostics report** saves a text file on your Desktop. It lists file names, counts and errors only: never what's inside your documents, and never passwords. **Show in folder** opens it.
 
 ## What 0.1 does
 
-- **Libraries.** Teaching uses WorkWork rules. Personal uses your own categories. Each keeps its own database, folder and settings. Content Factory only receives the Teaching index.
+- **Libraries.** Teaching uses Ember rules. Personal uses your own categories. Each keeps its own database, folder and settings. Only Teaching goes with what you make in Fenix.
 - **Library.** Browse your library folder with a folder tree and breadcrumbs, in a list or as thumbnails. Sort, filter by name or kind, select several items (Ctrl-click, Shift-click, Ctrl+A), rename, make folders, and send items to the Recycle Bin. Double-click opens a file in its usual program (Word, PowerPoint, Acrobat). **Show in Explorer** opens the folder with the file selected.
 - **Dashboard.** How many files you have, what changed in the last two weeks, and per-course counts.
-- **Activity.** A log of what File Butler did. It never records what's inside your documents.
-- **Tray.** Closing the window keeps File Butler in the system tray. Use the tray menu to reopen it, switch profile or quit.
+- **Activity.** A log of what Nest did. It never records what's inside your documents.
+- **Tray.** Closing the window keeps Nest in the system tray. Use the tray menu to reopen it, switch profile or quit.
 
 ## Everyday tools (0.5)
 
@@ -89,11 +91,11 @@ Each step can be skipped and changed later.
 
 **Search inside documents.** Ctrl+K finds words inside Word, PowerPoint, Excel, PDF and text files, not just names, with the matching words highlighted (teaching profile). The personal profile finds words without keeping copies of your text. Scanned PDFs (pictures of pages) have no words to find.
 
-**Rename several files at once.** Select files, right-click → **Give WorkWork names…** or **Rename N files…** (find and replace). Every new name is shown first; names already taken, or that Windows can't store, are skipped; **Undo** puts them back.
+**Rename several files at once.** Select files, right-click → **Give Ember names…** or **Rename N files…** (find and replace). Every new name is shown first; names already taken, or that Windows can't store, are skipped; **Undo** puts them back.
 
 **Previews of Word and PowerPoint files** now use the same thumbnails Windows Explorer shows. If there's none, the details panel offers **Open in Word**.
 
-**Settings → General:** start File Butler when you sign in to Windows (it waits in the tray), and choose which Windows notifications you get.
+**Settings → General:** start Nest when you sign in to Windows (it waits in the tray), and choose which Windows notifications you get.
 
 ## Backup to Google Drive (0.4)
 
@@ -101,8 +103,8 @@ This is for Personal, and for a teaching library kept on a PC. SHULL Science is 
 
 Open **Backup** in the top bar and pick one:
 
-- **Google Drive for Desktop.** If Google Drive is installed (a **G:** drive or a **My Drive** folder), choose it and click **Back up to this folder**. File Butler copies your files to `My Drive\Shull File Butler\<profile>` and Drive uploads them. File Butler can see that a file reached the Drive folder, but not that Drive finished uploading it, so it says **In Drive folder**, never "verified".
-- **Google Drive (sign in).** Click **Sign in with Google** and approve in the browser. File Butler uploads to Google itself and checks every file against Google's checksum, so **Backed up** means verified. It asks only for access to the files it creates; it can't see the rest of your Drive. This option needs a Google sign-in client (**Settings → Storage & sync → Advanced Google sign-in settings**).
+- **Google Drive for Desktop.** If Google Drive is installed (a **G:** drive or a **My Drive** folder), choose it and click **Back up to this folder**. Nest copies your files to `My Drive\Shull File Butler\<profile>` and Drive uploads them. Nest can see that a file reached the Drive folder, but not that Drive finished uploading it, so it says **In Drive folder**, never "verified".
+- **Google Drive (sign in).** Click **Sign in with Google** and approve in the browser. Nest uploads to Google itself and checks every file against Google's checksum, so **Backed up** means verified. It asks only for access to the files it creates; it can't see the rest of your Drive. This option needs a Google sign-in client (**Settings → Storage & sync → Advanced Google sign-in settings**).
 
 What you'll see:
 - **Status bar, sidebar and title bar:** *Google Drive: backed up*, *in Drive folder*, *12 waiting*, *sign in needed*, or *not set up*.
@@ -118,14 +120,14 @@ What you'll see:
 
 ## Versions and duplicates (0.3)
 
-- **Every document keeps its last versions.** When a newer copy of a filed document arrives (for example a fresh Claude download of `1.3 Lab - Motion Graphs.pdf`), it becomes the current file and the previous one is kept. Saving over a file in Word is noticed too. File Butler keeps the current file plus the **5 earlier versions**. Older ones go to the Recycle Bin, never deleted.
+- **Every document keeps its last versions.** When a newer copy of a filed document arrives (for example a fresh Claude download of `1.3 Lab - Motion Graphs.pdf`), it becomes the current file and the previous one is kept. Saving over a file in Word is noticed too. Nest keeps the current file plus the **5 earlier versions**. Older ones go to the Recycle Bin, never deleted.
 - **See and restore them.** Select a file: the details panel shows *N versions kept*, and the **Revisions** tab lists them with **Restore**. Restoring keeps the current file in the history first, so you can always go back (the toast offers **Undo**). **Pin** a version to keep it beyond the five.
 - The **Rev** column in the list shows how many versions each file has (`v3`).
 - **Answer keys, version B and modified copies are never mixed up** with the main document. They are separate *variants*, linked under **Related**. A Word file and its PDF export are two formats of the same document.
 - **When it isn't sure, it asks.** A file that looks like a new version but can't be confirmed (same name inside a personal folder, a different author inside, or two possible matches) waits in the **Inbox** with **Save as new version**.
 - **Revisions** (top bar) lists the newest versions across the library.
 - **Duplicates** (sidebar) lists repeat downloads that were set aside (**Put back** or **Recycle Bin**), and identical files sitting in two folders (choose which one to keep).
-- **Hidden document ID.** Word, PowerPoint and Excel files File Butler files get a small ID in their custom properties, so they're recognised after being renamed, emailed or edited at home. PDFs are never changed. Switch it off in **Settings → General → Versions**.
+- **Hidden document ID.** The Word, PowerPoint and Excel files Nest saves get a small ID in their custom properties, so they're recognised after being renamed, emailed or edited at home. PDFs are never changed. Switch it off in **Settings → General → Versions**.
 
 ## Bringing in your existing files (0.2.2)
 
@@ -144,8 +146,8 @@ For an old flash drive you'd rather bring in exactly as it is, choose **Keep my 
 ## Automatic intake (0.2)
 
 1. **Settings → Watched folders → Watch Downloads** (or add an AI output folder). For a folder where files are usually for one course, set *Files here are usually for*.
-2. Download as normal. When a file has finished downloading, File Butler:
-   - files it straight into the library with its WorkWork name if it's sure, or
+2. Download as normal. When a file has finished downloading, Nest:
+   - files it straight into the library with its Ember name if it's sure, or
    - puts it in the **Inbox** with the reason, leaving the file where it is.
 3. In the Inbox: **File as suggested**, **Choose…** (pick the course, unit, section and type, and see the exact name and folder before filing), or **Leave it**.
 
@@ -159,10 +161,10 @@ Side-by-side compare of two versions (with previews, Phase 5), the rules editor,
 
 ## Safety
 
-- File Butler never deletes anything permanently. Removing goes to the Windows Recycle Bin, where you can restore it.
+- Nest never deletes anything permanently. Removing goes to the Windows Recycle Bin, where you can restore it.
 - A rename that would overwrite another file is refused, including names that differ only by capital letters.
 - Names Windows can't store (`: / \ * ? " < > |`, reserved names such as `CON`) are refused.
-- File Butler only looks inside your profile's library folder.
+- Nest only looks inside your profile's library folder.
 
 ## Drag and drop (0.2.1)
 

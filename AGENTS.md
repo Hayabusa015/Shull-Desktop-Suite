@@ -38,6 +38,9 @@ Start from the latest `main`: the window, the menu and the way documents are sav
   and loading line in `apps/content-factory/index.html`. Don't rename the outbox or settings folders,
   the `file-butler.exe` program, its app identifier or the updater's address: installed copies need
   them to find their files and updates.
+- **The parts' names.** On screen WorkWork is **Ember**, File Butler is **Nest** and Design-Armoury is **Plume**
+  (Matt, 2026-12-23; `PARTS` in the same `name.mjs`). Any text a person reads uses them. What Claude Code and Codex are
+  told, records for WorkWork, code, folders and repositories keep the older names. `test/names.test.mjs` checks it.
 - **Look.** Colour and motion values are in `packages/design-system/suite-tokens.json`. After a change
   run `packages/design-system/gen-tokens.mjs` with WorkWork checked out at the pinned commit, as
   `ci.yml` does. Shapes, type and shared styles are in `packages/design-system/suite-look.css`. The logo is `logo.png` in the same

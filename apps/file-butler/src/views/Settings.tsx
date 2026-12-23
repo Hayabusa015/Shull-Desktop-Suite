@@ -17,7 +17,7 @@ import { UpdatesCard } from '../components/UpdatesCard';
 const pages = [
   ['storage', HardDrive, 'Storage & sync', 'Fenix, Drive, backup'],
   ['folders', FolderInput, 'Watched folders', 'Downloads and filing rules'],
-  ['rules', BookOpen, 'WorkWork', 'Curriculum and file names'],
+  ['rules', BookOpen, 'Ember', 'Curriculum and file names'],
   ['general', Gear, 'General', 'Theme, scans, alerts and versions'],
   ['support', ShieldCheck, 'Updates & help', 'Database and diagnostics'],
 ] as const;
@@ -99,7 +99,7 @@ export function Settings({ profiles, onProfiles, theme, setTheme, onChecked, not
   const setRules = (r: AppInfo['rulePack']) => setInfo((i) => (i ? { ...i, rulePack: r } : i));
   const chooseClone = async () => {
     // The preview backend has no folder picker: it asks for the path instead.
-    const dir = isLive ? await pickFolder() : window.prompt('WorkWork folder');
+    const dir = isLive ? await pickFolder() : window.prompt('Ember folder');
     if (!dir) return;
     try { const r = await api.rulesSetClone(dir); setRules(r); notify(rulesLabel(r)); } catch (x) { notify(String(x)); }
   };
@@ -152,7 +152,7 @@ export function Settings({ profiles, onProfiles, theme, setTheme, onChecked, not
         <Part icon={User} title="Libraries" hint={active ? `${active.name} is open` : 'None is open'} on={on('profiles')} at={libraries}>
         <section className="card" aria-labelledby="s-profiles">
           <h2 className="section titled" id="s-profiles" style={{ marginTop: 0 }}>Libraries</h2>
-          <p className="route-note">All libraries appear in Files. Teaching uses WorkWork rules. Personal is optional and stays outside Fenix.</p>
+          <p className="route-note">All libraries appear in Files. Teaching uses Ember rules. Personal is optional and stays outside Fenix.</p>
           {profiles.map((p) => (
             <div key={p.id} className="profile-row">
               <span className={`kind-dot ${p.kind}`} aria-hidden />
@@ -183,11 +183,11 @@ export function Settings({ profiles, onProfiles, theme, setTheme, onChecked, not
           <h2 className="section titled" id="s-look">Preferences</h2>
           {prefs && (
             <div className="pref-list">
-              <label className="switch"><input type="checkbox" checked={prefs.launchAtStartup} onChange={(e) => setPref('launchAtStartup', e.target.checked)} /><span className="track" aria-hidden /> Start File Butler when I sign in to Windows</label>
+              <label className="switch"><input type="checkbox" checked={prefs.launchAtStartup} onChange={(e) => setPref('launchAtStartup', e.target.checked)} /><span className="track" aria-hidden /> Start Nest when I sign in to Windows</label>
               <label className="switch"><input type="checkbox" checked={prefs.startHidden} disabled={!prefs.launchAtStartup} onChange={(e) => setPref('startHidden', e.target.checked)} /><span className="track" aria-hidden /> …and keep it in the tray until I open it</label>
               <label className="switch"><input type="checkbox" checked={prefs.readScans} onChange={(e) => setPref('readScans', e.target.checked)} /><span className="track" aria-hidden /> Read scanned PDFs and photos, so they can be filed and found</label>
               <p className="route-note">Uses Windows’ built-in text recognition, on this computer only. Anything read from a scan is suggested in the Inbox, never filed on its own. Scanned student work is read for filing only; its text isn’t kept for search.</p>
-              <p className="route-note">Show a Windows notification, while File Butler isn't in front, when:</p>
+              <p className="route-note">Show a Windows notification, while Nest isn't in front, when:</p>
               <label className="switch"><input type="checkbox" checked={prefs.notifyReview} onChange={(e) => setPref('notifyReview', e.target.checked)} /><span className="track" aria-hidden /> a file needs a decision</label>
               <label className="switch"><input type="checkbox" checked={prefs.notifyFiled} onChange={(e) => setPref('notifyFiled', e.target.checked)} /><span className="track" aria-hidden /> a file was filed, or a new version kept</label>
               {!active?.inDrive && <label className="switch"><input type="checkbox" checked={prefs.notifyBackup} onChange={(e) => setPref('notifyBackup', e.target.checked)} /><span className="track" aria-hidden /> backup has a problem</label>}
@@ -200,17 +200,17 @@ export function Settings({ profiles, onProfiles, theme, setTheme, onChecked, not
             <span className="track" aria-hidden /> Add a hidden document ID when filing Word, PowerPoint and Excel files
           </label>
           <p className="route-note" style={{ marginTop: 6 }}>
-            The ID lives in the file's custom properties (File → Info → Properties → Advanced). It lets File Butler recognise a document as the same one after it's renamed, emailed or edited on another computer. PDFs and other files are never changed.
+            The ID lives in the file's custom properties (File → Info → Properties → Advanced). It lets Nest recognise a document as the same one after it's renamed, emailed or edited on another computer. PDFs and other files are never changed.
           </p>
         </section>
         </Part>
         <section hidden={!on('rules')} className="card">
-          <h2 className="section">Rules from WorkWork</h2>
+          <h2 className="section">Rules from Ember</h2>
           {info ? (
             <>
               <p style={{ margin: "0 0 8px" }}><strong>{rulesLabel(info.rulePack)}</strong></p>
               <dl className="kv">
-                <dt>WorkWork folder</dt><dd className="mono" title={origin?.clonePath ?? undefined}>{origin?.clonePath ?? 'None found (looked in Documents\\Shull\\WorkWork)'}</dd>
+                <dt>Ember folder</dt><dd className="mono" title={origin?.clonePath ?? undefined}>{origin?.clonePath ?? 'None found (looked in Documents\\Shull\\WorkWork)'}</dd>
                 <dt>Commit</dt><dd className="mono">{info.rulePack.commit ? info.rulePack.commit.slice(0, 12) : 'not a git clone'}{origin?.localChanges ? ' · with edits not yet committed' : ''}</dd>
                 {info.rulePack.committedAt && <><dt>Committed</dt><dd>{new Date(info.rulePack.committedAt).toLocaleString()}</dd></>}
                 <dt>Courses</dt><dd className="wrap-words">{info.rulePack.courses.map((c) => <div key={c.slug}>{c.letter ? `${c.letter} · ` : ''}{c.name}: {c.units} units, {c.sections} sections</div>)}</dd>
@@ -221,7 +221,7 @@ export function Settings({ profiles, onProfiles, theme, setTheme, onChecked, not
                 <AsyncButton onRun={async () => { const r = await api.rulesReload(); setRules(r); notify(rulesLabel(r)); }}>Reload rules</AsyncButton>
                 {origin?.clonePath && <AsyncButton onRun={async () => { const r = await api.rulesSetClone(null); setRules(r); notify(rulesLabel(r)); }}>Find it automatically</AsyncButton>}
               </div>
-              <p className="route-note" style={{ marginTop: 10 }}>File Butler reads the curriculum and file names from your WorkWork folder, using WorkWork's own code, and reloads them a few seconds after a decisions file changes or you pull. With no WorkWork folder it uses the rules built into this version.</p>
+              <p className="route-note" style={{ marginTop: 10 }}>Nest reads the curriculum and file names from your Ember folder, using Ember's own code, and reloads them a few seconds after a decisions file changes or you pull. With no Ember folder it uses the rules built into this version.</p>
               {origin?.fallbackReason && (
                 <div className="notice" style={{ marginTop: 12 }}>
                   <TriangleAlert size={18} aria-hidden />
@@ -237,8 +237,8 @@ export function Settings({ profiles, onProfiles, theme, setTheme, onChecked, not
               {gaps.length > 0 && (
                 <div className="notice" style={{ marginTop: 12 }}>
                   <TriangleAlert size={18} aria-hidden />
-                  <span><strong>Some section codes aren't mapped to a unit.</strong> WorkWork's curriculum parser didn't place them, so File Butler won't
-                    auto-file them: {gaps.map((c) => `${c.name} ${c.unmappedCodes.join(', ')}`).join('; ')}. This needs fixing in WorkWork, not here.</span>
+                  <span><strong>Some section codes aren't mapped to a unit.</strong> Ember's curriculum parser didn't place them, so Nest won't
+                    auto-file them: {gaps.map((c) => `${c.name} ${c.unmappedCodes.join(', ')}`).join('; ')}. This needs fixing in Ember, not here.</span>
                 </div>
               )}
             </>
@@ -249,7 +249,7 @@ export function Settings({ profiles, onProfiles, theme, setTheme, onChecked, not
           <button className="linkish" onClick={() => select('storage')}>← Storage &amp; sync</button>
           <h2 className="section">Google sign-in</h2>
           {oauth?.builtIn ? (
-            <p className="route-note">Google sign-in is built into this copy of File Butler.</p>
+            <p className="route-note">Google sign-in is built into this copy of Nest.</p>
           ) : (
             <>
               <p className="route-note" style={{ marginTop: 0 }}>
@@ -280,7 +280,7 @@ export function Settings({ profiles, onProfiles, theme, setTheme, onChecked, not
           {integrity && !integrity.ok && onlySearchIndex(integrity) && (
             <div className="notice" role="status" style={{ marginTop: 8 }}>
               <TriangleAlert size={16} aria-hidden />
-              <span><strong>The search index is damaged.</strong> Your files, their history and backups are fine: the index only helps Ctrl+K find words inside documents, and File Butler builds it from your files. Rebuild it and searching works again as files are read in the background.
+              <span><strong>The search index is damaged.</strong> Your files, their history and backups are fine: the index only helps Ctrl+K find words inside documents, and Nest builds it from your files. Rebuild it and searching works again as files are read in the background.
                 <span style={{ display: 'block', marginTop: 8 }}><AsyncButton onRun={async () => { await api.searchRebuild(); await check(); notify('Search index rebuilt. Files are being read again in the background.'); }}>Rebuild search index</AsyncButton></span>
               </span>
             </div>
@@ -307,7 +307,7 @@ export function Settings({ profiles, onProfiles, theme, setTheme, onChecked, not
       </div>
       {removing && (
         <ConfirmDialog title={`Remove ${removing.name} from the list?`} confirm="Remove from list"
-          body={<>File Butler stops using this library. Nothing in <span className="mono">{removing.rootPath}</span> is moved, renamed or deleted, and you can add the folder again later as a new library (its File Butler history starts over).</>}
+          body={<>Nest stops using this library. Nothing in <span className="mono">{removing.rootPath}</span> is moved, renamed or deleted, and you can add the folder again later as a new library (its Nest history starts over).</>}
           onClose={() => setRemoving(null)}
           onConfirm={async () => { await api.removeProfile(removing.id); await onProfiles(); notify(`${removing.name} is off the list. Its files are untouched.`); }} />
       )}

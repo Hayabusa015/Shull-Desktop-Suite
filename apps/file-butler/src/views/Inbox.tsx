@@ -186,7 +186,7 @@ export function Inbox({ profile, notify, onView, onCount }: { profile: ProfileSu
   return (
     <div>
       <h1 className="page-title">Inbox</h1>
-      <p className="page-sub">Files File Butler couldn't file with confidence. They stay where they arrived until you decide. Drag a card onto a folder in the sidebar to file it there.</p>
+      <p className="page-sub">Nest wasn't sure where these files go. They stay where they arrived until you decide. Drag a card onto a folder in the sidebar to file it there.</p>
       {watching === 0 && (
         <div className="notice" style={{ marginBottom: 16 }}>
           <InboxIcon size={18} aria-hidden />
@@ -233,10 +233,10 @@ export function Inbox({ profile, notify, onView, onCount }: { profile: ProfileSu
                     <div className="inbox-name" title={i.srcPath}>{i.fileName}</div>
                     <div className="route-note">{bytes(i.size)} · arrived {whenIso(i.arrivedAt)}{c?.course ? ` · ${COURSE_NAME[c.course]}` : ''}</div>
                   </div>
-                  {c && <div className="confidence" title="How sure File Butler is. It only decides whether to ask; it never proves what a file is."><span style={{ width: `${Math.round(c.confidence * 100)}%` }} /><em>{Math.round(c.confidence * 100)}%</em></div>}
+                  {c && <div className="confidence" title="How sure Nest is. It only decides whether to ask; it never proves what a file is."><span style={{ width: `${Math.round(c.confidence * 100)}%` }} /><em>{Math.round(c.confidence * 100)}%</em></div>}
                 </div>
                 {!i.present ? (
-                  <div className="notice"><CircleAlert size={16} aria-hidden /><span>This file is no longer where it arrived (moved or deleted outside File Butler).</span></div>
+                  <div className="notice"><CircleAlert size={16} aria-hidden /><span>This file is no longer where it arrived (moved or deleted outside Nest).</span></div>
                 ) : (
                   <>
                     <p className="inbox-reason">{i.proposal?.reason}</p>

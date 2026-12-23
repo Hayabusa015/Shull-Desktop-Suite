@@ -206,7 +206,7 @@ pub fn act(
         other => {
             let why = match other {
                 "mismatch" => "its files don't match the ticket",
-                "rejected" => "File Butler refused its ticket",
+                "rejected" => "Nest refused its ticket",
                 "waiting" => "Claude Code hasn't finished it",
                 o => o,
             };
@@ -249,7 +249,7 @@ pub fn act(
                 )
                 .unwrap_or(false);
             let why = if stopped {
-                format!("Saving stopped part way ({e}). File Butler goes on with it by itself.")
+                format!("Saving stopped part way ({e}). Nest goes on with it by itself.")
             } else {
                 format!("Nothing was saved: {e}")
             };

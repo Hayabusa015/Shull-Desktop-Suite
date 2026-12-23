@@ -172,7 +172,7 @@ test('Updates: nothing to do, and a check by hand', async () => {
   await page.getByRole('heading', { name: 'Updates' }).waitFor();
   await page.getByText('Fenix updates by itself when you open it').waitFor();
   await page.getByRole('button', { name: /Check for updates/ }).click();
-  await page.getByRole('status').filter({ hasText: 'File Butler is up to date.' }).waitFor();
+  await page.getByRole('status').filter({ hasText: 'Nest is up to date.' }).waitFor();
   assert.deepEqual(errors, []);
   await page.close();
 });
@@ -188,7 +188,7 @@ test('Updates: by hand, a new version installs only on "Update now"', async () =
   await page.getByRole('button', { name: /Check for updates/ }).click();
   const card = page.getByRole('region', { name: 'Update available' });
   await card.waitFor();
-  assert.match(await card.textContent(), /File Butler 0\.6\.1 is available/);
+  assert.match(await card.textContent(), /Nest 0\.6\.1 is available/);
   assert.match(await card.textContent(), /Faster search/);
   assert.equal(await card.locator('.update-progress').count(), 0, 'nothing downloads before the click');
   await card.getByRole('button', { name: 'Update now' }).click();

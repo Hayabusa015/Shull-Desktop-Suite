@@ -92,7 +92,7 @@ pub fn plan(
                 RenameMode::Workwork => match pack {
                     None => (
                         from.clone(),
-                        Some("WorkWork names are for the teaching profile".to_string()),
+                        Some("Ember names are for the teaching profile".to_string()),
                     ),
                     Some(pack) => {
                         let course = resources::course_of_path(Some(pack), p);
@@ -118,7 +118,7 @@ pub fn plan(
                             _ => (
                                 from.clone(),
                                 Some(c.reason.unwrap_or_else(|| {
-                                    "File Butler can't tell what this is from its name".into()
+                                    "Nest can't tell what this is from its name".into()
                                 })),
                             ),
                         }

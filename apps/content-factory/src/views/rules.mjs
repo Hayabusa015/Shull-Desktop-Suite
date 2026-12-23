@@ -12,10 +12,10 @@ export function install(app) {
 
   function rulesView() {
     const p = state.pack;
-    if (!p) return `<h1 class="page-title">Rules</h1><p class="lede">${esc(state.packError ?? 'WorkWork is not set up yet.')}</p>`;
+    if (!p) return `<h1 class="page-title">Rules</h1><p class="lede">${esc(state.packError ?? 'Ember is not set up yet.')}</p>`;
     const unmapped = courseList(p).filter((c) => c.unmappedCodes.length);
     return `<h1 class="page-title">Rules</h1>
-      <p class="lede">Everything ${APP} knows about courses and names is read from your WorkWork folder each time it opens. Nothing is copied.</p>
+      <p class="lede">Everything ${APP} knows about courses and names is read from Ember each time it opens. Nothing is copied.</p>
       <div class="grid2"><div class="card"><dl class="kv">
         <dt>Folder</dt><dd class="mono">${esc(p.origin.dir)}</dd>
         <dt>Commit</dt><dd class="mono">${esc(p.commit.slice(0, 12))}</dd>
@@ -40,7 +40,7 @@ export function install(app) {
   /** Where the list of templates that can make a job comes from, and anything in WorkWork's list that wasn't used. */
   function templateRules() {
     const { source, problems } = templateSource();
-    const from = source === 'workwork' ? 'WorkWork (templates/content-factory.json)' : `${APP}'s built-in list`;
+    const from = source === 'workwork' ? 'Ember (templates/content-factory.json)' : `${APP}'s built-in list`;
     return `<p class="det" style="margin-top:10px">Templates that can make a job: ${esc(from)}</p>${problems.length ? `<div class="notice" style="margin-top:8px">${icon('info')}<span>${problems.map(esc).join('<br>')}</span></div>` : ''}`;
   }
 

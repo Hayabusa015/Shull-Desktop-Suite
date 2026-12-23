@@ -548,7 +548,7 @@ fn check_ticket(ctx: &Ctx, t: &Ticket, problems: &mut Vec<Problem>) {
             None,
             None,
             format!(
-                "\"{}\" isn't a document type in WorkWork's NAMING.md{rules_at}.",
+                "\"{}\" isn't a document type in Ember's NAMING.md{rules_at}.",
                 t.doc_type.replace('_', " ")
             ),
         ));
@@ -706,7 +706,7 @@ fn check_ticket(ctx: &Ctx, t: &Ticket, problems: &mut Vec<Problem>) {
                     Some(&r.line),
                     None,
                     format!(
-                        "The document this job {} isn't in File Butler's library (resource {}).",
+                        "The document this job {} isn't in Nest's library (resource {}).",
                         match r.intent.as_str() {
                             "companion" => "goes with",
                             _ => "changes",
@@ -755,10 +755,10 @@ fn name_disagrees(
     o: &TicketOutput,
 ) -> Option<String> {
     let Some(p) = parse_name(&o.expected_name, pack) else {
-        return Some("this isn't a WorkWork file name".into());
+        return Some("this isn't an Ember file name".into());
     };
     if p.legacy || p.image {
-        return Some("this isn't a current WorkWork file name".into());
+        return Some("this isn't a current Ember file name".into());
     }
     if p.course.as_deref().is_some_and(|c| c != t.course) {
         return Some(format!(

@@ -13,7 +13,7 @@ type Step = 'where' | 'scanning' | 'review' | 'importing' | 'done';
 type Tab = 'ready' | 'needs' | 'duplicate' | 'older' | 'in-library';
 const KIND_ICON: Record<string, JSX.Element> = { downloads: <Download size={22} />, drive: <Usb size={22} />, 'google-drive': <Cloud size={22} />, folder: <FolderOpen size={22} /> };
 const TABS: { id: Tab; label: string; hint: string }[] = [
-  { id: 'ready', label: 'Ready to file', hint: 'Recognized: WorkWork name and folder are known.' },
+  { id: 'ready', label: 'Ready to file', hint: 'Recognized: Ember name and folder are known.' },
   { id: 'needs', label: 'Needs you', hint: 'Copied in and listed in the Inbox for you to identify.' },
   { id: 'duplicate', label: 'Exact copies', hint: 'Same content as another file in this import: only one is brought in.' },
   { id: 'older', label: 'Older versions', hint: 'A newer copy in the same folder is imported instead.' },
@@ -206,7 +206,7 @@ export function ImportWizard({ profile, onClose, onView, go }: { profile: Profil
             </section>
             <div className="wiz-options panel">
               {!profile.inDrive && <div className="seg" role="group" aria-label="How to import">
-                <button type="button" aria-pressed={mode === 'organize'} disabled={profile.kind !== 'teaching'} onClick={() => setMode('organize')}><Library size={15} /> Organize with WorkWork names</button>
+                <button type="button" aria-pressed={mode === 'organize'} disabled={profile.kind !== 'teaching'} onClick={() => setMode('organize')}><Library size={15} /> Organize with Ember names</button>
                 <button type="button" aria-pressed={mode === 'as-is'} onClick={() => setMode('as-is')}><Copy size={15} /> Keep my folders as they are</button>
               </div>}
               {mode === 'as-is' && (
@@ -233,7 +233,7 @@ export function ImportWizard({ profile, onClose, onView, go }: { profile: Profil
           <div className="wiz-body center">
             <div className="wiz-pulse ok" aria-hidden><CircleCheck size={44} /></div>
             <ul className="done-list">
-              {report.filed > 0 && <li><span className="b-icon"><Library size={18} /></span><span className="n">{report.filed}</span><span>filed with WorkWork names</span></li>}
+              {report.filed > 0 && <li><span className="b-icon"><Library size={18} /></span><span className="n">{report.filed}</span><span>filed with Ember names</span></li>}
               {report.copiedAsIs > 0 && <li><span className="b-icon"><Copy size={18} /></span><span className="n">{report.copiedAsIs}</span><span>copied keeping their folders</span></li>}
               {report.toSort > 0 && <li><span className="b-icon"><Inbox size={18} /></span><span className="n">{report.toSort}</span><span>waiting in the Inbox to be identified</span></li>}
               <li><span className="b-icon"><History size={18} /></span><span className="n">{report.skipped}</span><span>skipped (copies, older versions, already in your library)</span></li>

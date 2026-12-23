@@ -13,7 +13,7 @@ const world = ({ index, fileButler = true, outbox = true } = {}) => {
   if (outbox) mkdirSync(dir);
   if (index !== undefined && outbox) writeFileSync(join(dir, 'library-index.json'), typeof index === 'string' ? index : JSON.stringify(index));
   const checks = {
-    fileButler: fileButler ? { ok: true, detail: 'File Butler' } : { ok: false, problem: "File Butler hasn't run on this computer yet.", fix: 'Install File Butler.' },
+    fileButler: fileButler ? { ok: true, detail: 'Nest' } : { ok: false, problem: "Nest hasn't run on this computer yet.", fix: 'Install Nest.' },
     outbox: outbox ? { ok: true, dir } : { ok: false, dir, problem: "The Content Factory outbox isn't made yet." },
   };
   return { sys: nodeSys({ home }), checks, dir };
@@ -34,7 +34,7 @@ test('everything in place: connected, and the status bar says so', async () => {
   const c = await checkConnection(sys, checks);
   assert.equal(c.connected, true);
   assert.deepEqual(by(c), { installed: 'ok', version: 'ok', outbox: 'ok', profile: 'ok' });
-  assert.deepEqual(statusLine(c), { tone: 'ok', text: 'File Butler: connected' });
+  assert.deepEqual(statusLine(c), { tone: 'ok', text: 'Nest: connected' });
 });
 
 test('File Butler not installed: says so and how to fix it; the rest wait', async () => {
@@ -42,8 +42,8 @@ test('File Butler not installed: says so and how to fix it; the rest wait', asyn
   const c = await checkConnection(sys, checks);
   assert.equal(c.connected, false);
   assert.equal(by(c).installed, 'bad');
-  assert.match(c.steps[0].fix, /Install File Butler/);
-  assert.equal(statusLine(c).text, 'File Butler: not installed');
+  assert.match(c.steps[0].fix, /Install Nest/);
+  assert.equal(statusLine(c).text, 'Nest: not installed');
 });
 
 test('installed but no index yet: waiting, with what to do about it', async () => {
@@ -52,7 +52,7 @@ test('installed but no index yet: waiting, with what to do about it', async () =
   assert.deepEqual(by(c), { installed: 'ok', version: 'wait', outbox: 'wait', profile: 'wait' });
   assert.match(c.steps.find((s) => s.id === 'outbox').fix, /Teaching library/);
   assert.match(c.headline, /^Waiting/);
-  assert.deepEqual(statusLine(c), { tone: '', text: "File Butler hasn't looked at this folder yet" });
+  assert.deepEqual(statusLine(c), { tone: '', text: "Nest hasn't looked at this folder yet" });
 });
 
 test('an older File Butler is refused with what to do (the File button needs ' + MIN_FILE_BUTLER + ')', async () => {
@@ -61,7 +61,7 @@ test('an older File Butler is refused with what to do (the File button needs ' +
   assert.equal(by(c).version, 'bad');
   assert.match(c.steps.find((s) => s.id === 'version').detail, /0\.7\.0.*needs 0\.7\.1/);
   assert.equal(c.connected, false);
-  assert.equal(statusLine(c).text, 'File Butler: needs updating');
+  assert.equal(statusLine(c).text, 'Nest: needs updating');
   assert.match(c.headline, /^Needs attention/);
 });
 

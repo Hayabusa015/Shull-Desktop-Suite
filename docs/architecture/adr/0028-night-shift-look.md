@@ -27,3 +27,7 @@ This is the look of the app on a screen. It changes nothing about printed docume
 - File Butler's own window gets the same colours and keeps its row of tabs until that window is retired.
 - The app is called **Fenix** and its logo is Matt's phoenix, `packages/design-system/logo.png` (Matt, 2026-12-22):
   in the window, on its icons and on File Butler's Windows icons.
+- Its parts have names of their own on screen (Matt, 2026-12-23): **Ember** for WorkWork, **Nest** for File Butler and
+  **Plume** for Design-Armoury. Only what a person reads changed: repositories, folders, keys, the installed program
+  (`file-butler.exe`, "Shull File Butler" in Windows) and everything the creators are told keep their names, so nothing
+  that looks for them breaks. Settings explains the three; `apps/content-factory/src/core/name.mjs` lists them.

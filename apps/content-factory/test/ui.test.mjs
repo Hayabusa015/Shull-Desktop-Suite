@@ -26,8 +26,8 @@ test('the submission button: busy has no action and an indeterminate bar; failed
   const busy = submitButton({ phase: 'processing', label: 'Generating', act: 'generate' });
   assert.match(busy, /aria-busy="true"/); assert.match(busy, /submit-ind/); assert.match(busy, /data-act=""/);
   assert.doesNotMatch(busy, /%/, 'no percentage for work that can\'t be measured');
-  const bad = submitButton({ phase: 'failed', label: "Couldn't generate", act: 'generate', reason: 'WorkWork is busy.', retryAct: 'generate' });
-  assert.match(bad, /role="alert"/); assert.match(bad, /WorkWork is busy\./); assert.match(bad, /Try again/);
+  const bad = submitButton({ phase: 'failed', label: "Couldn't generate", act: 'generate', reason: 'Ember is busy.', retryAct: 'generate' });
+  assert.match(bad, /role="alert"/); assert.match(bad, /Ember is busy\./); assert.match(bad, /Try again/);
 });
 
 test('segments and the dial count what they are given', () => {

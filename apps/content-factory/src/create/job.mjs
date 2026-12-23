@@ -37,7 +37,7 @@ export function planJob({ pack, course, unit, codes, split, familyId, forms = {}
   const tpl = templateFor(familyId);
   const problems = [];
   if (!tpl) return { resources: [], problems: [`There's no document type for this template yet, so a ticket can't be made.`] };
-  if (!pack?.naming?.documentName) return { resources: [], problems: ["WorkWork's naming rules aren't loaded."] };
+  if (!pack?.naming?.documentName) return { resources: [], problems: ["Ember's naming rules aren't loaded."] };
   const chosen = unit.sections.filter((s) => codes.includes(s.code));
   if (!chosen.length) return { resources: [], problems: ['No sections are chosen.'] };
 

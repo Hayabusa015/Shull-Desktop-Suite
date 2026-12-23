@@ -107,7 +107,7 @@ export function planRevision({ resource, pack, course, unit, exam = null, object
     kinds.push({ role: f.role, version: f.version || '', differentiation: differentiation ?? '', format });
   }
   if (objectives.includes('make-answer-key') && !fam.noKey) {
-    if (!pack?.naming?.documentName) problems.push("WorkWork's naming rules aren't loaded.");
+    if (!pack?.naming?.documentName) problems.push("Ember's naming rules aren't loaded.");
     else {
       const students = kinds.filter((k) => k.role === 'student');
       for (const s of students) {

@@ -126,7 +126,7 @@ export function readRoadmap(cur, course, text) {
       && live.length === off.sections.length
       && live.every((p, k) => `${b.number}.${p.slot}` === off.sections[k].code && sameTitle(off.sections[k].title, p.title, k === live.length - 1) && p.ext === !!off.sections[k].ext);
     if (!shapeName) { unit.locked = true; unit.why = `Its heading is written in a way ${APP} can't rewrite yet.`; }
-    else if (!same) { unit.locked = true; unit.why = off?.warning ?? raw?.warning ?? `${APP} reads this unit's list differently from WorkWork, so it won't rewrite it.`; }
+    else if (!same) { unit.locked = true; unit.why = off?.warning ?? raw?.warning ?? `${APP} reads this unit's list differently from Ember, so it won't rewrite it.`; }
     return unit;
   });
   return { course, eol, lines, range, blocks, units, problem: null };
@@ -434,13 +434,13 @@ export function readsBack(cur, course, text, units) {
   const bad = [];
   const want = units.filter((u) => u.sections.length);
   for (const u of cur.parseCurriculum(text, course).units) if (u.warning) bad.push(u.warning);
-  if (got.length !== want.length) bad.push(`WorkWork would read ${got.length} units with sections; the board has ${want.length}.`);
+  if (got.length !== want.length) bad.push(`Ember would read ${got.length} units with sections; the board has ${want.length}.`);
   for (const w of want) {
     const g = got.find((x) => x.unit === w.number);
-    if (!g) { bad.push(`WorkWork wouldn't find U${w.number}.`); continue; }
-    if (g.title !== w.title) bad.push(`WorkWork would read U${w.number}'s title as "${g.title}".`);
+    if (!g) { bad.push(`Ember wouldn't find U${w.number}.`); continue; }
+    if (g.title !== w.title) bad.push(`Ember would read U${w.number}'s title as "${g.title}".`);
     const ok = g.sections.length === w.sections.length && g.sections.every((s, k) => s.code === w.sections[k].code && sameTitle(s.title, w.sections[k].title, k === w.sections.length - 1));
-    if (!ok) bad.push(`WorkWork would read U${w.number}'s sections as ${g.sections.map((s) => `${s.code} ${s.title}`).join(' | ') || 'none'}.`);
+    if (!ok) bad.push(`Ember would read U${w.number}'s sections as ${g.sections.map((s) => `${s.code} ${s.title}`).join(' | ') || 'none'}.`);
   }
   const known = cur.knownSections(text);
   for (const w of want) for (const s of w.sections) if (!known.has(s.code)) bad.push(`${s.code} wouldn't be a known code.`);

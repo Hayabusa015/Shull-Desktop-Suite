@@ -182,7 +182,7 @@ export const STAGE_LABEL = {
   pending: 'Waiting for your decision',
   'decision-failed': "Your decision wasn't recorded",
   rejected: 'Rejected',
-  implemented: 'Applied to WorkWork',
+  implemented: 'Applied to Ember',
 };
 
 /** Change folders, newest first. */
@@ -209,7 +209,7 @@ export async function recordStatus(sys, workworkDir, path) {
 /** Is it safe to run Claude Code on the clone for a change now? */
 export function canRun({ jobRunning, changeRunning, localChanges }) {
   if (changeRunning) return { can: false, why: 'A curriculum change is already running.' };
-  if (jobRunning) return { can: false, why: 'A job is running on WorkWork. Apply once it finishes.' };
-  if (localChanges) return { can: false, why: 'Your WorkWork folder has changes that aren\'t committed. Sort those out first, so the change record starts clean.' };
+  if (jobRunning) return { can: false, why: 'A job is using Ember. Apply once it finishes.' };
+  if (localChanges) return { can: false, why: "Ember's folder has changes that aren't committed. Sort those out first, so the change record starts clean." };
   return { can: true, why: null };
 }

@@ -9,7 +9,7 @@ export function Activity({ profile }: { profile: ProfileSummary }) {
   return (
     <div>
       <h1 className="page-title">Activity</h1>
-      <p className="page-sub">Everything File Butler did in the {profile.name} profile. Entries never contain document content.</p>
+      <p className="page-sub">Everything Nest did in the {profile.name} profile. Entries never contain document content.</p>
       {!events ? <p>Loading…</p> : events.length === 0 ? <div className="empty">No activity yet.</div> : (
         <ul className="events">
           {events.map((e) => (

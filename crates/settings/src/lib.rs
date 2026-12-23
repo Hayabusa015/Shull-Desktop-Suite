@@ -236,7 +236,7 @@ impl AppStore {
         let mut db = open_profile_db(&db_path)?;
         match kind {
             ProfileKind::Teaching => db.seed_from_rule_pack(pack.ok_or_else(|| {
-                SettingsError::Invalid("a teaching profile needs the WorkWork rule pack".into())
+                SettingsError::Invalid("a teaching profile needs the Ember rule pack".into())
             })?)?,
             ProfileKind::Personal => db.seed_personal_categories(PERSONAL_CATEGORIES)?,
         }

@@ -175,7 +175,7 @@ export function App() {
   const [rules, setRules] = useState<RulePackInfo | null>(null);
   useEffect(() => {
     api.appInfo().then((i) => setRules(i.rulePack)).catch(() => {});
-    return subscribe(onRules((r) => { setRules(r); invalidate(); refreshStatus(); notify(r.origin.live ? `Rules reloaded from WorkWork${r.commit ? ` @ ${r.commit.slice(0, 7)}` : ''}.` : `Using File Butler's built-in rules: ${r.origin.fallbackReason ?? 'no WorkWork clone.'}`); }));
+    return subscribe(onRules((r) => { setRules(r); invalidate(); refreshStatus(); notify(r.origin.live ? `Rules reloaded from Ember${r.commit ? ` @ ${r.commit.slice(0, 7)}` : ''}.` : `Using Nest's built-in rules: ${r.origin.fallbackReason ?? "Ember isn't on this PC."}`); }));
   }, [notify, refreshStatus]);
   useEffect(() => {
     const h = (e: Event) => notify((e as CustomEvent<string>).detail);

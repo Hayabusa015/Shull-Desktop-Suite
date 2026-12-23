@@ -227,16 +227,16 @@ export function install(app) {
       let pulled = false;
       // Only a clone of Hayabusa015/WorkWork is pulled (as Settings' Update button), and never under a running job.
       if (!ctl.running && state.checks?.workwork?.canPull) {
-        step('Checking WorkWork');
+        step('Checking Ember');
         const before = state.pack.commit;
         const r = await app.pullWork();
         pulled = r.ok;
         if (!r.ok && !r.busy) toast(r.problem);
         await readCourses();
-        if (!state.pack) throw new Error(state.packError ?? "WorkWork couldn't be read.");
+        if (!state.pack) throw new Error(state.packError ?? "Ember couldn't be read.");
         if (state.pack.commit !== before) {
           window.stopFenixFire?.();
-          toast(`WorkWork changed (${before.slice(0, 7)} → ${state.pack.commit.slice(0, 7)}). Check the preview, then press Generate again.`);
+          toast(`Ember changed (${before.slice(0, 7)} → ${state.pack.commit.slice(0, 7)}). Check the preview, then press Generate again.`);
           return;
         }
       }

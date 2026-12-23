@@ -203,7 +203,7 @@ export function Files({ profile, cwd, go, notify, onView, filterText, onImport }
       many
         ? { label: `Rename ${paths.length} files…`, icon: <PenLine size={16} />, onSelect: () => setDialog({ type: 'bulkRename', paths }) }
         : { label: 'Rename…', icon: <PenLine size={16} />, onSelect: () => setDialog({ type: 'rename', entry: e }) },
-      ...(profile.kind === 'teaching' && e.kind !== 'folder' ? [{ label: many ? 'Give WorkWork names…' : 'Give it its WorkWork name…', icon: <ListChecks size={16} />, onSelect: () => setDialog({ type: 'bulkRename', paths }) } as MenuItem] : []),
+      ...(profile.kind === 'teaching' && e.kind !== 'folder' ? [{ label: many ? 'Give Ember names…' : 'Give it its Ember name…', icon: <ListChecks size={16} />, onSelect: () => setDialog({ type: 'bulkRename', paths }) } as MenuItem] : []),
       { label: 'Copy path', icon: <ClipboardCopy size={16} />, onSelect: () => copyPath(e), disabled: many },
       { label: 'Details', icon: <Info size={16} />, onSelect: () => setShowDetails(true), disabled: many },
       'separator',
@@ -432,7 +432,7 @@ export function Files({ profile, cwd, go, notify, onView, filterText, onImport }
       {menu && <ContextMenu {...menu} onClose={() => setMenu(null)} />}
       {dialog?.type === 'rename' && (
         <NameDialog title="Rename" label="New name" initial={dialog.entry.name} confirm="Rename"
-          hint="Renaming can break links elsewhere (Classroom posts, bookmarks). File Butler refuses names Windows can't store."
+          hint="Renaming can break links elsewhere (Classroom posts, bookmarks). Nest refuses names Windows can't store."
           onClose={() => setDialog(null)} onSubmit={async (v) => { await api.rename(dialog.entry.path, v); invalidate(); notify('Renamed'); }} />
       )}
       {dialog?.type === 'bulkRename' && (
@@ -444,7 +444,7 @@ export function Files({ profile, cwd, go, notify, onView, filterText, onImport }
       )}
       {dialog?.type === 'recycle' && (
         <ConfirmDialog title="Move to Recycle Bin?" confirm="Move to Recycle Bin" onClose={() => setDialog(null)}
-          body={<>{dialog.paths.length === 1 ? <strong>{dialog.paths[0].split('/').pop()}</strong> : `${dialog.paths.length} items`} will go to the Windows Recycle Bin. You can restore from there. File Butler never deletes permanently.</>}
+          body={<>{dialog.paths.length === 1 ? <strong>{dialog.paths[0].split('/').pop()}</strong> : `${dialog.paths.length} items`} will go to the Windows Recycle Bin. You can restore from there. Nest never deletes permanently.</>}
           onConfirm={async () => { const n = await api.recycle(dialog.paths); setSelected(new Set()); invalidate(); notify(`${n} item${n === 1 ? '' : 's'} moved to the Recycle Bin`); }} />
       )}
     </div>

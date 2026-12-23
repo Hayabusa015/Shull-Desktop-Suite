@@ -43,9 +43,9 @@ impl From<std::io::Error> for LibraryError {
 pub fn explain_io(e: &std::io::Error) -> String {
     match e.raw_os_error() {
         // ENOSPC (Linux/macOS), ERROR_DISK_FULL and ERROR_HANDLE_DISK_FULL (Windows)
-        Some(28) | Some(112) | Some(39) => "The disk is full. Nothing was moved or changed; free some space and File Butler will try again.".into(),
+        Some(28) | Some(112) | Some(39) => "The disk is full. Nothing was moved or changed; free some space and Nest will try again.".into(),
         // ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION
-        Some(32) | Some(33) => "Another program has the file open (often Word or a PDF reader). Close it and File Butler will try again.".into(),
+        Some(32) | Some(33) => "Another program has the file open (often Word or a PDF reader). Close it and Nest will try again.".into(),
         // EACCES / ERROR_ACCESS_DENIED
         Some(13) | Some(5) => format!("Windows refused access ({e}). The file may be read-only or blocked by school settings."),
         _ => e.to_string(),
@@ -540,7 +540,7 @@ pub fn validate_name(name: &str) -> Result<(), LibraryError> {
         return bad("that name is reserved by Windows");
     }
     if name == BUTLER_DIR {
-        return bad("that name is reserved by File Butler");
+        return bad("that name is reserved by Nest");
     }
     if name.chars().count() > 200 {
         return bad("the name is too long");

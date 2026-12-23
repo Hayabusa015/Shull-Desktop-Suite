@@ -145,7 +145,7 @@ test('Revise on a file in Files opens that document, ready to say what to change
     '/home/t/.config/shull-content-factory/settings.json': JSON.stringify({ workwork: WW, setupDone: true, claude: 'claude' }),
     '/home/t/Documents/Shull/Content Factory Outbox/library-index.json': JSON.stringify({ schema: 'shull.generation/1', kind: 'library-index', writtenAt: '2026-12-04T12:11:00Z', libraryRoot: '/home/t/Library', resources: [
       { resourceId: id, title: 'Unit 7 Reading - The Mole', course: 'chemistry', scope: 'unit', unit: 7, sections: [], type: 'Reading', files: [{ role: 'student', version: '', topic: 'the mole', format: 'pdf', path: `Chemistry\\${unit}\\${reading}`, revisionId: id, sha256: null }] }] }) } });
-  await page.locator('#status', { hasText: 'WorkWork abc1234' }).waitFor();
+  await page.locator('#status', { hasText: 'Ember abc1234' }).waitFor();
   await page.keyboard.press('Escape'); // the opening check
   await go(page, 'files');
   const pick = async (name) => {
@@ -200,10 +200,10 @@ test('File Butler closed or missing: it says so, and starts it when asked', asyn
   await go(page, 'files');
   await screens.locator('.app.joined').waitFor();
   await pc(page, () => { window.__pc.running = false; window.__pc.bridges.at(-1).end(); });
-  await page.getByRole('button', { name: 'Start File Butler' }).waitFor({ timeout: 15000 });
+  await page.getByRole('button', { name: 'Start Nest' }).waitFor({ timeout: 15000 });
   assert.equal(await page.locator('iframe[name="shull-files"]').isVisible(), false);
   await shot(page, 'cf-files-closed');
-  await page.getByRole('button', { name: 'Start File Butler' }).click();
+  await page.getByRole('button', { name: 'Start Nest' }).click();
   await screens.locator('.app.joined').waitFor();
   assert.equal(await page.locator('#files-note').count(), 0);
   await page.close();
@@ -211,7 +211,7 @@ test('File Butler closed or missing: it says so, and starts it when asked', asyn
   const { [`${DATA}/bridge.json`]: _gone, ...older } = SET_UP;
   const old = await open({ files: older });
   await go(old.page, 'files');
-  await old.page.locator('#files-note').getByText('File Butler needs an update').waitFor();
+  await old.page.locator('#files-note').getByText('Nest needs an update').waitFor();
   assert.deepEqual(await pc(old.page, () => window.__pc.runs), []);
   await shot(old.page, 'cf-files-old');
   await old.page.close();
@@ -331,8 +331,8 @@ test('the settings for files are one screen of parts that open, without a menu o
 test('File Butler not updated yet: the check and the status line say so, and the check goes on once it is', async () => {
   const { [`${DATA}/bridge.json`]: bridge, ...older } = READY;
   const { page, errors } = await open({ files: older });
-  await check(page).getByText('File Butler needs an update').waitFor();
-  await page.locator('#status', { hasText: 'File Butler needs an update' }).waitFor();
+  await check(page).getByText('Nest needs an update').waitFor();
+  await page.locator('#status', { hasText: 'Nest needs an update' }).waitFor();
   await shot(page, 'cf-check-old');
   assert.deepEqual(await pc(page, () => window.__pc.runs), [], 'the old one is left alone');
   await page.evaluate(([p, t]) => { window.__pc.files[p] = t; }, [`${DATA}/bridge.json`, bridge]);

@@ -38,14 +38,14 @@ export function RenumberOffer({ profileId, rulesCommit, notify, onChanged }: {
       <div className="renumber-banner" role="status" data-testid="renumber-banner">
         <span>{recovering
           ? <><strong>Renaming was interrupted.</strong> Review and finish the remaining changes from your saved batch.</>
-          : <><strong>WorkWork renumbered {what}.</strong> {moved}. Your library still has the old numbers.</>}</span>
+          : <><strong>Ember renumbered {what}.</strong> {moved}. Your library still has the old numbers.</>}</span>
         <button type="button" className="btn primary press" onClick={() => setOpen(true)}>Review {plan.rows.length} change{plan.rows.length === 1 ? '' : 's'}</button>
       </div>
       {open && (
         <ModalOverlay isOpen isDismissable onOpenChange={(o) => !o && setOpen(false)} className="overlay">
           <Modal className="dialog wide rename-dialog">
-            <Dialog aria-label={`Follow WorkWork's new ${what === 'units' ? 'unit' : 'section'} numbers`}>
-              <Heading slot="title">{recovering ? 'Finish pending renames' : `Follow WorkWork's new ${what === 'units' ? 'unit' : 'section'} numbers`}</Heading>
+            <Dialog aria-label={`Follow Ember's new ${what === 'units' ? 'unit' : 'section'} numbers`}>
+              <Heading slot="title">{recovering ? 'Finish pending renames' : `Follow Ember's new ${what === 'units' ? 'unit' : 'section'} numbers`}</Heading>
               <ul className="route-note">
                 {plan.moves.map((m) => <li key={`${m.course}${m.from}`}>{m.courseName}: {m.title} moves from Unit {m.from} to Unit {m.to}</li>)}
                 {plan.sections.map((m) => <li key={`${m.course}s${m.from}`}>{m.courseName}: {m.title} moves from {m.from} to {m.to}</li>)}
@@ -61,8 +61,8 @@ export function RenumberOffer({ profileId, rulesCommit, notify, onChanged }: {
                 ))}
               </ul>
               <p className="route-note">
-                Only the number changes in a file's name. Folders get WorkWork's title for their new number. {moving && 'A section that moved to another unit goes into that unit\'s folder with everything in it, and its other documents go to the same subfolder there. '}Nothing is overwritten, and renamed files keep their version history and backup.
-                {left > 0 && ` ${left} item${left === 1 ? '' : 's'} File Butler isn't sure about stay as they are (hover for why).`}
+                Only the number changes in a file's name. Folders get Ember's title for their new number. {moving && 'A section that moved to another unit goes into that unit\'s folder with everything in it, and its other documents go to the same subfolder there. '}Nothing is overwritten, and renamed files keep their version history and backup.
+                {left > 0 && ` ${left} item${left === 1 ? '' : 's'} Nest isn't sure about stay as they are (hover for why).`}
               </p>
               <div className="row">
                 <button type="button" className="btn press" disabled={recovering} onClick={() => {

@@ -24,7 +24,7 @@
 import { createJobFolder, writeFinished, setAsideFinished, readJobFolder, listJobs, jobStatus, jobActions, codexCommandLine, providerOf, claudeCommandLine, cleanModel, newSessionId, trustCovers, trustKey, claudeConfigPath, enqueue, dequeue, nextJob, started, holdBefore, isHeld, stopAtCheckpoint, addToRun, requeueInRun, RETRY_IN_RUN, FILES } from './runner.mjs';
 import { DONE_FILE } from '../create/job.mjs';
 import { SCRIPT as DOC_SCRIPT, CHECK_SCRIPT, CHECK_RESULT, checkCommand, readCheck, stopWords } from './doccheck.mjs';
-import { withHelperModels } from '../content/prompt.mjs';
+import { withHelperModels, withNames } from '../content/prompt.mjs';
 import { withStanding } from '../create/standing.mjs';
 import { DIR as PIC_DIR, FILES as PIC, checkRequest, planFile, pictureScript, pictureCommandLine, checkMade, placePrompt, cleanCap, cleanPromptText, limitReset, resetWords, RESET_MARGIN_MS, MAX_AUTO_WAITS, triedAndNotMade } from './pictures.mjs';
 
@@ -110,7 +110,7 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     // `helperModels`: the model to pass each WorkWork helper (catalog HELPER_STEPS), written into the prompt.
     const provider = providerOf(opts.provider);
     const noted = ticket.resources?.every((r) => r.intent === 'new') ? withStanding(prompt, standing(ticket)) : prompt;
-    const text = provider === 'claude' && opts.helperModels ? withHelperModels(noted, opts.helperModels) : noted;
+    const text = withNames(provider === 'claude' && opts.helperModels ? withHelperModels(noted, opts.helperModels) : noted);
     const { dir } = await createJobFolder(sys, outbox, ticket, text, { copies: opts.copies ?? [], references: opts.references ?? [] });
     q = enqueue(q, ticket.jobId);
     const model = cleanModel(opts.model);
@@ -163,7 +163,7 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     const codex = providerOf(prev.provider) === 'codex';
     if (codex && !(await sys.readText(sys.join(workwork, 'AGENTS.md')).catch(() => '')).includes('factory-template-v1')) {
       q = dequeue(q, jobId);
-      q.runs[jobId] = { ...prev, startError: { at: now().toISOString(), message: 'Update WorkWork for Codex document creation, then retry.' } };
+      q.runs[jobId] = { ...prev, startError: { at: now().toISOString(), message: 'Update Ember for Codex document creation, then retry.' } };
       await persist();
       await refresh();
       return 'skipped';
@@ -241,10 +241,10 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     // A job that waited in a paused queue can run on a newer WorkWork than its ticket records: say so.
     const made = job.ticket.workwork?.commit;
     const head = made && sys.exec ? await sys.exec('git rev-parse HEAD', { cwd: workwork, timeout: 15000 }).then((r) => (r.code === 0 ? r.stdout.trim() : null), () => null) : null;
-    const moved = head && head !== made ? `\x1b[33mWorkWork has moved on since this job was made (${made.slice(0, 7)} → ${head.slice(0, 7)}); it runs on ${head.slice(0, 7)}.\x1b[0m\r\n` : null;
+    const moved = head && head !== made ? `\x1b[33mEmber has moved on since this job was made (${made.slice(0, 7)} → ${head.slice(0, 7)}); it runs on ${head.slice(0, 7)}.\x1b[0m\r\n` : null;
     run = { jobId, codex, template, ticket: job.ticket, proc: null, attempt, ticketSha256: job.ticketSha256, dir, how: null, heard: Date.now(), closing: false, stage, sessionId, model, claude, workwork, trustAsked: askTrust ? tk : null };
     out.set(jobId, '');
-    if (job.ticket.workwork?.commit && job.ticket.workwork.pulled === false) keepOut(jobId, '\x1b[33mWorkWork wasn\'t brought up to date for this job; it runs on the copy on this computer.\x1b[0m\r\n');
+    if (job.ticket.workwork?.commit && job.ticket.workwork.pulled === false) keepOut(jobId, '\x1b[33mEmber wasn\'t brought up to date for this job; it runs on the copy on this computer.\x1b[0m\r\n');
     if (moved) keepOut(jobId, moved);
     if (askTrust) keepOut(jobId, `\x1b[33mOne time only: Claude Code will ask whether you trust the Content Factory outbox folder. If you trust it, choose "Yes, I trust this folder", and later jobs won't ask about their own folders.\x1b[0m\r\n`);
     await launch(run, line);
@@ -377,7 +377,7 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
   async function verifyTemplate(dir) {
     const result = await sys.exec(templateCommand(dir), { cwd: where().workwork, timeout: 90000 });
     if (result.code !== 0 || !result.stdout?.includes('Template check passed')) {
-      throw new Error((result.stderr || result.stdout || 'WorkWork template check failed.').trim().slice(-500));
+      throw new Error((result.stderr || result.stdout || 'The template check failed.').trim().slice(-500));
     }
   }
 
@@ -454,7 +454,7 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
       if (r.codex && !(await codexComplete(r.dir, r.ticket))) return;
       if (run !== r) return;
       r.closing = true;
-      keepOut(r.jobId, '\r\n\x1b[32mThe job says it is done. Closing the session so File Butler can check the files.\x1b[0m\r\n');
+      keepOut(r.jobId, '\r\n\x1b[32mThe job says it is done. Closing the session so Nest can check the files.\x1b[0m\r\n');
       await r.proc.write('/exit\r');
       changed('closing');
     } finally { r.checking = false; }
@@ -473,7 +473,7 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
       if (r.stage !== 'pictures' && !r.how && exitCode === 0) {
         try {
           await finishCheck(r);
-          if (r.template) say(r, 'WorkWork template check passed.', 32);
+          if (r.template) say(r, 'The template check passed.', 32);
         } catch (err) {
           checkFailed = String(err?.message ?? err).slice(-500);
         }

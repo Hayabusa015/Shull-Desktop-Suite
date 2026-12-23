@@ -329,7 +329,7 @@ fn destination(
             to: target_on(dirs, &f.rel),
             known,
             why: Some(if known {
-                "WorkWork's rules can't tell which folder it goes in."
+                "Ember's rules can't tell which folder it goes in."
             } else {
                 "Its name doesn't say which unit it belongs to."
             }),

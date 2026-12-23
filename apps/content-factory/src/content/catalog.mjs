@@ -81,7 +81,7 @@ export const OBJECTIVES = [
   { id: 'add-imagery', label: 'Add imagery', hint: 'Diagrams, photos, graphs' },
   { id: 'make-answer-key', label: 'Make an answer key', hint: 'Adds the key files the document lacks' },
   { id: 'update-outdated', label: 'Update outdated material', hint: 'Out-of-date examples or facts' },
-  { id: 'make-companion', label: 'Make a companion worksheet', hint: 'A new linked document', off: "Not available yet: WorkWork doesn't say which document type goes with which." },
+  { id: 'make-companion', label: 'Make a companion worksheet', hint: 'A new linked document', off: "Not available yet: Ember doesn't say which document type goes with which." },
 ];
 
 /* ---------- the unit map ---------- */
@@ -122,7 +122,7 @@ export const UNIT_STAGES = [
   { id: 'quiz', label: 'Quiz', types: ['Quiz'], why: 'Draws only on what the deck and the practice sets covered.' },
   { id: 'study', label: 'Study guide', types: ['Study_Guide'], why: 'After the last section of the unit.' },
   { id: 'test', label: 'Unit test', types: ['Test'], why: 'Last.' },
-  { id: 'other', label: 'Other', types: [], why: 'Templates WorkWork lists that have no place in the build order yet.' },
+  { id: 'other', label: 'Other', types: [], why: 'Templates Ember lists that have no place in the build order yet.' },
 ];
 
 /**
@@ -207,7 +207,7 @@ export const HELPER_STEPS = [
 
 /** The models a helper can be given: WorkWork's own choice, or an alias. */
 export const HELPER_MODELS = [
-  { id: '', label: "WorkWork's choice", note: "No model passed: the helper runs on the model its WorkWork file names." },
+  { id: '', label: "Ember's choice", note: "No model passed: the helper runs on the model its Ember file names." },
   ...MODELS.filter((m) => m.id),
 ];
 

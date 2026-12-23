@@ -54,7 +54,7 @@ export async function findPython(sys) {
     const m = r.code === 0 && r.out.match(/Python (3\.\d+(?:\.\d+)?)/);
     if (m) return { ok: true, command: c.split(' --')[0], version: m[1], detail: `Python ${m[1]}`, problem: null };
   }
-  return { ok: false, detail: null, problem: "Python 3 wasn't found.", fix: 'Install Python 3 from python.org (tick "Add to PATH"). Claude Code can then install WorkWork\'s Python requirements.' };
+  return { ok: false, detail: null, problem: "Python 3 wasn't found.", fix: 'Install Python 3 from python.org (tick "Add to PATH"). Claude Code can then install Ember\'s Python requirements.' };
 }
 
 /** LibreOffice, which turns Word and PowerPoint files into PDFs and page previews. */
@@ -89,13 +89,13 @@ export async function findWorkWork(sys, chosen) {
   }
   const exists = await sys.exists(dir);
   const empty = exists && (await sys.readdir(dir)).length === 0;
-  return { ok: false, dir, detail: null, problem: chosen ? c.problem : "WorkWork isn't on this computer yet.", canClone: !exists || empty };
+  return { ok: false, dir, detail: null, problem: chosen ? c.problem : "Ember isn't on this computer yet.", canClone: !exists || empty };
 }
 
 /** Clone WorkWork into `dir`. Only into a folder that doesn't exist yet or is empty. */
 export async function cloneWorkWork(sys, dir) {
   if (await sys.exists(dir)) {
-    if ((await sys.readdir(dir)).length) throw new Error(`${dir} already has files in it, so WorkWork wasn't cloned there.`);
+    if ((await sys.readdir(dir)).length) throw new Error(`${dir} already has files in it, so Ember wasn't put there.`);
   } else {
     await sys.mkdir(sys.dirname(dir));
   }
@@ -133,7 +133,7 @@ function gitReason(s) {
  */
 export async function pullWorkWork(sys, dir) {
   const git = (args, timeout) => run(sys, `git ${args}`, { cwd: dir, ...(timeout ? { timeout } : {}) });
-  const stale = (why, more) => ({ ok: false, why, problem: `WorkWork couldn't be brought up to date: ${why} The last copy is used.`, ...more });
+  const stale = (why, more) => ({ ok: false, why, problem: `Ember couldn't be brought up to date: ${why} The last copy is used.`, ...more });
   const done = async (detail) => { const r = await git('rev-parse HEAD'); return { ok: true, detail, commit: r.code === 0 ? r.out.trim() : null }; };
   const busyGit = async () => {
     for (const d of ['rebase-merge', 'rebase-apply', 'MERGE_HEAD']) {
@@ -142,7 +142,7 @@ export async function pullWorkWork(sys, dir) {
     }
     return false;
   };
-  if (await busyGit()) return stale('a git merge or rebase was left unfinished in the WorkWork folder. Finish it or run "git rebase --abort" there.');
+  if (await busyGit()) return stale(`a git merge or rebase was left unfinished in ${dir}. Finish it or run "git rebase --abort" there.`);
   // A connection that says nothing for 20 seconds is given up; a slow one that goes on isn't.
   const fetched = await git('-c http.lowSpeedLimit=1000 -c http.lowSpeedTime=20 fetch origin', 120000);
   if (fetched.code !== 0) return stale(`GitHub couldn't be reached (${gitMessage(fetched.out) || 'no message'}).`, { offline: true });
@@ -152,7 +152,7 @@ export async function pullWorkWork(sys, dir) {
   const [ahead, behind] = counts.code === 0 ? counts.out.trim().split(/\s+/).map(Number) : [NaN, NaN];
   if (!(ahead > 0 && behind > 0)) return stale(gitReason(ff.out));
   if ((await git('var GIT_COMMITTER_IDENT')).code !== 0) {
-    return stale(`this computer has ${ahead} commit${ahead === 1 ? '' : 's'} GitHub doesn't, and git doesn't know your name to replay ${ahead === 1 ? 'it' : 'them'}. In the WorkWork folder run: git config user.name "Your Name" and git config user.email "you@users.noreply.github.com".`);
+    return stale(`this computer has ${ahead} commit${ahead === 1 ? '' : 's'} GitHub doesn't, and git doesn't know your name to replay ${ahead === 1 ? 'it' : 'them'}. In ${dir} run: git config user.name "Your Name" and git config user.email "you@users.noreply.github.com".`);
   }
   const rebased = await git('rebase --autostash "@{u}"', 120000);
   if (rebased.code === 0) {
@@ -176,7 +176,7 @@ export async function findOutbox(sys, chosen, { create = false } = {}) {
   const watched = index.state === 'ok';
   return {
     ok: true, dir, watched, detail: dir, problem: null,
-    note: watched ? 'File Butler has indexed this folder.' : index.state === 'unreadable' ? 'Cannot read the library index. Open Library, so File Butler writes it again.' : 'File Butler has not looked here yet. Open Library once.',
+    note: watched ? 'Nest has indexed this folder.' : index.state === 'unreadable' ? 'Cannot read the library index. Open Library, so Nest writes it again.' : 'Nest has not looked here yet. Open Library once.',
   };
 }
 
@@ -187,8 +187,8 @@ export async function findFileButler(sys) {
     : sys.platform === 'darwin'
       ? [sys.join(sys.home, 'Library', 'Application Support', 'org.shull.filebutler')]
       : [sys.join(sys.home, '.local', 'share', 'org.shull.filebutler'), sys.join(sys.home, '.config', 'org.shull.filebutler')];
-  for (const d of dirs) if (await sys.exists(d)) return { ok: true, dir: d, detail: 'File Butler', problem: null };
-  return { ok: false, detail: null, problem: "File Butler hasn't run on this computer yet.", fix: 'It is one part of this app, installed once on each computer.' };
+  for (const d of dirs) if (await sys.exists(d)) return { ok: true, dir: d, detail: 'On this computer', problem: null };
+  return { ok: false, detail: null, problem: "Nest hasn't run on this computer yet.", fix: 'It is one part of this app, installed once on each computer.' };
 }
 
 /** Run every check. `settings` holds the folders the person chose. */
@@ -206,9 +206,9 @@ export async function checkAll(sys, settings = {}, ms = 30000) {
         ? { ok: true, detail: 'Signed in with ChatGPT' }
         : { ok: false, problem: 'Codex is optional. ChatGPT sign-in was not detected.', fix: 'Install Codex CLI, run codex login and choose ChatGPT. Then check again.' })),
     guard('Git', findGit(sys)),
-    guard('WorkWork', findWorkWork(sys, settings.workwork)),
+    guard('Ember', findWorkWork(sys, settings.workwork)),
     guard('outbox', findOutbox(sys, settings.outbox)),
-    guard('File Butler', findFileButler(sys)),
+    guard('Nest', findFileButler(sys)),
     guard('Python', findPython(sys)),
     guard('LibreOffice', findLibreOffice(sys)),
   ]);

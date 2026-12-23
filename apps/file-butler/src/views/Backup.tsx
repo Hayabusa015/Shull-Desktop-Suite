@@ -41,14 +41,14 @@ export function Backup({ notify, onChanged }: { notify: (m: string) => void; onC
       <div>
         <h1 className="page-title">Backup</h1>
         <p className="page-sub">
-          Your files on this computer stay the real copies. File Butler keeps a backup in its own Google Drive folder,
+          Your files on this computer stay the real copies. Nest keeps a backup in its own Google Drive folder,
           <b> {v.folderName}</b>, and never touches <b>SHULL Science</b> or anything else in your Drive.
         </p>
         <div className="bk-choices">
           <section className="card bk-choice" aria-labelledby="bk-a">
             <div className="bk-icon"><FolderOpen size={26} weight="duotone" /></div>
             <h2 id="bk-a">Google Drive for Desktop</h2>
-            <p>If Google Drive is installed on this computer (it shows up as a <b>G:</b> drive or a <b>My Drive</b> folder), File Butler copies your files there and Drive uploads them.</p>
+            <p>If Google Drive is installed on this computer (it shows up as a <b>G:</b> drive or a <b>My Drive</b> folder), Nest copies your files there and Drive uploads them.</p>
             {v.driveRoots.length > 0 ? (
               <fieldset className="dup-keep">
                 <legend className="sr-only">Google Drive folder</legend>
@@ -69,8 +69,8 @@ export function Backup({ notify, onChanged }: { notify: (m: string) => void; onC
           <section className="card bk-choice" aria-labelledby="bk-b">
             <div className="bk-icon"><Cloud size={26} weight="duotone" /></div>
             <h2 id="bk-b">Google Drive (sign in)</h2>
-            <p>Works without Drive installed. File Butler uploads to Google itself and checks every file against Google's own checksum, so “backed up” means verified.</p>
-            <p className="route-note">File Butler asks only for access to the files it creates. It can't see the rest of your Drive.</p>
+            <p>Works without Drive installed. Nest uploads to Google itself and checks every file against Google's own checksum, so “backed up” means verified.</p>
+            <p className="route-note">Nest asks only for access to the files it creates. It can't see the rest of your Drive.</p>
             <AsyncButton className="btn primary" disabled={!v.googleAvailable} onRun={async () => { await api.backupGoogleConnect(); notify('Signed in. Backing up to Google Drive.'); await load(); }}>
               <Cloud size={16} /> Sign in with Google
             </AsyncButton>
@@ -115,7 +115,7 @@ export function Backup({ notify, onChanged }: { notify: (m: string) => void; onC
       </div>
       {d.kind === 'drive-desktop' && (
         <p className="route-note" style={{ maxWidth: '76ch' }}>
-          File Butler can see that each file reached your Google Drive folder, but not that Drive has finished uploading it. To have every file checked against Google, use <b>Google Drive (sign in)</b> instead.
+          Nest can see that each file reached your Google Drive folder, but not that Drive has finished uploading it. To have every file checked against Google, use <b>Google Drive (sign in)</b> instead.
         </p>
       )}
       {s.lastError && (s.failed + s.paused + s.retrying > 0) && (
@@ -126,7 +126,7 @@ export function Backup({ notify, onChanged }: { notify: (m: string) => void; onC
 
       <h2 className="section">Other computers</h2>
       <div className="card">
-        <p className="route-note" style={{ marginTop: 0 }}>If you edit documents on another computer that backs up to the same place, File Butler can bring the newer versions here. It never does this on its own.</p>
+        <p className="route-note" style={{ marginTop: 0 }}>If you edit documents on another computer that backs up to the same place, Nest can bring the newer versions here. It never does this on its own.</p>
         <AsyncButton className="btn" onRun={async () => setNewer(await api.backupNewer())}><RefreshCw size={16} /> Check for newer versions</AsyncButton>
         <AnimatePresence initial={false}>
           {newer && (
@@ -156,7 +156,7 @@ export function Backup({ notify, onChanged }: { notify: (m: string) => void; onC
       <h2 className="section">Recovery</h2>
       <div className="card">
         <p className="route-note" style={{ marginTop: 0 }}>
-          If File Butler's records were lost (a new computer, or a damaged database), rebuild them from the backup: documents, every kept version and the links
+          If Nest's records were lost (a new computer, or a damaged database), rebuild them from the backup: documents, every kept version and the links
           between answer keys, versions and exports come back, and any missing files are restored.
         </p>
         <AsyncButton className="btn" onRun={async () => {
@@ -171,7 +171,7 @@ export function Backup({ notify, onChanged }: { notify: (m: string) => void; onC
       <button className="btn ghost press" onClick={() => setConfirmOff(true)}>Stop backing up</button>
       {confirmOff && (
         <ConfirmDialog title="Stop backing up?" confirm="Stop backing up"
-          body={<>New changes won't be backed up. Nothing already in {d.kind === 'drive-api' ? 'Google Drive' : 'the Drive folder'} is deleted{d.kind === 'drive-api' ? ', and File Butler forgets its Google sign-in for this profile' : ''}.</>}
+          body={<>New changes won't be backed up. Nothing already in {d.kind === 'drive-api' ? 'Google Drive' : 'the Drive folder'} is deleted{d.kind === 'drive-api' ? ', and Nest forgets its Google sign-in for this profile' : ''}.</>}
           onClose={() => setConfirmOff(false)} onConfirm={async () => { await api.backupOff(); notify('Backup turned off. Nothing in the backup was deleted.'); await load(); }} />
       )}
     </div>

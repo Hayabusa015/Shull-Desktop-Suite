@@ -23,11 +23,11 @@ export const variantOf = (item) => (/(^|[-_])key$/.test(item.id) ? 'key' : 'stud
 export async function loadGallery(sys, dir) {
   const file = sys.join(dir, ...CATALOG.split('/'));
   if (!(await sys.exists(file))) {
-    return { generated: false, families: [], unpreviewed: [], problem: 'WorkWork has no rendered template previews on this computer. Update WorkWork (Settings), or run its scripts/build_template_previews.py.' };
+    return { generated: false, families: [], unpreviewed: [], problem: 'Ember has no template pictures on this computer. Update Ember in Settings, or run its scripts/build_template_previews.py.' };
   }
   let catalog;
   try { catalog = JSON.parse(await sys.readText(file)); } catch {
-    return { generated: false, families: [], unpreviewed: [], problem: "WorkWork's preview catalog couldn't be read." };
+    return { generated: false, families: [], unpreviewed: [], problem: "Ember's preview catalog couldn't be read." };
   }
   const families = (catalog.families ?? []).map((f) => {
     const items = (f.items ?? []).filter((i) => i.images?.length);

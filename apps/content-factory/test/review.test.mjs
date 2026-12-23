@@ -73,7 +73,7 @@ test('the File button: each state of the receipt says what it can do and why', (
   const R = (state, over = {}, v = '0.7.1') => job({ receipt: receipt({ state, fileButler: { version: v, rules: 'a'.repeat(40) }, ...over }) });
   assert.equal(fileState(job({ finished: null })).key, 'not-finished');
   assert.equal(fileState(job()).key, 'waiting');
-  assert.match(fileState(job()).why, /File Butler needs to be open/);
+  assert.match(fileState(job()).why, /Nest needs to be open/);
   assert.equal(fileState(R('mismatch')).can, false);
   assert.equal(fileState(R('ready')).can, true);
   assert.equal(fileState(R('ready', {}, '0.7.0')).key, 'old-file-butler');

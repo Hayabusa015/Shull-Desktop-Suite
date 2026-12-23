@@ -14,7 +14,7 @@ export function StatusBar({ ok, message, profile, files, inbox, backup, home, ru
         <span>{message}</span>
       </div>
       <div className="right">
-        {rules && <span className={rulesProblem(rules) ? 'warn' : undefined}><button type="button" className="status-link" onClick={onRules} title={rulesProblem(rules) ?? rules.origin.clonePath ?? 'Rules built into File Butler'}>{rulesLabel(rules)}</button></span>}
+        {rules && <span className={rulesProblem(rules) ? 'warn' : undefined}><button type="button" className="status-link" onClick={onRules} title={rulesProblem(rules) ?? rules.origin.clonePath ?? 'Rules built into Nest'}>{rulesLabel(rules)}</button></span>}
         <span>{profile} library</span>
         <span>{files == null ? '…' : `${files.toLocaleString()} Files`}</span>
         <span>{inbox} Inbox File{inbox === 1 ? '' : 's'}</span>

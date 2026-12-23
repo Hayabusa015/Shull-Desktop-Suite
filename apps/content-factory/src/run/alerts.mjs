@@ -7,7 +7,7 @@ const NEWS = {
   'needs-review': { tone: 'ok', say: 'is ready to review.' },
   failed: { tone: 'bad', say: 'stopped with an error. Open the Queue to resume it.' },
   mismatch: { tone: 'bad', say: "needs you: the files don't match what was asked for." },
-  rejected: { tone: 'bad', say: 'needs you: File Butler refused it.' },
+  rejected: { tone: 'bad', say: 'needs you: Nest refused it.' },
   'partly-filed': { tone: 'bad', say: 'needs you: only some of its files were saved.' },
   'filing-failed': { tone: 'bad', say: "needs you: it couldn't be saved." },
   'waiting-pictures': { tone: '', say: 'is waiting for your ChatGPT limit to reset.' },

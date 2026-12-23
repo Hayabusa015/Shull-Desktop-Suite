@@ -123,7 +123,7 @@ fn no_clone_or_a_missing_clone_uses_the_built_in_pack() {
 
     let empty = tempfile::tempdir().unwrap();
     let r = load(Some(empty.path())).origin.fallback_reason.unwrap();
-    assert!(r.contains("isn't a WorkWork clone"), "{r}");
+    assert!(r.contains("isn't Ember's folder"), "{r}");
 }
 
 #[test]
@@ -163,7 +163,7 @@ fn a_change_to_workwork_naming_is_reported_as_drift() {
     let p = build(d.path()).unwrap();
     assert!(p.origin.live);
     let drift = p.origin.naming_drift.expect("drift reported");
-    assert!(drift.contains("WorkWork says Q"), "{drift}");
+    assert!(drift.contains("Ember says Q"), "{drift}");
 }
 
 #[test]

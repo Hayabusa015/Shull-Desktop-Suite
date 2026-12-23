@@ -44,7 +44,7 @@ pub fn check_library_index(outbox: &Path, root: &Path) -> Result<String, String>
         return Err("Outbox unavailable. Reconnect the folder or choose another outbox.".into());
     }
     let bytes = fs::read(outbox.join(LIBRARY_INDEX))
-        .map_err(|e| format!("Cannot read the library index yet. Check again after File Butler finishes scanning. {e}"))?;
+        .map_err(|e| format!("Cannot read the library index yet. Check again after Nest finishes scanning. {e}"))?;
     let value: serde_json::Value = serde_json::from_slice(&bytes)
         .map_err(|_| "Unreadable library index. Check folder permissions and retry.")?;
     if !library_index_validator().is_valid(&value) {
@@ -100,7 +100,7 @@ pub struct Replace {
 fn err(code: &str, message: impl Into<String>, retryable: bool) -> OutputError {
     let mut message: String = message.into();
     let (code, retryable) = if message.ends_with("database is locked") {
-        message = "File Butler was busy with something else. It saves this by itself in a moment.".into();
+        message = "Nest was busy with something else. It saves this by itself in a moment.".into();
         (BUSY, true)
     } else {
         (code, retryable)
@@ -134,7 +134,7 @@ fn save_err(e: &crate::drive_save::SaveFail, rel: &str) -> OutputError {
         SaveFail::NotStarted(io) => io_err(io, "Couldn't save into SHULL Science"),
         SaveFail::Loading => err(
             "drive-folder-missing",
-            "Google Drive is still loading SHULL Science, so nothing is saved yet. File Butler saves it by itself once it has.",
+            "Google Drive is still loading SHULL Science, so nothing is saved yet. Nest saves it by itself once it has.",
             true,
         ),
         SaveFail::Taken => err("name-taken", e.message(rel), true),
@@ -605,7 +605,7 @@ pub(super) fn file_with_request(
         )
         .optional()
         .map_err(|e| e.to_string())?
-        .ok_or("File Butler hasn't read this job.")?;
+        .ok_or("Nest hasn't read this job.")?;
     let dir = PathBuf::from(&folder);
     match state.as_str() {
         // Read it once more: the folder may have changed since it was found ready.
@@ -631,7 +631,7 @@ pub(super) fn file_with_request(
     let bytes = fs::read(dir.join(TICKET)).map_err(|e| format!("Can't read {TICKET}: {e}"))?;
     if hex::encode(<sha2::Sha256 as sha2::Digest>::digest(&bytes)) != ticket_sha {
         return Err(
-            "The job's ticket changed after File Butler read it; nothing was saved.".into(),
+            "The job's ticket changed after Nest read it; nothing was saved.".into(),
         );
     }
     let ticket: Ticket = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
@@ -640,19 +640,19 @@ pub(super) fn file_with_request(
     let drive = match shull_science.filter(|_| !one).or(one.then(|| ctx.lib.root())) {
         Some(_) if one && !ctx.lib.reachable() => Err(err(
             "drive-folder-missing",
-            "Google Drive isn't open on this PC, so nothing is saved yet. Open Google Drive and File Butler saves it by itself.",
+            "Google Drive isn't open on this PC, so nothing is saved yet. Open Google Drive and Nest saves it by itself.",
             true,
         )),
         None => Err(err(
             "drive-folder-missing",
-            "The SHULL Science folder isn't set up in File Butler's Settings.",
+            "The SHULL Science folder isn't set up yet: Settings, Files and folders.",
             true,
         )),
         Some(d) => check_shull_science(d, pack)
             .map_err(|m| {
                 let m = match shull_science_lacks(d, pack) {
                     Ok(lacks) if one => format!(
-                        "Google Drive doesn't show the {} folder in SHULL Science yet, so nothing is saved. File Butler saves it by itself once it does.",
+                        "Google Drive doesn't show the {} folder in SHULL Science yet, so nothing is saved. Nest saves it by itself once it does.",
                         lacks.join(", ")
                     ),
                     _ => m,
@@ -1432,7 +1432,7 @@ impl Job<'_> {
             1 => Ok(Some(found[0].clone())),
             n => Err(err(
                 "revision-conflict",
-                format!("{} has {n} files this could be a new version of; File Butler won't guess which.", self.title(resource_id)),
+                format!("{} has {n} files this could be a new version of; Nest won't guess which.", self.title(resource_id)),
                 false,
             )),
         }
@@ -1768,7 +1768,7 @@ impl Job<'_> {
                 } else if !ours {
                     let mut e = err(
                         "name-taken",
-                        format!("SHULL Science/{drive_rel} is already there and File Butler didn't put it there, so it wasn't replaced. Replace the older copy, or rename one of them, then Try again."),
+                        format!("SHULL Science/{drive_rel} is already there and Nest didn't put it there, so it wasn't replaced. Replace the older copy, or rename one of them, then Try again."),
                         true,
                     );
                     e.taken = Some(Taken {
@@ -1783,7 +1783,7 @@ impl Job<'_> {
                     };
                     let _ = db.log_activity(
                     "drive.replace",
-                    &format!("Replacing SHULL Science/{drive_rel} with the new version (Fenix job {}, WorkWork commit {})", short(&self.job_id), &self.ticket.workwork.commit[..7.min(self.ticket.workwork.commit.len())]),
+                    &format!("Replacing SHULL Science/{drive_rel} with the new version (Fenix job {}, Ember commit {})", short(&self.job_id), &self.ticket.workwork.commit[..7.min(self.ticket.workwork.commit.len())]),
                     Some(&self.job_id),
                 );
                     record("pending", previous.as_deref())?;
@@ -1801,7 +1801,7 @@ impl Job<'_> {
         if fresh {
             let _ = db.log_activity(
                 "drive.write",
-                &format!("Copying {} into SHULL Science/{drive_rel} (Fenix job {}, WorkWork commit {})", o.expected_name, short(&self.job_id), &self.ticket.workwork.commit[..7.min(self.ticket.workwork.commit.len())]),
+                &format!("Copying {} into SHULL Science/{drive_rel} (Fenix job {}, Ember commit {})", o.expected_name, short(&self.job_id), &self.ticket.workwork.commit[..7.min(self.ticket.workwork.commit.len())]),
                 Some(&self.job_id),
             );
             record("pending", None)?;

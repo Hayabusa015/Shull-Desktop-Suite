@@ -63,7 +63,7 @@ export function install(app) {
       const check = s.id === firstStage ? '' : `<label class="chk wucheck"><input type="checkbox" data-wucheck="${s.id}" ${w.choices.checkpoints.includes(s.id) ? 'checked' : ''} /><span>Pause the queue before ${esc(s.label.toLowerCase())}<small>So you can check what came before in Review, then resume.</small></span></label>`;
       return `<section class="wustage">${check}<h3 class="sub3">${n + 1}. ${esc(s.label)} <span class="muted wuwhy">${esc(s.why)}</span></h3><div class="kcards">${s.kinds.map(card).join('')}</div></section>`;
     }).join('');
-    return `<p class="lede">Everything Unit ${unit.number} needs, in the order WorkWork builds it: start of the unit, slides, notes, practice, labs, quiz, study guide, test. Each document becomes its own job, one per section where the template makes one per section. What's already made starts unticked.</p>
+    return `<p class="lede">Everything Unit ${unit.number} needs, in the order Ember builds it: start of the unit, slides, notes, practice, labs, quiz, study guide, test. Each document becomes its own job, one per section where the template makes one per section. What's already made starts unticked.</p>
       ${stageHtml}
       <h2 class="sub">Notes</h2>
       <p class="lede">Anything you write here goes to the selected AI in every prompt for this unit.</p>
@@ -83,7 +83,7 @@ export function install(app) {
         <ul class="files"><li><ul>${outs.map((o) => `<li class="${o.error ? 'bad' : ''}"><code>${esc(o.expectedName ?? o.error)}</code>${o.required === false ? '<span class="opt-tag">optional</span>' : ''}<span class="role">${esc([o.role, o.version && `version ${o.version}`, o.differentiation].filter(Boolean).join(' · '))}</span></li>`).join('')}</ul></li></ul></details></li>`;
     }).join('');
     return `${w.problems.length ? `<div class="notice">${icon('warn')}<span><strong>This can't be generated yet.</strong> ${w.problems.map(esc).join(' ')}</span></div>` : `<div class="okline">${icon('check', { size: 16 })}Ready to generate. ${w.jobs.length} job${w.jobs.length === 1 ? '' : 's'}, ${w.files} files expected.</div>`}
-      <p class="muted">Names are made by WorkWork's own naming rules. The jobs run one at a time in this order; each starts at the Overseer, as a job from Create does.</p>
+      <p class="muted">Names are made by Ember's own naming rules. The jobs run one at a time in this order; each starts at the Overseer, as a job from Create does.</p>
       <ol class="wuplan">${rows}</ol>`;
   }
 

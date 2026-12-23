@@ -126,7 +126,7 @@ impl Reply {
 impl Drop for Reply {
     fn drop(&mut self) {
         if !self.answered {
-            self.to.send(&json!({ "id": self.id, "err": "File Butler stopped before it finished that." }));
+            self.to.send(&json!({ "id": self.id, "err": "Nest stopped before it finished that." }));
         }
     }
 }

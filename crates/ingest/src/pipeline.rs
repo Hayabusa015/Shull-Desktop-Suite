@@ -424,7 +424,7 @@ fn file_to(
                 Order::Unclear => {
                     return review(
                         format!(
-                        "It looks like a version of {} but File Butler can't tell which is newer",
+                        "It looks like a version of {} but Nest can't tell which is newer",
                         f.current_path
                     ),
                         Some(f.current_path),
@@ -475,7 +475,7 @@ fn file_to(
             .ok()
             .flatten()
             .map(|_| rel.clone());
-        return review(format!("A different document is already at {rel}. File Butler never overwrites a file it can't identify as an earlier version."), tracked);
+        return review(format!("A different document is already at {rel}. Nest never overwrites a file it can't identify as an earlier version."), tracked);
     }
     let taken = || format!("{rel} appeared while filing; nothing was overwritten");
     let saved = if ctx.lib.is_in_drive() {
@@ -681,7 +681,7 @@ pub fn manual_classification(
     };
     let c = pack.courses.get(course).ok_or("Unknown course")?;
     if !pack.types.contains(doc_type) {
-        return Err(format!("\"{doc_type}\" isn't a WorkWork document type"));
+        return Err(format!("\"{doc_type}\" isn't an Ember document type"));
     }
     let (unit_n, short, sections) = match scope.as_str() {
         "section" => {
@@ -803,7 +803,7 @@ fn target_route(
             ))
         }
         FileTarget::Teaching { .. } => {
-            let pack = ctx.pack.ok_or("This profile has no WorkWork rules")?;
+            let pack = ctx.pack.ok_or("This library has no Ember rules")?;
             let ext = name.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
             let c = manual_classification(pack, t, ext)?;
             let r = route(ctx.lib, pack, &c, c.proposed_name.as_ref().unwrap());
@@ -887,7 +887,7 @@ pub fn file_item(ctx: &Ctx, item_id: &str, t: &FileTarget) -> Result<Outcome, St
     }
     if sha256_file(&src).map_err(|e| e.to_string())? != sha {
         return Err(format!(
-            "{name} changed since it arrived. File Butler will look at it again."
+            "{name} changed since it arrived. Nest will look at it again."
         ));
     }
     if let FileTarget::NewVersion { path } = t {

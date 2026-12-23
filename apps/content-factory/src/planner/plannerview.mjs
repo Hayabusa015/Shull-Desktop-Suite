@@ -520,7 +520,7 @@ export function editorHtml(h, { year, lesson, courses, resources, conflict = nul
       </div></div>`;
     }
     if (f.kind === 'standards') {
-      return `<div class="pfield"><span class="plabel">${h.esc(f.label)}</span>${lesson.standards.length ? `<p>${lesson.standards.map((s) => `<span class="chip">${h.esc(s)}</span>`).join(' ')}</p>` : ''}<p class="muted">Standards are picked from what WorkWork lists. WorkWork doesn't list Ohio standards yet, so none can be attached (never typed in or guessed).</p></div>`;
+      return `<div class="pfield"><span class="plabel">${h.esc(f.label)}</span>${lesson.standards.length ? `<p>${lesson.standards.map((s) => `<span class="chip">${h.esc(s)}</span>`).join(' ')}</p>` : ''}<p class="muted">Standards are picked from what Ember lists. Ember doesn't list Ohio standards yet, so none can be attached (never typed in or guessed).</p></div>`;
     }
     if (f.kind === 'materials') {
       const attached = lesson.resources.map((rid) => resources.find((r) => r.resourceId === rid) ?? { resourceId: rid, title: rid, missing: true });
@@ -596,7 +596,7 @@ export function plannerHtml(h, ctx) {
   const undo = ctx.undo ? ` <button type="button" class="btn press" data-act="pl-undo">Undo</button>` : '';
   const R = ctx.renumber;
   const cname = (slug) => (ctx.courses ?? []).find((c) => c.slug === slug)?.name ?? slug;
-  const renumberBanner = R ? `<div class="notice" role="status" data-renumber>${h.icon('info')}<span><strong>WorkWork renumbered ${R.moves.length ? 'units' : 'sections'}.</strong> ${[...R.moves.map((m) => `${cname(m.course)}: ${m.title} moved from Unit ${m.from} to Unit ${m.to}.`), ...(R.sections ?? []).map((m) => `${cname(m.course)}: ${m.title} moved from ${m.from} to ${m.to}.`)].map((t) => h.esc(t)).join(' ')} ${R.changed.length} lesson${R.changed.length === 1 ? '' : 's'} still point${R.changed.length === 1 ? 's' : ''} at the old number${R.stuck.length ? ` (${R.stuck.length} more ha${R.stuck.length === 1 ? 's a section' : 've sections'} with no place in the new unit and will stay as they are)` : ''}. <button type="button" class="btn primary press" data-act="pl-renumber">Move them to the new numbers</button> <button type="button" class="btn press" data-act="pl-renumber-keep">Leave them</button></span></div>` : '';
+  const renumberBanner = R ? `<div class="notice" role="status" data-renumber>${h.icon('info')}<span><strong>Ember renumbered ${R.moves.length ? 'units' : 'sections'}.</strong> ${[...R.moves.map((m) => `${cname(m.course)}: ${m.title} moved from Unit ${m.from} to Unit ${m.to}.`), ...(R.sections ?? []).map((m) => `${cname(m.course)}: ${m.title} moved from ${m.from} to ${m.to}.`)].map((t) => h.esc(t)).join(' ')} ${R.changed.length} lesson${R.changed.length === 1 ? '' : 's'} still point${R.changed.length === 1 ? 's' : ''} at the old number${R.stuck.length ? ` (${R.stuck.length} more ha${R.stuck.length === 1 ? 's a section' : 've sections'} with no place in the new unit and will stay as they are)` : ''}. <button type="button" class="btn primary press" data-act="pl-renumber">Move them to the new numbers</button> <button type="button" class="btn press" data-act="pl-renumber-keep">Leave them</button></span></div>` : '';
   const editor = ctx.editing ? editorHtml(h, { ...ctx, lesson: ctx.editing, conflict: ctx.conflict, error: ctx.editError }) : '';
   return `<div class="planner"><h1 class="page-title">Planner</h1>
     ${notice ? `<div class="notice" role="status">${h.icon('info')}<span>${h.esc(notice)}${undo}</span></div>` : ''}

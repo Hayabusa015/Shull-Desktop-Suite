@@ -102,7 +102,7 @@ test('teaching profile: the WorkWork rules are shown read-only under yours', asy
   const card = page.locator('.wk-card');
   await card.waitFor();
   assert.match(await card.textContent(), /Chemistry \(12 units, 66 sections\)/);
-  assert.match(await card.textContent(), /changed in WorkWork, not here/);
+  assert.match(await card.textContent(), /changed in Ember, not here/);
   assert.equal(await card.locator('input, button').count(), 0);
   assert.deepEqual(errors, []);
   await page.close();
@@ -139,7 +139,7 @@ test('bulk rename: preview WorkWork names and find-and-replace, apply, then Undo
   await page.locator('.trow', { hasText: '2.3 Activity.docx' }).click();
   await page.keyboard.press('Control+a');
   await page.locator('.trow', { hasText: '2.4 Activity (2).docx' }).click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Give WorkWork names…' }).click();
+  await page.getByRole('menuitem', { name: 'Give Ember names…' }).click();
   const d = page.getByRole('dialog');
   await d.getByTestId('rename-row').first().waitFor();
   const row = (name) => d.getByTestId('rename-row').filter({ has: page.locator('.rn-from', { hasText: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }) });
@@ -152,7 +152,7 @@ test('bulk rename: preview WorkWork names and find-and-replace, apply, then Undo
   await d.getByLabel('Find').fill('Activity');
   await d.getByLabel('Replace with').fill('Lab');
   await page.waitForFunction(() => [...document.querySelectorAll('[data-testid="rename-row"]')].some((e) => e.textContent.includes('2.3 Lab.docx')));
-  await d.getByRole('tab', { name: 'WorkWork names' }).click();
+  await d.getByRole('tab', { name: 'Ember names' }).click();
   await page.waitForFunction(() => [...document.querySelectorAll('[data-testid="rename-row"]')].some((e) => e.textContent.includes('Will rename')));
   await d.getByRole('button', { name: /^Rename 1/ }).click();
   await d.waitFor({ state: 'detached' });
@@ -170,7 +170,7 @@ test('first run without SHULL Science: the setup assistant creates a library on 
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   await page.goto(URL_ + '?fresh');
-  const w = page.getByRole('dialog', { name: 'Set up File Butler' });
+  const w = page.getByRole('dialog', { name: 'Set up Nest' });
   await w.getByRole('heading', { name: 'Your teaching library' }).waitFor();
   await w.getByRole('button', { name: 'Use SHULL Science' }).waitFor();
   await w.getByRole('textbox', { name: 'Library folder' }).fill('C:\\Users\\Preview\\Documents\\Teaching');

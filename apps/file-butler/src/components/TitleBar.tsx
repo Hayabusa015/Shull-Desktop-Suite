@@ -25,7 +25,7 @@ export function TitleBar({ view, onView, inbox, ready = 0, teaching = false, inD
         <div className="brand-tile" aria-hidden><img src={logo} alt="" width={40} height={40} /></div>
         <div data-tauri-drag-region>
           <div className="brand-name">FENIX</div>
-          <div className="brand-sub">File Butler</div>
+          <div className="brand-sub">Nest</div>
         </div>
       </div>}
       <nav className="topnav" aria-label="Main">

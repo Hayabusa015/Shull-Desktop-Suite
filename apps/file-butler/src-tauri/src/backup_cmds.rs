@@ -82,7 +82,7 @@ pub fn backup_use_folder(state: S, root: String) -> Cmd<BackupStatus> {
         }
         for w in ingest::watched::list(&p.db).map_err(|e| e.to_string())? {
             if file_registry::paths::overlaps(&dest, std::path::Path::new(&w.path)) {
-                return Err(format!("The backup folder overlaps a watched folder ({}). That would make File Butler file its own backups.", w.path));
+                return Err(format!("The backup folder overlaps a watched folder ({}). That would make Nest file its own backups.", w.path));
             }
         }
         let token = ulid::Ulid::new().to_string();
@@ -114,7 +114,7 @@ pub async fn backup_google_connect(app: AppHandle) -> Cmd<BackupStatus> {
                 p.id.clone(),
                 p.name.clone(),
                 oauth_client(&s.store)
-                    .ok_or("Google sign-in isn't set up in this copy of File Butler.")?,
+                    .ok_or("Google sign-in isn't set up in this copy of Nest.")?,
             )
         };
         // The browser part runs without holding the app lock (it can take minutes).
@@ -253,7 +253,7 @@ pub async fn backup_recover(app: AppHandle) -> Cmd<RebuildStats> {
         let tracked: i64 = r.db.conn.query_row("SELECT COUNT(*) FROM revisions", [], |x| x.get(0)).map_err(|e| e.to_string())?;
         let ms = backup::read_manifests(p, pid)?;
         if ms.is_empty() {
-            return Err("The backup has no File Butler records for this profile yet.".into());
+            return Err("The backup has no Nest records for this profile yet.".into());
         }
         if tracked > 0 && !ms.iter().any(|m| m.files.iter().any(|f| f.revisions.iter().any(|rv| r.db.conn.query_row("SELECT COUNT(*) FROM revisions WHERE id=?1", [&rv.id], |x| x.get::<_, i64>(0)).unwrap_or(0) == 0))) {
             return Err("Everything in the backup is already in this library's record.".into());

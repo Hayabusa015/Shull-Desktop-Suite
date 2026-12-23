@@ -131,7 +131,7 @@ test('missing unit folders are named and made with one press', async () => {
 
 test('a new PC: set-up offers SHULL Science, and skips backup and bringing files in', async () => {
   const { page, errors } = await openApp('?fresh');
-  const d = page.getByRole('dialog', { name: 'Set up File Butler' });
+  const d = page.getByRole('dialog', { name: 'Set up Nest' });
   await d.getByRole('button', { name: 'Use SHULL Science' }).waitFor();
   assert.equal(await d.getByRole('textbox', { name: 'Library folder' }).inputValue(), 'G:\\My Drive\\SHULL Science');
   assert.deepEqual(await d.locator('.wiz-steps li').evaluateAll((l) => l.map((x) => x.textContent.replace(/^\d/, ''))), ['Library', 'Downloads', 'Finish']);
@@ -154,7 +154,7 @@ test('the set-up never finished: moving to SHULL Science comes first, and the re
   await page.goto(URL_ + '?two&unfinished');
   await region(page, 'Move to SHULL Science').getByRole('button', { name: /use SHULL Science$/ }).click();
   await page.getByTestId('home-moved').waitFor();
-  const d = page.getByRole('dialog', { name: 'Set up File Butler' });
+  const d = page.getByRole('dialog', { name: 'Set up Nest' });
   assert.equal(await d.count(), 0, 'nothing in front of the move');
   await page.locator('.topnav .tab', { hasText: 'Files' }).click();
   await d.waitFor();

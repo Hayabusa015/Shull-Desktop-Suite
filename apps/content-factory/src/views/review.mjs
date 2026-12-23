@@ -109,7 +109,7 @@ export function install(app) {
     if (!total) return '';
     const n = outputs.filter((o) => o.filed?.shullScience?.verified).length;
     const phase = n === total ? 'done' : key === 'try-again' ? 'issue' : key === 'filing' ? 'active' : 'waiting';
-    const note = { requested: 'Waiting for File Butler', filing: 'Saving…', 'try-again': 'What is saved is kept. Try again saves the rest.' }[key] || 'Ready to save';
+    const note = { requested: 'Waiting for Nest', filing: 'Saving…', 'try-again': 'What is saved is kept. Try again saves the rest.' }[key] || 'Ready to save';
     return `<div class="copy-route" role="group" aria-label="Saving">
       <div class="copy-stop" data-step="${phase}"><div class="copy-caption">SHULL Science<b>${n} / ${total}</b></div>
         <div class="copy-track" role="progressbar" aria-label="Saved in SHULL Science" aria-valuemin="0" aria-valuenow="${n}" aria-valuemax="${total}"><i style="width:${100 * n / total}%"></i></div></div>
@@ -117,7 +117,7 @@ export function install(app) {
   }
 
   function reviewView() {
-    if (!state.ctl) return `<h1 class="page-title">Review</h1><div class="card placeholder"><p class="lede" role="status" style="margin:0">${state.opened ? 'Review opens once Claude Code, WorkWork and the outbox are set up and a job has finished.' : 'Reading your jobs…'}</p></div>`;
+    if (!state.ctl) return `<h1 class="page-title">Review</h1><div class="card placeholder"><p class="lede" role="status" style="margin:0">${state.opened ? 'Review opens once Claude Code, Ember and the outbox are set up and a job has finished.' : 'Reading your jobs…'}</p></div>`;
     lastReviewSig = reviewSig();
     return `<h1 class="page-title">Review</h1>${reviewBody()}`;
   }
@@ -125,7 +125,7 @@ export function install(app) {
   function reviewBody() {
     // A removed job opened from the Unit map still shows, though the list doesn't have it.
     if (!state.ctl.loaded) return '<div id="rv"><div class="card placeholder"><p class="lede" role="status" style="margin:0">Reading your jobs…</p></div></div>';
-    if (!reviewJobs().length) return `<div id="rv"><div class="card placeholder"><p class="lede" style="margin:0">Nothing to review yet. Generated documents show up here once a job has finished and File Butler has checked it.</p></div></div>`;
+    if (!reviewJobs().length) return `<div id="rv"><div class="card placeholder"><p class="lede" style="margin:0">Nothing to review yet. Generated documents show up here once a job has finished and Nest has checked it.</p></div></div>`;
     const job = currentReview();
     const tidy = app.tidyRow();
     if (!job) return `<div id="rv">${tidy}<div class="card placeholder"><p class="lede" style="margin:0">Nothing left to review. What you saved is in Files.</p></div></div>`;
@@ -198,7 +198,7 @@ export function install(app) {
   function pageColumn(job, o, label, other = null) {
     if (!o) return `<div class="pcol none"><h4>${label}</h4><p class="muted">No ${label.toLowerCase()} PDF for this one.</p></div>`;
     const v = state.pdf.get(pdfKey(job, o));
-    const body = !job.receipt || job.receipt.stale ? '<p class="muted">Waiting for File Butler to check it.</p>'
+    const body = !job.receipt || job.receipt.stale ? '<p class="muted">Waiting for Nest to check it.</p>'
       : !o.receipt || o.receipt.status === 'missing' ? '<p class="muted">Not in the job folder.</p>'
       : !v || v.loading ? '<p class="muted">Opening…</p>'
       : v.error ? `<div class="notice">${icon('warn')}<span>Couldn't open this PDF. ${esc(v.error)}</span></div>`

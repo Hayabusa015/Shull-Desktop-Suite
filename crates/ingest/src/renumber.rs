@@ -368,7 +368,7 @@ fn walk(lib: &Library, course: &classify::rule_pack::Course, ms: &[&UnitMove], d
                     let (status, reason) = if c[2].trim().eq_ignore_ascii_case(&expected) {
                         ("rename", None)
                     } else {
-                        ("check", Some(format!("Its name doesn't say \"{expected}\", so File Butler won't guess what's in it.")))
+                        ("check", Some(format!("Its name doesn't say \"{expected}\", so Nest won't guess what's in it.")))
                     };
                     rows.push(row(&path, &name, &to, "folder", status, reason));
                 }
@@ -389,7 +389,7 @@ fn walk(lib: &Library, course: &classify::rule_pack::Course, ms: &[&UnitMove], d
                             let (status, reason) = if c[3].trim().eq_ignore_ascii_case(&title) {
                                 ("rename", None)
                             } else {
-                                ("check", Some(format!("Its name doesn't say \"{title}\", so File Butler won't guess what's in it.")))
+                                ("check", Some(format!("Its name doesn't say \"{title}\", so Nest won't guess what's in it.")))
                             };
                             rows.push(row(&path, &name, &to, "folder", status, reason));
                         }
@@ -503,7 +503,7 @@ fn unit_folder(lib: &Library, course: &classify::rule_pack::Course, course_dir: 
             .find(|u| u.number == n)
             .map(|u| join(course_dir, &format!("Unit {n:02} - {}", folder_title(&u.title))))
             .ok_or_else(|| format!("Unit {n} isn't in the new rules.")),
-        _ => Err(format!("There's more than one Unit {n} folder, so File Butler won't guess which one.")),
+        _ => Err(format!("There's more than one Unit {n} folder, so Nest won't guess which one.")),
     }
 }
 
@@ -541,7 +541,7 @@ fn walk_sections(lib: &Library, course: &classify::rule_pack::Course, ms: &[&Sec
                     let title = folder_title(&m.title);
                     let to = format!("Section {:02}.{s} - {title}", u.parse::<u32>().unwrap_or(0));
                     if !c[3].trim().eq_ignore_ascii_case(&title) {
-                        rows.push(check(&path, &name, "folder", format!("Its name doesn't say \"{title}\", so File Butler won't guess what's in it.")));
+                        rows.push(check(&path, &name, "folder", format!("Its name doesn't say \"{title}\", so Nest won't guess what's in it.")));
                     } else if unit_of(&m.to) == unit_of(&m.from) {
                         rows.push(row(&path, &name, &to, "folder", "rename", None));
                     } else if ctx.carried {
@@ -575,7 +575,7 @@ fn walk_sections(lib: &Library, course: &classify::rule_pack::Course, ms: &[&Sec
                 continue;
             }
             let Some(unit_dir) = ctx.unit_dir else {
-                rows.push(check(&path, &name, "file", format!("{} is now {}, but this document isn't in a unit folder, so File Butler won't guess where it goes.", m.from, m.to)));
+                rows.push(check(&path, &name, "file", format!("{} is now {}, but this document isn't in a unit folder, so Nest won't guess where it goes.", m.from, m.to)));
                 continue;
             };
             let sub = dir.strip_prefix(unit_dir).unwrap_or("").trim_start_matches('/');

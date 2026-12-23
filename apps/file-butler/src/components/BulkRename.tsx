@@ -32,11 +32,11 @@ export function BulkRename({ paths, teaching, onClose, onDone }: {
         <Dialog aria-label="Rename files">
           <Heading slot="title">Rename {paths.length} file{paths.length === 1 ? '' : 's'}</Heading>
           <div className="seg-tabs" role="tablist" aria-label="How to rename">
-            {teaching && <button role="tab" aria-selected={kind === 'workwork'} className="press" onClick={() => setKind('workwork')}>WorkWork names</button>}
+            {teaching && <button role="tab" aria-selected={kind === 'workwork'} className="press" onClick={() => setKind('workwork')}>Ember names</button>}
             <button role="tab" aria-selected={kind === 'replace'} className="press" onClick={() => setKind('replace')}>Find and replace</button>
           </div>
           {kind === 'workwork' ? (
-            <p className="route-note">Each file gets the name WorkWork's rules give it, worked out from its current name. Files File Butler can't identify are left alone.</p>
+            <p className="route-note">Each file gets the name Ember's rules give it, worked out from its current name. A file Nest can't identify is left alone.</p>
           ) : (
             <div className="form-grid">
               <label>Find<input type="text" autoFocus value={find} onChange={(e) => setFind(e.target.value)} placeholder="Copy of " /></label>

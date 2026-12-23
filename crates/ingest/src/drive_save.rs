@@ -20,7 +20,7 @@ use std::sync::{Mutex, MutexGuard};
 const OP: &str = "drive-save";
 
 /// How every message about a save that was cut off ends.
-pub const FINISHES: &str = "File Butler finishes it by itself.";
+pub const FINISHES: &str = "Nest finishes it by itself.";
 
 /// Said when a folder would be made while Google Drive is still loading.
 pub const LOADING: &str =

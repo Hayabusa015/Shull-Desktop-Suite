@@ -71,7 +71,7 @@ export function install(app) {
     const cat = R.catalog;
     const install = state.installState === 'available' ? `<button type="button" class="btn press" data-act="install">${icon('download', { size: 16 })}Install on this computer</button>` : '';
     const head = `<div class="ph-head"><h1 class="page-title">Create</h1>${install}</div>
-      <p class="lede">You're away from your PC. Choose what to make and press <strong>Send to my PC</strong>. It's built the next time ${APP} opens there, and File Butler files it as usual.</p>`;
+      <p class="lede">You're away from your PC. Choose what to make and press <strong>Send to my PC</strong>. It's built the next time ${APP} opens there, and Nest files it as usual.</p>`;
     if (R.error) return `${head}<div class="notice">${icon('warn')}<span>${esc(R.error)}</span></div>`;
     if (!cat?.courses?.length) return `${head}<div class="card placeholder"><p style="margin:0">Open ${APP} on your PC once. It shares your course list here, so this page can offer the units and sections.</p></div>${phoneSentBlock()}`;
     const { course, unit } = phoneUnit();
@@ -105,7 +105,7 @@ export function install(app) {
         ${phoneOptions(tpl.id).length ? `<div class="optgrid">${phoneOptions(tpl.id).map(control).join('')}</div>` : ''}
         <fieldset class="opt forms"><legend>Also make</legend><div class="checks">${formsFor(tpl.id).map((f) => `<label class="chk"><input type="checkbox" data-ph-form="${f.id}" ${state.forms[f.id] ? 'checked' : ''} /><span>${esc(f.label)}<small>${esc(f.hint)}</small></span></label>`).join('')}</div></fieldset></section>` : ''}
       <div class="pickbar ph-bar${missing.length ? '' : ' ready'}" role="status" aria-live="polite">${missing.length ? `<span>Still to choose: ${missing.join(' and ')}.</span>` : `<span>${icon('check', { size: 16 })}${esc(tpl.name)} · ${esc(course.name)} Unit ${unit.number} · ${codes.length === 1 ? 'Section' : 'Sections'} ${esc(codes.join(', '))}</span>${providerTabs(state.settings.provider)}${send}`}</div>
-      <p class="muted ph-fine">Your PC checks the sections against WorkWork before it builds anything. File names come from WorkWork there, not from this page.</p>
+      <p class="muted ph-fine">Your PC checks the sections against Ember before it builds anything. File names come from Ember there, not from this page.</p>
       ${phoneSentBlock()}`;
   }
 

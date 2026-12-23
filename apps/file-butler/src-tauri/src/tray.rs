@@ -16,7 +16,7 @@ pub fn show_main(app: &AppHandle) {
 }
 
 fn build_menu(app: &AppHandle, s: &AppState) -> tauri::Result<Menu<Wry>> {
-    let open = MenuItem::with_id(app, "open", "Open File Butler", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", "Open Nest", true, None::<&str>)?;
     let profiles = Submenu::with_id(app, "profiles", "Switch profile", true)?;
     for p in s.store.list_profiles().unwrap_or_default() {
         let label = if p.active {
@@ -32,7 +32,7 @@ fn build_menu(app: &AppHandle, s: &AppState) -> tauri::Result<Menu<Wry>> {
             None::<&str>,
         )?)?;
     }
-    let quit = MenuItem::with_id(app, "quit", "Quit File Butler", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit Nest", true, None::<&str>)?;
     Menu::with_items(
         app,
         &[
@@ -51,7 +51,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     drop(s);
     TrayIconBuilder::with_id(TRAY_ID)
         .icon(app.default_window_icon().cloned().expect("bundle icon"))
-        .tooltip("Shull File Butler")
+        .tooltip("Nest, part of Fenix")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, ev| match ev.id().as_ref() {

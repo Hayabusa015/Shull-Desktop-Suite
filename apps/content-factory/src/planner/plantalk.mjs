@@ -115,7 +115,7 @@ export function readTalk(raw, { year, courses = [] } = {}) {
     cell.unclear = [...unclear];
     if (cell.topic || parts.length || cell.said) cells.push(cell);
   });
-  if (dropped.length) notes.push(courses.some((c) => c.units.length) ? `A unit Claude suggested isn't in WorkWork's list, so none was set (${dropped.join(', ')}). Pick one if you want.` : "Units and sections need WorkWork, which this window can't see, so none were set.");
+  if (dropped.length) notes.push(courses.some((c) => c.units.length) ? `A unit Claude suggested isn't in Ember's list, so none was set (${dropped.join(', ')}). Pick one if you want.` : "Units and sections need Ember, which this window can't see, so none were set.");
   if (!cells.length) notes.push('No lesson was found in what was said.');
   return { cells, notes };
 }
