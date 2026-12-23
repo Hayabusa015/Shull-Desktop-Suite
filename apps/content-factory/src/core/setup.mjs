@@ -108,6 +108,22 @@ export async function cloneWorkWork(sys, dir) {
 const gitMessage = (s) => firstLine(String(s).split(/\r?\n/).filter((l) => !/^\s*hint:/i.test(l)).join('\n'));
 
 /**
+ * Why git stopped, in plain words. It prints what it was about to do ("Updating 1a2b..3c4d") before the reason, so the
+ * first line says nothing. When files on this computer are in the way, they are named: git lists them under its error, one
+ * to a line after a tab.
+ */
+function gitReason(s) {
+  const lines = String(s).split(/\r?\n/);
+  const at = lines.findIndex((l) => /^(error|fatal):/i.test(l));
+  if (at < 0) return `${gitMessage(s) || 'git gave no reason'}.`;
+  if (!/would be overwritten/i.test(lines[at])) return `${lines[at].replace(/^(error|fatal):\s*/i, '').replace(/[.\s]+$/, '')}.`;
+  // A second list can follow the first: files changed here, then files git doesn't know.
+  const files = lines.slice(at + 1).filter((l) => /^\t/.test(l)).map((l) => l.trim());
+  const more = files.length > 3 ? ` and ${files.length - 3} more` : '';
+  return `GitHub has a newer version of ${files.length === 1 ? 'a file that was' : `${files.length} files that were`} changed or added on this computer: ${files.slice(0, 3).join(', ')}${more}. Nothing was changed.`;
+}
+
+/**
  * Bring the clone up to date with GitHub. A fast-forward when it can be one. When this computer has
  * commits GitHub doesn't (a Content Factory job commits its build specs in the clone) and GitHub has
  * moved on too, those local commits are replayed on top of GitHub's (`git rebase --autostash`), the
@@ -134,7 +150,7 @@ export async function pullWorkWork(sys, dir) {
   if (ff.code === 0) return done(gitMessage(ff.out));
   const counts = await git('rev-list --left-right --count "HEAD...@{u}"');
   const [ahead, behind] = counts.code === 0 ? counts.out.trim().split(/\s+/).map(Number) : [NaN, NaN];
-  if (!(ahead > 0 && behind > 0)) return stale(`${gitMessage(ff.out) || 'git gave no reason'}.`);
+  if (!(ahead > 0 && behind > 0)) return stale(gitReason(ff.out));
   if ((await git('var GIT_COMMITTER_IDENT')).code !== 0) {
     return stale(`this computer has ${ahead} commit${ahead === 1 ? '' : 's'} GitHub doesn't, and git doesn't know your name to replay ${ahead === 1 ? 'it' : 'them'}. In the WorkWork folder run: git config user.name "Your Name" and git config user.email "you@users.noreply.github.com".`);
   }

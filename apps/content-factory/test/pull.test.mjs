@@ -94,3 +94,28 @@ test('a rebase left unfinished in the folder is not touched', async () => {
   assert.equal(r.ok, false);
   assert.match(r.problem, /left unfinished/);
 });
+
+test('files on this PC that stand in the way are named, and left as they are', async () => {
+  const { other, pc } = setup(); who(pc);
+  writeFileSync(join(pc, 'a.txt'), 'changed here\n');
+  writeFileSync(join(pc, 'new.txt'), 'made here\n');
+  commit(other, 'a.txt', 'theirs\n', 'hub edit'); commit(other, 'new.txt', 'hub file\n', 'hub file'); sh(other, 'git push -q origin main');
+  const before = sh(pc, 'git rev-parse HEAD');
+  const r = await pullWorkWork(sys(), pc);
+  assert.equal(r.ok, false);
+  assert.match(r.why, /2 files.*: a\.txt, new\.txt\. Nothing was changed\.$/);
+  assert.doesNotMatch(r.problem, /Updating/);
+  assert.equal(sh(pc, 'git rev-parse HEAD'), before);
+  assert.equal(readFileSync(join(pc, 'a.txt'), 'utf8'), 'changed here\n');
+  assert.equal(readFileSync(join(pc, 'new.txt'), 'utf8'), 'made here\n');
+});
+
+test('any other reason git gives is said instead of what it was about to do', async () => {
+  const { other, pc } = setup(); who(pc);
+  commit(other, 'b.txt', 'two\n', 'second'); sh(other, 'git push -q origin main');
+  writeFileSync(join(pc, '.git', 'index.lock'), '');
+  const r = await pullWorkWork(sys(), pc);
+  assert.equal(r.ok, false);
+  assert.match(r.why, /index\.lock/);
+  assert.doesNotMatch(r.why, /^Updating/);
+});
