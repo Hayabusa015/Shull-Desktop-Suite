@@ -8,7 +8,8 @@
  *
  * Finishing by itself: the prompt's last step writes .done.json in the job folder. Once that file is
  * there and the terminal has been quiet for a few seconds (the final report is written), the run is
- * closed with /exit, as if Matt had pressed Finished. Off in Settings, Matt presses Finished himself.
+ * closed with /exit, as if Matt had pressed Finished (run/closing.mjs sees it through). Off in Settings, Matt presses
+ * Finished himself.
  *
  * A deck Matt marked "Pictures: Codex makes them" runs in three stages in one run (run/pictures.mjs):
  * build (Claude Code), pictures (Codex, from Content Factory's own script) and place (the same Claude
@@ -26,6 +27,7 @@ import { DONE_FILE } from '../create/job.mjs';
 import { SCRIPT as DOC_SCRIPT, CHECK_SCRIPT, CHECK_RESULT, checkCommand, readCheck, stopWords } from './doccheck.mjs';
 import { withHelperModels, withNames } from '../content/prompt.mjs';
 import { withStanding } from '../create/standing.mjs';
+import { closer } from './closing.mjs';
 import { DIR as PIC_DIR, FILES as PIC, checkRequest, planFile, pictureScript, pictureCommandLine, checkMade, placePrompt, cleanCap, cleanPromptText, limitReset, resetWords, RESET_MARGIN_MS, MAX_AUTO_WAITS, triedAndNotMade } from './pictures.mjs';
 
 /** WorkWork's template check, from the WorkWork folder. */
@@ -242,7 +244,7 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     const made = job.ticket.workwork?.commit;
     const head = made && sys.exec ? await sys.exec('git rev-parse HEAD', { cwd: workwork, timeout: 15000 }).then((r) => (r.code === 0 ? r.stdout.trim() : null), () => null) : null;
     const moved = head && head !== made ? `\x1b[33mEmber has moved on since this job was made (${made.slice(0, 7)} → ${head.slice(0, 7)}); it runs on ${head.slice(0, 7)}.\x1b[0m\r\n` : null;
-    run = { jobId, codex, template, ticket: job.ticket, proc: null, attempt, ticketSha256: job.ticketSha256, dir, how: null, heard: Date.now(), closing: false, stage, sessionId, model, claude, workwork, trustAsked: askTrust ? tk : null };
+    run = { jobId, codex, template, ticket: job.ticket, proc: null, attempt, ticketSha256: job.ticketSha256, dir, how: null, heard: Date.now(), close: null, stage, sessionId, model, claude, workwork, trustAsked: askTrust ? tk : null };
     out.set(jobId, '');
     if (job.ticket.workwork?.commit && job.ticket.workwork.pulled === false) keepOut(jobId, '\x1b[33mEmber wasn\'t brought up to date for this job; it runs on the copy on this computer.\x1b[0m\r\n');
     if (moved) keepOut(jobId, moved);
@@ -255,10 +257,11 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
   async function launch(r, line) {
     const { cols, rows } = size();
     const proc = pty.spawn(undefined, [], { cols, rows, cwd: r.workwork });
-    r.proc = proc; r.closing = false; r.heard = Date.now();
+    r.proc = proc; r.heard = Date.now();
+    r.close = closer(proc, { quietMs, onForce: () => { r.forced = true; say(r, "The session didn't close by itself, so its terminal was ended. The job goes on."); } });
     clearInterval(r.watch);
     r.watch = setInterval(() => watchDone(r), pollMs);
-    proc.onData((d) => keepOut(r.jobId, d));
+    proc.onData((d) => { if (r.proc === proc) r.close.hear(d); keepOut(r.jobId, d); });
     proc.onError((e) => { keepOut(r.jobId, `\r\n\x1b[31m${String(e?.message ?? e)}\x1b[0m\r\n`); ended(r.jobId, null, proc); });
     proc.onExit(({ exitCode }) => ended(r.jobId, exitCode, proc));
     await proc.write(`${line}\r`);
@@ -444,18 +447,18 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     if (r.template) await verifyTemplate(r.dir);
   }
 
-  /** Close a run whose last step is done, once the terminal has gone quiet. */
+  /** Close a run whose last step is done, once the terminal has gone quiet, and see that it closes. */
   async function watchDone(r) {
-    if (run !== r || r.closing || r.checking || r.stage === 'pictures' || !autoFinish()) return;
-    if (Date.now() - r.heard < quietMs) return;
+    if (run !== r || r.checking) return;
     r.checking = true;
     try {
+      if (r.close.on) { await r.close.step(); return; }
+      if (r.stage === 'pictures' || !autoFinish() || Date.now() - r.heard < quietMs) return;
       if (run !== r || !(await sys.exists(sys.join(r.dir, DONE_FILE)))) return;
       if (r.codex && !(await codexComplete(r.dir, r.ticket))) return;
       if (run !== r) return;
-      r.closing = true;
       keepOut(r.jobId, '\r\n\x1b[32mThe job says it is done. Closing the session so Nest can check the files.\x1b[0m\r\n');
-      await r.proc.write('/exit\r');
+      await r.close.start();
       changed('closing');
     } finally { r.checking = false; }
   }
@@ -466,6 +469,9 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     const r = run;
     if (proc && r.proc && proc !== r.proc) return; // an earlier stage's terminal
     clearInterval(r.watch);
+    // It was told to close and its terminal had to be ended: the files say whether the job is finished, as after /exit.
+    if (r.forced && r.how !== 'cancel') exitCode = 0;
+    r.forced = false;
     ending = (async () => {
       // The trust question was put and the build went on past it: it isn't asked again, whatever the answer.
       if (r.trustAsked && r.how !== 'cancel' && Number.isInteger(exitCode)) { q = { ...q, trustAsked: { ...(q.trustAsked ?? {}), [r.trustAsked]: now().toISOString() } }; r.trustAsked = null; }
@@ -548,7 +554,7 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
 
   /** Ask Claude Code to end the way it ends by hand, so the finished marker is written. */
   async function finish() {
-    if (run && run.stage !== 'pictures') await run.proc.write('/exit\r');
+    if (run && run.stage !== 'pictures') await run.close?.start();
   }
 
   /** A job that stops for good no longer waits for the ChatGPT limit: the wake never puts it back. */

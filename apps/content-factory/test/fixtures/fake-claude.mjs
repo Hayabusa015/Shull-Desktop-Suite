@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 /* A stand-in for Claude Code in tests: it reads the job folder it was given (--add-dir), saves every
  * expected file there, says so, then waits for /exit (as the real one waits for Matt), and exits 0.
- * FAKE_CLAUDE_DONE writes .done.json after saving. FAKE_CLAUDE_EXIT makes it exit at once with that code instead. */
+ * FAKE_CLAUDE_DONE writes .done.json after saving. FAKE_CLAUDE_EXIT makes it exit at once with that code instead.
+ * FAKE_CLAUDE_LEFT: a program it started still runs, so /exit brings up the real one's question first (recorded from
+ * 2.1.357) and Enter ends it. FAKE_CLAUDE_DEAF: nothing typed ends it. */
 import { readFileSync, writeFileSync, appendFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -29,4 +31,10 @@ process.stdout.write(`Saved ${t.resources.flatMap((r) => r.outputs).length} file
 // FAKE_CLAUDE_DONE: write the prompt's last-step marker, as a finished run does.
 if (process.env.FAKE_CLAUDE_DONE) writeFileSync(join(dir, '.done.json'), '{"done": true}\n');
 if (process.env.FAKE_CLAUDE_EXIT) process.exit(Number(process.env.FAKE_CLAUDE_EXIT));
-createInterface({ input: process.stdin }).on('line', (l) => { if (l.trim() === '/exit') process.exit(0); });
+const QUESTION = '\x1b[1mBackground work is running\r\x1b[2C\x1b[1B\x1b[22m\x1b[38;5;248mThe following will stop when you exit:\r\x1b[2C\x1b[2B\x1b[39m\x1b[1mshell\x1b[22m\x1b[38;5;248m · sleep 600\r\x1b[2C\x1b[1B\x1b[39m\x1b[K\r\x1b[2C\x1b[1B\x1b[38;5;153m❯\x1b[39m \x1b[38;5;248m1. \x1b[38;5;153mExit and stop tasks\x1b[39m\x1b[K\r\x1b[1B    \x1b[38;5;248m2. \x1b[39mMove to background and exit\x1b[K\r\x1b[1B    \x1b[38;5;248m3. \x1b[39mStay';
+let asked = false;
+createInterface({ input: process.stdin }).on('line', (l) => {
+  appendFileSync(join(dir, '.fake-claude-typed.log'), `${JSON.stringify(l)}\n`);
+  if (process.env.FAKE_CLAUDE_DEAF) return;
+  if (l.trim() === '/exit' && process.env.FAKE_CLAUDE_LEFT) { asked = true; process.stdout.write(QUESTION); } else if (l.trim() === '/exit' || (asked && l === '')) process.exit(0);
+});

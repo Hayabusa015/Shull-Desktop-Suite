@@ -3,7 +3,7 @@
  * follows, and the next job starts. The terminal is a plain sh with \r turned into \n, as a tty would. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, existsSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, existsSync, readdirSync, writeFileSync, rmSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
@@ -347,6 +347,52 @@ test('a run that writes .done.json closes itself once the terminal is quiet; off
   await until(() => off.ctl.running === b.jobId);
   await until(() => readdirSync(db).some((n) => /^\.done-attempt-1-/.test(n))); // the earlier marker is kept aside
   await until(() => !off.ctl.running);
+});
+
+test('a job whose helper left a program running still closes: the question that brings up is answered, whoever ended it', async () => {
+  const typed = (dir) => readFileSync(join(dir, '.fake-claude-typed.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const { outbox, workwork, sys, ctl } = setup({ FAKE_CLAUDE_DONE: '1', FAKE_CLAUDE_LEFT: '1' }, { quietMs: 300, pollMs: 50 });
+  await sys.mkdir(workwork);
+  const a = ticket(Date.UTC(2026, 11, 23, 9)), b = ticket(Date.UTC(2026, 11, 23, 10));
+  await ctl.submit(a, 'Prompt A');
+  await ctl.submit(b, 'Prompt B');
+  for (const t of [a, b]) {
+    await until(() => existsSync(join(outbox, t.jobId, 'finished.json')));
+    assert.equal(json(join(outbox, t.jobId, 'finished.json')).outcome, 'completed');
+    assert.deepEqual(typed(join(outbox, t.jobId)), ['/exit', ''], 'told once, and the marked answer');
+  }
+  await until(() => ctl.running === null);
+
+  // With the setting off, Finished does the same.
+  const off = setup({ FAKE_CLAUDE_LEFT: '1' }, { quietMs: 300, pollMs: 50, autoFinish: () => false });
+  await off.sys.mkdir(off.workwork);
+  await off.ctl.submit(a, 'Prompt A');
+  await until(() => off.ctl.output(a.jobId).includes('Saved'));
+  await off.ctl.finish();
+  await until(() => existsSync(join(off.outbox, a.jobId, 'finished.json')));
+  assert.equal(json(join(off.outbox, a.jobId, 'finished.json')).outcome, 'completed');
+});
+
+test('a finished session that nothing closes: told three times, then its terminal is ended and the job goes on', async () => {
+  const { outbox, workwork, sys, ctl } = setup({ FAKE_CLAUDE_DONE: '1', FAKE_CLAUDE_DEAF: '1' }, { quietMs: 120, pollMs: 40 });
+  await sys.mkdir(workwork);
+  const a = ticket(Date.UTC(2026, 11, 23, 11));
+  await ctl.submit(a, 'Prompt A');
+  await until(() => existsSync(join(outbox, a.jobId, 'finished.json')));
+  assert.equal(json(join(outbox, a.jobId, 'finished.json')).outcome, 'completed', 'its files are all there');
+  assert.equal(readFileSync(join(outbox, a.jobId, '.fake-claude-typed.log'), 'utf8'), '"/exit"\n'.repeat(3));
+  assert.match(ctl.output(a.jobId), /didn't close by itself/);
+  await until(() => ctl.running === null);
+
+  // One that has its files missing is not passed off as finished.
+  const gone = setup({ FAKE_CLAUDE_DEAF: '1' }, { quietMs: 120, pollMs: 40, autoFinish: () => false });
+  await gone.sys.mkdir(gone.workwork);
+  await gone.ctl.submit(a, 'Prompt A');
+  await until(() => gone.ctl.output(a.jobId).includes('Saved'));
+  rmSync(join(gone.outbox, a.jobId, a.resources[0].outputs[0].expectedName));
+  await gone.ctl.finish();
+  await until(() => existsSync(join(gone.outbox, a.jobId, 'finished.json')));
+  assert.equal(json(join(gone.outbox, a.jobId, 'finished.json')).outcome, 'failed');
 });
 
 test('a whole unit: the queue pauses at the checkpoint, Resume starts the held job; stopped jobs retry in place; Cancel the rest', async () => {

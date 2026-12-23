@@ -11,6 +11,7 @@ import { readRoadmap, startBoard, edit, replay, proposedText, readsBack, lineDif
 import { knockOn } from '../curriculum/knockon.mjs';
 import { changeRecord, createChange, listChanges, writeDecision, setAsideRecord, recordStatus, canRun, changesDir, CHANGE_FILES, STAGE_LABEL } from '../curriculum/apply.mjs';
 import { claudeCommandLine, newSessionId, shellQuote } from '../run/runner.mjs';
+import { closer } from '../run/closing.mjs';
 
 const EDITS_KEY = 'cf.boardEdits';
 
@@ -227,15 +228,17 @@ export function install(app) {
     const line = claudeCommandLine({ platform: sys.platform, claude: ck.claude.path, jobDir: c.dir, promptPath, sessionId: newSessionId() });
     const { cols, rows } = term.size();
     const proc = state.desktop.pty.spawn(undefined, [], { cols, rows, cwd: ck.workwork.dir });
-    const run = B.run = { id: c.change.id, course: c.change.course, step, proc, out: '', heard: Date.now(), closing: false };
+    const run = B.run = { id: c.change.id, course: c.change.course, step, proc, out: '', heard: Date.now(), close: closer(proc) };
     const hear = (d) => { if (B.run !== run) return; run.heard = Date.now(); run.out = (run.out + d).slice(-300000); term.write(d); };
-    proc.onData(hear);
+    proc.onData((d) => { run.close.hear(d); hear(d); });
     proc.onError((e) => { hear(`\r\n${String(e?.message ?? e)}\r\n`); ended(run); });
     proc.onExit(() => ended(run));
     // The run's last step writes its result file; once it's there and the terminal is quiet, close Claude Code.
     run.watch = setInterval(async () => {
-      if (B.run !== run || run.closing || Date.now() - run.heard < 8000) return;
-      if (await sys.exists(result)) { run.closing = true; hear('\r\n\x1b[32mDone. Closing Claude Code.\x1b[0m\r\n'); await proc.write('/exit\r'); }
+      if (B.run !== run) return;
+      if (run.close.on) { await run.close.step(); return; }
+      if (Date.now() - run.heard < 8000 || !(await sys.exists(result))) return;
+      hear('\r\n\x1b[32mDone. Closing Claude Code.\x1b[0m\r\n'); await run.close.start();
     }, 3000);
     renderMain();
     await proc.write(`${line}\r`);
@@ -365,7 +368,7 @@ export function install(app) {
         await startRun(B.changes.find((x) => x.change.id === b.dataset.id), 'record');
       }
       else if (act === 'verify') await verifyChange(B.changes.find((x) => x.change.id === b.dataset.id));
-      else if (act === 'finish-run') await B.run?.proc.write('/exit\r');
+      else if (act === 'finish-run') await B.run?.close.start();
       else if (act === 'cancel-run') await B.run?.proc.kill();
       else if (act === 'open-change') await state.sys.open(B.changes.find((x) => x.change.id === b.dataset.id).dir);
       else if (act === 'copy-change') {

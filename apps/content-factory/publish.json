@@ -280,6 +280,10 @@
       "path": "apps/content-factory/src/create/wholeunit.mjs"
     },
     {
+      "as": "src/run/closing.mjs",
+      "path": "apps/content-factory/src/run/closing.mjs"
+    },
+    {
       "as": "src/run/crew.mjs",
       "path": "apps/content-factory/src/run/crew.mjs"
     },
