@@ -24,8 +24,8 @@ export function TitleBar({ view, onView, inbox, ready = 0, teaching = false, inD
       {where !== 'joined' && <div className="brand" data-tauri-drag-region>
         <div className="brand-tile" aria-hidden><img src={logo} alt="" width={40} height={40} /></div>
         <div data-tauri-drag-region>
-          <div className="brand-name">Shull File Butler</div>
-          <div className="brand-sub">Shull Desktop Suite</div>
+          <div className="brand-name">FENIX</div>
+          <div className="brand-sub">File Butler</div>
         </div>
       </div>}
       <nav className="topnav" aria-label="Main">

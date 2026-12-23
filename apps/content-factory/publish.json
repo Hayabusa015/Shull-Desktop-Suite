@@ -8,8 +8,104 @@
       "path": "apps/content-factory/index.html"
     },
     {
+      "as": "opening.js",
+      "path": "apps/content-factory/opening.js"
+    },
+    {
+      "as": "fenix/crackle.mp3",
+      "path": "apps/content-factory/fenix/crackle.mp3"
+    },
+    {
+      "as": "fenix/exam.webp",
+      "path": "apps/content-factory/fenix/exam.webp"
+    },
+    {
+      "as": "fenix/files.webp",
+      "path": "apps/content-factory/fenix/files.webp"
+    },
+    {
+      "as": "fenix/guided-notes.webp",
+      "path": "apps/content-factory/fenix/guided-notes.webp"
+    },
+    {
+      "as": "fenix/lab.webp",
+      "path": "apps/content-factory/fenix/lab.webp"
+    },
+    {
+      "as": "fenix/make.webp",
+      "path": "apps/content-factory/fenix/make.webp"
+    },
+    {
+      "as": "fenix/plan.webp",
+      "path": "apps/content-factory/fenix/plan.webp"
+    },
+    {
+      "as": "fenix/queue.webp",
+      "path": "apps/content-factory/fenix/queue.webp"
+    },
+    {
+      "as": "fenix/quiz.webp",
+      "path": "apps/content-factory/fenix/quiz.webp"
+    },
+    {
+      "as": "fenix/reading.webp",
+      "path": "apps/content-factory/fenix/reading.webp"
+    },
+    {
+      "as": "fenix/review.webp",
+      "path": "apps/content-factory/fenix/review.webp"
+    },
+    {
+      "as": "fenix/settings.webp",
+      "path": "apps/content-factory/fenix/settings.webp"
+    },
+    {
+      "as": "fenix/slides.webp",
+      "path": "apps/content-factory/fenix/slides.webp"
+    },
+    {
+      "as": "fenix/sunfire.mp3",
+      "path": "apps/content-factory/fenix/sunfire.mp3"
+    },
+    {
+      "as": "fenix/today.webp",
+      "path": "apps/content-factory/fenix/today.webp"
+    },
+    {
+      "as": "fenix/wings.webp",
+      "path": "apps/content-factory/fenix/wings.webp"
+    },
+    {
+      "as": "fenix/wordmark.svg",
+      "path": "apps/content-factory/fenix/wordmark.svg"
+    },
+    {
+      "as": "fenix/worksheet.webp",
+      "path": "apps/content-factory/fenix/worksheet.webp"
+    },
+    {
+      "as": "fenix/chemistry.webp",
+      "path": "packages/design-system/fenix/chemistry.webp"
+    },
+    {
+      "as": "fenix/geology.webp",
+      "path": "packages/design-system/fenix/geology.webp"
+    },
+    {
+      "as": "fenix/physics.webp",
+      "path": "packages/design-system/fenix/physics.webp"
+    },
+    {
       "as": "app.css",
       "path": "apps/content-factory/app.css"
+    },
+    {
+      "as": "generate-fire.js",
+      "path": "apps/content-factory/generate-fire.js"
+    },
+    {
+      "as": "generate-fire.css",
+      "path": "apps/content-factory/generate-fire.css"
     },
     {
       "as": "theme.css",
@@ -394,6 +490,18 @@
     {
       "as": "files/window.mjs",
       "path": "apps/file-butler/dist-files/window.mjs"
+    },
+    {
+      "as": "files/chemistry.webp",
+      "path": "apps/file-butler/dist-files/chemistry.webp"
+    },
+    {
+      "as": "files/geology.webp",
+      "path": "apps/file-butler/dist-files/geology.webp"
+    },
+    {
+      "as": "files/physics.webp",
+      "path": "apps/file-butler/dist-files/physics.webp"
     }
   ]
 }

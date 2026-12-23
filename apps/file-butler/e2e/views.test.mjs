@@ -55,18 +55,22 @@ test('the details of a document show at every window size, beside or under a lis
   // What the one window leaves for these screens: on a big screen, on laptops, at its usual size, and on half a screen.
   const check = async (name, heights) => {
     const row = page.locator('.scroller:not(.fresh) .trow', { hasText: name });
-    for (const width of [1640, 1250, 1040, 996, 700]) {
+    for (const width of [1640, 1360, 1320, 1250, 1040, 996, 700]) {
+      const height = width === 1320 || width === 1360 ? 860 : 830;
       if (await panel.count()) await page.getByRole('button', { name: 'Clear selection' }).last().click();
       await panel.waitFor({ state: 'detached' });
-      await page.setViewportSize({ width, height: 830 });
+      await page.setViewportSize({ width, height });
       const before = await row.boundingBox();
       await row.click();
       assert.equal(await panel.count(), 0, 'not before a double-click is over');
       await panel.locator('.pill', { hasText: /version/i }).waitFor();
       const a = await row.boundingBox(), b = await panel.boundingBox();
       if (heights.has(width)) assert.ok(Math.abs(a.y - before.y) < 2, `${width}: the row stays where it is (${before.y} to ${a.y})`);
-      assert.ok(b.x + b.width <= width && b.y + b.height <= 830, `${width}: the panel is on the screen`);
+      assert.ok(b.x + b.width <= width && b.y + b.height <= height, `${width}: the panel is on the screen`);
       assert.ok(a.x + a.width <= b.x || a.y + a.height <= b.y, `${width}: the panel is not over the row`);
+      const rows = await page.locator('.files-panel .scroller').boundingBox();
+      const toolbar = await page.getByRole('toolbar', { name: 'Selected items' }).boundingBox();
+      assert.ok(rows.y + rows.height <= toolbar.y + 1, `${width}: the selection bar has its own space`);
       assert.ok(a.width > 280, `${width}: there is room for a name (${a.width})`);
       await button.click();
       await panel.waitFor({ state: 'detached' });
@@ -75,7 +79,7 @@ test('the details of a document show at every window size, beside or under a lis
     }
     await page.setViewportSize({ width: 1440, height: 900 });
   };
-  const beside = new Set([1640, 1250, 1040, 996]);
+  const beside = new Set([1640, 1360, 1320, 1250, 1040, 996]);
   await toUnit7(page);
   await check('chem_u07_s7.1_avogadro.png', beside); // a unit, which has two tabs above the list
   await enter(page, 'Worksheets');

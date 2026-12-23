@@ -86,7 +86,7 @@ export function App() {
     if (where !== 'joined' || v !== 'ready') showView(v);
   }, []);
   const [cwd, setCwd] = useState('');
-  const [collapsed, setCollapsed] = useState(() => readPref('sidebarCollapsed', false));
+  const [collapsed, setCollapsed] = useState(() => readPref('sidebarCollapsed', where === 'joined' || window.innerWidth < 960));
   const [theme, setTheme] = useState<Theme>(() => readPref<Theme | null>('theme', null) ?? systemTheme());
   const [toast, setToast] = useState<Toast | null>(null);
   const [loadErr, setLoadErr] = useState<string | null>(null);
