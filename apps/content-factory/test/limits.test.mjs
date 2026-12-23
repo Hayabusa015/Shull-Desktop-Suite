@@ -75,13 +75,14 @@ test('Codex is asked over its app-server, which is ended after the answer, a ref
   await Promise.all([good, out, crash, silent].map((c) => c.ended()));
 });
 
-test('the card: a row for each program that answered, a colour as a limit nears, and nothing when nothing is known', () => {
+test('the card: bars that drain as usage is used, for each program that answered, and nothing when nothing is known', () => {
   assert.equal(limitsHtml({}), '');
   const html = limitsHtml({ claude: { five: { used: 91.6, resets: NOW + 3600e3 }, week: { used: 78, resets: NOW + 3 * 864e5 } }, codex: { week: { used: 104, resets: null } } }, { now: NOW });
-  assert.match(html, /data-level="high" title="Claude, 5 hours: 92% used, starts over 3:00/);
-  assert.match(html, /data-level="warn" title="Claude, Week: 78% used, starts over Wednesday at/);
-  assert.match(html, /Codex<\/span><span class="lim none">–/, 'a window a plan does not have is a dash');
-  assert.match(html, /width:100%/, 'over the limit fills the bar, no more');
+  assert.match(html, /data-level="low" title="Claude, 5 hours: 8% left, starts over 3:00/);
+  assert.match(html, /style="height:8%"/, 'the bar holds what is left');
+  assert.match(html, /data-level="warn" title="Claude, Week: 22% left, starts over Wednesday at/);
+  assert.match(html, /Codex<\/span><span class="lim none" title="Codex, 5 hours: not known">/, 'a window a plan does not have is a dash');
+  assert.match(html, /height:0%/, 'over the limit is empty, no less');
   assert.equal((limitsHtml({ codex: { week: { used: 5 } } }).match(/limwho/g) ?? []).length, 1);
   // A window whose time has passed has started over.
   assert.match(limitsHtml({ claude: { five: { used: 95, resets: NOW - 1000 } } }, { now: NOW }), /data-level="ok" title="Claude, 5 hours: started over/);

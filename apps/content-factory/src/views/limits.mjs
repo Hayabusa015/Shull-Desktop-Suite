@@ -1,33 +1,32 @@
-/* The limits at the foot of the menu: how much of the 5-hour window and of the week Claude and Codex have used.
+/* The limits at the foot of the menu: how much of the 5-hour window and of the week Claude and Codex have left.
  * Read when the window opens, now and then while it is on screen, after a job, and on a press (run/limits.mjs).
  * Part of the page: main.mjs calls install(app). */
 import { askClaude, askCodex, tellsUsage } from '../run/limits.mjs';
 
 const MINUTE = 60000;
 export const WHO = [['claude', 'Claude'], ['codex', 'Codex']];
-const WINDOWS = [['five', '5 hours'], ['week', 'Week']];
+const WINDOWS = [['five', '5 hours', '5 hr'], ['week', 'Week', 'Week']];
 
 const clock = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 /** When a window starts over, short enough for the menu: a time within a day, else the day. */
 export const shortReset = (t, now = Date.now()) => (!t ? '' : t - now < 864e5 ? clock(t).replace(/\s?[AP]M$/i, '') : new Date(t).toLocaleDateString([], { weekday: 'short' }));
 const longReset = (t, now) => (new Date(t).toDateString() === new Date(now).toDateString() ? clock(t) : `${new Date(t).toLocaleDateString([], { weekday: 'long' })} at ${clock(t)}`);
 
-/** The card's rows, from {claude: {five, week, at}, codex: …}. '' when nothing is known. */
+/** The card, from {claude: {five, week, at}, codex: …}: a bar for each window, full when nothing is used and
+ * draining as it is. '' when nothing is known. */
 export function limitsHtml(limits, { now = Date.now(), busy = false } = {}) {
-  const rows = WHO.filter(([id]) => limits[id]).map(([id, name]) => {
-    const l = limits[id];
-    const cells = WINDOWS.map(([w, label]) => {
-      const x = l[w];
-      if (!x) return '<span class="lim none">–</span>';
+  const groups = WHO.filter(([id]) => limits[id]).map(([id, name]) => {
+    const bars = WINDOWS.map(([w, label, short]) => {
+      const x = limits[id][w];
+      if (!x) return `<span class="lim none" title="${name}, ${label}: not known"><span class="limbar"></span><b>–</b><span>${short}</span></span>`;
       // Once its time has passed a window has started over; how much is used since isn't known until the next look.
-      const over = x.resets && x.resets <= now, used = over ? 0 : Math.max(0, Math.round(x.used));
-      const say = over ? `${name}, ${label}: started over at ${clock(x.resets)}` : `${name}, ${label}: ${used}% used${x.resets ? `, starts over ${longReset(x.resets, now)}` : ''}`;
-      return `<span class="lim" data-level="${used >= 90 ? 'high' : used >= 75 ? 'warn' : 'ok'}" title="${say}"><span class="sr-only">${say}</span><span aria-hidden="true"><b>${used}%</b><i>${over ? '' : shortReset(x.resets, now)}</i></span><span class="limbar" aria-hidden="true"><i style="width:${Math.min(100, used)}%"></i></span></span>`;
+      const over = x.resets && x.resets <= now, left = over ? 100 : Math.min(100, Math.max(0, 100 - Math.round(x.used)));
+      const say = over ? `${name}, ${label}: started over at ${clock(x.resets)}` : `${name}, ${label}: ${left}% left${x.resets ? `, starts over ${longReset(x.resets, now)}` : ''}`;
+      return `<span class="lim" data-level="${left <= 10 ? 'low' : left <= 25 ? 'warn' : 'ok'}" title="${say}"><span class="sr-only">${say}</span><span class="limbar" aria-hidden="true"><i style="height:${left}%"></i></span><b aria-hidden="true">${left}%</b><span aria-hidden="true">${short}</span><em aria-hidden="true">${over ? '' : shortReset(x.resets, now)}</em></span>`;
     }).join('');
-    return `<span class="limwho">${name}</span>${cells}`;
+    return `<span class="limgroup" data-who="${id}"><span class="limwho">${name}</span>${bars}</span>`;
   });
-  if (!rows.length) return '';
-  return `<span class="limhead" aria-hidden="true">${busy ? 'Checking…' : 'Used'}</span>${WINDOWS.map(([, label]) => `<span class="limhead" aria-hidden="true">${label}</span>`).join('')}${rows.join('')}`;
+  return groups.length ? `<span class="limhead">${busy ? 'Checking…' : 'Usage left'}</span>${groups.join('')}` : '';
 }
 
 export function install(app) {

@@ -352,7 +352,7 @@ import { install as installToday } from './views/today.mjs';
       <div class="jobrow" data-row="phone"><div><div class="name">Jobs from your phone</div>
         <div class="det">${state.remote.store ? 'On. Open ' + APP + ' in the Claude app on your phone, and what you send there is made on this computer.' : esc(state.remote.error ?? 'Off on this computer: the shared storage could not be reached.')}</div></div></div>
       <div class="jobrow"><div><div class="name">Document creator</div>
-        <div class="det">Changing the creator beside Generate also saves it here. Queued jobs keep their selection. How much of each plan's limits is used shows at the foot of the menu. Account credits or extra usage may apply.</div></div>
+        <div class="det">Changing the creator beside Generate also saves it here. Queued jobs keep their selection. What is left of each plan's limits shows at the foot of the menu. Account credits or extra usage may apply.</div></div>
         ${providerTabs(state.settings.provider)}</div>
       <div class="jobrow"><div><div class="name">Codex model for new jobs</div>
         <div class="det">Leave blank for the model configured in Codex. To choose another, enter its exact ID from /model.</div></div>

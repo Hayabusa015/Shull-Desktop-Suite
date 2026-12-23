@@ -187,28 +187,31 @@ test("the plans' limits show at the foot of the menu, and a press reads them aga
   try {
     const card = page.locator('#limits');
     await page.waitForFunction(() => document.querySelectorAll('#limits .limwho').length === 2 && !document.querySelector('#limits').textContent.includes('Checking'));
-    assert.deepEqual(await card.locator('.lim b').allTextContents(), ['38%', '93%', '81%', '12%']);
-    assert.deepEqual(await card.locator('.lim').evaluateAll((l) => l.map((x) => x.dataset.level)), ['ok', 'high', 'warn', 'ok']);
-    assert.match(await card.locator('.lim').first().getAttribute('title'), /^Claude, 5 hours: 38% used, starts over /);
+    assert.deepEqual(await card.locator('.lim b').allTextContents(), ['62%', '7%', '19%', '88%']);
+    assert.deepEqual(await card.locator('.lim').evaluateAll((l) => l.map((x) => x.dataset.level)), ['ok', 'low', 'warn', 'ok']);
+    assert.match(await card.locator('.lim').first().getAttribute('title'), /^Claude, 5 hours: 62% left, starts over /);
+    const tall = await card.locator('.limbar').evaluateAll((l) => l.map((x) => Math.round((100 * x.firstElementChild.getBoundingClientRect().height) / x.clientHeight)));
+    [62, 7, 19, 88].forEach((want, i) => assert.ok(Math.abs(tall[i] - want) <= 1, `bar ${i}: ${tall[i]}%, not ${want}%`));
     await capture(page, 'limits');
     for (const width of [1360, 1000]) for (const height of [860, 640]) {
       await page.setViewportSize({ width, height });
-      const cut = await card.locator('.lim > span:not(.sr-only):not(.limbar)').evaluateAll((l) => l.filter((x) => x.scrollWidth > x.clientWidth + 1).map((x) => x.textContent));
+      const cut = await card.locator('.lim').evaluateAll((l) => l.filter((x) => [...x.children].some((c) => !c.matches('.sr-only') && c.offsetWidth > x.clientWidth)).map((x) => x.textContent));
       assert.deepEqual(cut, [], `${width}x${height}: cut off`);
       const [a, b] = [await card.boundingBox(), await page.locator('#status').boundingBox()];
       assert.ok(a.y + a.height <= b.y, 'above the status, not over it');
       assert.ok(b.y + b.height <= height, `${width}x${height}: the status is off the bottom (${Math.round(b.y + b.height)})`);
       await capture(page, `limits-${width}x${height}`);
     }
-    await page.evaluate((r) => { window.__limits.claude = r; }, report(40, 94));
+    await page.evaluate((r) => { window.__limits.claude = r; }, report(0, 94));
     await card.click();
-    await page.waitForFunction(() => document.querySelector('#limits .lim b').textContent === '40%');
+    await page.waitForFunction(() => document.querySelector('#limits .lim b').textContent === '100%');
+    assert.ok(await card.locator('.lim').first().evaluate((x) => x.querySelector('b').offsetWidth <= x.clientWidth), 'a full bar\'s 100% fits the narrow menu');
     // Codex stops answering: its last figures stay for now, and nothing is made up.
     await page.evaluate(() => { window.__limits.codex = null; });
     await page.waitForFunction(() => !document.querySelector('#limits').textContent.includes('Checking'));
     await card.click();
     await page.waitForFunction(() => window.__asked.filter((x) => x === 'ended').length === 3 && !document.querySelector('#limits').textContent.includes('Checking'));
-    assert.equal(await card.locator('.lim b').nth(2).textContent(), '81%');
+    assert.equal(await card.locator('.lim b').nth(2).textContent(), '19%');
     await page.setViewportSize({ width: 560, height: 800 });
     assert.equal(await card.isVisible(), false, 'not in the narrow bar');
     assert.deepEqual(errors, []);
