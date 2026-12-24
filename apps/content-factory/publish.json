@@ -164,6 +164,10 @@
       "path": "apps/content-factory/src/views/gallery.mjs"
     },
     {
+      "as": "src/views/maker.mjs",
+      "path": "apps/content-factory/src/views/maker.mjs"
+    },
+    {
       "as": "src/views/rules.mjs",
       "path": "apps/content-factory/src/views/rules.mjs"
     },
@@ -230,6 +234,18 @@
     {
       "as": "src/create/gallery.mjs",
       "path": "apps/content-factory/src/create/gallery.mjs"
+    },
+    {
+      "as": "src/create/templatestore.mjs",
+      "path": "apps/content-factory/src/create/templatestore.mjs"
+    },
+    {
+      "as": "src/create/paper.mjs",
+      "path": "apps/content-factory/src/create/paper.mjs"
+    },
+    {
+      "as": "src/create/pageplan.mjs",
+      "path": "apps/content-factory/src/create/pageplan.mjs"
     },
     {
       "as": "src/create/pick.mjs",

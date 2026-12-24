@@ -10,6 +10,7 @@ import { providerOf, cleanModel } from '../run/runner.mjs';
 import { MODELS, modelEntry, helperModels } from '../content/catalog.mjs';
 import { checkTicket } from '../check.mjs';
 import { buildTicket, canTicket, newJobId } from '../create/job.mjs';
+import { PLAN_HEAD, planFile } from '../create/pageplan.mjs';
 import { EXAM_LABEL, buildExamTicket } from '../create/exam.mjs';
 import { filesDone } from '../run/progress.mjs';
 import { standingFor } from '../create/standing.mjs';
@@ -246,13 +247,13 @@ export function install(app) {
       step(act === 'generate-revision' ? 'Checking library' : 'Checking documents');
       const jobId = newJobId();
       // `hold` and `run` come from a whole unit: pause the queue before this job, and the run it belongs to.
-      const { ticket, prompt, copies, references, hold, run, pictures } = await make({ pulled, jobId, createdAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z') });
+      const { ticket, prompt, copies, references, hold, run, pictures, pagePlan } = await make({ pulled, jobId, createdAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z') });
       const bad = checkTicket(ticket);
       if (bad.length) throw new Error(bad.map((p) => p.message).join(' '));
       step('Adding to queue');
       // A job with Codex pictures (run/pictures.mjs) needs the picture section in the prompt it runs with.
       const usePictures = pictures && prompt.includes('\n## Pictures: Codex makes them') ? pictures : null;
-      await ctl.submit(ticket, prompt.split('<job-id>').join(jobId), { copies, references, hold, run, provider, model, helperModels: helperModels(state.settings.stepModels), pictures: usePictures });
+      await ctl.submit(ticket, prompt.split('<job-id>').join(jobId), { copies, references, hold, run, provider, model, helperModels: helperModels(state.settings.stepModels), pictures: usePictures, pagePlan });
       state.promptEdit = null;
       // "Codex makes them" is a yes for this one job: the next one starts without it, and on the template's own picture style.
       if (usePictures) for (const [fam, o] of Object.entries(state.options ?? {})) if (o?.pictures) { const { pictureStyle: _s, ...rest } = o; state.options = { ...state.options, [fam]: { ...rest, pictures: '' } }; keep('options', state.options); }
@@ -282,9 +283,10 @@ export function install(app) {
       if (j.problems.length) throw new Error(j.problems.join(' '));
       const prompt = state.promptEdit ? state.promptEdit.text : j.prompt;
       if (j.refs.length && !prompt.includes('\n## Reference documents\n')) throw new Error('Your edited prompt doesn\'t name the attached documents. Press "Use the new prompt", or remove the attachments.');
+      if (j.layout && !prompt.includes(`\n${PLAN_HEAD}\n`)) throw new Error(`Your edited prompt doesn't have the page plan of “${j.layout.name}”. Press "Use the new prompt", or choose one of Ember's templates.`);
       return {
         ticket: buildTicket({ plan: j.plan, pack: state.pack, course, unit, familyId: j.family.id, jobId, createdAt, pulled, device: state.device }),
-        prompt, references: app.referencesFor(key), copies: app.earlierCopiesFor(j.earlier), pictures: j.pictures,
+        prompt, references: app.referencesFor(key), copies: app.earlierCopiesFor(j.earlier), pictures: j.pictures, pagePlan: j.layout && planFile(j.layout),
       };
     }, () => { if (state.tab === 'create') renderMain(); });
     // The attached files are in the job folder now, so the next job for this unit starts without them.
@@ -348,7 +350,7 @@ export function install(app) {
     if (state.tab === 'queue' && state.mode === 'ready' && $('#qlist')) { app.drawQueuePage(); return; }
     const bar = $('.pickbar');
     // Not while a model picker in it is open: the redraw would close it under Matt's mouse.
-    if (bar && state.tab === 'create' && state.pack && !choosing(bar)) { const { course, unit } = currentUnit(); bar.outerHTML = isExam() ? examPickBar(course) : state.exam === 'whole' ? app.wholePickBar(course, unit) : pickBar(course, unit); }
+    if (bar && state.tab === 'create' && state.pack && !state.maker.screen && !choosing(bar)) { const { course, unit } = currentUnit(); bar.outerHTML = isExam() ? examPickBar(course) : state.exam === 'whole' ? app.wholePickBar(course, unit) : pickBar(course, unit); }
   }
 
   /** The queue as plain data, for the phone. The jobs Matt removed are out of its counts and its list too. */

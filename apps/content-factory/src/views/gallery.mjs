@@ -10,14 +10,14 @@ export function install(app) {
   /* ---------- the template gallery (playbook C2): WorkWork's own rendered previews ---------- */
   function galleryView(course) {
     const g = state.gallery;
-    if (!g) return `<h2 class="sub">Template</h2>${loader("Loading Ember's template previews…")}`;
-    if (g.problem) return `<h2 class="sub">Template</h2><div class="notice">${icon('warn')}<span>${esc(g.problem)}</span></div>`;
+    if (!g) return `<h2 class="sub">Ember's templates</h2>${loader("Loading Ember's template previews…")}`;
+    if (g.problem) return `<h2 class="sub">Ember's templates</h2><div class="notice">${icon('warn')}<span>${esc(g.problem)}</span></div>`;
     const keys = hasKeys(g.families);
     const cards = g.families.map((f, i) => {
       const pick = choosePreview(f, course.slug, state.variant);
       const first = pick?.item.images[0];
       const src = first && state.images.get(first);
-      const chosen = state.template === f.id;
+      const chosen = state.template === f.id && !app.ownTemplate(course);
       const notes = [pick?.otherCourse ? `Example shown is from ${esc(pick.item.course[0].toUpperCase() + pick.item.course.slice(1))}.` : '',
         state.variant === 'key' && pick?.noKey ? 'No key preview for this one.' : ''].filter(Boolean).join(' ');
       return `<li class="tcard${chosen ? ' chosen' : ''}${f.built ? '' : ' unbuilt'}" style="--i:${i}">
@@ -36,7 +36,7 @@ export function install(app) {
         </div></li>`;
     }).join('');
     const none = g.unpreviewed.map((u) => `<li class="tcard none"><div class="tbody"><h3>${esc(u.name)}</h3><p>Ember has a ${esc(u.folder)} folder but no rendered preview of it yet, so it can't be picked here.</p><span class="pill wait">No preview yet</span></div></li>`).join('');
-    return `<div class="gal-head"><h2 class="sub">Template</h2>
+    return `<div class="gal-head"><h2 class="sub">Ember's templates</h2>
       ${keys ? `<div class="seg" role="group" aria-label="Which pages to preview">${['student', 'key'].map((v) => `<button data-act="variant" data-v="${v}" aria-pressed="${state.variant === v}">${v === 'student' ? 'Student' : 'Key'}</button>`).join('')}</div>` : ''}</div>
       <p class="lede">Real pages from Ember's templates, tinted for ${esc(course.name)}. Click a preview to see every page.</p>
       <ul class="tgrid">${cards}${none}</ul>`;

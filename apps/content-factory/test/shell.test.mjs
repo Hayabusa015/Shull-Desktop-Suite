@@ -2284,3 +2284,217 @@ test('Curriculum board: drag a section to another unit, review the exact change,
   await page.close();
 });
 
+
+test('Your own template: started from a page he likes, changed, saved, chosen, and the job is laid out by it', { skip: ww ? false : 'no WorkWork checkout' }, async () => {
+  const home = freshHome(), settingsDir = join(home, '.config', 'shull-content-factory');
+  const outbox = join(home, 'Documents', 'Shull', 'Content Factory Outbox');
+  mkdirSync(settingsDir, { recursive: true });
+  mkdirSync(outbox, { recursive: true });
+  await fs.writeFile(join(settingsDir, 'settings.json'), JSON.stringify({ workwork: ww, setupDone: true, claude: join(here, 'fixtures', 'fake-claude.mjs') }));
+  const { page, errors } = await open({ home, planner: true, viewport: { width: 1440, height: 900 }, fake: { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, '^git .*(fetch origin|merge --ff-only)': { stdout: 'Already up to date.' } } });
+  const templates = () => page.evaluate(() => [...window.__db.docs].filter(([k]) => k.includes('/make/templates/')).map(([k, v]) => ({ k, ...v })));
+  await go(page, 'create');
+  await page.locator('.cchip', { hasText: 'Physics' }).click();
+  await page.locator('.ucard', { hasText: 'U1' }).first().click();
+  await page.locator('.sec', { has: page.locator('.code:text-is("1.2")') }).click();
+  await page.locator('.sec', { has: page.locator('.code:text-is("1.3")') }).click();
+  await page.getByRole('heading', { name: "Ember's templates" }).waitFor();
+  await page.getByRole('button', { name: 'Make a template' }).click();
+
+  // The pages he can start from, his words on them, and the blank one last.
+  await page.getByRole('heading', { name: 'Start from a page you already like' }).waitFor();
+  const friction = page.locator('.tm-start', { hasText: 'P3.5' }).first();
+  await friction.locator('.pp').waitFor();
+  assert.ok(await page.locator('.tm-start').count() > 4, 'a card for each layout');
+  assert.match(await page.locator('.tm-start').last().textContent(), /Blank page/);
+  await shot(page, 'maker-start');
+  await friction.getByRole('button', { name: /Keep the layout/ }).click();
+
+  // The maker: seven problems on one page; pressing the drawing opens the piece.
+  await page.getByRole('heading', { name: 'Make a template' }).waitFor();
+  assert.match(await page.locator('#tm-bar').textContent(), /7 problems · \d+ points · 1 page/);
+  assert.match(await page.locator('#tm-fit').textContent(), /Fits on 1 page/);
+  await page.locator('.pp-g > button[aria-label="Change Problems"]').first().click();
+  const problems = page.locator('.tm-piece.open');
+  assert.match(await problems.textContent(), /Problems/);
+  await shot(page, 'maker-edit');
+  await problems.getByRole('button', { name: 'Fewer: How many' }).click();
+  await problems.getByRole('button', { name: 'Fewer: How many' }).click();
+  assert.match(await page.locator('#tm-bar').textContent(), /5 problems/);
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Fewer: How many', 'the keyboard keeps its place');
+  await page.locator('.tm-add').getByRole('button', { name: 'Fill-in table' }).click();
+  assert.match(await page.locator('.tm-piece.open').textContent(), /table/i);
+  // Without a name it can't be saved, and it says so.
+  await page.locator('[data-tm=name]').fill('');
+  assert.equal(await page.locator('[data-act=tm-save]').isDisabled(), true);
+  assert.match(await page.locator('.tm-why').textContent(), /name/i);
+  await page.locator('[data-tm=name]').fill('Friday <practice>');
+  await page.locator('[data-act=tm-pages][data-v="0"]').click();
+  await page.locator('[data-act=tm-save]').click();
+
+  // Back in Make: saved to his storage, on the page, chosen; every section gets a document of its own.
+  const card = page.locator('.tm-own', { hasText: 'Friday <practice>' });
+  await card.waitFor();
+  assert.ok((await card.getAttribute('class')).includes('chosen'));
+  const [stored] = await templates();
+  assert.match(stored.k, /^data\/users\/user_test\/make\/templates\/t[0-9a-z]+$/);
+  assert.equal(stored.blocks.find((b) => b.kind === 'questions').n, 5);
+  assert.doesNotMatch(JSON.stringify(stored.blocks), /coefficient/, 'the words stay behind');
+  assert.match(await page.locator('#main').textContent(), /Each section gets its own document, all laid out like “Friday <practice>”/);
+  assert.equal(await page.locator('.splitrow .seg').count(), 0);
+  assert.equal(await page.locator('.tcard.chosen').count(), 1, "Ember's own worksheet is not chosen too");
+  await shot(page, 'maker-chosen');
+
+  // Another course has its own; coming back, it is still chosen.
+  await page.locator('.cchip', { hasText: 'Geology' }).click();
+  await page.getByText('1 more for your other courses.').waitFor();
+  assert.equal(await page.locator('.tm-own').count(), 0);
+  await page.locator('.cchip', { hasText: 'Physics' }).click();
+  await card.waitFor();
+  await page.locator('.ucard', { hasText: 'U1' }).first().click();
+
+  await page.locator('.pickbar [data-act=generate]').click();
+  await page.locator('#qnow:not([hidden]) .qjtop').waitFor();
+  const [jobId] = (await fs.readdir(outbox)).filter((n) => /^[0-9A-Z]{26}$/.test(n)), dir = join(outbox, jobId);
+  const prompt = readFileSync(join(dir, 'prompt.md'), 'utf8'), plan = JSON.parse(readFileSync(join(dir, '.page-plan.json'), 'utf8'));
+  assert.match(prompt, /\n## Page plan\n/);
+  assert.match(prompt, /\.page-spec\./);
+  assert.ok(JSON.stringify(plan).includes('questions'));
+  const ticket = JSON.parse(readFileSync(join(dir, 'job.json'), 'utf8'));
+  assert.equal(ticket.template, 'worksheet');
+  assert.ok(ticket.resources.length === 2 && ticket.resources.every((r) => r.outputs.length >= 2), 'two sections, a sheet and a key each');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+/** Claude Code stands in and WorkWork is already up to date. */
+const OWN = { "fake-claude\\.mjs'? --version": { stdout: '2.1.4 (Claude Code)' }, '^git .*(fetch origin|merge --ff-only)': { stdout: 'Already up to date.' } };
+test('Your own templates: one changed on another computer is never overwritten', { skip: ww ? false : 'no WorkWork checkout' }, async () => {
+  const home = freshHome(), settingsDir = join(home, '.config', 'shull-content-factory');
+  mkdirSync(settingsDir, { recursive: true });
+  mkdirSync(join(home, 'Documents', 'Shull', 'Content Factory Outbox'), { recursive: true });
+  await fs.writeFile(join(settingsDir, 'settings.json'), JSON.stringify({ workwork: ww, setupDone: true, claude: join(here, 'fixtures', 'fake-claude.mjs') }));
+  const key = 'data/users/user_test/make/templates/tone', at0 = '2026-12-20T10:00:00.000Z';
+  const mine = { v: 1, kind: 'template', id: 'tone', course: 'geology', name: 'Rock review', pages: 0, blocks: [{ id: 'a', kind: 'directions' }, { id: 'b', kind: 'match', n: 5 }], from: null, updatedAt: at0 };
+  const { page, errors } = await open({ home, planner: true, seed: { [key]: mine }, fake: OWN });
+  await go(page, 'create');
+  await page.locator('.cchip', { hasText: 'Geology' }).click();
+  const card = (name) => page.locator('.tm-own', { has: page.getByRole('heading', { name, exact: true }) });
+  await card('Rock review').getByRole('button', { name: /^Change/ }).click();
+  await page.getByRole('heading', { name: 'Change this template' }).waitFor();
+  // Meanwhile, on the other PC …
+  await page.evaluate(([k, m]) => window.__db.docs.set(k, { ...m, name: 'Rock review (work)', updatedAt: '2026-12-21T10:00:00.000Z' }), [key, mine]);
+  await page.locator('[data-tm=name]').fill('Rock review (home)');
+  await page.locator('[data-act=tm-save]').click();
+  await page.getByText('This template was changed on another computer.').waitFor();
+  assert.equal(await page.evaluate((k) => window.__db.docs.get(k).name, key), 'Rock review (work)', 'the other copy is untouched');
+  await page.getByRole('button', { name: 'Save mine as new' }).click();
+  await card('Rock review (home)').waitFor();
+  assert.equal(await page.evaluate(() => [...window.__db.docs.keys()].filter((k) => k.includes('/make/templates/')).length), 2);
+  await card('Rock review (work)').waitFor();
+  assert.equal(await page.locator('.tm-own').count(), 2);
+  assert.equal(await page.locator('.tm-own.chosen').count(), 1);
+  // One made on the other computer shows up here without opening the window again.
+  await page.evaluate(([k, m]) => { window.__db.docs.set(k.replace('tone', 'ttwo'), { ...m, id: 'ttwo', name: 'From work' }); const now = Date.now; Date.now = () => now() + 90000; }, [key, mine]);
+  await go(page, 'queue');
+  await go(page, 'create');
+  await card('From work').waitFor();
+  // A save that doesn't go through says so and keeps what he made.
+  await card('From work').getByRole('button', { name: /^Change/ }).click();
+  await page.locator('[data-tm=name]').fill('From home');
+  await page.evaluate(() => { const d = window.__db.db.doc; window.__db.db.doc = (x) => ({ ...d(x), set: async () => { throw { code: 'unavailable' }; } }); });
+  await page.locator('[data-act=tm-save]').click();
+  await page.getByText("Your templates couldn't be reached just now.").waitFor();
+  assert.equal(await page.locator('[data-tm=name]').inputValue(), 'From home');
+  assert.equal(await page.locator('[data-act=tm-save]').isEnabled(), true);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('Your own templates: a blank page, and removing one asks first', { skip: ww ? false : 'no WorkWork checkout' }, async () => {
+  const home = freshHome(), settingsDir = join(home, '.config', 'shull-content-factory');
+  mkdirSync(settingsDir, { recursive: true });
+  mkdirSync(join(home, 'Documents', 'Shull', 'Content Factory Outbox'), { recursive: true });
+  await fs.writeFile(join(settingsDir, 'settings.json'), JSON.stringify({ workwork: ww, setupDone: true, claude: join(here, 'fixtures', 'fake-claude.mjs') }));
+  const { page, errors } = await open({ home, planner: true, fake: OWN });
+  await go(page, 'create');
+  await page.locator('.cchip', { hasText: 'Chemistry' }).click();
+  await page.getByRole('button', { name: 'Make a template' }).click();
+  await page.getByRole('button', { name: 'Start blank' }).click();
+  await page.getByRole('heading', { name: 'Make a template' }).waitFor();
+  assert.equal(await page.locator('[data-act=tm-save]').isDisabled(), true, 'nothing to save yet');
+  await page.locator('[data-tm=name]').fill('Bell work');
+  for (const name of ['Problems', 'Match']) { const b = page.locator('.tm-add').getByRole('button', { name }); if (await b.count()) await b.first().click(); }
+  // Move the last piece up, by its button.
+  const names = () => page.locator('.tm-piece .tm-name b').allTextContents(), before = await names();
+  assert.ok(before.length >= 2);
+  await page.locator('[data-act=tm-pages][data-v="0"]').click();
+  // Two pages, each a whole sheet: the first is not squashed to make room for the second.
+  const sheets = await page.locator('#tm-paper .pp').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { shape: r.width / r.height, top: r.top, bottom: r.bottom }; }));
+  assert.equal(sheets.length, 2);
+  for (const s of sheets) assert.ok(Math.abs(s.shape - 17 / 22) < 0.01, `a sheet of paper: ${s.shape}`);
+  assert.ok(sheets[1].top > sheets[0].bottom);
+  await shot(page, 'maker-blank');
+  // Pressing a piece on the second page leaves the drawing there, and opens it in the list.
+  const drawn = () => page.locator('#tm-paper').evaluate((e) => e.scrollTop);
+  await page.locator('#tm-paper .pp').nth(1).locator('.pp-g > button').first().click();
+  assert.ok(await drawn() > 100, 'the drawing stays on the second page');
+  assert.equal(await page.locator('.tm-piece.open').count(), 1);
+  await page.locator('[data-act=tm-save]').click();
+  const card = page.locator('.tm-own', { hasText: 'Bell work' });
+  await card.waitFor();
+  await card.getByRole('button', { name: /^Change/ }).click();
+  await page.getByRole('button', { name: 'Remove this template' }).click();
+  await page.getByText('Remove “Bell work”?').waitFor();
+  await page.getByRole('button', { name: 'Keep it' }).click();
+  await page.getByRole('button', { name: 'Remove this template' }).click();
+  await page.getByRole('button', { name: 'Remove', exact: true }).click();
+  await card.waitFor({ state: 'detached' });
+  const [doc] = await page.evaluate(() => [...window.__db.docs].filter(([k]) => k.includes('/make/templates/')).map(([, v]) => v));
+  assert.equal(doc.removed, true, 'marked, never deleted');
+  assert.equal(await page.locator('.tcard.chosen').count(), 0);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('Your own templates: without Claude storage Make says so and still works', { skip: ww ? false : 'no WorkWork checkout' }, async () => {
+  const home = freshHome(), settingsDir = join(home, '.config', 'shull-content-factory');
+  mkdirSync(settingsDir, { recursive: true });
+  mkdirSync(join(home, 'Documents', 'Shull', 'Content Factory Outbox'), { recursive: true });
+  await fs.writeFile(join(settingsDir, 'settings.json'), JSON.stringify({ workwork: ww, setupDone: true, claude: join(here, 'fixtures', 'fake-claude.mjs') }));
+  const { page, errors } = await open({ home, fake: OWN });
+  await go(page, 'create');
+  await page.getByText('Your own templates are kept in your private Claude storage').waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Make a template' }).isDisabled(), true);
+  await page.locator('.tcard', { hasText: 'Worksheet / practice set' }).getByRole('button', { name: 'Choose' }).click();
+  await page.locator('.tcard.chosen', { hasText: 'Worksheet / practice set' }).waitFor();
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('Your own templates: a worksheet finished on this PC is the first page he can start from', { skip: ww ? false : 'no WorkWork checkout' }, async () => {
+  const home = freshHome(), settingsDir = join(home, '.config', 'shull-content-factory'), outbox = join(home, 'Documents', 'Shull', 'Content Factory Outbox');
+  mkdirSync(join(home, 'Library'));
+  const [older, done, unfinished] = seedJobs({ outbox, settingsDir, library: join(home, 'Library'), jobs: [{ state: 'filed', ago: 60 * 24 * 9, course: 'geology', sec: '4.1' }, { state: 'filed', ago: 60 * 24 * 3, course: 'geology', sec: '4.1' }, { state: 'interrupted', ago: 60 * 24 * 2, course: 'geology', sec: '4.1' }] });
+  const spec = (title) => { const d = JSON.parse(readFileSync(join(ww, 'templates/worksheet/specs/geo_u04_s04.1.json'), 'utf8')), c = d.sectionsContent[0]; c.title = title; c.priorKnowledge = { items: ['One reminder'] }; return JSON.stringify(d); };
+  await fs.writeFile(join(outbox, done, '.page-spec.r1.json'), `\uFEFF${spec('Mine from Tuesday')}`);
+  await fs.writeFile(join(outbox, older, '.page-spec.r1.json'), spec('Mine from last week'));
+  await fs.writeFile(join(outbox, unfinished, '.page-spec.r1.json'), '{"course": "geo');
+  await fs.writeFile(join(settingsDir, 'settings.json'), JSON.stringify({ workwork: ww, setupDone: true, claude: join(here, 'fixtures', 'fake-claude.mjs') }));
+  const { page, errors } = await open({ home, planner: true, fake: OWN });
+  await go(page, 'create');
+  await page.locator('.cchip', { hasText: 'Geology' }).click();
+  await page.getByRole('button', { name: 'Make a template' }).click();
+  await page.locator('.tm-start').first().waitFor();
+  assert.match(await page.locator('.tm-start h3').first().textContent(), /Mine from Tuesday/, 'the newest first');
+  assert.match(await page.locator('.tm-start').first().textContent(), /Same layout: G4\.1 Mine from last week/);
+  await page.locator('.tm-start').first().getByRole('button', { name: /Keep the layout/ }).click();
+  await page.getByText('Started from G4.1 Mine from Tuesday.').waitFor();
+  // Back to the pages, and out again: nothing was saved.
+  await page.getByRole('button', { name: 'Pick another page' }).click();
+  await page.getByRole('button', { name: 'New document' }).click();
+  await page.getByRole('heading', { name: 'New document' }).waitFor();
+  assert.equal(await page.evaluate(() => [...window.__db.docs.keys()].filter((k) => k.includes('/make/')).length), 0);
+  assert.deepEqual(errors, []);
+  await page.close();
+});

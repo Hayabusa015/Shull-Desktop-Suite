@@ -178,7 +178,7 @@ export function install(app) {
     const nk = `${course}:${unit}`, cur = state.notes[nk] ?? { overall: '', sections: {} }, said = lessonNote(lesson);
     state.sel = { course, unit }; keep('sel', state.sel);
     state.codes = { ...state.codes, [nk]: [code] }; keep('codes', state.codes);
-    if (family) { state.template = family; keep('template', family); state.exam = 'unit'; keep('exam', 'unit'); }
+    if (family) { state.template = family; keep('template', family); app.dropOwnTemplate(); state.exam = 'unit'; keep('exam', 'unit'); }
     if (said && !cur.sections?.[code]?.trim()) { state.notes = { ...state.notes, [nk]: { ...cur, sections: { ...cur.sections, [code]: said } } }; keep('notes', state.notes); }
     app.show('create');
   }

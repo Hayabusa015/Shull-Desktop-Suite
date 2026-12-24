@@ -101,7 +101,7 @@ export function install(app) {
     // Nothing yet: Create, with this section and template already chosen.
     state.sel = { course: course.slug, unit: unit.number }; keep('sel', state.sel);
     state.codes = { ...state.codes, [`${course.slug}:${unit.number}`]: [code] }; keep('codes', state.codes);
-    if (familyId) { state.template = familyId; keep('template', familyId); }
+    if (familyId) { state.template = familyId; keep('template', familyId); app.dropOwnTemplate(); }
     app.show('create');
   }
 

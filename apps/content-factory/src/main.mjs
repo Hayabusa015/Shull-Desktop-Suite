@@ -30,6 +30,7 @@ import { install as installQueuePage } from './views/queuepage.mjs';
 import { install as installReview } from './views/review.mjs';
 import { install as installUnitmap } from './views/unitmap.mjs';
 import { install as installLibrary } from './views/library.mjs';
+import { install as installMaker } from './views/maker.mjs';
 import { install as installGallery } from './views/gallery.mjs';
 import { install as installRules } from './views/rules.mjs';
 import { install as installPhone } from './views/phone.mjs';
@@ -92,7 +93,7 @@ import { install as installToday } from './views/today.mjs';
     planner: { session: null, ready: false, unavailable: null, scan: null, view: pref('plView', 'week'), date: null, editing: null, imp: null, stab: 'classes', settingsOpen: false, pop: null, drop: null, dragId: null, density: pref('plDensity', 'semi'), undo: null, busy: false, conflict: null, mine: null, notice: null, yearError: null, editError: null, draft: {} },
     zoom: null, pageSize: pref('pageSize', 'side'),
     remote: { store: null, opening: null, catalog: null, requests: [], status: null, sending: false, error: null },
-    gallery: null, variant: pref('variant', 'student'), template: pref('template', null), images: new Map(), pages: null,
+    gallery: null, variant: pref('variant', 'student'), template: pref('template', null), ownTemplate: pref('ownTemplate', null), images: new Map(), pages: null,
   };
 
   /** The page's shared context: the state, the helpers, and every part's functions (each view installs its own). */
@@ -485,6 +486,7 @@ import { install as installToday } from './views/today.mjs';
 
   /* ---------- the page's parts (src/views): each installs its functions on `app` ---------- */
   Object.assign(app, { $, COURSE_ICON, PDFJS, XTERM, appIcon, currentUnit, esc, icon, keep, readCourses, renderMain, renderStatus, renderTabs, show, showing, places, state, toast, noPack });
+  installMaker(app);
   installCreate(app);
   installWholeUnit(app);
 
@@ -492,6 +494,7 @@ import { install as installToday } from './views/today.mjs';
     const t = e.target;
     if (t.closest('.planner')) return; // the Planner reads its forms on save
     if (state.mode === 'phone') { phoneInput(t); return; }
+    if (app.makerInput(t)) return;
     if (t.dataset.reviewNote !== undefined) { state.reviewNote[t.dataset.reviewNote] = t.value; return; }
     if (t.dataset.maptype !== undefined) { const set = new Set(state.hiddenTypes); t.checked ? set.delete(t.dataset.maptype) : set.add(t.dataset.maptype); state.hiddenTypes = [...set]; keep('hiddenTypes', state.hiddenTypes); forgetMapSignature(); refreshMap(); return; }
     if (t.id === 'libtext') { state.libFilter = { ...state.libFilter, text: t.value }; const ul = $('#liblist'); if (ul && state.library?.ok) ul.innerHTML = libraryRows(); return; }
@@ -759,7 +762,7 @@ import { install as installToday } from './views/today.mjs';
       b.setAttribute('aria-busy', 'true');
     }
     try {
-      if (await app.todayAct(act, b) || await app.queueAct(act, b)) return;
+      if (await app.todayAct(act, b) || await app.queueAct(act, b) || await app.makerAct(act, b)) return;
       if (act === 'status') { show(b.dataset.screenId); return; }
       if (app.filesAct(act) || await app.checkAct(act)) return;
       if (await plannerAct(act, b)) return;
@@ -805,7 +808,8 @@ import { install as installToday } from './views/today.mjs';
       } else if (act === 'variant') {
         state.variant = b.dataset.v; keep('variant', state.variant); renderMain(); loadPreviews();
       } else if (act === 'pick') {
-        state.template = state.template === b.dataset.fam ? null : b.dataset.fam; keep('template', state.template);
+        const on = state.template === b.dataset.fam && b.getAttribute('aria-pressed') === 'true';
+        state.template = on ? null : b.dataset.fam; keep('template', state.template); app.dropOwnTemplate();
         state.split = null; keep('split', null); renderMain();
       } else if (act === 'course') {
         const c = courseList(state.pack).find((x) => x.slug === b.dataset.c);
@@ -862,6 +866,7 @@ import { install as installToday } from './views/today.mjs';
       } else if (act === 'generate-exam') {
         await generateExam();
       } else if (act === 'exam-mode') {
+        state.maker.screen = null;
         state.exam = b.dataset.v; keep('exam', state.exam); state.promptEdit = null; renderMain(); if (!isExam()) loadPreviews();
       } else if (act === 'xtick') {
         const { course } = currentUnit();
@@ -875,6 +880,7 @@ import { install as installToday } from './views/today.mjs';
         const j = currentExams(course).find((x) => x.kindId === b.dataset.k);
         await copyText(j?.prompt ?? '').then(() => toast('Prompt copied.'), () => toast("Couldn't copy. Select the text and copy it."));
       } else if (act === 'map-exam') {
+        state.maker.screen = null;
         state.exam = b.dataset.v; keep('exam', state.exam); state.promptEdit = null;
         app.show('create');
       } else if (act === 'xunit' || act === 'xsec' || act === 'xnone') {

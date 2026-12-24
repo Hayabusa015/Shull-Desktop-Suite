@@ -219,3 +219,26 @@ test("the plans' limits show at the foot of the menu, and a press reads them aga
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 });
+
+test('the template maker reflows with every kind of piece on the page, and its drawn pages hold their pieces', async () => {
+  const { page, errors } = await open();
+  try {
+    await go(page, 'create');
+    await page.getByRole('button', { name: 'Make a template' }).click();
+    await page.locator('[data-act=tm-course][data-c=chemistry]').click();
+    await fits(page, 'start');
+    await page.getByRole('button', { name: 'Start blank' }).click();
+    // Every piece it offers, once.
+    for (const k of await page.locator('[data-act=tm-add]').evaluateAll((els) => els.map((e) => e.dataset.k))) await page.locator(`[data-act=tm-add][data-k=${k}]`).click();
+    for (const [width, height] of [[1360, 860], [1024, 800], [800, 700], [560, 800], [390, 800], [320, 800]]) {
+      await page.setViewportSize({ width, height });
+      await fits(page, `maker ${width}`);
+      await capture(page, `maker-${width}`);
+    }
+    await page.setViewportSize({ width: 1360, height: 860 });
+    // What is drawn takes the room the count gives it: nothing reaches the footer of its page.
+    const past = await page.locator('#tm-paper .pp').evaluateAll((pages) => pages.map((p) => p.querySelector('.pp-body').getBoundingClientRect().bottom - p.querySelector('.pp-foot').getBoundingClientRect().top));
+    assert.ok(past.length >= 2 && past.every((d) => d < 12), `past the footer by ${past}`);
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+});

@@ -24,11 +24,13 @@ export function install(app) {
     if (!state.pack) {
       return `<h1 class="page-title">New document</h1>${noPack()}`;
     }
+    if (state.maker.screen) return app.makerView();
     const { course, unit } = currentUnit();
     if (!unit) return '<h1 class="page-title">New document</h1><p class="lede">No units were found in Ember.</p>';
     if (isExam()) return `<div data-course="${course.slug}">${createHead()}${examView(course)}</div>`;
     if (state.exam === 'whole') return `<div data-course="${course.slug}">${createHead()}${unitView(course, unit)}${app.wholeView(course, unit)}</div>`;
     return `<div data-course="${course.slug}">${createHead()}
+      ${app.ownView(course)}
       ${galleryView(course)}
       ${unitView(course, unit)}
       ${sectionsView(course, unit)}
@@ -46,7 +48,11 @@ export function install(app) {
 
   const exists = () => (state.library?.ok ? indexLibrary(state.library.resources) : null);
   const codesFor = (course, unit) => validCodes(unit, state.codes[`${course.slug}:${unit.number}`]);
-  const familyName = () => state.gallery?.families?.find((f) => f.id === state.template)?.name ?? null;
+  /** The template of his own the job is laid out by (views/maker.mjs), and what the chosen template is called. */
+  const own = (course) => app.ownTemplate(course);
+  const familyName = (course) => own(course)?.name ?? state.gallery?.families?.find((f) => f.id === state.template)?.name ?? null;
+  /** A template of his is one page's layout, so every section has a document of its own. */
+  const splitNow = (course) => (own(course) ? 'each' : splitFor(state.template, state.split));
 
   const courseChips = (course) => courseList(state.pack).map((c) => `<button class="cchip" data-course="${c.slug}" data-act="course" data-c="${c.slug}" aria-pressed="${c.slug === course.slug}">${icon(COURSE_ICON[c.slug], { size: 16, duo: true })}${esc(c.name)}</button>`).join('');
 
@@ -210,7 +216,7 @@ export function install(app) {
   function sectionsView(course, unit) {
     const ex = exists();
     const codes = codesFor(course, unit);
-    const split = splitFor(state.template, state.split);
+    const split = splitNow(course), mine = own(course);
     const tiles = unit.sections.map((s, i) => {
       const on = codes.includes(s.code);
       const have = ex?.section.get(`${course.slug}:${unit.number}:${s.code}`) ?? [];
@@ -226,9 +232,9 @@ export function install(app) {
       <div class="selbtns"><button class="btn" data-act="all-sections">Select all</button><button class="btn" data-act="no-sections" ${codes.length ? '' : 'disabled'}>Clear</button></div></div>
       <p class="lede">${esc(unit.title)}. Click several. ${lib?.ok ? '' : esc(lib?.problem ?? 'Loading what already exists…')}</p>
       <ul class="sections">${tiles}</ul>
-      ${codes.length > 1 ? `<div class="splitrow"><span>${codes.length} sections chosen. Make</span>
+      ${mine && codes.length > 1 ? `<p class="lede">Each section gets its own document, all laid out like “${esc(mine.name)}”.</p>` : codes.length > 1 ? `<div class="splitrow"><span>${codes.length} sections chosen. Make</span>
         <div class="seg" role="group" aria-label="One document or one per section">${[['combined', 'One document covering them all'], ['each', 'One document per section']].map(([v, l]) => `<button data-act="split" data-v="${v}" aria-pressed="${split === v}">${l}</button>`).join('')}</div>
-        <span class="muted">${state.split ? 'Your choice' : familyName() ? `${esc(familyName())} usually ${split === 'combined' ? 'covers them in one document' : 'makes one per section'}` : 'Choose a template for a sensible default'}</span></div>` : ''}`;
+        <span class="muted">${state.split ? 'Your choice' : familyName(course) ? `${esc(familyName(course))} usually ${split === 'combined' ? 'covers them in one document' : 'makes one per section'}` : 'Choose a template for a sensible default'}</span></div>` : ''}`;
   }
 
   /* ---------- reference documents: files Matt attaches for a job to build from (create/refs.mjs) ---------- */
@@ -302,6 +308,9 @@ export function install(app) {
   const notesFor = (course, unit) => state.notes[notesKey(course, unit)] ?? { overall: '', sections: {} };
   const chosenFamily = () => state.gallery?.families?.find((f) => f.id === state.template) ?? null;
 
+  /** The options that apply: a template of his already says how long the sheet is. */
+  const defsFor = (familyId, course) => optionsFor(familyId).filter((d) => !(d.id === 'length' && own(course)));
+
   function jobView(course, unit) {
     const family = chosenFamily();
     const codes = codesFor(course, unit);
@@ -322,7 +331,7 @@ export function install(app) {
       <p class="lede">Anything you write here goes to the selected AI in the prompt. Ember's own rules still decide what is allowed.</p>
       <label class="opt wide"><span>Notes for the whole job</span><textarea data-note="overall" rows="3" placeholder="e.g. keep it to one page, tie it to last week's lab">${esc(n.overall)}</textarea></label>
       <div class="secnotes">${sections.map((s) => `<label class="opt"><span><b>${esc(s.code)}</b> ${esc(s.title)}</span><textarea data-note="${esc(s.code)}" rows="2" placeholder="Notes for this section (optional)">${esc(n.sections?.[s.code] ?? '')}</textarea></label>`).join('')}</div>
-      ${optionsFor(family.id).length ? `<div class="optgrid">${optionsFor(family.id).map(control).join('')}</div>` : ''}
+      ${defsFor(family.id, course).length ? `<div class="optgrid">${defsFor(family.id, course).map(control).join('')}</div>` : ''}
       ${refsView(unitRefsKey(course, unit), templateType(family.id) === 'Study_Guide'
         ? 'Attach the finished test, and its key if you like. The study guide is built from it: it covers what the test covers, with new questions, and the key is only used to check it.'
         : 'Attach any document for the selected AI to build from, such as the finished test, your notes or last year\'s version.')}
@@ -335,13 +344,13 @@ export function install(app) {
   function currentJob(course, unit) {
     const family = chosenFamily();
     const codes = codesFor(course, unit);
-    const split = splitFor(state.template, state.split);
+    const split = splitNow(course), layout = own(course);
     const plan = planJob({ pack: state.pack, course, unit, codes, split, familyId: family.id, forms: state.forms, libreoffice: !!state.checks?.libreoffice?.ok });
     const outbox = state.checks?.outbox?.dir ?? '';
     const jobFolder = `${outbox}${state.sys?.sep ?? '/'}<job-id>`;
     const refs = refsFor(unitRefsKey(course, unit));
     const options = state.options[family.id] ?? {};
-    const optionDefs = optionsFor(family.id);
+    const optionDefs = defsFor(family.id, course);
     const pictureCap = cleanCap(state.settings?.pictureCap);
     // Pictures by Codex: only when WorkWork's list allows it for this template and Matt picked it. A deck's are
     // in the Studio look; any other document's in the picture style they picked (its words go to Codex).
@@ -350,11 +359,11 @@ export function install(app) {
     const pictures = wantsPictures(options) && optionDefs.some((d) => d.id === 'pictures') && (deck || style)
       ? { cap: pictureCap, ...(style ? { doc: true, style: style.id, styleName: style.name, styleText: style.text, ...(style.greyscale ? { greyscale: true } : {}) } : {}) } : null;
     const earlier = app.earlierFor({ course, unit, codes, type: templateFor(family.id)?.type });
-    const prompt = buildPrompt({ family, course, unit, plan, notes: notesFor(course, unit), options, optionDefs, jobFolder, refs, earlier, sep: state.sys?.sep ?? '/', pictureCap });
+    const prompt = buildPrompt({ family, course, unit, plan, notes: notesFor(course, unit), options, optionDefs, jobFolder, refs, earlier, sep: state.sys?.sep ?? '/', pictureCap, layout });
     const real = buildTicket({ plan, pack: state.pack, course, unit, familyId: family.id, jobId: '0'.repeat(26), createdAt: new Date().toISOString(), pulled: true, device: state.device });
     const shown = buildTicket({ plan, pack: state.pack, course, unit, familyId: family.id, jobId: '(assigned when you generate)', createdAt: '(set when you generate)', pulled: '(set when you generate)', device: state.device });
-    const problems = [...plan.problems, ...(plan.problems.length ? [] : checkTicket(real).map((p) => p.message))];
-    return { family, plan, prompt, shown, problems, split, refs, earlier, pictures };
+    const problems = [...[app.ownWaiting()].filter(Boolean), ...plan.problems, ...(plan.problems.length ? [] : checkTicket(real).map((p) => p.message))];
+    return { family, plan, prompt, shown, problems, split, refs, earlier, pictures, layout };
   }
 
   function previewView(course, unit) {
@@ -401,7 +410,7 @@ export function install(app) {
 
   function pickBar(course, unit) {
     const codes = codesFor(course, unit);
-    const sum = summary({ template: familyName(), course: course.name, unit: unit.number, codes, split: splitFor(state.template, state.split) });
+    const sum = summary({ template: familyName(course), course: course.name, unit: unit.number, codes, split: splitNow(course) });
     const missing = [!state.template && 'a template', !codes.length && 'at least one section'].filter(Boolean);
     return `<div class="pickbar${missing.length ? '' : ' ready'}" role="status" aria-live="polite">${
       missing.length ? `<span>Still to choose: ${missing.join(' and ')}.</span>` : `<span>${icon('check', { size: 16 })}${esc(sum.text)}</span>`

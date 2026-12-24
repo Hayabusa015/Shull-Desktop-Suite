@@ -140,7 +140,8 @@ export function startFrom(spec, i = 0) {
   if (sec.concept) add({ kind: 'remember', n: arr(sec.concept.keyIdeas).length }, { text: say(sec.concept.summary), items: arr(sec.concept.keyIdeas).map(cell) });
   const prior = sec.priorKnowledge ?? spec.priorKnowledge;
   if (prior) add({ kind: 'recall', n: arr(prior.items).length }, { items: arr(prior.items).map(cell) });
-  const eqs = arr(sec.equations ?? spec.equations).map((e) => [cell(e?.note), say(typeof e === 'string' ? e : e?.plain ?? (e?.lhs ? `${e.lhs} = ${e.num ?? ''}${e.den ? ` / ${e.den}` : ''}` : ''))]);
+  const apart = (v) => say(String(v).replace(/(?: |&nbsp;){2,}/g, '\u2003')); // two equations on one line stay apart
+  const eqs = arr(sec.equations ?? spec.equations).map((e) => [cell(e?.note), apart(typeof e === 'string' ? e : e?.plain ?? (e?.lhs ? `${e.lhs} = ${e.num ?? ''}${e.den ? ` / ${e.den}` : ''}` : ''))]);
   eqs.push(...arr(sec.equationGroups).flatMap((g) => arr(g.eqs).map((e, k) => [k ? '' : cell(g.label), cell(e)])));
   if (eqs.length) add({ kind: 'equations', n: eqs.length }, { items: eqs });
   if (sec.directions) add({ kind: 'directions' }, { text: say(sec.directions) });
@@ -265,7 +266,7 @@ function draw(b, w, course) {
   if (b.kind === 'label') return [{ is: b.kind, h: Math.max({ small: 21, medium: 28.6, large: 42 }[b.size], 2 + 4.3 * b.n), points: b.n, label: w?.label || 'LABEL THE PICTURE', text: w?.text ?? '', note: w?.note || 'PICTURE', n: b.n }];
   if (b.kind === 'picture') return [{ is: b.kind, h: { small: 22, medium: 36, large: 54 }[b.size], label: w?.label || 'LOOK AT THE PICTURE', note: w?.note || 'PICTURE' }];
   if (b.kind === 'blanks') {
-    const rows = each(b.n, (i) => (w?.rows?.[i] ? w.rows[i].map(([t, f]) => ({ t, f })) : [{ t: '', bar: true, f: 1 }, { t: '', bar: true, f: 1 }]));
+    const rows = each(b.n, (i) => (w?.rows?.[i] ? w.rows[i].map(([t, f]) => ({ t, f })) : [{ t: '', bar: 11, f: 1 }, { t: '', bar: 8, f: 1 }]));
     return [{ is: b.kind, h: 2 + 3.6 * b.n, points: rows.flat().filter((c) => c.f).length, label: w?.label || 'FILL IN THE BLANKS', rows }];
   }
   return [{ is: b.kind, h: 2 + b.n * (2.1 + 3.6 * b.each), points: b.n * 3, label: w?.label || 'REFLECTION', each: b.each, items: each(b.n, (i) => line(i)) }];

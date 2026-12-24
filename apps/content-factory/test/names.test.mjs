@@ -14,7 +14,7 @@ const PLACES = ['apps/content-factory/src', 'apps/content-factory/index.html', '
 const STAYS = {
   // what Claude Code and Codex are told, and what goes into a WorkWork record: WorkWork's own words
   'apps/content-factory/src/content/prompt.mjs': true, 'apps/content-factory/src/run/pictures.mjs': true, 'apps/content-factory/src/run/doccheck.mjs': true,
-  'apps/content-factory/src/create/standing.mjs': 2, 'apps/content-factory/src/create/exam.mjs': 1, 'apps/content-factory/src/create/revise.mjs': 2, 'apps/content-factory/src/create/wholeunit.mjs': 1,
+  'apps/content-factory/src/create/standing.mjs': 2, 'apps/content-factory/src/create/exam.mjs': 1, 'apps/content-factory/src/create/pageplan.mjs': 1, 'apps/content-factory/src/create/revise.mjs': 2, 'apps/content-factory/src/create/wholeunit.mjs': 1,
   'apps/content-factory/src/curriculum/knockon.mjs': 2, 'apps/content-factory/src/run/control.mjs': 3, 'apps/content-factory/src/run/runner.mjs': 2,
   // which is which
   'apps/content-factory/src/core/name.mjs': true,
