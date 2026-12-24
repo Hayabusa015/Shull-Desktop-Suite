@@ -550,10 +550,16 @@ import { install as installToday } from './views/today.mjs';
   let pulling = Promise.resolve();
   /** Bring the WorkWork folder up to date with GitHub: one after the other, for git can't do two things in one folder
    * at once, and never under a job that runs on it. */
-  function pullWork({ keep = false } = {}) {
+  function pull({ keep = false } = {}) {
     const next = () => (state.ctl?.busy ? { ok: false, busy: true, problem: 'A job is using Ember now. Bring it up to date once the job ends.' }
       : pullWorkWork(state.sys, state.checks.workwork.dir, { keep }));
     return (pulling = pulling.then(next).catch((e) => ({ ok: false, why: `${String(e?.message ?? e)}.`, problem: `Ember couldn't be brought up to date: ${String(e?.message ?? e)}` })));
+  }
+  /** The same, and the Sync screen has a line about what came of it: with the button for it when it needs a hand. */
+  async function pullWork() {
+    const had = state.pack?.commit, r = await pull();
+    if (!r.busy) sayWork(emberLine(r, had));
+    return r;
   }
   /** Nothing is being changed in that folder any more, and Claude Code has had two minutes for its own update. A job starts only then. */
   async function workStill() {
@@ -583,7 +589,7 @@ import { install as installToday } from './views/today.mjs';
     if (!state.checks.workwork.canPull) { sayWork(null); return; }
     sayWork({ state: 'wait', text: keep ? 'Bringing Ember up to date…' : 'Checking Ember…' });
     const had = state.pack?.commit;
-    const r = await pullWork({ keep });
+    const r = await pull({ keep });
     if (r.ok && r.commit !== had) await readWorkWork();
     sayWork(emberLine(r, had));
     if (!r.ok && !r.busy && !app.checkIsUp() && state.tab !== 'sync') toast(r.problem);

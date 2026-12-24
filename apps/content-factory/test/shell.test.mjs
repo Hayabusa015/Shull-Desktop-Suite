@@ -10,7 +10,7 @@ import { exec as execCb, spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { at, go, menu, pasted, workworkDir } from './helpers.mjs';
+import { at, go, menu, nothingNew, pasted, workworkDir } from './helpers.mjs';
 import { writeSession } from './fixtures/crewlog.mjs';
 import { answer, leave, seedJobs } from './fixtures/jobs.mjs';
 
@@ -58,8 +58,8 @@ async function open({ home, reducedMotion = 'reduce', permission = 'granted', fa
         // The stand-in Claude Code records no template check, so WorkWork's answer to it is a stand-in too.
         if (a.includes('check_factory_template')) return { stdout: 'Template check passed', stderr: '', code: 0, signal: null, truncated: false };
         for (const [re, r] of Object.entries(fake)) if (new RegExp(re).test(a)) return { stdout: '', stderr: '', code: 0, signal: null, truncated: false, ...r };
-        // The WorkWork these tests read is the one on this computer: the window must not bring that up to date.
-        if (/^git .*(fetch origin|merge --ff-only|rebase)/.test(a)) return { stdout: 'Already up to date.', stderr: '', code: 0, signal: null, truncated: false };
+        const still = nothingNew(a);
+        if (still) return { stderr: '', code: 0, signal: null, truncated: false, ...still };
         return new Promise((ok) => execCb(a, { cwd: b?.cwd, timeout: 20000 }, (e, stdout, stderr) => ok({ stdout, stderr, code: e ? (typeof e.code === 'number' ? e.code : 1) : 0, signal: null, truncated: false })));
       }
     }
@@ -606,8 +606,12 @@ test('Generate: the ticket is written, Claude Code runs in the terminal, Finishe
   assert.match(await page.locator('#qprog').textContent(), /so far/);
   // The course picture stays clear (Matt, 2026-12-23): the bar, the helpers and a question start under it.
   const underPicture = async (what) => {
-    const [pic, part] = await Promise.all(['#qnow .qjtop', what].map((s) => page.locator(s).first().boundingBox()));
-    assert.ok(part.y >= pic.y + pic.height, `${what} starts ${Math.round(pic.y + pic.height - part.y)}px up the picture`);
+    // Both in one go: this part of the page is drawn again while the job writes.
+    const up = await page.waitForFunction((w) => {
+      const [pic, part] = ['#qnow .qjtop', w].map((s) => document.querySelector(s)?.getBoundingClientRect());
+      return pic?.height && part?.height ? { px: Math.round(pic.bottom - part.top) } : null;
+    }, what).then((h) => h.jsonValue());
+    assert.ok(up.px <= 0, `${what} starts ${up.px}px up the picture`);
   };
   await underPicture('#qprog .prog');
   await page.waitForFunction(() => /Checking and finishing/.test(document.querySelector('#qprog')?.textContent ?? ''), null, { timeout: 15000 });

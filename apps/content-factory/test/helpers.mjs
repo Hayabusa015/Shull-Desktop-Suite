@@ -56,3 +56,8 @@ export async function pasted(page) {
   await page.keyboard.press('Control+v');
   return page.locator('#pasted').evaluate((t) => { t.remove(); return t.value; });
 }
+
+/** The WorkWork some tests read is the one on this computer: the window must not bring that up to date. What git would
+ * say to each step of that when there is nothing new; null for any other command. */
+export const nothingNew = (line) => (/^git .*(fetch origin|merge --ff-only|rebase)/.test(line) ? { stdout: 'Already up to date.' }
+  : /^git .*"HEAD\.\.\.@\{u\}"/.test(line) ? { stdout: '' } : null);

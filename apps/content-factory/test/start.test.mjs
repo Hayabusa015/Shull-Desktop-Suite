@@ -130,6 +130,17 @@ test('files changed on this PC that GitHub has newer ones of: kept beside WorkWo
     for (const f of mine) assert.deepEqual([readFileSync(join(folder, f), 'utf8'), readFileSync(join(pc.workwork, f), 'utf8')], [`made on this PC: ${f}`, `from GitHub: ${f}`]);
     await kept.locator('button', { hasText: 'Show it' }).click();
     await until('the folder is opened', () => page.evaluate((f) => window.__seen.opened.includes(f), folder));
+    // Another one later in the day, met by the Update button in Settings: the Sync screen has the way out then too.
+    writeFileSync(join(pc.workwork, mine[0]), 'changed here again');
+    writeFileSync(join(other, mine[0]), 'and on GitHub'); const last = pushed('and again');
+    await go(page, 'settings');
+    await page.locator('.thispc summary').first().click();
+    await page.locator('[data-act="pull"]').click();
+    await page.locator('#toast', { hasText: 'Press “Update Ember” on the Sync screen' }).waitFor();
+    await go(page, 'sync');
+    await page.locator('.syncpage li', { hasText: 'A file was changed here, and GitHub has a newer one.' }).locator('button').click();
+    await until('it is brought in', () => pc.head() === last);
+    assert.equal(readFileSync(join(pc.workwork, mine[0]), 'utf8'), 'and on GitHub');
     assert.deepEqual(errors.filter((e) => !/not in the stand-in/.test(e)), []);
     await page.close();
   } finally { pc.done(); }

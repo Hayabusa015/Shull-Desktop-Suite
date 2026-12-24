@@ -65,7 +65,8 @@ test('when both sides change the same lines nothing is changed and it says so', 
   const before = sh(pc, 'git rev-parse HEAD');
   const r = await pullWorkWork(sys(), pc);
   assert.equal(r.ok, false);
-  assert.match(r.problem, /change the same lines.*Nothing was changed/);
+  assert.match(r.problem, /change the same lines.*Nothing was changed\. Press “Update Ember”/);
+  assert.deepEqual([r.inTheWay, r.clash], [['a.txt'], undefined]);
   assert.equal(sh(pc, 'git rev-parse HEAD'), before);
   assert.equal(sh(pc, 'git status --porcelain'), '');
   assert.doesNotMatch(r.problem, /hint:/);
@@ -112,6 +113,8 @@ test('files on this PC that stand in the way are named, and left as they are', a
   assert.equal(readFileSync(join(pc, 'new.txt'), 'utf8'), 'made here\n');
 });
 
+/** No room on the disk for GitHub's version. */
+const full = (real) => ({ ...real, exec: (cmd, o) => (/ (merge --ff-only|rebase --autostash) /.test(cmd) ? Promise.resolve({ code: 1, stdout: '', stderr: 'error: unable to write file b.txt: No space left on device' }) : real.exec(cmd, o)) });
 const read = (dir, file) => readFileSync(join(dir, file), 'utf8');
 const beside = (pc) => join(dirname(pc), 'Ember - kept files');
 
@@ -177,6 +180,67 @@ test('the same goes for a computer with commits of its own', async () => {
   assert.deepEqual([read(r.kept.folder, 'a.txt'), read(r.kept.folder, 'new.txt')], ['changed here\n', 'made here\n']);
 });
 
+test('one changed file alone: the update, and an update that can\'t be done after all', async () => {
+  for (const no of [false, true]) {
+    const { other, pc } = setup(); who(pc);
+    commit(other, 'c.txt', 'c\n', 'c'); sh(other, 'git push -q origin main'); sh(pc, 'git pull -q');
+    put(pc, 'c.txt', 'changed here\n'); put(pc, 'staged.txt', 'staged here\n'); sh(pc, 'git add staged.txt');
+    commit(other, 'a.txt', 'theirs\n', 'hub edit'); commit(other, 'c.txt', 'theirs\n', 'hub c'); sh(other, 'git push -q origin main');
+    const r = await pullWorkWork(no ? full(sys()) : sys(), pc, { keep: true });
+    assert.equal(r.ok, !no, r.problem);
+    assert.equal(sh(pc, 'git status --porcelain'), no ? 'M c.txt\nA  staged.txt' : 'A  staged.txt');
+    assert.equal(sh(pc, 'git branch --show-current'), 'main');
+    assert.equal(read(pc, 'c.txt'), no ? 'changed here\n' : 'theirs\n');
+  }
+});
+
+test('names with signs in them: just that file is touched, and one a command line could trip over is left to git', async () => {
+  const { other, pc } = setup(); who(pc);
+  const mine = 'out/Naming [v2] – Übung.txt', near = 'out/Naming 2 – Übung.txt';
+  commit(other, mine, 'one\n', 'one'); commit(other, near, 'one\n', 'near'); sh(other, 'git push -q origin main'); sh(pc, 'git pull -q');
+  put(pc, mine, 'changed here\n'); put(pc, near, 'changed here, and not in the way\n');
+  commit(other, mine, 'theirs\n', 'hub'); sh(other, 'git push -q origin main');
+  const r = await pullWorkWork(sys(), pc, { keep: true });
+  assert.equal(r.ok, true, r.problem);
+  assert.deepEqual(r.kept.files, [mine]);
+  assert.deepEqual([read(r.kept.folder, mine), read(pc, mine), read(pc, near)], ['changed here\n', 'theirs\n', 'changed here, and not in the way\n']);
+
+  const odd = 'a $(git tag tripped).txt';
+  put(pc, odd, 'made here\n'); put(other, odd, 'hub\n'); sh(other, 'git add -A'); sh(other, 'git commit -q -m odd'); sh(other, 'git push -q origin main');
+  const left = await pullWorkWork(sys(), pc, { keep: true });
+  assert.deepEqual([left.ok, left.inTheWay], [false, undefined]);
+  assert.ok(left.why.includes(`a file that was changed or added on this computer: ${odd}. Nothing was changed.`), left.why);
+  assert.equal(read(pc, odd), 'made here\n');
+  assert.equal(sh(pc, 'git tag'), '');
+});
+
+test('at a word, commits that can\'t be combined with GitHub\'s make way too, and nothing in them is lost', async () => {
+  const { other, pc } = setup(); who(pc);
+  commit(other, 'c.txt', 'c\n', 'c'); commit(other, 'd.txt', 'd\n', 'd'); commit(other, 'gone.txt', 'g\n', 'g'); sh(other, 'git push -q origin main'); sh(pc, 'git pull -q');
+  sh(pc, 'git rm -q gone.txt'); sh(pc, 'git commit -q -m "deleted here"');
+  commit(pc, 'a.txt', 'mine\n', 'pc edit'); commit(pc, 'spec.json', '{}\n', 'job spec'); commit(pc, 'both.json', '{"mine":true}\n', 'the same new file');
+  put(pc, 'c.txt', 'changed here\n'); put(pc, 'd.txt', 'not in the way\n');
+  commit(other, 'a.txt', 'theirs\n', 'hub edit'); commit(other, 'both.json', '{"hub":true}\n', 'hub file'); commit(other, 'c.txt', 'theirs\n', 'hub c');
+  commit(other, 'gone.txt', 'theirs\n', 'hub changed what was deleted here'); sh(other, 'git push -q origin main');
+  const before = [sh(pc, 'git rev-parse HEAD'), sh(pc, 'git status --porcelain')], left = () => (existsSync(beside(pc)) ? readdirSync(beside(pc), { recursive: true, withFileTypes: true }).filter((d) => d.isFile()) : []);
+
+  // It can't be done after all: a copy that fails once the commits have been undone.
+  let copies = 0; const real = sys();
+  const no = await pullWorkWork({ ...real, copy: (a, b) => (++copies > 2 ? Promise.reject(new Error('ENOSPC')) : real.copy(a, b)) }, pc, { keep: true });
+  assert.deepEqual([no.ok, sh(pc, 'git rev-parse HEAD'), sh(pc, 'git status --porcelain')], [false, ...before]);
+  assert.deepEqual([read(pc, 'a.txt'), read(pc, 'both.json'), read(pc, 'c.txt'), existsSync(join(pc, 'gone.txt')), left()], ['mine\n', '{"mine":true}\n', 'changed here\n', false, []]);
+
+  const r = await pullWorkWork(sys(), pc, { keep: true });
+  assert.equal(r.ok, true, r.problem);
+  assert.equal(sh(pc, 'git rev-parse HEAD'), sh(other, 'git rev-parse HEAD'));
+  assert.deepEqual([read(pc, 'a.txt'), read(pc, 'both.json'), read(pc, 'c.txt'), read(pc, 'd.txt'), read(pc, 'spec.json')], ['theirs\n', '{"hub":true}\n', 'theirs\n', 'not in the way\n', '{}\n']);
+  assert.equal(read(pc, 'gone.txt'), 'theirs\n', 'GitHub has a newer one, and there was nothing here to keep');
+  assert.equal(sh(pc, 'git status --porcelain'), 'M d.txt\n?? spec.json');
+  assert.deepEqual(r.kept.files, ['a.txt', 'both.json', 'c.txt']);
+  assert.deepEqual(r.kept.files.map((f) => read(r.kept.folder, f)), ['mine\n', '{"mine":true}\n', 'changed here\n']);
+  assert.equal(left().length, 3, 'one copy of each');
+});
+
 test('when the update can\'t be done after all, everything is as it was', async () => {
   const { other, pc } = setup(); who(pc);
   commit(other, 'c.txt', 'c\n', 'c'); sh(other, 'git push -q origin main'); sh(pc, 'git pull -q');
@@ -184,9 +248,9 @@ test('when the update can\'t be done after all, everything is as it was', async 
   put(pc, 'c.txt', 'changed here\n'); put(pc, 'new.txt', 'made here\n'); put(pc, 'same.txt', 'same\n');
   commit(other, 'a.txt', 'theirs\n', 'hub edit'); commit(other, 'c.txt', 'theirs\n', 'hub c'); commit(other, 'new.txt', 'hub file\n', 'hub file'); commit(other, 'same.txt', 'same\n', 'same'); sh(other, 'git push -q origin main');
   const before = [sh(pc, 'git rev-parse HEAD'), sh(pc, 'git status --porcelain -uall')];
-  const r = await pullWorkWork(sys(), pc, { keep: true });
+  const r = await pullWorkWork(full(sys()), pc, { keep: true });
   assert.equal(r.ok, false);
-  assert.match(r.why, /change the same lines.*Nothing was changed/);
+  assert.match(r.why, /No space left on device/);
   assert.equal(r.kept, undefined);
   assert.deepEqual([sh(pc, 'git rev-parse HEAD'), sh(pc, 'git status --porcelain -uall')], before);
   assert.deepEqual(['c.txt', 'new.txt', 'same.txt'].map((f) => read(pc, f)), ['changed here\n', 'made here\n', 'same\n']);
@@ -204,6 +268,7 @@ test('a file that can\'t be copied stays, and so does everything else', async ()
     assert.deepEqual([sh(pc, 'git rev-parse HEAD'), sh(pc, 'git status --porcelain')], before);
     assert.deepEqual([read(pc, 'a.txt'), read(pc, 'new.txt')], ['changed here\n', 'made here\n']);
   }
+  assert.deepEqual(readdirSync(beside(pc), { recursive: true, withFileTypes: true }).filter((d) => d.isFile()), [], 'no copy that looks whole and isn\'t');
 });
 
 test('a file that is open in another program stops the update, and everything is as it was', async () => {

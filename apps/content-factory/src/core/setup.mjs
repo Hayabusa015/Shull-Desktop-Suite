@@ -167,16 +167,18 @@ async function onFiles(git, cmd, files) {
   return printed;
 }
 const inside = (sys, dir, file) => sys.join(dir, ...file.split('/'));
+const names = async (git, cmd) => { const r = await git(`-c core.quotePath=false ${cmd}`); return r.code === 0 ? r.stdout.split(/\r?\n/).filter(Boolean) : []; };
+/** What GitHub changed since this computer last had its version, and what the commits made here changed. */
+const FROM_GITHUB = 'diff --name-only --no-renames "HEAD...@{u}"', FROM_HERE = 'diff --name-only --no-renames "@{u}...HEAD"';
 
 /**
  * The files in the way of GitHub's version: changed or added on this computer without a commit, and changed on GitHub
  * since. Git doesn't write over those. `same`: with just what GitHub has in them now.
  */
 async function inTheWay(sys, git, dir) {
-  const names = async (cmd) => { const r = await git(`-c core.quotePath=false ${cmd}`); return r.code === 0 ? r.stdout.split(/\r?\n/).filter(Boolean) : []; };
-  const there = await names('diff --name-only --no-renames "HEAD...@{u}"');
+  const there = await names(git, FROM_GITHUB);
   if (!there.length) return [];
-  const here = new Set((await Promise.all([names('diff --name-only --no-renames HEAD'), names('ls-files --others --exclude-standard')])).flat());
+  const here = new Set((await Promise.all([names(git, 'diff --name-only --no-renames HEAD'), names(git, 'ls-files --others --exclude-standard')])).flat());
   const way = [];
   for (const f of there) if (here.has(f) && PLAIN.test(f) && (await sys.exists(inside(sys, dir, f)))) way.push(f);
   const mine = await onFiles(git, 'hash-object', way) ?? [];
@@ -219,7 +221,9 @@ async function makeWay(sys, git, dir, way, now = new Date()) {
         for (const f of own) if (!(await equal(f))) await sys.copy(inside(sys, kept, f), inside(sys, dir, f));
       } catch { return false; }
       // As they were: with GitHub's content, not committed.
-      return !!(await onFiles(git, 'checkout "@{u}"', same)) && !!(await onFiles(git, 'reset -q', same));
+      if (!(await onFiles(git, 'checkout "@{u}"', same)) || !(await onFiles(git, 'reset -q', same))) return false;
+      for (const f of own) if (await equal(f).catch(() => false)) await sys.remove(inside(sys, kept, f)).catch(() => {});
+      return true;
     },
   };
 }
@@ -233,6 +237,7 @@ async function makeWay(sys, git, dir, way, now = new Date()) {
  * `commit` is where the clone stands afterwards. `offline`: GitHub didn't answer, which needs nobody's hand.
  * `inTheWay`: files changed or added here that GitHub has a newer version of. They stay as they are and so does the
  * clone, until someone says `keep`: then they are copied beside it (`kept`: where, and which) and GitHub's come in.
+ * The same goes for commits that can't be replayed; what else is in them stays in the folder, not committed.
  */
 export async function pullWorkWork(sys, dir, { keep = false } = {}) {
   const git = (args, timeout) => run(sys, `git ${args}`, { cwd: dir, ...(timeout ? { timeout } : {}) });
@@ -263,17 +268,30 @@ export async function pullWorkWork(sys, dir, { keep = false } = {}) {
       return done(`Your ${ahead} local commit${ahead === 1 ? ' was' : 's were'} kept and put on top of GitHub's ${behind} new one${behind === 1 ? '' : 's'}.`);
     }
     await git('rebase --abort');
-    return stale(`this computer's ${ahead} commit${ahead === 1 ? '' : 's'} and GitHub's ${behind} new one${behind === 1 ? '' : 's'} change the same lines, so they weren't combined. Nothing was changed.`);
+    const [theirs, mine] = [await names(git, FROM_GITHUB), await names(git, FROM_HERE)], both = mine.filter((f) => theirs.includes(f));
+    const why = `this computer's ${ahead} commit${ahead === 1 ? '' : 's'} and GitHub's ${behind} new one${behind === 1 ? '' : 's'} change the same lines, so they weren't combined. Nothing was changed.`;
+    return both.length ? { ...ask(why, both), clash: true } : stale(why);
   };
-  const way = await inTheWay(sys, git, dir), own = way.filter((f) => !f.same).map((f) => f.name);
-  if (own.length && !keep) return stale(newerThere(own), { inTheWay: own, problem: `Ember isn't up to date: ${newerThere(own)} Press “Update Ember” on the Sync screen.` });
-  if (!way.length) return bringIn();
-  let made;
-  try { made = await makeWay(sys, git, dir, way); } catch (e) { return stale(`a file that was changed on this computer couldn't be copied: ${String(e?.message ?? e).replace(/[.\s]+$/, '')}. Nothing was changed.`); }
-  const r = (await made.clear()) ? await bringIn() : stale('git couldn\'t replace a file that was changed on this computer. It may be open in another program. Nothing was changed.');
-  if (r.ok) return made.kept ? { ...r, kept: { folder: made.kept, files: own } } : r;
-  if (await made.putBack()) return r;
-  return stale(`it stopped halfway. ${made.kept ? `What was changed on this computer is in ${made.kept}` : 'Press Sync now on the Sync screen'}.`);
+  const ask = (why, files) => stale(why, { inTheWay: files, problem: `Ember isn't up to date: ${why} Press “Update Ember” on the Sync screen.` });
+  const update = async () => {
+    const way = await inTheWay(sys, git, dir), own = way.filter((f) => !f.same).map((f) => f.name);
+    if (own.length && !keep) return ask(newerThere(own), own);
+    if (!way.length) return bringIn();
+    let made;
+    try { made = await makeWay(sys, git, dir, way); } catch (e) { return stale(`a file that was changed on this computer couldn't be copied: ${String(e?.message ?? e).replace(/[.\s]+$/, '')}. Nothing was changed.`); }
+    const r = (await made.clear()) ? await bringIn() : stale('git couldn\'t replace a file that was changed on this computer. It may be open in another program. Nothing was changed.');
+    if (r.ok) return made.kept ? { ...r, kept: { folder: made.kept, files: own } } : r;
+    if (await made.putBack()) return r;
+    return stale(`it stopped halfway. ${made.kept ? `What was changed on this computer is in ${made.kept}` : 'Press Sync now on the Sync screen'}.`);
+  };
+  const { clash, ...first } = await update();
+  if (!clash || !keep) return first;
+  // The commits are undone and their files stay: those make way like any other.
+  const [was, base] = [await git('rev-parse HEAD'), await git('merge-base HEAD "@{u}"')];
+  if (was.code !== 0 || base.code !== 0 || (await git(`reset -q ${base.out.trim()}`)).code !== 0) return first;
+  const again = await update();
+  if (!again.ok) await git(`reset -q ${was.out.trim()}`);
+  return again;
 }
 
 /**
