@@ -115,7 +115,7 @@ export function createControl({ sys, pty, where, saveQueue, queue, onChange = ()
     const provider = providerOf(opts.provider);
     const noted = ticket.resources?.every((r) => r.intent === 'new') ? withStanding(prompt, standing(ticket)) : prompt;
     const text = withNames(provider === 'claude' && opts.helperModels ? withHelperModels(noted, opts.helperModels) : noted);
-    const { dir } = await createJobFolder(sys, outbox, ticket, text, { copies: opts.copies ?? [], references: opts.references ?? [] });
+    const { dir } = await createJobFolder(sys, outbox, ticket, text, { copies: opts.copies ?? [], references: opts.references ?? [], pagePlan: opts.pagePlan ?? null });
     q = enqueue(q, ticket.jobId);
     const model = cleanModel(opts.model);
     if (provider === 'codex') q.runs[ticket.jobId] = { ...q.runs[ticket.jobId], provider };

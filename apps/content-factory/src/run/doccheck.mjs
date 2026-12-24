@@ -8,6 +8,8 @@
  *
  * `stop` problems send the job back to the creator once; `look` ones are only shown in Review. */
 
+import { PLAN_FILE } from '../create/pageplan.mjs';
+
 /** Both dot-named, so File Butler ignores them. */
 export const CHECK_SCRIPT = '.document-check.py';
 export const CHECK_RESULT = '.document-check.json';
@@ -102,7 +104,7 @@ def read_pdf(path):
             pages.append(page.get_text())
             if not pages[-1].strip() and not page.get_images() and not page.get_drawings():
                 blank.append(i)
-    return {"text": "\n".join(pages), "chars": chars, "off": off, "blank": blank}
+    return {"text": "\n".join(pages), "chars": chars, "off": off, "blank": blank, "pages": len(pages)}
 
 
 def tree(z, name):
@@ -166,10 +168,111 @@ def missing_words(source, pdf):
     return len(words), sorted(w for w in words if len(w) > 2 and w not in have)
 
 
+def words_of(value):
+    """The plain words of a spec's text: no tags, no subscript or fraction marks."""
+    if isinstance(value, dict):
+        value = value.get("head") or value.get("text") or ""
+    return re.findall(r"[A-Za-z]{4,}", re.sub(r"<[^>]*>|&\w+;|[_^]\{[^}]*\}|\[[^\]]*\|[^\]]*\]", " ", str(value or "")))
+
+
+def size(value):
+    return len(value) if isinstance(value, list) else int(value or 0)
+
+
+def plan_pieces(spec, sec):
+    """What one section of a worksheet's spec has on the page, in the pieces of a page plan (create/pageplan.mjs), and its words."""
+    own = lambda k: sec.get(k) or spec.get(k)
+    out, words = [], []
+    if sec.get("concept"):
+        out.append(("remember", size(sec["concept"].get("keyIdeas")), None))
+    if own("priorKnowledge"):
+        out.append(("recall", size(own("priorKnowledge").get("items")), None))
+    n = size(own("equations")) + sum(size(g.get("eqs")) for g in sec.get("equationGroups") or [])
+    if n:
+        out.append(("equations", n, None))
+    if sec.get("directions"):
+        out.append(("directions", None, None))
+    if sec.get("questions"):
+        out.append(("questions", size(sec["questions"]), None))
+        words += [w for q in sec["questions"] for w in words_of(q.get("prompt"))]
+    for b in sec.get("blocks") or []:
+        kind, n, cols = b.get("kind"), None, None
+        if kind == "table":
+            heads = b.get("headers") or b.get("columns") or []
+            n, cols = size(b.get("rows")) or size(b.get("rowLabels")), len(heads)
+            words += [w for h in heads for w in words_of(h)]
+        elif kind == "diagram":
+            kind, n = "label", int(b.get("labelSlots", 6))
+        elif kind in ("figure", "reference"):
+            kind = "picture"
+        elif kind in ("match", "sort", "plan", "reflection", "mc"):
+            field = {"match": "terms", "sort": "items", "plan": "rows", "reflection": "prompts", "mc": "items"}[kind]
+            kind, n = {"sort": "order", "plan": "blanks", "reflection": "lines"}.get(kind, kind), size(b.get(field))
+        out.append((kind, n, cols))
+        words += [w for f in ("label", "instruction") for w in words_of(b.get(f))]
+    return out, words
+
+
+def hold_to_plan(job, plan, line, made):
+    """The finished student pages against the template Matt laid out: (file, level, words) for each thing that is off."""
+    student = [(k, v) for k, v in made.items() if k[0] == "student"]
+    if not student:
+        return []
+    first, name = student[0][1][0], ".page-spec.%s.json" % line
+    try:
+        with open(os.path.join(job, name), encoding="utf-8-sig") as f:
+            spec = json.load(f)
+        sections = [plan_pieces(spec, s) for s in spec["sectionsContent"]]
+    except FileNotFoundError:
+        return [(first, "stop", f"The page plan can't be checked: {name} isn't in the job folder. Copy the spec this document was built from there.")]
+    except Exception:
+        return [(first, "stop", f"The page plan can't be checked: {name} isn't a worksheet spec. Copy the spec this document was built from there.")]
+    out, want = [], plan["pieces"]
+    top = ("remember", "recall", "equations", "directions", "questions")
+    label = {p["kind"]: p["name"] for p in plan["pieces"]}
+    called = lambda k: label.get(k) or plan.get("names", {}).get(k) or k
+    for i, (have, words) in enumerate(sections):
+        where = "" if len(sections) == 1 else f" (section {spec['sectionsContent'][i].get('code', i + 1)})"
+        said = lambda text: out.append((first, "stop", f"The template \"{plan['name']}\" {text}{where}."))
+        for kind in top:
+            w, h = next((p for p in want if p["kind"] == kind), None), next((x for x in have if x[0] == kind), None)
+            if w and not h:
+                said(f"has {called(kind)}, and this page doesn't")
+            elif h and not w:
+                said(f"has no {called(kind)}, and this page does")
+            elif w and kind == "equations" and h[1] > w["n"]:
+                said(f"has room for {w['n']} equations, and this page has {h[1]}")
+            elif w and kind != "equations" and w.get("n") is not None and w["n"] != h[1]:
+                said(f"asks for {w['n']} {w['word'][w['n'] != 1]}{'' if kind == 'questions' else ' in ' + w['name']}, and this page has {h[1]}")
+        low, got = [p for p in want if p["kind"] not in top], [x for x in have if x[0] not in top]
+        if [p["kind"] for p in low] != [x[0] for x in got]:
+            said("goes on with " + (", ".join(called(p["kind"]) for p in low) or "nothing more") + ", and this page has " + (", ".join(called(x[0]) for x in got) or "nothing more"))
+        else:
+            for w, (kind, n, cols) in zip(low, got):
+                if w.get("n") is not None and w["n"] != n:
+                    said(f"asks for {w['n']} {w['word'][w['n'] != 1]} in {w['name']}, and this page has {n}")
+                if w.get("cols") and cols != w["cols"]:
+                    said(f"asks for {w['cols']} columns in {w['name']}, and this page has {cols}")
+        # A count of a spec says nothing about a document made from another one.
+        text = flat(" ".join(v[1]["text"] for _, v in student))
+        gone = [w for w in words if flat(w) not in text]
+        if len(words) >= 5 and len(gone) > len(words) * 0.2:
+            out.append((first, "stop", f"{name} isn't the spec this document was built from: {', '.join(gone[:3])} and {len(gone) - 3} more of its words aren't in it. Copy the right one."))
+    most = plan.get("pages", 0) * len(sections)
+    for _, (file, d) in student:
+        if most and d.get("pages", 0) > most:
+            out.append((file, "stop", f"It runs to {d['pages']} pages, and the template \"{plan['name']}\" allows {most}."))
+    return out
+
+
 def check(job, root):
     with open(os.path.join(job, "job.json"), encoding="utf-8-sig") as f:
         ticket = json.load(f)
     r, course, found, looked = rules(root), ticket["course"], [], 0
+    plan = None
+    if os.path.isfile(os.path.join(job, "${PLAN_FILE}")):
+        with open(os.path.join(job, "${PLAN_FILE}"), encoding="utf-8-sig") as f:
+            plan = json.load(f)
     readers = {"pdf": read_pdf, "docx": read_docx, "pptx": read_pptx}
     for resource in ticket["resources"]:
         made = {}
@@ -215,6 +318,8 @@ def check(job, root):
             if gone:  # one or two can be a character the PDF spells differently
                 found.append({"file": twin[0], "kind": "stale", "level": "stop" if len(gone) >= 3 else "look",
                               "words": f"It doesn't match {name}: {len(gone)} of the {total} words and numbers there {'is' if len(gone) == 1 else 'are'} not in the PDF ({', '.join(gone[:5])}). Make the PDF again from the finished file."})
+        for file, level, words in hold_to_plan(job, plan, resource["line"], made) if plan else []:
+            found.append({"file": file, "kind": "plan", "level": level, "words": words})
     return {"looked": looked, "found": found}
 
 

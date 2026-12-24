@@ -7,6 +7,7 @@
 
 import { REFERENCE, refName } from '../create/refs.mjs';
 import { EARLIER } from '../create/earlier.mjs';
+import { PLAN_FILE } from '../create/pageplan.mjs';
 import { CHECK_RESULT } from './doccheck.mjs';
 import { APP } from '../core/name.mjs';
 import { modelKind } from '../content/catalog.mjs';
@@ -49,7 +50,7 @@ export { REFERENCE };
  * Refuses a folder that already exists, so a ticket is never written twice, and never replaces a file.
  * @returns {{dir, ticketSha256}}
  */
-export async function createJobFolder(sys, outboxDir, ticket, prompt, { copies = [], references = [] } = {}) {
+export async function createJobFolder(sys, outboxDir, ticket, prompt, { copies = [], references = [], pagePlan = null } = {}) {
   if (!ULID.test(ticket.jobId)) throw new Error(`Not a job id: ${ticket.jobId}`);
   const dir = sys.join(outboxDir, ticket.jobId);
   if (await sys.exists(dir)) throw new Error(`A job folder ${ticket.jobId} already exists.`);
@@ -76,6 +77,7 @@ export async function createJobFolder(sys, outboxDir, ticket, prompt, { copies =
   const text = ticketText(ticket);
   await writeAtomic(sys, dir, FILES.ticket, text);
   await writeAtomic(sys, dir, FILES.prompt, prompt.endsWith('\n') ? prompt : `${prompt}\n`);
+  if (pagePlan) await writeAtomic(sys, dir, PLAN_FILE, `${JSON.stringify(pagePlan, null, 2)}\n`);
   for (const folder of COPY_FOLDERS) {
     const these = copies.filter((c) => (c.folder ?? CURRENT) === folder);
     if (!these.length) continue;

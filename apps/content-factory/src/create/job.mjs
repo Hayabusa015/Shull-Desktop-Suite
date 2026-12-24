@@ -12,6 +12,7 @@ import { referenceLines } from './refs.mjs';
 import { earlierLines } from './earlier.mjs';
 import { wantsPictures, pictureJobLines, docPictureJobLines, studioJobLines, deckLook, pickedStyle } from '../run/pictures.mjs';
 import { defaultLook, startStyle, pictureStyles } from '../content/templates.mjs';
+import { WORKSHEET, planLines, specLines } from './pageplan.mjs';
 
 /**
  * The picture style a job's Codex pictures are made in (SHULL-CHG-0190): {id, name, hint, text} for a document
@@ -94,9 +95,10 @@ export function buildTicket({ plan, pack, course, unit, familyId, jobId, created
  * expected files and what done means. It starts at the Overseer, WorkWork's own rule for every
  * classroom deliverable (plan §7). `more` is extra lines before the tail (a whole unit says where the job sits).
  * `earlier` are the filed documents it builds on (create/earlier.mjs).
+ * `layout` is a template Matt laid out himself (create/pageplan.mjs), for a worksheet.
  * `refs` are the reference documents Matt attached ({name}); a study guide is built from the test it prepares for.
  */
-export function buildPrompt({ family, course, unit, plan, notes = {}, options = {}, optionDefs = [], jobFolder, more = [], refs = [], earlier = [], sep = '/', pictureCap = null }) {
+export function buildPrompt({ family, course, unit, plan, notes = {}, options = {}, optionDefs = [], jobFolder, more = [], refs = [], earlier = [], sep = '/', pictureCap = null, layout = null }) {
   const tpl = templateFor(family.id);
   // A slide deck's look (SHULL-CHG-0189): WorkWork's default look, or Matt's pick when it offers one. Read from
   // WorkWork's list, not from optionDefs, so a whole unit's deck (which passes no options) gets it too.
@@ -139,6 +141,8 @@ export function buildPrompt({ family, course, unit, plan, notes = {}, options = 
   if (codex && deck) L.push(...pictureJobLines({ jobFolder, sep, cap: pictureCap }));
   else if (docStyle) L.push(...docPictureJobLines({ jobFolder, sep, cap: pictureCap, style: docStyle }));
   else if (studio) L.push(...studioJobLines({ jobFolder, sep }));
+  if (layout) L.push(...planLines(layout));
+  if (family.id === WORKSHEET) L.push(...specLines(plan.resources.map((r) => r.line)));
   L.push(...more);
   L.push(...promptTail({ course, skill: tpl.skill, folder, plan, jobFolder }));
   return L.join('\n');

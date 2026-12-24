@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, existsSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SCRIPT, CHECK_SCRIPT, CHECK_RESULT, checkCommand, readCheck, stopWords } from '../src/run/doccheck.mjs';
+import { PLAN_FILE, cleanBlocks, planFile, specFile } from '../src/create/pageplan.mjs';
 import { createControl } from '../src/run/control.mjs';
 import { emptyQueue, readJobFolder } from '../src/run/runner.mjs';
 import { runChecks } from '../src/review/review.mjs';
@@ -18,9 +19,11 @@ const has = (mod) => { try { execFileSync('python3', ['-c', `import ${mod}`], { 
 const skip = !ww ? 'no WorkWork checkout' : has('pymupdf') ? false : 'no PyMuPDF';
 
 /** Make one job folder from a small recipe and run the script the way the app does. */
-function look(files, course = 'physics') {
+function look(files, course = 'physics', plan = null, spec = null) {
   const dir = mkdtempSync(join(tmpdir(), "CF Matt's é "));
-  writeFileSync(join(dir, 'job.json'), JSON.stringify({ course, resources: [{ outputs: files.map((f) => ({ expectedName: f.name, role: f.role, format: f.name.split('.').pop() })) }] }));
+  if (plan) writeFileSync(join(dir, PLAN_FILE), JSON.stringify(planFile(plan)));
+  if (spec) writeFileSync(join(dir, specFile('r1')), typeof spec === 'string' ? spec : JSON.stringify(spec));
+  writeFileSync(join(dir, 'job.json'), JSON.stringify({ course, resources: [{ line: 'r1', outputs: files.map((f) => ({ expectedName: f.name, role: f.role, format: f.name.split('.').pop() })) }] }));
   writeFileSync(join(dir, 'recipe.json'), JSON.stringify(files));
   execFileSync('python3', ['-c', `
 import json, os, sys, zipfile
@@ -207,4 +210,34 @@ test('an answer from an earlier attempt is not shown for this one', async (t) =>
   writeFileSync(p, JSON.stringify({ ...JSON.parse(readFileSync(p)), attempt: 7 }));
   assert.equal((await f.job()).docCheck, null);
   assert.equal(stopWords(null), '');
+});
+
+/* ---------- a page Matt laid out (create/pageplan.mjs) ---------- */
+const QS = ['A cart rolls down the incline and stops', 'Predict which fossil sinks faster', 'Explain why copper conducts well'];
+const PLAN = { id: 't', name: 'Three and a table', course: 'chemistry', pages: 1, blocks: cleanBlocks([{ kind: 'remember', n: 2 }, { kind: 'questions', n: 3 }, { kind: 'table', n: 4, cols: 2, example: true }], 'chemistry') };
+const SPEC = () => ({ course: 'chemistry', sectionsContent: [{ code: '1.2', concept: { summary: 's', keyIdeas: ['a', 'b'] }, questions: QS.map((prompt) => ({ prompt })),
+  blocks: [{ kind: 'table', headers: ['Metal', 'Density'], blankCols: [], rows: [['Zinc', '7.1']] }, { kind: 'table', headers: ['Metal', 'Density'], blankCols: [1], rows: 4 }] }] });
+const PAGE = [...QS, 'Metal', 'Density', 'WORKED EXAMPLE Zinc 7.1'].map((text) => ({ text }));
+const held = (spec, pages = [PAGE], plan = PLAN) => look([{ name: 'a.pdf', role: 'student', pages }], 'chemistry', plan, spec).found.filter((p) => p.kind === 'plan').map((p) => (assert.equal(p.level, 'stop'), p.words));
+const but = (f) => { const s = SPEC(); f(s.sectionsContent[0]); return s; };
+
+test('a sheet is held to the page plan: what is on it, how much of it, in which order', { skip }, () => {
+  assert.deepEqual(held(SPEC()), []);
+  assert.deepEqual(held(but((s) => { s.questions.pop(); })), ['The template "Three and a table" asks for 3 problems, and this page has 2.']);
+  assert.deepEqual(held(but((s) => { delete s.concept; s.priorKnowledge = { items: ['x'] }; })), ['The template "Three and a table" has Remember box, and this page doesn\'t.', 'The template "Three and a table" has no What they already know, and this page does.']);
+  assert.deepEqual(held(but((s) => { s.blocks[1].rows = 5; s.blocks[1].headers.push('Colour'); })), ['The template "Three and a table" asks for 4 rows in Fill-in table, and this page has 5.', 'The template "Three and a table" asks for 2 columns in Fill-in table, and this page has 3.']);
+  assert.match(held(but((s) => { s.blocks.shift(); s.blocks.push({ kind: 'match', terms: ['a', 'b', 'c'] }); }))[0], /goes on with .*Fill-in table, and this page has Fill-in table, Match/);
+});
+
+test('a sheet that runs over its pages, or keeps the wrong spec or none, is stopped too', { skip }, () => {
+  assert.deepEqual(held(SPEC(), [PAGE, [{ text: LONG }]]), ['It runs to 2 pages, and the template "Three and a table" allows 1.']);
+  assert.deepEqual(held(SPEC(), [PAGE, [{ text: LONG }]], { ...PLAN, pages: 0 }), []);
+  assert.match(held(null)[0], /\.page-spec\.r1\.json isn't in the job folder/);
+  assert.match(held('not json')[0], /isn't a worksheet spec/);
+  assert.match(held(SPEC(), [[{ text: LONG }]])[0], /isn't the spec this document was built from/);
+});
+
+test('without a page plan nothing is asked of a sheet\'s layout, and a key is never held to it', { skip }, () => {
+  assert.deepEqual(held(null, [PAGE], null), []);
+  assert.deepEqual(look([{ name: 'k.pdf', role: 'key', pages: [PAGE, PAGE] }], 'chemistry', PLAN).found, []);
 });
