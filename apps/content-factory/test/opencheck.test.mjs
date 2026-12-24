@@ -1,7 +1,7 @@
 /* What the check says when the window opens (src/views/opencheck.mjs). The dialog itself is in filestab.test.mjs. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { headline, lines, settled } from '../src/views/opencheck.mjs';
+import { emberLine, headline, lines, settled } from '../src/views/opencheck.mjs';
 
 const ready = { state: 'ready' };
 const home = (x = {}) => ({ oneHome: true, open: true, folder: 'G:/SHULL Science', documents: 424, uploading: [], uploaded: 3, waiting: [], missingFolders: [], ...x });
@@ -70,6 +70,21 @@ test('WorkWork and Fenix itself have a line of their own, and only a real proble
   assert.ok(settled(with_({ state: 'ok', text: 'Ember is up to date' }), false));
   assert.ok(settled(with_({ state: 'note', text: 'GitHub didn’t answer' }), false));
   assert.equal(settled(with_({ state: 'bad', text: 'Ember couldn’t be brought up to date' }), true), false);
+});
+
+test('what came of bringing Ember up to date: files of this PC in its way need a hand, and are named', () => {
+  const say = (r) => { const l = emberLine({ ok: false, ...r }, 'aaa'); return [l.state, l.act?.[0]]; };
+  assert.deepEqual(say({ ok: true, commit: 'aaa' }), ['ok', undefined]);
+  assert.match(emberLine({ ok: true, commit: 'bbb' }, 'aaa').text, /was brought up to date/);
+  assert.deepEqual(say({ busy: true }), ['note', undefined]);
+  assert.deepEqual(say({ offline: true, why: 'no' }), ['note', undefined]);
+  assert.deepEqual(say({ why: 'fatal' }), ['bad', undefined]);
+  const way = emberLine({ ok: false, inTheWay: ['templates/a/b.json'], why: '' }, 'aaa');
+  assert.deepEqual([way.state, way.act[0], way.names], ['todo', 'ember-keep', ['b.json']]);
+  assert.match(way.more, /^A file was changed here, and GitHub has a newer one\./);
+  const kept = emberLine({ ok: true, commit: 'bbb', kept: { folder: 'C:\\K\\2026', files: ['a'] } }, 'aaa');
+  assert.deepEqual([kept.state, kept.act[0], kept.folder], ['note', 'ember-kept', 'C:\\K\\2026']);
+  assert.ok(kept.more.endsWith('C:\\K\\2026'));
 });
 
 test('while Fenix updates itself the check waits, however long it takes', () => {

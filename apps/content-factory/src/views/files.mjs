@@ -70,7 +70,7 @@ export function install(app) {
         saveSettings(state.sys, state.settings).catch(() => {});
         await theEngine().open();
         app.drawCheck();
-        if (!$('#opencheck').open) app.toast(state.updated.text, { tone: how === 'updated' ? 'ok' : 'info' });
+        if (!app.checkIsUp()) app.toast(state.updated.text, { tone: how === 'updated' ? 'ok' : 'info' });
         if (state.checks) state.checks.fileButler = await findFileButler(state.sys);
         app.renderMain();
       }).catch(app.fail);

@@ -36,7 +36,7 @@ import { install as installPhone } from './views/phone.mjs';
 import { install as installPlanner } from './views/planner.mjs';
 import { install as installFiles } from './views/files.mjs';
 import { install as installSearch } from './views/search.mjs';
-import { install as installOpenCheck } from './views/opencheck.mjs';
+import { install as installOpenCheck, emberLine } from './views/opencheck.mjs';
 import { install as installLimits } from './views/limits.mjs';
 import { install as installBoard } from './views/board.mjs';
 import { install as installToday } from './views/today.mjs';
@@ -550,9 +550,9 @@ import { install as installToday } from './views/today.mjs';
   let pulling = Promise.resolve();
   /** Bring the WorkWork folder up to date with GitHub: one after the other, for git can't do two things in one folder
    * at once, and never under a job that runs on it. */
-  function pullWork() {
+  function pullWork({ keep = false } = {}) {
     const next = () => (state.ctl?.busy ? { ok: false, busy: true, problem: 'A job is using Ember now. Bring it up to date once the job ends.' }
-      : pullWorkWork(state.sys, state.checks.workwork.dir));
+      : pullWorkWork(state.sys, state.checks.workwork.dir, { keep }));
     return (pulling = pulling.then(next).catch((e) => ({ ok: false, why: `${String(e?.message ?? e)}.`, problem: `Ember couldn't be brought up to date: ${String(e?.message ?? e)}` })));
   }
   /** Nothing is being changed in that folder any more, and Claude Code has had two minutes for its own update. A job starts only then. */
@@ -577,20 +577,16 @@ import { install as installToday } from './views/today.mjs';
   /** What the check at the start says about WorkWork (views/opencheck.mjs), or nothing. */
   function sayWork(line) { state.work = line; app.drawCheck(); }
 
-  /** When the window opens: what GitHub has comes in behind the copy on this computer, which can be used meanwhile. */
-  async function freshWorkWork() {
+  /** When the window opens: what GitHub has comes in behind the copy on this computer, which can be used meanwhile.
+   * `keep`: files changed on this computer that are in its way are kept beside it, at the press of the button for that. */
+  async function freshWorkWork({ keep = false } = {}) {
     if (!state.checks.workwork.canPull) { sayWork(null); return; }
-    sayWork({ state: 'wait', text: 'Checking Ember…' });
+    sayWork({ state: 'wait', text: keep ? 'Bringing Ember up to date…' : 'Checking Ember…' });
     const had = state.pack?.commit;
-    const r = await pullWork();
-    if (r.busy) { sayWork({ state: 'note', text: 'Ember waits until your job ends', more: 'Press Sync now on the Sync screen once it has.' }); return; }
+    const r = await pullWork({ keep });
     if (r.ok && r.commit !== had) await readWorkWork();
-    if (r.ok) sayWork({ state: 'ok', text: r.commit === had ? 'Ember is up to date' : 'Ember was brought up to date' });
-    else {
-      sayWork(r.offline ? { state: 'note', text: 'GitHub didn’t answer, so Ember wasn’t checked', more: 'The copy on this PC is used.' }
-        : { state: 'bad', text: 'Ember couldn’t be brought up to date', more: `${r.why} The copy on this PC is used.` });
-      if (!$('#opencheck').open && state.tab !== 'sync') toast(r.problem);
-    }
+    sayWork(emberLine(r, had));
+    if (!r.ok && !r.busy && !app.checkIsUp() && state.tab !== 'sync') toast(r.problem);
   }
 
   async function runChecks({ opening = false } = {}) {

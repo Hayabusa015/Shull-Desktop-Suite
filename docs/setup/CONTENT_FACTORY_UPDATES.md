@@ -4,7 +4,7 @@ Fenix (Content Factory in the repository) updates as one, by itself, when it ope
 
 - **The window** is an artifact installed as a desktop app (ADR-0022), so it has no installer and no updater of its own. Publishing a new version of the artifact is the update: the installed app on each PC moves to it by itself, the next time it's quiet. Nothing to download or click. After a new version the Claude app may ask once more to allow access to the computer; that question is the Claude app's own.
 - **File Butler**, the part near the clock, is brought along by the window (`src/files/update.mjs`). Every published window names the released File Butler that belongs to it, with the SHA-256 of its installer. When the window opens and finds an older one, it fetches that installer, checks it byte for byte, runs it without a window and waits until the new File Butler answers. When that can't be done, the one that's there goes on working and the opening check says so.
-- **WorkWork** is brought up to date from GitHub at every start too. A waiting job starts only after that.
+- **WorkWork** is brought up to date from GitHub at every start too. A waiting job starts only after that. When files changed on that PC are in the way, Fenix names them and waits: **Update Ember** first copies them to `Ember - kept files`, beside the WorkWork folder.
 
 The one thing that has to happen is the publish, and it always goes the same way.
 

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PC, servePage, launchBrowser, until } from '../e2e/pc.mjs';
-import { workworkDir } from './helpers.mjs';
+import { go, workworkDir } from './helpers.mjs';
 
 const ww = workworkDir(), skip = { skip: ww ? false : 'no WorkWork checkout' };
 const SHOT = process.env.SHOT_DIR;
@@ -97,6 +97,40 @@ test('Claude Code is brought up to date every time Fenix opens, for a new model 
     await lineOf(page, 'Claude Code couldn’t look for a new version').waitFor();
     assert.match(await lineOf(page, 'Claude Code').textContent(), /Version 2\.1\.9 on this PC is used/);
     await page.locator('#opencheck').waitFor({ state: 'hidden', timeout: 15000 });
+    await page.close();
+  } finally { pc.done(); }
+});
+
+test('files changed on this PC that GitHub has newer ones of: kept beside WorkWork at a press, and it is up to date', skip, async () => {
+  const pc = setUp('way'), had = pc.head();
+  const mine = ['templates/README.md', 'output/physics/u03/P Unit 3 Reference (mine).html'];
+  for (const f of mine) { mkdirSync(join(pc.workwork, f, '..'), { recursive: true }); writeFileSync(join(pc.workwork, f), `made on this PC: ${f}`); mkdirSync(join(other, f, '..'), { recursive: true }); writeFileSync(join(other, f), `from GitHub: ${f}`); }
+  const newer = pushed('two files both sides have');
+  try {
+    const { page, errors } = await pc.openWindow();
+    const line = lineOf(page, 'Ember');
+    await line.filter({ hasText: 'Ember isn’t up to date on this PC' }).waitFor();
+    assert.match(await line.innerText(), /2 files were changed here, and GitHub has newer ones/);
+    assert.match(await line.innerText(), /P Unit 3 Reference \(mine\)\.html\nREADME\.md/);
+    await page.locator('#opencheck li', { hasText: 'Google Drive is open' }).waitFor();
+    await shot(page, 'start-in-the-way');
+    assert.equal(await page.locator('#toast').isVisible(), false, 'what the check says needs no notice as well');
+    assert.equal(pc.head(), had);
+    // It waits for a hand, and the Sync screen has the same button.
+    await page.locator('#opencheck button', { hasText: 'Continue' }).click();
+    await go(page, 'sync');
+    await page.locator('.syncpage button', { hasText: 'Update Ember' }).click();
+    const kept = page.locator('.syncpage li', { hasText: 'Ember was brought up to date' });
+    await kept.waitFor();
+    await shot(page, 'sync-kept');
+    assert.equal(pc.head(), newer);
+    await page.locator('#status', { hasText: `Ember ${newer.slice(0, 7)}` }).waitFor();
+    const folder = (await kept.innerText()).match(/is kept in (.*)/)[1];
+    assert.equal(join(folder, '..'), join(pc.workwork, '..', 'Ember - kept files'));
+    for (const f of mine) assert.deepEqual([readFileSync(join(folder, f), 'utf8'), readFileSync(join(pc.workwork, f), 'utf8')], [`made on this PC: ${f}`, `from GitHub: ${f}`]);
+    await kept.locator('button', { hasText: 'Show it' }).click();
+    await until('the folder is opened', () => page.evaluate((f) => window.__seen.opened.includes(f), folder));
+    assert.deepEqual(errors.filter((e) => !/not in the stand-in/.test(e)), []);
     await page.close();
   } finally { pc.done(); }
 });

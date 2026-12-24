@@ -1,13 +1,15 @@
 name: update
 
 # Fenix updating File Butler by itself, on a real Windows machine, between released versions: no build, so it takes
-# minutes. windows.yml does the same with the installer it has just built.
+# minutes. windows.yml does the same with the installer it has just built. And WorkWork, with Windows' own git.
 on:
   push:
     paths:
       - apps/content-factory/src/files/update.mjs
       - apps/content-factory/src/files/engine.mjs
       - scripts/update-smoke.mjs
+      - apps/content-factory/src/core/setup.mjs
+      - apps/content-factory/test/pull.test.mjs
       - .github/workflows/update.yml
 
 permissions:
@@ -32,3 +34,14 @@ jobs:
         if: failure()
         shell: pwsh
         run: Get-Content (Join-Path $env:TEMP "shull-file-butler-startup.log") -ErrorAction SilentlyContinue
+
+  workwork:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: WorkWork is brought up to date, and what was changed on the PC is kept
+        run: node --test apps/content-factory/test/pull.test.mjs

@@ -44,6 +44,16 @@ function fileLines(files, home, { late = false, error = '', library = null }) {
     : { state: 'ok', text: 'Every unit and section has its folder' });
   return out;
 }
+/** What bringing Ember up to date came to (core/setup.mjs pullWorkWork), as a line. `had`: the version before it. */
+export function emberLine(r, had) {
+  const files = r.inTheWay?.length, one = files === 1;
+  if (r.busy) return { state: 'note', text: 'Ember waits until your job ends', more: 'Press Sync now on the Sync screen once it has.' };
+  if (r.kept) return { state: 'note', text: 'Ember was brought up to date', more: `What was changed on this PC is kept in ${r.kept.folder}`, act: ['ember-kept', 'Show it'], folder: r.kept.folder };
+  if (r.ok) return { state: 'ok', text: r.commit === had ? 'Ember is up to date' : 'Ember was brought up to date' };
+  if (r.offline) return { state: 'note', text: 'GitHub didn’t answer, so Ember wasn’t checked', more: 'The copy on this PC is used.' };
+  if (files) return { state: 'todo', text: 'Ember isn’t up to date on this PC', more: `${one ? 'A file was' : `${files} files were`} changed here, and GitHub has ${one ? 'a newer one' : 'newer ones'}. Updating keeps yours in a folder beside Ember.`, names: names(r.inTheWay), act: ['ember-keep', 'Update Ember'] };
+  return { state: 'bad', text: 'Ember couldn’t be brought up to date', more: `${r.why} The copy on this PC is used.` };
+}
 /** Nothing left for a person to do: documents still going up need no one, once the time is up. */
 export const settled = (list, late) => list.every((l) => l.state === 'ok' || l.state === 'note' || (late && l.state === 'wait'));
 
@@ -65,7 +75,7 @@ export function install(app) {
   const MARK = { note: () => icon('info', { size: 16 }), ok: () => icon('check', { size: 15 }), wait: () => '<i class="dotwait"></i>', bad: () => icon('warn', { size: 17 }), todo: () => icon('folder', { size: 17 }) };
 
   const rows = (list) => `<ul class="synclist" aria-live="polite">${[...list].sort((a, b) => ORDER[a.state] - ORDER[b.state]).map((l) => `<li data-state="${l.state}"><span class="cmark">${MARK[l.state]()}</span><div><strong>${esc(l.text)}</strong>${l.more ? `<p>${esc(l.more)}</p>` : ''}${l.names ? `<p>${l.names.map(esc).join('<br>')}</p>` : ''}</div>
-        ${l.act ? `<button type="button" class="btn primary press" data-act="${l.act[0]}">${esc(l.act[1])}</button>` : ''}</li>`).join('')}</ul>`;
+        ${l.act ? `<button type="button" class="btn${l.state === 'note' ? '' : ' primary'} press" data-act="${l.act[0]}">${esc(l.act[1])}</button>` : ''}</li>`).join('')}</ul>`;
   const top = (h, tag, under = '') => `<div class="synctop" data-tone="${h.tone}"><span class="syncmark">${h.tone === 'ok' ? icon('check', { size: 26 }) : h.tone === 'look' ? icon('warn', { size: 26 }) : icon('refresh', { size: 26 })}</span><div><${tag}>${h.text}</${tag}>${under}</div></div>`;
 
   function draw() {
@@ -133,8 +143,10 @@ export function install(app) {
     }
   }
 
+  let up = false; // the check is there, or on its way behind the wings: what it says needs no notice as well
   /** When the window opens: start File Butler and check. Nothing shows on a computer without it; Settings says that. */
-  async function openCheck() {
+  async function openCheck() { up = true; try { await check(); } finally { up = false; } }
+  async function check() {
     if (!state.sys || !state.desktop?.childProcess?.spawn) return;
     const files = app.filesEngine(), usable = await files.here();
     // One that is too old or too new for this window says so here, and the check goes on once that is put right.
@@ -156,6 +168,8 @@ export function install(app) {
   async function checkAct(act) {
     if (act === 'check-close') box.close();
     else if (act === 'sync-now') await syncNow();
+    else if (act === 'ember-keep') await app.freshWorkWork({ keep: true });
+    else if (act === 'ember-kept') await state.sys.open(state.work.folder);
     else if (act === 'check-home') { box.close(); app.show('onehome'); }
     else if (act === 'check-setup') { box.close(); app.show('files'); }
     else if (act === 'check-teaching') {
@@ -171,5 +185,5 @@ export function install(app) {
   box.addEventListener('click', (e) => { if (e.target === box) box.close(); });
   /** Google Drive answered: from here, or from File Butler's screens while they are open. */
   const checked = () => { at = Date.now(); };
-  Object.assign(app, { openCheck, checkAct, drawCheck: draw, openSync, renderSync, checked });
+  Object.assign(app, { openCheck, checkAct, checkIsUp: () => up, drawCheck: draw, openSync, renderSync, checked });
 }

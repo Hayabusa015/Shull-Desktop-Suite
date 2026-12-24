@@ -24,6 +24,7 @@ export function nodeSys({ home, platform = 'linux', fake = {} } = {}) {
     writeBytes: (p, b) => fs.writeFile(p, b),
     rename: (a, b) => fs.rename(a, b),
     copy: (a, b) => fs.copyFile(a, b),
+    remove: (p) => fs.rm(p, { force: true }),
     readdir: (p) => fs.readdir(p),
     mkdir: (p) => fs.mkdir(p, { recursive: true }),
     exec: (cmd, opts = {}) => {

@@ -1,6 +1,7 @@
 /* First-run setup (plan §4): find Claude Code, get WorkWork, connect File Butler, check Python and
  * LibreOffice. Every check takes `sys` (the desktop API, wrapped in host.mjs; a fake in tests) and
- * returns { ok, detail, problem, fix } in plain words. Nothing here deletes or overwrites anything. */
+ * returns { ok, detail, problem, fix } in plain words. Nothing here is written over or deleted that exists nowhere else:
+ * what makes way for GitHub's version of WorkWork is the same as that, or copied first (makeWay). */
 import { readIndex } from './connect.mjs';
 import { checkWorkWork, WORKWORK_URL } from './workwork.mjs';
 import { claudeConfigPath } from '../run/runner.mjs';
@@ -8,9 +9,9 @@ import { claudeConfigPath } from '../run/runner.mjs';
 const run = async (sys, cmd, opts = {}) => {
   try {
     const r = await sys.exec(cmd, { timeout: 20000, ...opts });
-    return { code: r.code, out: `${r.stdout ?? ''}\n${r.stderr ?? ''}`.trim() };
+    return { code: r.code, out: `${r.stdout ?? ''}\n${r.stderr ?? ''}`.trim(), stdout: r.stdout ?? '' };
   } catch (e) {
-    return { code: -1, out: String(e?.message ?? e) };
+    return { code: -1, out: String(e?.message ?? e), stdout: '' };
   }
 };
 const firstLine = (s) => s.split(/\r?\n/).find((l) => l.trim())?.trim() ?? '';
@@ -136,9 +137,91 @@ function gitReason(s) {
   if (at < 0) return `${gitMessage(s) || 'git gave no reason'}.`;
   if (!/would be overwritten/i.test(lines[at])) return `${lines[at].replace(/^(error|fatal):\s*/i, '').replace(/[.\s]+$/, '')}.`;
   // A second list can follow the first: files changed here, then files git doesn't know.
-  const files = lines.slice(at + 1).filter((l) => /^\t/.test(l)).map((l) => l.trim());
+  return newerThere(lines.slice(at + 1).filter((l) => /^\t/.test(l)).map((l) => l.trim()));
+}
+function newerThere(files) {
   const more = files.length > 3 ? ` and ${files.length - 3} more` : '';
   return `GitHub has a newer version of ${files.length === 1 ? 'a file that was' : `${files.length} files that were`} changed or added on this computer: ${files.slice(0, 3).join(', ')}${more}. Nothing was changed.`;
+}
+
+/** Names that are safe in quotes on every command line. A file with another one is left to git. */
+const PLAIN = /^[^"$`%!\\\x00-\x1f]+$/;
+/** Files for one git command at a time: Windows takes only so many characters. Never an empty one, which means all files to git. */
+function handfuls(files) {
+  const out = [];
+  let long = Infinity;
+  for (const f of files) {
+    if (long + f.length > 6000) { out.push([]); long = 0; }
+    out.at(-1).push(f); long += f.length + 3;
+  }
+  return out;
+}
+/** Run a git command on these files, by their exact names. @returns {Promise<string[]|null>} the lines it printed; null when it failed */
+async function onFiles(git, cmd, files) {
+  const printed = [];
+  for (const some of handfuls(files)) {
+    const r = await git(`-c core.quotePath=false --literal-pathspecs ${cmd} -- ${some.map((f) => `"${f}"`).join(' ')}`, 120000);
+    if (r.code !== 0) return null;
+    printed.push(...r.stdout.split(/\r?\n/).filter(Boolean));
+  }
+  return printed;
+}
+const inside = (sys, dir, file) => sys.join(dir, ...file.split('/'));
+
+/**
+ * The files in the way of GitHub's version: changed or added on this computer without a commit, and changed on GitHub
+ * since. Git doesn't write over those. `same`: with just what GitHub has in them now.
+ */
+async function inTheWay(sys, git, dir) {
+  const names = async (cmd) => { const r = await git(`-c core.quotePath=false ${cmd}`); return r.code === 0 ? r.stdout.split(/\r?\n/).filter(Boolean) : []; };
+  const there = await names('diff --name-only --no-renames "HEAD...@{u}"');
+  if (!there.length) return [];
+  const here = new Set((await Promise.all([names('diff --name-only --no-renames HEAD'), names('ls-files --others --exclude-standard')])).flat());
+  const way = [];
+  for (const f of there) if (here.has(f) && PLAIN.test(f) && (await sys.exists(inside(sys, dir, f)))) way.push(f);
+  const mine = await onFiles(git, 'hash-object', way) ?? [];
+  const theirs = new Map((await onFiles(git, 'ls-tree -r "@{u}"', way) ?? []).map((l) => l.match(/^\d+ \w+ (\w+)\t(.*)$/)).filter(Boolean).map(([, id, f]) => [f, id]));
+  return way.map((name, i) => ({ name, same: mine.length === way.length && mine[i] === theirs.get(name) }));
+}
+
+/** Beside the WorkWork folder: what was changed there on this computer when GitHub's version took its place. */
+const KEPT = 'Ember - kept files';
+/**
+ * Get those files ready to make way: every one that isn't the same as GitHub's is copied into a folder of its own beside
+ * WorkWork, and the copy compared. Nothing in WorkWork has changed yet.
+ * @returns {Promise<{ kept: string|null, clear: () => Promise<boolean>, putBack: () => Promise<boolean> }>}  the folder;
+ *   `clear` puts git's last version in their place, or nothing where git has none; `putBack` has it all as it was
+ */
+async function makeWay(sys, git, dir, way, now = new Date()) {
+  const own = way.filter((f) => !f.same).map((f) => f.name), same = way.filter((f) => f.same).map((f) => f.name);
+  const two = (n) => String(n).padStart(2, '0');
+  const kept = own.length ? sys.join(sys.dirname(dir), KEPT, `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())} ${two(now.getHours())}.${two(now.getMinutes())}.${two(now.getSeconds())}`) : null;
+  const equal = async (f) => (await sys.exists(inside(sys, dir, f))) && (await sys.readBase64(inside(sys, kept, f))) === (await sys.readBase64(inside(sys, dir, f)));
+  try {
+    for (const f of own) {
+      await sys.mkdir(sys.dirname(inside(sys, kept, f)));
+      await sys.copy(inside(sys, dir, f), inside(sys, kept, f));
+      if (!(await equal(f))) throw new Error(`the copy of ${f} isn't the same as the file`);
+    }
+  } catch (e) { for (const f of own) await sys.remove(inside(sys, kept, f)).catch(() => {}); throw e; }
+  return {
+    kept,
+    clear: async () => {
+      const all = way.map((f) => f.name), known = await onFiles(git, 'ls-tree -r --name-only HEAD', all);
+      if (!known) return false;
+      const added = all.filter((f) => !known.includes(f));
+      if (!(await onFiles(git, 'checkout HEAD', known)) || !(await onFiles(git, 'rm -q -f --cached --ignore-unmatch', added))) return false;
+      try { for (const f of added) await sys.remove(inside(sys, dir, f)); return true; } catch { return false; }
+    },
+    putBack: async () => {
+      try {
+        // One that is open in another program was never replaced, and can't be written now either.
+        for (const f of own) if (!(await equal(f))) await sys.copy(inside(sys, kept, f), inside(sys, dir, f));
+      } catch { return false; }
+      // As they were: with GitHub's content, not committed.
+      return !!(await onFiles(git, 'checkout "@{u}"', same)) && !!(await onFiles(git, 'reset -q', same));
+    },
+  };
 }
 
 /**
@@ -148,8 +231,10 @@ function gitReason(s) {
  * way `git pull --rebase` would; loose files are set aside and put back. Nothing is discarded or
  * pushed: if the replay can't finish it is undone (`git rebase --abort`) and the clone stays as it was.
  * `commit` is where the clone stands afterwards. `offline`: GitHub didn't answer, which needs nobody's hand.
+ * `inTheWay`: files changed or added here that GitHub has a newer version of. They stay as they are and so does the
+ * clone, until someone says `keep`: then they are copied beside it (`kept`: where, and which) and GitHub's come in.
  */
-export async function pullWorkWork(sys, dir) {
+export async function pullWorkWork(sys, dir, { keep = false } = {}) {
   const git = (args, timeout) => run(sys, `git ${args}`, { cwd: dir, ...(timeout ? { timeout } : {}) });
   const stale = (why, more) => ({ ok: false, why, problem: `Ember couldn't be brought up to date: ${why} The last copy is used.`, ...more });
   const done = async (detail) => { const r = await git('rev-parse HEAD'); return { ok: true, detail, commit: r.code === 0 ? r.out.trim() : null }; };
@@ -164,20 +249,31 @@ export async function pullWorkWork(sys, dir) {
   // A connection that says nothing for 20 seconds is given up; a slow one that goes on isn't.
   const fetched = await git('-c http.lowSpeedLimit=1000 -c http.lowSpeedTime=20 fetch origin', 120000);
   if (fetched.code !== 0) return stale(`GitHub couldn't be reached (${gitMessage(fetched.out) || 'no message'}).`, { offline: true });
-  const ff = await git('merge --ff-only "@{u}"', 120000);
-  if (ff.code === 0) return done(gitMessage(ff.out));
-  const counts = await git('rev-list --left-right --count "HEAD...@{u}"');
-  const [ahead, behind] = counts.code === 0 ? counts.out.trim().split(/\s+/).map(Number) : [NaN, NaN];
-  if (!(ahead > 0 && behind > 0)) return stale(gitReason(ff.out));
-  if ((await git('var GIT_COMMITTER_IDENT')).code !== 0) {
-    return stale(`this computer has ${ahead} commit${ahead === 1 ? '' : 's'} GitHub doesn't, and git doesn't know your name to replay ${ahead === 1 ? 'it' : 'them'}. In ${dir} run: git config user.name "Your Name" and git config user.email "you@users.noreply.github.com".`);
-  }
-  const rebased = await git('rebase --autostash "@{u}"', 120000);
-  if (rebased.code === 0) {
-    return done(`Your ${ahead} local commit${ahead === 1 ? ' was' : 's were'} kept and put on top of GitHub's ${behind} new one${behind === 1 ? '' : 's'}.`);
-  }
-  await git('rebase --abort');
-  return stale(`this computer's ${ahead} commit${ahead === 1 ? '' : 's'} and GitHub's ${behind} new one${behind === 1 ? '' : 's'} change the same lines, so they weren't combined. Nothing was changed.`);
+  const bringIn = async () => {
+    const ff = await git('merge --ff-only "@{u}"', 120000);
+    if (ff.code === 0) return done(gitMessage(ff.out));
+    const counts = await git('rev-list --left-right --count "HEAD...@{u}"');
+    const [ahead, behind] = counts.code === 0 ? counts.out.trim().split(/\s+/).map(Number) : [NaN, NaN];
+    if (!(ahead > 0 && behind > 0)) return stale(gitReason(ff.out));
+    if ((await git('var GIT_COMMITTER_IDENT')).code !== 0) {
+      return stale(`this computer has ${ahead} commit${ahead === 1 ? '' : 's'} GitHub doesn't, and git doesn't know your name to replay ${ahead === 1 ? 'it' : 'them'}. In ${dir} run: git config user.name "Your Name" and git config user.email "you@users.noreply.github.com".`);
+    }
+    const rebased = await git('rebase --autostash "@{u}"', 120000);
+    if (rebased.code === 0) {
+      return done(`Your ${ahead} local commit${ahead === 1 ? ' was' : 's were'} kept and put on top of GitHub's ${behind} new one${behind === 1 ? '' : 's'}.`);
+    }
+    await git('rebase --abort');
+    return stale(`this computer's ${ahead} commit${ahead === 1 ? '' : 's'} and GitHub's ${behind} new one${behind === 1 ? '' : 's'} change the same lines, so they weren't combined. Nothing was changed.`);
+  };
+  const way = await inTheWay(sys, git, dir), own = way.filter((f) => !f.same).map((f) => f.name);
+  if (own.length && !keep) return stale(newerThere(own), { inTheWay: own, problem: `Ember isn't up to date: ${newerThere(own)} Press “Update Ember” on the Sync screen.` });
+  if (!way.length) return bringIn();
+  let made;
+  try { made = await makeWay(sys, git, dir, way); } catch (e) { return stale(`a file that was changed on this computer couldn't be copied: ${String(e?.message ?? e).replace(/[.\s]+$/, '')}. Nothing was changed.`); }
+  const r = (await made.clear()) ? await bringIn() : stale('git couldn\'t replace a file that was changed on this computer. It may be open in another program. Nothing was changed.');
+  if (r.ok) return made.kept ? { ...r, kept: { folder: made.kept, files: own } } : r;
+  if (await made.putBack()) return r;
+  return stale(`it stopped halfway. ${made.kept ? `What was changed on this computer is in ${made.kept}` : 'Press Sync now on the Sync screen'}.`);
 }
 
 /**
